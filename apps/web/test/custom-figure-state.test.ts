@@ -7,7 +7,7 @@
 // 3. D791 (e): the only colour override is a pack's `tint: "none"`; a partner wearing such a pack
 //    has no colour to pick; every other partner keeps its look's exact LOOK_CLAY filter.
 // 4. D791 (c): each measured frame stands on its feet at the square's bottom centre.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CustomFigureInfo } from "@ducter/protocol/src/partners.ts";
@@ -23,6 +23,17 @@ describe("custom figures on web (#374)", () => {
   const prevPartners = A.partners;
   const prevCustom = new Map(A.customFigures);
   const prevNeedsItems = A.needsItems;
+  const prevRailHeld = A.railHeld;
+
+  // D517: another file's partner switch can leave the rail's held numbers on the shared app while
+  // its store is not welcomed; the counts here are the partners' own, never a held number.
+  beforeEach(() => {
+    A.railHeld = undefined;
+  });
+
+  afterAll(() => {
+    A.railHeld = prevRailHeld;
+  });
 
   afterEach(() => {
     A.partners = prevPartners;

@@ -15,6 +15,7 @@ const ALLOW = [
   /^apps\/android\/app\/src\/main\/res\//, // the Android app's icon, art and font (D178)
   /^apps\/android\/gradle\/wrapper\/gradle-wrapper\.jar$/, // the build's own bootstrap
   /^apps\/web\/static\//,
+  /^apps\/extension\/extension\/(assets|icons)\//, // what the browser extension loads (D75)
   /^apps\/site\/(public|src)\//,
   /^design\/art\/assets\/alpha\//,
   /^design\/art\/concepts\/r2\/r2_(char_clay|board_2)\.jpg$/, // reference images in batch.json

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ducter · 设置</title>
+  <link rel="stylesheet" href="lib/tokens.css">
+  <style>
+    body {
+      padding: 28px 16px 48px;
+    }
+
+    .wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .page-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .page-head img {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+    }
+
+    h1 {
+      font-size: var(--fs-lg);
+      font-weight: 600;
+      line-height: 1.25;
+    }
+
+    .sub {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .card h2 {
+      font-size: var(--fs-md);
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink-soft);
+      min-width: 0;
+    }
+
+    .hint {
+      font-size: var(--fs-sm);
+      font-weight: 400;
+      color: var(--ink-muted);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--fs-sm);
+      font-weight: 500;
+      color: var(--ink-soft);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .status {
+      font-size: var(--fs-sm);
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--sunken);
+      border: 1px solid var(--line);
+      color: var(--ink-soft);
+      white-space: pre-wrap;
+    }
+
+    .status.ok {
+      color: var(--done-ink);
+      background: var(--done-surface);
+      border-color: transparent;
+    }
+
+    .status.err {
+      color: var(--failed-ink);
+      background: var(--failed-surface);
+      border-color: transparent;
+    }
+
+    .skill-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .skill-row {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--surface-raised);
+      min-width: 0;
+    }
+
+    .skill-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      align-items: center;
+    }
+
+    .skill-inputs .field-label {
+      font-size: var(--fs-sm);
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    .empty {
+      font-size: var(--fs-sm);
+      color: var(--ink-muted);
+    }
+
+    #http-fields {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="page-head">
+      <img src="assets/idle.webp" width="32" height="32" alt="">
+      <div>
+        <h1>Ducter 设置</h1>
+        <p class="sub">翻译与讲解只走你的本机 Magpie；个人记忆优先经本机轻桥调用 nmem CLI，密钥不进浏览器存储。</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2>模型</h2>
+      <label class="field">
+        Magpie OpenAI 兼容基址
+        <input type="text" id="magpieBaseUrl" placeholder="http://127.0.0.1:3425/v1">
+      </label>
+      <div class="row">
+        <label class="field">
+          翻译模型（快且省）
+          <input type="text" id="translateModel" placeholder="group/klsz-deepseek-flash">
+        </label>
+        <label class="field">
+          默认导读与讲解模型
+          <input type="text" id="explainModel" placeholder="group/klsz-deepseek-flash">
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">
+          深度拆解模型
+          <input type="text" id="deepExplainModel" placeholder="group/klsz-kimi-k3-1-pro">
+        </label>
+        <label class="field">
+          备选降级模型
+          <input type="text" id="backupExplainModel" placeholder="group/gap-neon">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>记忆</h2>
+      <label class="field">
+        接入方式
+        <select id="nmemMode">
+          <option value="bridge">本机轻桥（推荐：调用本机 nmem CLI，免填 Key，自动绕过代理 502）</option>
+          <option value="http">HTTP 直连（浏览器直接请求远端 nMem API，需手动填 API Key）</option>
+          <option value="off">关闭记忆（仅基于当前页面翻译与讲解）</option>
+        </select>
+      </label>
+      <div id="http-fields">
+        <label class="field">
+          记忆 Remote API 基址
+          <input type="text" id="nmemApiUrl" placeholder="http://127.0.0.1:14242">
+        </label>
+        <label class="field">
+          记忆 API Key
+          <span class="hint">仅存在当前浏览器本地扩展存储中，不会写入代码或上报任何外部服务。</span>
+          <input type="password" id="nmemApiKey" placeholder="输入你的记忆 API Key（可选）">
+        </label>
+      </div>
+      <div class="row">
+        <label class="field">
+          检索超时（毫秒，超时即降级仅页面模式）
+          <input type="number" id="nmemTimeoutMs" min="1500" max="15000" step="500">
+        </label>
+        <label class="field">
+          单页最多注入记忆条数（1-5）
+          <input type="number" id="maxMemories" min="1" max="5">
+        </label>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="allowPrivateRepoMemory">
+        允许在 GitHub 私有仓库页面自动检索记忆（默认关闭，防信息混入）
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>Ducter</h2>
+      <div class="row">
+        <label class="field">
+          Ducter 本机服务地址
+          <input type="text" id="ducterBaseUrl" placeholder="http://127.0.0.1:7777">
+        </label>
+        <label class="field">
+          默认伙伴
+          <select id="ducterPartner"></select>
+        </label>
+      </div>
+      <div class="actions">
+        <button id="btn-test-ducter" class="btn secondary" type="button">测试连接</button>
+        <span id="ducter-status" class="sub"></span>
+      </div>
+      <p class="hint">「发给伙伴」只在侧栏里点按钮时触发，Ducter 未运行不影响本地回答。</p>
+    </section>
+
+    <section class="card">
+      <h2>技能</h2>
+      <p class="hint">内置技能按站点自动排列；自定义技能会出现在侧栏的技能下拉里，可在侧栏「记住此站点默认」。</p>
+      <div id="custom-skills-list" class="skill-list">
+        <p class="empty">还没有自定义技能。内置技能（导读、翻译、概念、/bro、解释链接）已随扩展提供。</p>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="eli5Default">
+        默认开启 ELI5 大白话
+      </label>
+      <div class="actions">
+        <button id="btn-add-skill" class="btn secondary" type="button">新增技能</button>
+        <button id="btn-import-skills" class="btn secondary" type="button">从本机导入技能</button>
+        <button id="btn-save-skills" class="btn primary" type="button">保存技能</button>
+      </div>
+      <div id="local-skills" class="hidden">
+        <div class="field-label">本机技能</div>
+        <div id="local-skills-list" class="skill-list"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>连通性与缓存</h2>
+      <div class="actions">
+        <button id="btn-save" class="btn primary" type="button">保存设置</button>
+        <button id="btn-test" class="btn secondary" type="button">测试 Magpie 与记忆</button>
+        <button id="btn-clear-cache" class="btn secondary" type="button">清空本地缓存</button>
+      </div>
+      <div id="cache-stats" class="sub">本地持久缓存统计加载中...</div>
+      <div id="status-box" class="status">点击「测试 Magpie 与记忆」检查当前状态。</div>
+    </section>
+  </div>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

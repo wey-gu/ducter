@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ducter</title>
+  <link rel="stylesheet" href="lib/tokens.css">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="sp-header">
+    <div class="sp-brand">
+      <img class="sp-avatar" src="assets/idle.webp" width="36" height="36" alt="">
+      <div class="sp-brand-text">
+        <h1 class="sp-title">Ducter</h1>
+        <p class="sp-site-line" id="site-badge">准备中</p>
+      </div>
+      <button id="btn-options" class="icon-btn" type="button" title="设置" aria-label="设置">设置</button>
+    </div>
+
+    <div class="sp-preset-row">
+      <select id="preset-select" class="select-native" aria-label="当前页面的技能"></select>
+      <label class="remember-label">
+        <input type="checkbox" id="remember-site">
+        <span>记住此站点默认</span>
+      </label>
+    </div>
+
+    <div class="sp-preset-row sp-eli5-row">
+      <span class="inline-label">ELI5 大白话</span>
+      <div class="seg seg-2" role="group" aria-label="ELI5 大白话">
+        <button class="seg-btn" id="btn-eli5-off" type="button" data-eli5="0" aria-selected="true">关</button>
+        <button class="seg-btn" id="btn-eli5" type="button" data-eli5="1" aria-selected="false" aria-pressed="false">开</button>
+      </div>
+    </div>
+
+    <nav class="seg seg-tabs" role="tablist" aria-label="侧栏视图">
+      <button class="seg-btn tab active" type="button" data-tab="guide" role="tab" aria-selected="true">导读</button>
+      <button class="seg-btn tab" type="button" data-tab="translate" role="tab" aria-selected="false">翻译</button>
+      <button class="seg-btn tab" type="button" data-tab="concepts" role="tab" aria-selected="false">概念</button>
+      <button class="seg-btn tab" type="button" data-tab="ask" role="tab" aria-selected="false">问</button>
+    </nav>
+  </header>
+
+  <main class="sp-main">
+    <section id="privacy-banner" class="banner banner-info hidden">
+      <div class="banner-text">
+        页面正文仅发往本机 Magpie，个人记忆优先经本机轻桥调用 nmem CLI，私有仓库默认关闭记忆检索。
+      </div>
+      <button id="btn-dismiss-privacy" class="btn text">知道了</button>
+    </section>
+
+    <section id="error-banner" class="banner banner-error hidden"></section>
+
+    <!-- TAB: 导读 -->
+    <div id="panel-guide" class="tab-panel">
+      <section id="page-meta" class="page-meta">
+        <div id="page-title" class="page-title">正在读取当前标签页...</div>
+      </section>
+
+      <section id="card-discussion" class="card discussion-card hidden">
+        <div class="card-head">
+          <h2>讨论与回复聚焦</h2>
+          <span id="discussion-count" class="provenance-tag"></span>
+        </div>
+        <div id="discussion-chips" class="discussion-chips"></div>
+        <details id="discussion-more" class="discussion-more hidden">
+          <summary id="discussion-more-summary">展开更多讨论</summary>
+          <div id="discussion-more-list" class="discussion-more-list"></div>
+        </details>
+      </section>
+
+      <div id="guide-loading" class="loading-card hidden">
+        <div class="spinner"></div>
+        <div>
+          <div id="guide-loading-title" class="loading-title">正在检索记忆并流式生成导读...</div>
+          <div id="guide-loading-sub" class="loading-sub">首字通常 1–3 秒出现，生成后自动持久缓存</div>
+        </div>
+      </div>
+
+      <section id="card-comment-focus" class="card comment-focus-card hidden">
+        <div class="card-head">
+          <h2 id="comment-focus-heading">回复聚焦</h2>
+          <div class="card-actions">
+            <button id="btn-comment-locate" class="mini-btn" title="滚动到网页中的这条回复">定位原文</button>
+            <button id="btn-comment-bro" class="mini-btn">大白话</button>
+            <button id="btn-comment-deep" class="mini-btn" title="用深度模型重新拆解这条回复">深度重讲</button>
+          </div>
+        </div>
+        <div id="comment-focus-meta" class="comment-focus-meta"></div>
+        <div class="field-block">
+          <div class="field-label">作者说了什么</div>
+          <p id="comment-what-said" class="prose"></p>
+        </div>
+        <div class="field-block">
+          <div class="field-label">这段话的背景</div>
+          <p id="comment-background" class="prose"></p>
+        </div>
+        <div id="comment-problems-wrap" class="field-block hidden">
+          <div class="field-label">针对了什么问题</div>
+          <ul id="comment-problems" class="problem-list"></ul>
+        </div>
+        <div id="comment-bro-box" class="bro-box hidden"></div>
+        <div id="comment-followups-wrap" class="field-block hidden">
+          <div class="field-label">顺手追问这条回复</div>
+          <div id="comment-followups" class="followup-list"></div>
+        </div>
+      </section>
+
+      <section id="card-guide" class="card hidden">
+        <div class="card-head">
+          <h2>一屏导读</h2>
+          <div class="card-actions">
+            <button id="btn-guide-bro" class="mini-btn">大白话</button>
+            <button id="btn-guide-deep" class="mini-btn" title="用深度模型重新拆解">深度重讲</button>
+          </div>
+        </div>
+        <div class="field-block">
+          <div class="field-label">这页在解决什么问题</div>
+          <p id="guide-problem" class="prose"></p>
+        </div>
+        <div class="field-block">
+          <div class="field-label">概念怎么串起来</div>
+          <p id="guide-bridge" class="prose"></p>
+        </div>
+        <div id="guide-bro-box" class="bro-box hidden"></div>
+        <div id="guide-followups-wrap" class="field-block hidden">
+          <div class="field-label">可以顺手追问</div>
+          <div id="guide-followups" class="followup-list"></div>
+        </div>
+      </section>
+
+      <section id="card-delta" class="card hidden">
+        <div class="card-head">
+          <h2>与你的历史差异</h2>
+          <span id="delta-provenance" class="provenance-tag"></span>
+        </div>
+        <div id="nmem-degrade-note" class="degrade-note hidden"></div>
+        <p id="delta-summary" class="prose muted-prose"></p>
+        <div id="delta-items" class="delta-list"></div>
+        <details id="nmem-evidence-details" class="evidence-details hidden">
+          <summary>查看命中的记忆原文</summary>
+          <div id="nmem-evidence-list" class="evidence-list"></div>
+        </details>
+      </section>
+
+      <!-- 外链解读 lives under 导读: page-level secondary action, not a tab -->
+      <div id="panel-links">
+        <section id="link-result-card" class="card hidden">
+          <div class="card-head">
+            <h2>外链先读卡</h2>
+            <span id="link-fetch-badge" class="provenance-tag"></span>
+          </div>
+          <div id="link-result-title" class="link-title"></div>
+          <div id="link-result-url" class="link-url"></div>
+          <div id="link-loading" class="loading-inline hidden">正在抓取链接并结合当前页解读...</div>
+          <div id="link-result-body" class="hidden">
+            <div class="field-block">
+              <div class="field-label">链接讲了什么</div>
+              <p id="link-summary" class="prose"></p>
+            </div>
+            <div class="field-block">
+              <div class="field-label">和当前页面的关系</div>
+              <p id="link-relation" class="prose"></p>
+            </div>
+            <div id="link-terms-wrap" class="field-block hidden">
+              <div class="field-label">关键术语</div>
+              <div id="link-terms" class="term-chips"></div>
+            </div>
+            <div id="link-worth" class="worth-note"></div>
+            <div id="link-bro-box" class="bro-box hidden"></div>
+            <div class="link-cta-row">
+              <button id="btn-link-open" class="btn primary">打开原链接</button>
+              <button id="btn-link-bro" class="btn text">大白话</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>本页关键外链</h2>
+            <span class="count-tag">外链 <span id="badge-links">0</span></span>
+          </div>
+          <p class="prose muted-prose">在网页里悬停正文链接点「先解释」，或右键链接选择「Ducter：先解释这个链接」。</p>
+          <div id="page-links-list" class="page-links-list"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- TAB: 翻译 -->
+    <div id="panel-translate" class="tab-panel hidden">
+      <section class="card">
+        <div class="card-head">
+          <h2>整页双语翻译</h2>
+        </div>
+        <p class="prose muted-prose">在原文段落下方插入中文译文，术语保留英文；代码块自动跳过，滚动时按需续译。</p>
+        <div class="action-row">
+          <button id="btn-bilingual" class="btn primary">双语译文</button>
+          <button id="btn-refresh" class="btn secondary">重新抓取</button>
+        </div>
+        <div id="translate-bar" class="translate-bar hidden"></div>
+      </section>
+    </div>
+
+    <!-- TAB: 概念 -->
+    <div id="panel-concepts" class="tab-panel hidden">
+      <section id="card-concepts" class="card hidden">
+        <div class="card-head">
+          <h2 id="concepts-heading">概念串讲</h2>
+          <span id="concept-count" class="provenance-tag"></span>
+        </div>
+        <div id="concepts-list" class="concepts-list"></div>
+      </section>
+    </div>
+
+    <!-- TAB: 问 -->
+    <div id="panel-ask" class="tab-panel hidden">
+      <section class="card">
+        <div class="card-head">
+          <h2>问这一页</h2>
+        </div>
+        <div class="ask-box">
+          <textarea id="ask-input" rows="3" placeholder="粘贴看不懂的句子，或直接问这一页在讲什么…"></textarea>
+          <div class="ask-actions">
+            <button id="btn-ask" class="btn primary">问</button>
+            <button id="btn-ask-bro" class="btn secondary">大白话</button>
+            <button id="btn-ask-deep" class="btn text" title="用深度模型拆解">深度</button>
+          </div>
+        </div>
+        <div id="ask-answer" class="ask-answer hidden" aria-live="polite"></div>
+        <p id="ask-nmem" class="ask-nmem">记忆 · 准备中</p>
+      </section>
+
+      <section id="selection-result-card" class="card hidden">
+        <div class="card-head">
+          <h2>划词讲解</h2>
+          <span id="sel-source-badge" class="provenance-tag"></span>
+        </div>
+        <blockquote id="sel-quote" class="quote-box"></blockquote>
+        <div id="sel-loading" class="loading-inline hidden">正在结合本页和你的记忆解读...</div>
+        <div id="sel-body" class="hidden">
+          <div class="field-block">
+            <div class="field-label">中文翻译（术语留英文）</div>
+            <p id="sel-translation" class="prose"></p>
+          </div>
+          <div class="field-block">
+            <div class="field-label">结合上下文的讲解</div>
+            <p id="sel-explanation" class="prose"></p>
+          </div>
+          <div id="sel-personal-wrap" class="field-block hidden">
+            <div class="field-label">与你的记忆关联</div>
+            <p id="sel-personal" class="prose"></p>
+          </div>
+          <div id="sel-bro-box" class="bro-box hidden"></div>
+          <div class="card-actions">
+            <button id="btn-sel-rewrite-bro" class="mini-btn">大白话再说一遍</button>
+            <button id="btn-sel-retry-deep" class="mini-btn">用深度模型拆解</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="sp-footer">
+    <div class="status-line">
+      <span class="status-item"><span class="dot" id="dot-model"></span><span id="model-badge" class="status-text">模型</span></span>
+      <span class="status-item"><span class="dot" id="dot-nmem"></span><span id="pill-nmem" class="status-text">记忆</span></span>
+      <span class="status-item"><span class="dot" id="dot-ducter"></span><span id="ducter-status" class="status-text">Ducter</span></span>
+    </div>
+
+    <div class="composer-row">
+      <select id="share-partner" class="select-native" aria-label="选择伙伴"></select>
+      <input id="share-note" class="composer-input" type="text" placeholder="附一句说明（可选）">
+    </div>
+
+    <div class="share-row">
+      <span id="share-status" class="state-notice" role="status"></span>
+      <button id="btn-share" class="btn secondary" type="button" disabled>发给伙伴</button>
+    </div>
+  </footer>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

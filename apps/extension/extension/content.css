@@ -1,0 +1,234 @@
+/* Ducter in-page styles: bilingual blocks, selection/link chips, section toolbar, comment trigger.
+   Pebble tokens mirror extension/lib/tokens.css (sidepanel worker). */
+
+:root {
+  --bg: #fff6ea;
+  --bg-deep: #fcecd7;
+  --surface: #fff;
+  --sunken: #f7ebda;
+  --surface-raised: #fffbf0;
+  --ink: #2b2118;
+  --ink-soft: #4a3d30;
+  --ink-muted: #75654f;
+  --faint: #c7b49a;
+  --accent: #ff8a3d;
+  --on-accent: #2b2118;
+  --line: #e8d9c4;
+  --line-2: #e0c9b0;
+  --line-soft: #f3e6d3;
+}
+
+/* OS dark mode, unless the page explicitly asks for its light theme. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-color-mode="light"]) {
+    --bg: #17120e;
+    --bg-deep: #120e0b;
+    --surface: #231c16;
+    --sunken: #1d1712;
+    --surface-raised: #2a221b;
+    --ink: #f6ebdd;
+    --ink-soft: #dccbb6;
+    --ink-muted: #a8957e;
+    --faint: #5a4c3e;
+    --line: #3a3027;
+    --line-2: #0d0a07;
+  }
+}
+
+/* Explicit page dark theme (e.g. GitHub data-color-mode). */
+html[data-color-mode="dark"] {
+  --bg: #17120e;
+  --bg-deep: #120e0b;
+  --surface: #231c16;
+  --sunken: #1d1712;
+  --surface-raised: #2a221b;
+  --ink: #f6ebdd;
+  --ink-soft: #dccbb6;
+  --ink-muted: #a8957e;
+  --faint: #5a4c3e;
+  --line: #3a3027;
+  --line-2: #0d0a07;
+}
+
+nmem-bilingual-block {
+  display: block;
+  margin: 6px 0 12px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--sunken);
+  border-radius: 0 8px 8px 0;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+nmem-bilingual-block.nmem-bilingual-li {
+  margin: 4px 0 8px 0;
+  padding: 6px 10px;
+}
+
+nmem-bilingual-block.nmem-bilingual-cell {
+  margin: 4px 0 0 0;
+  padding: 4px 7px;
+  border-left-width: 2px;
+}
+
+nmem-bilingual-block[data-hidden="true"] {
+  display: none !important;
+}
+
+nmem-bilingual-block code.nmem-inline-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-deep);
+  color: var(--ink);
+}
+
+/* --- Selection / link chips (light DOM, positioned from content.js) --- */
+#nmem-page-tutor-chips {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483640;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+}
+
+.nmem-chip {
+  position: fixed;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  max-width: min(320px, calc(100vw - 20px));
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 0 var(--line-2);
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.nmem-chip-hint {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.nmem-chip-btn {
+  all: unset;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 3px 0 var(--line-2);
+  transition: transform 70ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 70ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nmem-chip-btn:hover { filter: brightness(1.03); }
+.nmem-chip-btn:active { transform: translateY(3px); box-shadow: none; }
+
+/* --- Per-section toolbar --- */
+.nmem-section-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px 0;
+  padding: 4px 6px 4px 10px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 0 var(--line-2);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  color: var(--ink-muted);
+  user-select: none;
+}
+
+.nmem-section-toolbar button {
+  all: unset;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--sunken);
+}
+
+.nmem-section-toolbar button:hover {
+  background: var(--bg-deep);
+  color: var(--ink);
+}
+
+/* --- Per-comment trigger --- */
+nmem-comment-trigger {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 6px 0;
+  user-select: none;
+}
+
+nmem-comment-trigger button {
+  all: unset;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 0 var(--line-2);
+  transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+nmem-comment-trigger button:hover {
+  background: var(--sunken);
+  border-color: var(--line-2);
+}
+
+nmem-comment-trigger button:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.nmem-anchor-flash {
+  outline: 2.5px solid var(--accent) !important;
+  outline-offset: 4px;
+  border-radius: 6px;
+  transition: outline-color 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nmem-chip-btn,
+  .nmem-section-toolbar button,
+  nmem-comment-trigger button,
+  .nmem-anchor-flash {
+    transition: none;
+  }
+  .nmem-chip-btn:active,
+  nmem-comment-trigger button:active {
+    transform: none;
+  }
+}

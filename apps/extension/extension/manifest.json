@@ -1,0 +1,63 @@
+{
+  "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhuEmL5knQ7M9t6s50LktURGIHUuR9y7G4U8fBLld45g1O1OZl8azSIiuz33OupbLplB1MWnc5FPpZ/eX0p3TMh49DgGxw/PKDhVbDFp1iGEPVo6A2TVZtG2O4+Ge+hTyEoL/96gc3vsOahjNJLRYBE31fOjUd9SPaSSvntTp3U78bFYnWhdP9ccY48cvk2AtQi0EfV4EMNkHYVam3nHnEJkmJ6pRanCCWbMjaMpDcsoCRFpBU3o/mVy/DL0cmNnYHXVAOCam1qb/f9/ze6FGTiEHd4vRN3nP66N8D06OSebD4AY5umkY9pyf7NjAjn+eWQ5btvN9RENQBkVD3wzYhQIDAQAB",
+  "name": "Ducter",
+  "short_name": "Ducter",
+  "version": "0.4.0",
+  "description": "Ducter 浏览器插件：在任意网页划词即问、按站点切换技能（GitHub / X / 通用网页）、按需结合个人记忆，并把引用发给你的伙伴。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "activeTab",
+    "contextMenus",
+    "nativeMessaging",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:3425/*",
+    "http://localhost:3425/*",
+    "https://github.com/*",
+    "https://api.github.com/*",
+    "https://api.fxtwitter.com/*",
+    "https://api.vxtwitter.com/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assets/idle.webp",
+        "assets/jetbrains-mono.woff2"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开 Ducter",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

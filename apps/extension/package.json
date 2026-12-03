@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Ducter Browser Extension (MV3): selection-first local Q&A, site-aware skill engine (GitHub / X / Web), optional nMem context, and explicit Partner handoff.",
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:live": "NMEM_LIVE=1 node --test tests/*.test.mjs"
   }
 }

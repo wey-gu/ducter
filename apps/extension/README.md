@@ -89,7 +89,8 @@ Ducter 的 Chrome / Chromium（含 ego Lite）Manifest V3 扩展：在任意技�
 ## 本地开发与测试
 
 ```bash
-npm test
+npm test          # 18 项，不碰真实 nMem
+npm run test:live # 另含轻桥真实检索（需本机 nMem）
 ```
 
 覆盖：站点识别与技能解析、查询构建、设置与自定义技能归一化、翻译过滤与占位符往返、分段批处理、模型 JSON 容错解析、流式部分 JSON、持久缓存 TTL / LRU、防注入围栏、Native Messaging 帧编解码与轻桥实测。

@@ -235,7 +235,8 @@ test('native messaging framing round-trips UTF-8 Chinese payloads', () => {
   assert.deepEqual(messages, [payload]);
 });
 
-test('bridge handleRequest ping and search work via fast direct HTTP or CLI', async () => {
+const liveTest = process.env.NMEM_LIVE === '1' ? test : test.skip;
+liveTest('bridge handleRequest ping and search work via fast direct HTTP or CLI', async () => {
   const ping = await handleRequest({ action: 'ping', timeoutMs: 5000 });
   assert.equal(ping.ok, true);
   const started = Date.now();

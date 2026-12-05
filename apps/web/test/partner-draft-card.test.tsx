@@ -297,7 +297,7 @@ test("the card: the question, the figure in its six states, its facts, Add it an
   expect(A.drawnAdd?.name).toBe("小鸮");
 });
 
-// D852: a redraw of a partner the person already has: its own question and Wear it, no cap line even
+// D854: a redraw of a partner the person already has: its own question and Wear it, no cap line even
 // in a full home, and the words of the look it now wears rather than of a partner coming.
 test("a redraw: its own question and Wear it, no cap in a full home, and it says it wears it", async () => {
   await setUp("zh", 8);

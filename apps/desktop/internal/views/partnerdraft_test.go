@@ -157,7 +157,7 @@ func TestPartnerDraftCard(t *testing.T) {
 	}
 }
 
-// TestPartnerDraftRedraw (D852): a redraw of a partner the person already
+// TestPartnerDraftRedraw (D854): a redraw of a partner the person already
 // has. Its own question and Wear it, no cap line even in a full home, and
 // wearing it changes that partner's look without a conversation of its own
 // opening (a partner is not added).

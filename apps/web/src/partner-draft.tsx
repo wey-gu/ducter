@@ -25,7 +25,7 @@ export function PartnerDraftBody({ d }: { d: DecisionState }) {
   const pd = d.partnerDraft!;
   A.noteDraftFigure(pd.figure);
   const open = !d.resolved && !d.pending;
-  // D852: a redraw dresses a partner the person already has, so the home can't be full for it.
+  // D854: a redraw dresses a partner the person already has, so the home can't be full for it.
   const redraw = !!pd.target;
   const full = !redraw && draftFull(pd.name);
   const wear = { figure: pd.figure.slug, look: pd.look ?? "sand" };

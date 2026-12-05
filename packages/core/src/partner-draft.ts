@@ -27,7 +27,7 @@
 // code guards the invariants: the cap, a free name, the folder the task may write, and that only the
 // person's tap adds a partner.
 //
-// D852: the same task also redraws a partner the person already has (「重新设计一下你的造型」,
+// D854: the same task also redraws a partner the person already has (「重新设计一下你的造型」,
 // 「给小鸮换个海盗船船长的样子」). `partner do=design to=<its name>` records the partner it dresses;
 // the brief says it is a redraw and the card says **{name} 换上了 / {name} is wearing it**, and Add it
 // installs the figure and points that partner at it (partners.set, its own figure) and nothing else:
@@ -76,7 +76,7 @@ interface Rec {
   name?: string;
   about?: string;
   looks: string;
-  /** D852: the partner this redraws (only its figure changes); absent: a new partner. */
+  /** D854: the partner this redraws (only its figure changes); absent: a new partner. */
   target?: { id: string; name: string };
   /** The `partner` folder as the task last named it (where it works). */
   folder?: string;
@@ -287,7 +287,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
         notes.push(...b.warnings);
         const other = d.partners.byName(bp.name);
         if (other && other.id !== (rec.target?.id ?? rec.added)) issues.push(`partner.json: the user already has a partner called "${other.name}"; pick another name.`);
-        // D852: a redraw dresses the partner it was asked for; it never renames it.
+        // D854: a redraw dresses the partner it was asked for; it never renames it.
         if (rec.target && bp.name !== rec.target.name) issues.push(`partner.json: a redraw keeps this partner's name "${rec.target.name}"; only its figure changes.`);
       }
     } catch (err) {
@@ -318,7 +318,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     if (rec.decisionId && ds?.isPending(rec.decisionId)) ds.close(rec.decisionId);
     const w = words(DRAFT_WORDS, d.lang());
     const bp = got.blueprint;
-    // D852: a redraw's card describes the partner as it stands (its own name, what it looks after,
+    // D854: a redraw's card describes the partner as it stands (its own name, what it looks after,
     // how it talks); the drawing task only supplied the figure.
     const who = rec.target ? d.partners.get(rec.target.id) : undefined;
     const about = who ? who.about : bp.about;
@@ -376,7 +376,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
   const re = (taskId: string) => {
     const rec = saved.tasks[taskId];
     if (!rec?.decisionId) return;
-    // D852: a redraw whose partner is gone has nothing to stand on again.
+    // D854: a redraw whose partner is gone has nothing to stand on again.
     if (rec.target && !d.partners.get(rec.target.id)) return;
     // The card asked again (a refused Add it): a fresh one for the same draft.
     const dir = versionDir(taskId, rec.n);
@@ -407,7 +407,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     delete raw.figure;
     const b = validatePartnerBlueprint(raw);
     if (!b.ok) return { ok: false, error: b.issues.join(" ") };
-    // D852: a redraw puts the new figure on the partner it was asked for and changes nothing else of
+    // D854: a redraw puts the new figure on the partner it was asked for and changes nothing else of
     // it: its name, what it looks after, how it talks, its memory and its conversations stay.
     const tgt = ask.target;
     if (tgt) {
@@ -468,7 +468,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     async start(persona, a) {
       const looks = String(a.looks ?? "").trim();
       if (!looks) return { ok: false, error: "looks is the user's words for how it looks." };
-      // D852: to = a partner the person already has, whose look is redrawn (its name and the rest stay).
+      // D854: to = a partner the person already has, whose look is redrawn (its name and the rest stay).
       const to = a.to?.trim();
       const redraw = to ? d.partners.byName(to) : undefined;
       if (to && !redraw) return { ok: false, error: `no partner called "${to}" (partners now: ${d.partners.list().map((p) => p.name).join(", ")})` };

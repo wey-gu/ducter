@@ -60,7 +60,7 @@ func (a *App) noteDraftFigure(f protocol.CustomFigureInfo) {
 // addDrawn is Add it: the person's own Go; the new partner walks into its
 // conversation when the home lists it (drawnArrived).
 func (a *App) addDrawn(d *store.DecisionState) {
-	// D852: a redraw dresses a partner the person already has, so no new
+	// D854: a redraw dresses a partner the person already has, so no new
 	// partner walks in after it.
 	if d.PartnerDraft != nil && d.PartnerDraft.Target != nil {
 		a.Decide(d.DecisionID, "go", "")
@@ -71,7 +71,7 @@ func (a *App) addDrawn(d *store.DecisionState) {
 }
 
 // draftRedraw reports whether this card puts a new look on a partner the
-// person already has (D852): it wears the figure, and nothing else changes.
+// person already has (D854): it wears the figure, and nothing else changes.
 func draftRedraw(d *store.DecisionState) bool {
 	return d.PartnerDraft != nil && d.PartnerDraft.Target != nil
 }
@@ -109,7 +109,7 @@ func (a *App) partnerDraftCard(c *ui.Context, d *store.DecisionState) {
 }
 
 // draftQKey is the card's question: a redraw asks whether to wear the new
-// look, a new partner whether to add it (D852).
+// look, a new partner whether to add it (D854).
 func draftQKey(d *store.DecisionState) string {
 	if draftRedraw(d) {
 		return "pdraft.redraw.q"
@@ -124,7 +124,7 @@ func (a *App) partnerDraftBody(c *ui.Context, d *store.DecisionState) {
 	pd := d.PartnerDraft
 	a.noteDraftFigure(pd.Figure)
 	open := d.Resolved == nil && d.Pending == ""
-	// D852: a redraw dresses a partner the person already has, so the home
+	// D854: a redraw dresses a partner the person already has, so the home
 	// can't be full for it.
 	redraw := draftRedraw(d)
 	full := !redraw && a.draftFull(pd.Name)

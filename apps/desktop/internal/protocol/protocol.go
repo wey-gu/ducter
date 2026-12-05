@@ -2316,7 +2316,7 @@ type PartnerDraftAsk struct {
 	TaskID string `json:"taskId"`
 	Name   string `json:"name"`
 	// Target is set when this redraws a partner the person already has
-	// (D852): only its figure changes. Nil: a new partner.
+	// (D854): only its figure changes. Nil: a new partner.
 	Target *PartnerDraftTarget `json:"target,omitempty"`
 	About  string              `json:"about,omitempty"`
 	Style  string              `json:"style,omitempty"`
@@ -2324,7 +2324,7 @@ type PartnerDraftAsk struct {
 	Figure CustomFigureInfo    `json:"figure"`
 }
 
-// PartnerDraftTarget is the partner a redraw dresses (D852).
+// PartnerDraftTarget is the partner a redraw dresses (D854).
 type PartnerDraftTarget struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

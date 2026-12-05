@@ -116,7 +116,7 @@ export interface PartnerDraftAsk {
   taskId: string;
   name: string;
   /**
-   * D852: a redraw of a partner the person already has: only its figure changes (its name, what it
+   * D854: a redraw of a partner the person already has: only its figure changes (its name, what it
    * looks after, how it talks, its memory and its conversations stay). Absent: a new partner.
    */
   target?: { id: string; name: string };

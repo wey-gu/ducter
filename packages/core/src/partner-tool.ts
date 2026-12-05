@@ -49,6 +49,7 @@ export function registerPartnerTool(mcp: CoreMcpHub, deps: { log: LogStore; part
     "The user's partners (the [partners] line lists the others and what each looks after). " +
     `do=make: the user asks for another partner ("再给我做一个管家里事的伙伴"): name (theirs, or a short warm one you pick when they gave none) and about (what it looks after, their words); at most ${PARTNERS_MAX} partners. ` +
     "do=design: they want the new partner to look like something of their own (\"样子是一只泥塑猫头鹰\", \"a little clay robot\"): looks (their words for how it looks), about, and name only if they gave one. Ducter opens one task that draws it and writes it up; they see it on one card and add it with their own tap, so never do=make for it. Then one short line that it's being drawn. " +
+    "do=design with to: they want a partner they already have to look different (\"把企鹅换成海盗船长造型\", \"give yourself a new look\"): to = that partner's name, looks = the new look in their words, and no name or about (only its figure changes; its name, words, memory and conversations stay). Say in one short line that its new look is being drawn. " +
     "do=pass: the user's words are for another partner's own conversation (they name it, or ask you to tell it), and are not a switch: to = its name, text = what they want, in their words. It lands in that partner's own conversation and it answers there; nothing else of yours goes along. When a request only falls in another partner's care, offer to pass it in one short line instead. " +
     "do=switch: in a chat app, the user asks to talk to another partner there, to bring one in, or to come back to one (they name it, ask to switch, ask whether they can talk to it, or the name stands alone): the chat-app thread is with that partner from then on, and it answers there first, under its name. Use it whenever the person wants that partner here; use pass for words meant for the partner's own conversation. " +
     "do=set: rename one (to, name) or change what it looks after (to, about), on the user's word. do=set language: whenever the user asks you to reply in or keep to a language (\"keep this in Brazilian Portuguese\", \"以后都用中文回我\"), set it here, not as a memory: its tag (pt-BR, zh, en), or auto to follow them again; Settings shows it as Replies in. After any of these say one short line at most; never claim the other partner's answer.";
@@ -60,7 +61,7 @@ export function registerPartnerTool(mcp: CoreMcpHub, deps: { log: LogStore; part
       type: "object",
       properties: {
         do: { type: "string", enum: ["make", "design", "pass", "switch", "set"] },
-        to: { type: "string", description: "pass, switch, set: the partner's name" },
+        to: { type: "string", description: "pass, switch, set: the partner's name; design: the partner whose look is redrawn" },
         name: { type: "string", description: `make, set: its name (at most ${PARTNER_NAME_MAX} characters)` },
         about: { type: "string", description: `make, design, set: what it looks after, the user's words (at most ${PARTNER_ABOUT_MAX})` },
         looks: { type: "string", description: "design: how it looks, the user's words" },
@@ -85,9 +86,9 @@ export function registerPartnerTool(mcp: CoreMcpHub, deps: { log: LogStore; part
       if (!partners.on()) return { ok: false, error: "This home has one partner only." };
       if (a.do === "design") {
         if (!deps.drafts) return { ok: false, error: "A partner can't be drawn on this home." };
-        const r = await deps.drafts.start(me, { looks: String(a.looks ?? ""), ...(a.name ? { name: String(a.name) } : {}), ...(a.about ? { about: String(a.about) } : {}) });
+        const r = await deps.drafts.start(me, { looks: String(a.looks ?? ""), ...(a.to ? { to: String(a.to) } : {}), ...(a.name ? { name: String(a.name) } : {}), ...(a.about ? { about: String(a.about) } : {}) });
         if (!r.ok) return { ok: false, error: `Not started: ${r.error}.` };
-        return { ok: true, drawing: { taskId: r.taskId }, next: "One task is drawing it now and writing it up; when it's done the user gets one card with it to add with their own tap. Say that in one short line; nothing is added yet." };
+        return { ok: true, drawing: { taskId: r.taskId }, next: `One task is drawing it now and writing it up; when it's done the user gets one card with it${a.to ? " to put on that partner" : " to add"} with their own tap. Say that in one short line; nothing is ${a.to ? "changed" : "added"} yet.` };
       }
       if (a.do === "make") {
         const r = partners.add({ name: String(a.name ?? ""), ...(a.about !== undefined ? { about: a.about } : {}) });

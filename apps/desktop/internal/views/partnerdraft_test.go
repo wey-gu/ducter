@@ -157,6 +157,75 @@ func TestPartnerDraftCard(t *testing.T) {
 	}
 }
 
+// TestPartnerDraftRedraw (D854): a redraw of a partner the person already
+// has. Its own question and Wear it, no cap line even in a full home, and
+// wearing it changes that partner's look without a conversation of its own
+// opening (a partner is not added).
+func TestPartnerDraftRedraw(t *testing.T) {
+	lang := i18n.ZH
+	name := pdraftPartners(2)[1].Name // 小家, a partner the person already has
+	app, sent := iaApp(t, lang)
+	app.LocaleFixed = true
+	srv := pdraftHome(t)
+	app.URL = "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+	app.Receive(protocol.ServerFrame{T: "partners", Shown: "default", Partners: pdraftPartners(protocol.PartnersMax)})
+	events := append(pdraftEvents(lang)[:4], mev(5, 2*time.Minute, "channel", protocol.OriginSystem, protocol.KindDecision, protocol.Decision{
+		DecisionID: "d_redraw", Question: fmt.Sprintf(app.L.T("pdraft.redraw.q"), name),
+		GoLabel: app.L.T("pdraft.redraw.go"), HoldLabel: app.L.T("pdraft.hold"), DefaultOption: "hold",
+		PartnerDraft: &protocol.PartnerDraftAsk{
+			TaskID: "t_draw", Name: name, Look: "sky", Figure: pdraftFig,
+			About:  appWords(lang, "研究资料、读论文、整理笔记", "Research, papers and notes"),
+			Style:  appWords(lang, "安静，条理清楚，先说结论", "Quiet and orderly; it leads with the answer."),
+			Target: &protocol.PartnerDraftTarget{ID: "p2", Name: name},
+		},
+	}))
+	app.Receive(protocol.ServerFrame{T: "events", Events: events})
+	tt := pdraftTester(app, 1150, 1000, false)
+	for _, want := range []string{app.L.T("pdraft.redraw.q", name), app.L.T("pdraft.redraw.go"), app.L.T("pdraft.hold")} {
+		if !hasText(tt, autospace(want)) && !hasText(tt, want) {
+			t.Errorf("no %q in %q", want, tt.Texts())
+		}
+	}
+	// A full home says nothing about its cap to a redraw, and offers no Add it.
+	if hasText(tt, app.L.T("pdraft.full", protocol.PartnersMax)) {
+		t.Errorf("the cap line stands on a redraw: %q", tt.Texts())
+	}
+	if _, add := tt.Access(spoken(app.L, app.L.T("pdraft.go"), name)); add {
+		t.Errorf("Add it stands on a redraw")
+	}
+	// Wearing it: the person's Go, and no conversation of its own.
+	*sent = nil
+	if err := tt.Click(spoken(app.L, app.L.T("pdraft.redraw.go"), name)); err != nil {
+		t.Fatalf("Wear it: %v (%q)", err, tt.Texts())
+	}
+	tt.Frame()
+	went := false
+	for _, f := range *sent {
+		if d, ok := f.(protocol.Decide); ok && d.DecisionID == "d_redraw" && d.Option == "go" {
+			went = true
+		}
+	}
+	if !went {
+		t.Fatalf("Wear it sent no Go: %+v", *sent)
+	}
+	ps := pdraftPartners(protocol.PartnersMax)
+	for i := range ps {
+		if ps[i].ID == "p2" {
+			ps[i].Figure = pdraftSlug
+		}
+	}
+	app.Receive(protocol.ServerFrame{T: "partners", Shown: "default", Partners: ps})
+	if app.partners.meetID != "" || app.shownPartnerID() != "default" {
+		t.Errorf("a redraw walked into a conversation: shown %q, meet %q", app.shownPartnerID(), app.partners.meetID)
+	}
+	// Answered, it says the partner wears it.
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{mev(6, time.Minute, "channel", protocol.OriginUser, protocol.KindDecisionResolved, protocol.DecisionResolved{DecisionID: "d_redraw", Option: "go", By: "user"})}})
+	tt = pdraftTester(app, 1150, 1000, false)
+	if want := app.L.T("pdraft.worn", name); !hasText(tt, autospace(want)) && !hasText(tt, want) {
+		t.Errorf("no %q in %q", want, tt.Texts())
+	}
+}
+
 // TestPartnerDraftFull: at the cap the card says so and offers no Add;
 // answered, it says what came of it.
 func TestPartnerDraftFull(t *testing.T) {

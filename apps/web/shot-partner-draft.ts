@@ -2,8 +2,12 @@
 // demo core (fakes, never the network): the person's ask, the partner's line, the drawing task's
 // done and the card with the figure in its six states. 390 and 1000, zh and en, light and dark;
 // the cap (DEMO_PARTNER_DRAFT_FULL); and Add it, after which the new partner is shown.
-//   DEMO_PARTNER_DRAFT=<a folder holding figure/> [DUCTER_CHROME=...] bun apps/web/shot-partner-draft.ts
-// Writes .shots/partner-makes-partner/web-*.png (DUCTER_SHOTS_DIR overrides). Headless Chrome only.
+// D852: DEMO_PARTNER_DRAFT_REDRAW=<a partner's name, or "second"> shoots the redraw's card instead:
+// its own question and Wear it, no cap line, and 换上 landing on that same partner (no walk-in).
+//   DEMO_PARTNER_DRAFT=<a folder holding figure/> [DEMO_PARTNER_DRAFT_REDRAW=second] [DUCTER_CHROME=...]
+//     bun apps/web/shot-partner-draft.ts
+// Writes .shots/partner-makes-partner/web-*.png, or .shots/partner-redraw/web-*.png for a redraw
+// (DUCTER_SHOTS_DIR overrides). Headless Chrome only.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +16,8 @@ import { connectCdp } from "../../packages/core/src/browser/cdp.ts";
 import { launchChrome } from "../../packages/core/src/browser/chrome.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
-const OUT = join(process.env.DUCTER_SHOTS_DIR ?? join(ROOT, ".shots"), "partner-makes-partner");
+const REDRAW = process.env.DEMO_PARTNER_DRAFT_REDRAW ?? "";
+const OUT = join(process.env.DUCTER_SHOTS_DIR ?? join(ROOT, ".shots"), REDRAW ? "partner-redraw" : "partner-makes-partner");
 mkdirSync(OUT, { recursive: true });
 const FIX = process.env.DEMO_PARTNER_DRAFT;
 if (!FIX) throw new Error("set DEMO_PARTNER_DRAFT to a folder holding figure/");
@@ -26,7 +31,7 @@ async function startDemo(port: number, lang: string, full: boolean): Promise<{ k
   const dataDir = mkdtempSync(join(tmpdir(), "partner-draft-"));
   const proc = spawn("bun", ["apps/web/demo.ts"], {
     cwd: ROOT,
-    env: { ...process.env, DUCTER_PORT: String(port), DUCTER_DATA_DIR: dataDir, DEMO_AUTOUPDATE: "0", DEMO_LANG: lang, DEMO_PARTNERS: "1", DEMO_PARTNER_DRAFT: FIX!, ...(full ? { DEMO_PARTNER_DRAFT_FULL: "1" } : {}) },
+    env: { ...process.env, DUCTER_PORT: String(port), DUCTER_DATA_DIR: dataDir, DEMO_AUTOUPDATE: "0", DEMO_LANG: lang, DEMO_PARTNERS: "1", DEMO_PARTNER_DRAFT: FIX!, ...(full ? { DEMO_PARTNER_DRAFT_FULL: "1" } : {}), ...(REDRAW ? { DEMO_PARTNER_DRAFT_REDRAW: REDRAW } : {}) },
     stdio: ["ignore", "pipe", "inherit"],
   });
   proc.stdout?.resume();
@@ -90,8 +95,18 @@ try {
         await conn.send("Target.closeTarget", { targetId });
       }
     }
-    // Add it: the new partner walks into its own conversation (1000, light).
-    {
+    if (REDRAW) {
+      // Wear it: the same partner, its new figure, and no conversation of its own (1000, light).
+      const { s, targetId } = await page(p, lang, "light", 1000);
+      const label = await evalIn(conn, `[...document.querySelectorAll('.askq.pdraft button')].map(b=>b.textContent?.trim()).join(" | ")`, s);
+      console.log(lang, "redraw's buttons:", label);
+      await evalIn(conn, `[...document.querySelectorAll('.askq.pdraft button')].find(b=>/换上|Wear it/.test(b.textContent||''))?.click()`, s);
+      await sleep(2500);
+      console.log(lang, "after Wear it, shown:", await evalIn(conn, `document.querySelector('.bar, header')?.textContent?.slice(0,60)`, s));
+      await shoot(s, `web-worn-1000-${lang}-light`);
+      await conn.send("Target.closeTarget", { targetId });
+    } else {
+      // Add it: the new partner walks into its own conversation (1000, light).
       const { s, targetId } = await page(p, lang, "light", 1000);
       await evalIn(conn, `[...document.querySelectorAll('.askq.pdraft button')].find(b=>/加进来|Add it/.test(b.textContent||''))?.click()`, s);
       await sleep(2500);
@@ -99,6 +114,7 @@ try {
       await shoot(s, `web-added-1000-${lang}-light`);
       await conn.send("Target.closeTarget", { targetId });
     }
+    if (REDRAW) continue;
     const q = port++;
     demos.push(await startDemo(q, lang, true));
     for (const w of [390, 1000]) {

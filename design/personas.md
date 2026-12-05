@@ -572,6 +572,17 @@ clay owl".
 7. Why a Go though nothing is sent or paid: it writes the person's own home and adds a voice to their
    conversations. The partner never adds a partner on its own, and a changed draft asks again.
 
+8. **A partner the person already has wears a new look (D854).** The same task redraws one: the
+   partner calls `partner do=design` with `to` (its name) and the person's words for the look. No
+   cap and no free name apply; the brief says it is a redraw of that partner, that `partner.json`
+   keeps exactly its name and leaves its words and profile out. The card stands the partner as it
+   stands (its name, **管：{about}**, **它怎么说话：{style}**) and asks **{name} 的新样子画好了，要换上
+   吗？ / {name}'s new look is ready. Wear it?** with **换上 / Wear it** and **先不要 / Not now**;
+   its Go installs the figure and calls `partners.set(id, {figure})` only. Nothing else of that
+   partner changes: not its name, its words, its memory, its conversations or its tasks, and no
+   partner walks into a conversation of its own. Answered, the card says **{name} 换上了。 / {name}
+   is wearing it.**; a redraw of a partner who is gone says so in the task instead of asking again.
+
 ## What's left
 
 1. **Bridge per partner.** Bridge stays the default's connection. D494: a standing address other agents

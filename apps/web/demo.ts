@@ -379,6 +379,9 @@ if (process.env.DEMO_PARTNERS === "1") {
 // ask, the partner's line, the drawing task (its files read from that folder, as a runner reads a
 // task's), its check and its done: the card comes the way it comes from a real task.
 // DEMO_PARTNER_DRAFT_FULL=1 fills the home to the cap while it is drawn.
+// DEMO_PARTNER_DRAFT_REDRAW=<a partner's name, or "second"> (D852): the same task redraws a partner
+// the person already has instead of making one, so its card asks 换上 / Wear it and nothing else of
+// that partner changes.
 if (process.env.DEMO_PARTNER_DRAFT) {
   const { cpSync, mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
   const { join } = await import("node:path");
@@ -395,18 +398,29 @@ if (process.env.DEMO_PARTNER_DRAFT) {
       throw Object.assign(new Error("missing"), { code: "missing" });
     }
   } } as never);
-  const ask = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: zh ? "给我做一个管研究的伙伴，样子是一只薄荷色的泥塑小团子" : "Make me a research partner that looks like a little mint clay dumpling" } });
-  log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: zh ? "好，我让人画一只薄荷色的小团子，画好了给你看。" : "On it: I'm having a little mint dumpling drawn, and you'll see it before it joins.", replyTo: ask.seq } });
-  const r = await core.partnerDrafts.start("default", { looks: zh ? "一只薄荷色的泥塑小团子" : "a little mint clay dumpling", about: zh ? "研究" : "research" });
+  // D852: a redraw names the partner it dresses ("second": the one beside the default, so the demo
+  // reads the same in both languages).
+  const to = process.env.DEMO_PARTNER_DRAFT_REDRAW
+    ? process.env.DEMO_PARTNER_DRAFT_REDRAW === "second"
+      ? core.partners.list()[1]?.name ?? core.partners.list()[0]?.name
+      : process.env.DEMO_PARTNER_DRAFT_REDRAW
+    : undefined;
+  const looks = to
+    ? zh ? "一只海盗船船长造型的泥塑企鹅" : "a pirate-captain clay penguin"
+    : zh ? "一只薄荷色的泥塑小团子" : "a little mint clay dumpling";
+  const ask = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: to ? zh ? `把${to}换成海盗船船长的造型` : `Give ${to} a pirate-captain look` : zh ? "给我做一个管研究的伙伴，样子是一只薄荷色的泥塑小团子" : "Make me a research partner that looks like a little mint clay dumpling" } });
+  log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: to ? zh ? `好，我让人画一个新造型，画好了给你看，你说换上才换。` : `On it: a new look is being drawn. You'll see it, and it only changes when you say so.` : zh ? "好，我让人画一只薄荷色的小团子，画好了给你看。" : "On it: I'm having a little mint dumpling drawn, and you'll see it before it joins.", replyTo: ask.seq } });
+  const r = await core.partnerDrafts.start("default", to ? { looks, to } : { looks, about: zh ? "研究" : "research" });
   // The cap reached while it was being drawn (do=design refuses to start at the cap).
   if (process.env.DEMO_PARTNER_DRAFT_FULL === "1") for (let i = core.partners.list().length; i < 8; i++) core.partners.add({ name: zh ? ["阿青", "小满", "团团", "阿乐", "知了", "小舟", "麦穗"][i % 7]! : ["Sage", "Pip", "Tuck", "Juno", "Wren", "Moss", "Rye"][i % 7]! });
   if (r.ok) {
     const work = mkdtempSync(join(tmpdir(), "demo-draft-"));
     cpSync(join(process.env.DEMO_PARTNER_DRAFT, "figure"), join(work, "partner", "figure"), { recursive: true });
-    writeFileSync(join(work, "partner", "partner.json"), JSON.stringify({ name: zh ? "糯米" : "Mochi", about: zh ? "研究资料、读论文、整理笔记" : "Research, papers and notes", look: "sage", profile: { style: zh ? "安静，条理清楚，先说结论" : "Quiet and orderly; it leads with the answer." } }));
+    // A redraw's file keeps only the partner's own name (its words and ways are never replaced).
+    writeFileSync(join(work, "partner", "partner.json"), JSON.stringify(to ? { name: to } : { name: zh ? "糯米" : "Mochi", about: zh ? "研究资料、读论文、整理笔记" : "Research, papers and notes", look: "sage", profile: { style: zh ? "安静，条理清楚，先说结论" : "Quiet and orderly; it leads with the answer." } }));
     const c = await core.partnerDrafts.check(r.taskId, join(work, "partner"));
     if (!c.ok) console.error("DEMO_PARTNER_DRAFT:", c.issues.join(" "));
-    log.append({ stream: `task:${r.taskId}`, origin: "task", kind: "report", body: { taskId: r.taskId, state: "done", summary: zh ? "画好了：糯米，一只薄荷色的泥塑小团子" : "Drawn: Mochi, a little mint clay dumpling", questions: [], evidence: [] } });
+    log.append({ stream: `task:${r.taskId}`, origin: "task", kind: "report", body: { taskId: r.taskId, state: "done", summary: to ? zh ? "画好了：一只海盗船船长造型的泥塑企鹅" : "Drawn: a pirate-captain clay penguin" : zh ? "画好了：糯米，一只薄荷色的泥塑小团子" : "Drawn: Mochi, a little mint clay dumpling", questions: [], evidence: [] } });
     await Bun.sleep(300);
   } else console.error("DEMO_PARTNER_DRAFT:", r.error);
 }

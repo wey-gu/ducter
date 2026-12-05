@@ -26,6 +26,12 @@
 // The model judges whether the person asked for a partner with a look of its own (principle 21);
 // code guards the invariants: the cap, a free name, the folder the task may write, and that only the
 // person's tap adds a partner.
+//
+// D854: the same task also redraws a partner the person already has (「重新设计一下你的造型」,
+// 「给小鸮换个海盗船船长的样子」). `partner do=design to=<its name>` records the partner it dresses;
+// the brief says it is a redraw and the card says **{name} 换上了 / {name} is wearing it**, and Add it
+// installs the figure and points that partner at it (partners.set, its own figure) and nothing else:
+// its name, what it looks after, how it talks, its memory and its conversations stay.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -43,8 +49,24 @@ export const DRAFT_FOLDER = "partner";
 
 /** The words the card and the task's title say (the card is the partner's own ask). */
 export const DRAFT_WORDS = {
-  zh: { question: "{name} 做好了，要加进来吗？", go: "加进来", hold: "先不要", title: "画一个伙伴：{what}" },
-  en: { question: "{name} is ready. Add it?", go: "Add it", hold: "Not now", title: "Draw a partner: {what}" },
+  zh: {
+    question: "{name} 做好了，要加进来吗？",
+    go: "加进来",
+    hold: "先不要",
+    title: "画一个伙伴：{what}",
+    redrawQuestion: "{name} 的新样子画好了，要换上吗？",
+    redrawGo: "换上",
+    redrawTitle: "重新画{name}的样子",
+  },
+  en: {
+    question: "{name} is ready. Add it?",
+    go: "Add it",
+    hold: "Not now",
+    title: "Draw a partner: {what}",
+    redrawQuestion: "{name}'s new look is ready. Wear it?",
+    redrawGo: "Wear it",
+    redrawTitle: "Redraw {name}'s look",
+  },
 };
 
 interface Rec {
@@ -54,6 +76,8 @@ interface Rec {
   name?: string;
   about?: string;
   looks: string;
+  /** D854: the partner this redraws (only its figure changes); absent: a new partner. */
+  target?: { id: string; name: string };
   /** The `partner` folder as the task last named it (where it works). */
   folder?: string;
   /** The draft's version: its frames' folder and its slug change with each one. */
@@ -93,8 +117,8 @@ export interface PartnerDraftsDeps {
 export type DraftChecked = { ok: true; blueprint: PartnerBlueprint; figure: CustomFigureInfo; dir: string; notes: string[] } | { ok: false; issues: string[] };
 
 export interface PartnerDrafts {
-  /** `partner do=design`: opens the one task that draws it. */
-  start(persona: string, a: { name?: string; about?: string; looks: string }): Promise<{ ok: true; taskId: string } | { ok: false; error: string }>;
+  /** `partner do=design`: opens the one task that draws it, or (to) redraws an existing partner's look. */
+  start(persona: string, a: { name?: string; about?: string; looks: string; to?: string }): Promise<{ ok: true; taskId: string } | { ok: false; error: string }>;
   /** Whether a task is drawing a partner (it gets partner_draft_check). */
   isDraftTask(taskId: string | undefined): boolean;
   /** partner_draft_check: the task's folder read where it works, copied home and checked. */
@@ -124,11 +148,19 @@ export function figureSlugFor(name: string, taken: (slug: string) => boolean): s
 }
 
 /** The brief the drawing task gets (English for the agent; the person's words quoted as theirs). */
-export function draftBrief(o: { asker: string; name?: string; about?: string; looks: string; lang: LangTag }): string {
+export function draftBrief(o: { asker: string; name?: string; about?: string; looks: string; lang: LangTag; redraw?: string }): string {
   const poses = PARTNER_POSES.map((p) => `  - \`${p}\`: ${CLAY_STYLE_SPEC.poses[p]}`).join("\n");
-  const said = [o.name ? `its name: "${o.name}"` : "", o.about ? `what it looks after: "${o.about}"` : "", `how it looks: "${o.looks}"`].filter(Boolean).join("; ");
+  const said = o.redraw
+    ? `the look they want for it: "${o.looks}"`
+    : [o.name ? `its name: "${o.name}"` : "", o.about ? `what it looks after: "${o.about}"` : "", `how it looks: "${o.looks}"`].filter(Boolean).join("; ");
+  const intro = o.redraw
+    ? `The user asked ${o.asker}, their partner in Ducter, to give their partner ${o.redraw} a new look. In their words, ${said}. Only the figure changes: ${o.redraw} keeps its name, what it looks after, how it talks and how it works.`
+    : `The user asked ${o.asker}, their partner in Ducter, to make them another partner. In their words, ${said}.`;
+  const partnerFile = o.redraw
+    ? `- partner.json: only \`name\`, exactly "${o.redraw}". Leave \`about\`, \`look\` and \`profile\` out: a redraw changes the figure alone, and this partner keeps its own words and ways.`
+    : `- partner.json: \`name\` (required, at most ${PARTNER_NAME_MAX} characters; theirs when they gave one, else a short warm one in their language that no partner of theirs has), \`about\` (what it looks after, one line, at most ${PARTNER_ABOUT_MAX}), \`look\` (optional, one of ${PARTNER_LOOKS.join(", ")}), \`profile.style\` (how it talks, one line, at most ${PARTNER_STYLE_MAX}), \`profile.instructions\` (how it works, at most ${PARTNER_INSTRUCTIONS_MAX}), \`profile.starters\` (at most ${PARTNER_STARTERS_MAX} lines its empty conversation offers, each \`{ "zh": "…", "en": "…" }\`, at most ${PARTNER_STARTER_TEXT_MAX} characters). Leave \`figure\` out: Ducter sets it to the figure you drew. Write the words in the user's language (${o.lang}).`;
   return [
-    `The user asked ${o.asker}, their partner in Ducter, to make them another partner. In their words, ${said}.`,
+    intro,
     "Draw it and write its partner file. You never add it yourself: Ducter puts your draft in front of the user on one card, and only their own tap adds it.",
     "",
     "## Where you work",
@@ -136,7 +168,7 @@ export function draftBrief(o: { asker: string; name?: string; about?: string; lo
     "- Never write Ducter's figures folder, partners.json or anything else in Ducter's data folder, and never run `ducter partner import`, `create` or `figures add`: the user's Add it does that.",
     "",
     "## The partner kit (what `ducter partner kit` says)",
-    `- partner.json: \`name\` (required, at most ${PARTNER_NAME_MAX} characters; theirs when they gave one, else a short warm one in their language that no partner of theirs has), \`about\` (what it looks after, one line, at most ${PARTNER_ABOUT_MAX}), \`look\` (optional, one of ${PARTNER_LOOKS.join(", ")}), \`profile.style\` (how it talks, one line, at most ${PARTNER_STYLE_MAX}), \`profile.instructions\` (how it works, at most ${PARTNER_INSTRUCTIONS_MAX}), \`profile.starters\` (at most ${PARTNER_STARTERS_MAX} lines its empty conversation offers, each \`{ "zh": "…", "en": "…" }\`, at most ${PARTNER_STARTER_TEXT_MAX} characters). Leave \`figure\` out: Ducter sets it to the figure you drew. Write the words in the user's language (${o.lang}).`,
+    partnerFile,
     `- figure/${FIGURE_FILE}: \`name\` (the figure's short name), \`air\` (how it carries itself, a few words), and \`"tint": "none"\` when you paint it in its own colours (else the partner's colour tints it).`,
     `- Material and light: ${CLAY_STYLE_SPEC.material}`,
     `- Composition: ${CLAY_STYLE_SPEC.composition}`,
@@ -152,7 +184,9 @@ export function draftBrief(o: { asker: string; name?: string; about?: string; lo
     "1. Draw idle first with your own image tool, then each pose you can. Cut the background to real transparency and scale each frame to the same square.",
     `2. Write partner.json and figure/${FIGURE_FILE}.`,
     `3. Call \`partner_draft_check\` with the full path of your \`${DRAFT_FOLDER}\` folder (as \`pwd\` prints it, plus /${DRAFT_FOLDER}). It runs the kit's own checks (\`ducter partner figures check\` and \`ducter partner check\`) on the home and says what to fix; fix it and call it again until it checks out.`,
-    "4. Then report done in one short line in the user's language (e.g. 画好了：一只泥塑猫头鹰). Ducter shows the user the figure in its states with one card and its Add it; never ask them yourself and never show the frames in your report.",
+    o.redraw
+      ? "4. Then report done in one short line in the user's language (e.g. 画好了：一只海盗船船长造型的企鹅). Ducter shows the user the figure in its states with one card and its Wear it (换上); never ask them yourself and never show the frames in your report."
+      : "4. Then report done in one short line in the user's language (e.g. 画好了：一只泥塑猫头鹰). Ducter shows the user the figure in its states with one card and its Add it; never ask them yourself and never show the frames in your report.",
     "",
     "If the user asks for a change later in this task, change the files, check again and report done again: a new card replaces the old one.",
   ].join("\n");
@@ -252,7 +286,9 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
         bp = b.blueprint;
         notes.push(...b.warnings);
         const other = d.partners.byName(bp.name);
-        if (other && other.id !== rec.added) issues.push(`partner.json: the user already has a partner called "${other.name}"; pick another name.`);
+        if (other && other.id !== (rec.target?.id ?? rec.added)) issues.push(`partner.json: the user already has a partner called "${other.name}"; pick another name.`);
+        // D854: a redraw dresses the partner it was asked for; it never renames it.
+        if (rec.target && bp.name !== rec.target.name) issues.push(`partner.json: a redraw keeps this partner's name "${rec.target.name}"; only its figure changes.`);
       }
     } catch (err) {
       issues.push(`partner.json: ${(err as Error).message}`);
@@ -282,12 +318,19 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     if (rec.decisionId && ds?.isPending(rec.decisionId)) ds.close(rec.decisionId);
     const w = words(DRAFT_WORDS, d.lang());
     const bp = got.blueprint;
+    // D854: a redraw's card describes the partner as it stands (its own name, what it looks after,
+    // how it talks); the drawing task only supplied the figure.
+    const who = rec.target ? d.partners.get(rec.target.id) : undefined;
+    const about = who ? who.about : bp.about;
+    const style = who ? who.profile?.style : bp.profile?.style;
+    const look = who ? who.look : bp.look;
     const ask: PartnerDraftAsk = {
       taskId,
-      name: bp.name,
-      ...(bp.about ? { about: bp.about } : {}),
-      ...(bp.profile?.style ? { style: bp.profile.style } : {}),
-      ...(bp.look ? { look: bp.look } : {}),
+      name: who?.name ?? bp.name,
+      ...(about ? { about } : {}),
+      ...(style ? { style } : {}),
+      ...(look ? { look } : {}),
+      ...(who ? { target: { id: who.id, name: who.name } } : {}),
       figure: got.figure,
     };
     const decisionId = "d_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
@@ -298,8 +341,8 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
       ...(rec.persona !== DEFAULT_PARTNER ? { persona: rec.persona } : {}),
       body: {
         decisionId,
-        question: fill(w.question, { name: bp.name }),
-        goLabel: w.go,
+        question: fill(who ? w.redrawQuestion : w.question, { name: ask.name }),
+        goLabel: who ? w.redrawGo : w.go,
         holdLabel: w.hold,
         // The person's own tap only: it writes their home and adds a voice to their conversations.
         defaultOption: "hold",
@@ -333,6 +376,8 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
   const re = (taskId: string) => {
     const rec = saved.tasks[taskId];
     if (!rec?.decisionId) return;
+    // D854: a redraw whose partner is gone has nothing to stand on again.
+    if (rec.target && !d.partners.get(rec.target.id)) return;
     // The card asked again (a refused Add it): a fresh one for the same draft.
     const dir = versionDir(taskId, rec.n);
     const v = validateCustomFigureDir(join(dir, "figure"));
@@ -362,6 +407,22 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     delete raw.figure;
     const b = validatePartnerBlueprint(raw);
     if (!b.ok) return { ok: false, error: b.issues.join(" ") };
+    // D854: a redraw puts the new figure on the partner it was asked for and changes nothing else of
+    // it: its name, what it looks after, how it talks, its memory and its conversations stay.
+    const tgt = ask.target;
+    if (tgt) {
+      if (!d.partners.get(tgt.id)) return { ok: false, error: "gone" };
+      const slug = rec.installed ?? figureSlugFor(ask.figure.name || tgt.name, (s) => d.figures.has(s) || existsSync(join(d.figures.dir(), s)));
+      const inst = d.figures.install(join(dir, "figure"), slug);
+      if (!inst.ok) return { ok: false, error: inst.issues.join(" ") };
+      rec.installed = slug;
+      save();
+      const r = d.partners.set(tgt.id, { figure: slug });
+      if (!r.ok) return { ok: false, error: r.error };
+      rec.added = tgt.id;
+      save();
+      return { ok: true, partnerId: tgt.id };
+    }
     const already = rec.added ? d.partners.get(rec.added) : undefined;
     const sameName = d.partners.byName(b.blueprint.name);
     if (sameName && sameName.id !== already?.id) return { ok: false, error: "taken" };
@@ -407,20 +468,31 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     async start(persona, a) {
       const looks = String(a.looks ?? "").trim();
       if (!looks) return { ok: false, error: "looks is the user's words for how it looks." };
-      if (d.partners.list().length >= PARTNERS_MAX) return { ok: false, error: `the user already has ${PARTNERS_MAX} partners, the most a home has` };
-      const name = a.name?.trim() ? [...a.name.trim()].slice(0, PARTNER_NAME_MAX).join("") : undefined;
-      if (name && d.partners.byName(name)) return { ok: false, error: `the name is taken (partners now: ${d.partners.list().map((p) => p.name).join(", ")})` };
+      // D854: to = a partner the person already has, whose look is redrawn (its name and the rest stay).
+      const to = a.to?.trim();
+      const redraw = to ? d.partners.byName(to) : undefined;
+      if (to && !redraw) return { ok: false, error: `no partner called "${to}" (partners now: ${d.partners.list().map((p) => p.name).join(", ")})` };
+      if (!redraw && d.partners.list().length >= PARTNERS_MAX) return { ok: false, error: `the user already has ${PARTNERS_MAX} partners, the most a home has` };
+      const name = redraw ? redraw.name : a.name?.trim() ? [...a.name.trim()].slice(0, PARTNER_NAME_MAX).join("") : undefined;
+      if (!redraw && name && d.partners.byName(name)) return { ok: false, error: `the name is taken (partners now: ${d.partners.list().map((p) => p.name).join(", ")})` };
       const r = d.runner();
       if (!r) return { ok: false, error: "tasks can't be opened right now" };
       const lang = d.lang();
       const asker = d.partners.get(persona)?.name ?? d.partners.get(DEFAULT_PARTNER)?.name ?? "Ducter";
       const w = words(DRAFT_WORDS, lang);
       const what = [...(name ?? looks)].slice(0, 40).join("");
-      const about = a.about?.trim() ? [...a.about.trim()].slice(0, PARTNER_ABOUT_MAX).join("") : undefined;
+      // A redraw keeps the partner's own words, so what it looks after is never taken from the ask.
+      const about = !redraw && a.about?.trim() ? [...a.about.trim()].slice(0, PARTNER_ABOUT_MAX).join("") : undefined;
       try {
-        const card = await r.openTask({ persona, title: fill(w.title, { what }), brief: draftBrief({ asker, ...(name ? { name } : {}), ...(about ? { about } : {}), looks: [...looks].slice(0, 400).join(""), lang }), language: lang, needs: { draw: true } });
+        const card = await r.openTask({
+          persona,
+          title: redraw ? fill(w.redrawTitle, { name: redraw.name }) : fill(w.title, { what }),
+          brief: draftBrief({ asker, ...(name ? { name } : {}), ...(about ? { about } : {}), looks: [...looks].slice(0, 400).join(""), lang, ...(redraw ? { redraw: redraw.name } : {}) }),
+          language: lang,
+          needs: { draw: true },
+        });
         if (!okId(card.taskId)) return { ok: false, error: "the task couldn't be opened" };
-        saved.tasks[card.taskId] = { persona, at: new Date(now()).toISOString(), ...(name ? { name } : {}), ...(about ? { about } : {}), looks, n: 0 };
+        saved.tasks[card.taskId] = { persona, at: new Date(now()).toISOString(), ...(name ? { name } : {}), ...(about ? { about } : {}), looks, n: 0, ...(redraw ? { target: { id: redraw.id, name: redraw.name } } : {}) };
         save();
         return { ok: true, taskId: card.taskId };
       } catch (err) {

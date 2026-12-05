@@ -60,8 +60,20 @@ func (a *App) noteDraftFigure(f protocol.CustomFigureInfo) {
 // addDrawn is Add it: the person's own Go; the new partner walks into its
 // conversation when the home lists it (drawnArrived).
 func (a *App) addDrawn(d *store.DecisionState) {
+	// D854: a redraw dresses a partner the person already has, so no new
+	// partner walks in after it.
+	if d.PartnerDraft != nil && d.PartnerDraft.Target != nil {
+		a.Decide(d.DecisionID, "go", "")
+		return
+	}
 	a.partners.drawnName, a.partners.drawnAt = d.PartnerDraft.Name, a.Now()
 	a.Decide(d.DecisionID, "go", "")
+}
+
+// draftRedraw reports whether this card puts a new look on a partner the
+// person already has (D854): it wears the figure, and nothing else changes.
+func draftRedraw(d *store.DecisionState) bool {
+	return d.PartnerDraft != nil && d.PartnerDraft.Target != nil
 }
 
 // drawnArrived walks a partner added from its card here into its own
@@ -91,9 +103,18 @@ func (a *App) partnerDraftCard(c *ui.Context, d *store.DecisionState) {
 	t := a.T
 	card := ui.Column(c.Key("pdraft:"+d.DecisionID)).Gap(t.S3).Padding(t.S5).Radius(t.RadiusLG).
 		Background(t.NeedsYou.Surface).Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).
-		MaxWidth(t.BubbleMeasure).Role(ui.RoleGroup).Label(a.L.T("pdraft.q", d.PartnerDraft.Name))
+		MaxWidth(t.BubbleMeasure).Role(ui.RoleGroup).Label(a.L.T(draftQKey(d), d.PartnerDraft.Name))
 	a.enter(c, card)
 	card.Children(func() { a.partnerDraftBody(c, d) })
+}
+
+// draftQKey is the card's question: a redraw asks whether to wear the new
+// look, a new partner whether to add it (D854).
+func draftQKey(d *store.DecisionState) string {
+	if draftRedraw(d) {
+		return "pdraft.redraw.q"
+	}
+	return "pdraft.q"
 }
 
 // partnerDraftBody is the card's inside, wherever the card stands (the
@@ -103,8 +124,12 @@ func (a *App) partnerDraftBody(c *ui.Context, d *store.DecisionState) {
 	pd := d.PartnerDraft
 	a.noteDraftFigure(pd.Figure)
 	open := d.Resolved == nil && d.Pending == ""
-	full := a.draftFull(pd.Name)
-	uiText(c.Key("q"), autospace(a.L.T("pdraft.q", pd.Name))).FontSize(t.AskSize).FontWeight(t.AskWeight).TextColor(t.Ink).LineHeight(a.leading(1.4))
+	// D854: a redraw dresses a partner the person already has, so the home
+	// can't be full for it.
+	redraw := draftRedraw(d)
+	full := !redraw && a.draftFull(pd.Name)
+	qkey := draftQKey(d)
+	uiText(c.Key("q"), autospace(a.L.T(qkey, pd.Name))).FontSize(t.AskSize).FontWeight(t.AskWeight).TextColor(t.Ink).LineHeight(a.leading(1.4))
 	a.draftStage(c, d, open)
 	if pd.About != "" || pd.Style != "" {
 		ui.Column(c.Key("facts")).Gap(2).Children(func() {
@@ -130,7 +155,11 @@ func (a *App) partnerDraftBody(c *ui.Context, d *store.DecisionState) {
 		acts.Margin(0, 0, 0, -a.textPad(t.ControlMD))
 	}
 	acts.Children(func() {
-		if !full && a.buttonFor(c, a.L.T("pdraft.go"), pd.Name, btnPrimary, t.ControlMD, t.NeedsYou.Surface) {
+		gokey := "pdraft.go"
+		if redraw {
+			gokey = "pdraft.redraw.go"
+		}
+		if !full && a.buttonFor(c, a.L.T(gokey), pd.Name, btnPrimary, t.ControlMD, t.NeedsYou.Surface) {
 			a.addDrawn(d)
 		}
 		if a.buttonFor(c, a.L.T("pdraft.hold"), pd.Name, btnText, t.ControlMD, t.NeedsYou.Surface) {
@@ -190,16 +219,25 @@ func faceLabelKey(p theme.Presence) string {
 func (a *App) draftSettled(c *ui.Context, d *store.DecisionState) {
 	t := a.T
 	pd := d.PartnerDraft
+	redraw := draftRedraw(d)
 	var words string
 	switch {
 	case d.Resolved != nil && d.Resolved.By == "ended":
 		words = a.L.T("pdraft.replaced")
 	case d.Resolved != nil && d.Resolved.Option == "go":
-		words = a.L.T("partners.added", pd.Name)
+		if redraw {
+			words = a.L.T("pdraft.worn", pd.Name)
+		} else {
+			words = a.L.T("partners.added", pd.Name)
+		}
 	case d.Resolved != nil:
 		words = a.L.T("pdraft.kept")
 	case d.Pending == "go":
-		words = a.L.T("pdraft.adding")
+		if redraw {
+			words = a.L.T("pdraft.wearing")
+		} else {
+			words = a.L.T("pdraft.adding")
+		}
 	default:
 		words = a.L.T("pdraft.kept")
 	}

@@ -16,6 +16,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mentionAt, placeToken, refPieces, refSpans, slashAt, tokenOf, type MentionItem, type Ref, type RefKind, type SlashEntry } from "@ducter/protocol";
 import { A } from "./app.ts";
+import { autoTextHeight } from "./composer-height.ts";
 import { KeyCaps, KeyHint } from "./controls.tsx";
 import { harnessName } from "./format.ts";
 import { Menu, MenuItem } from "./menu.tsx";
@@ -65,19 +66,52 @@ export function AutoText(p: { value: string; onInput: (v: string) => void; place
   const choices = typeof p.placeholder === "string" ? [p.placeholder] : p.placeholder;
   const [ph, setPh] = useState(choices[0] ?? "");
   const phKey = choices.join("\n");
-  useLayoutEffect(() => {
+  const composing = useRef(false);
+  const heldHeight = useRef(0);
+  const fitHeight = useRef(0);
+  const resize = () => {
     const el = ref.current;
     if (!el) return;
+    if (!p.value) {
+      composing.current = false;
+      heldHeight.current = 0;
+    }
     const cs = getComputedStyle(el);
     const lh = parseFloat(cs.lineHeight) || scaledRow(23);
     const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
     const cap = Math.round(lh * (p.lines ?? WORDS_LINES) + pad);
     el.style.height = "auto";
     const want = el.scrollHeight;
-    el.style.height = `${Math.min(want, cap)}px`;
+    fitHeight.current = Math.min(want, cap);
+    const height = autoTextHeight(want, cap, heldHeight.current, composing.current);
+    heldHeight.current = composing.current ? height : 0;
+    el.style.height = `${height}px`;
     // It scrolls inside only at its cap: no scrollbar flashing in while it grows.
     el.style.overflowY = want > cap + 1 ? "auto" : "hidden";
-  }, [p.value]);
+  };
+  useLayoutEffect(resize, [p.value]);
+  const settleComposition = () => {
+    composing.current = false;
+    heldHeight.current = 0;
+    // The last input already measured the words. Do not clamp an ancestor by briefly resetting
+    // the textarea to auto when no further input event follows.
+    if (ref.current && fitHeight.current) ref.current.style.height = `${fitHeight.current}px`;
+  };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Preact registers onCompositionStart as a non-existent "CompositionStart" DOM event.
+    const start = () => {
+      composing.current = true;
+      heldHeight.current = parseFloat(el.style.height) || 0;
+    };
+    el.addEventListener("compositionstart", start);
+    el.addEventListener("compositionend", settleComposition);
+    return () => {
+      el.removeEventListener("compositionstart", start);
+      el.removeEventListener("compositionend", settleComposition);
+    };
+  }, []);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || choices.length < 2) return void setPh(choices[0] ?? "");
@@ -101,10 +135,24 @@ export function AutoText(p: { value: string; onInput: (v: string) => void; place
       enterkeyhint="send"
       readOnly={p.disabled}
       {...p.aria}
-      onInput={(e) => (p.onInput((e.target as HTMLTextAreaElement).value), p.onCaret?.())}
+      onInput={(e) => {
+        const isComposing = (e as unknown as InputEvent).isComposing;
+        if (isComposing && !composing.current) {
+          composing.current = true;
+          heldHeight.current = parseFloat(ref.current?.style.height ?? "") || 0;
+        } else if (!isComposing) {
+          composing.current = false;
+          heldHeight.current = 0;
+        }
+        p.onInput((e.target as HTMLTextAreaElement).value);
+        p.onCaret?.();
+      }}
       onSelect={() => p.onCaret?.()}
       onClick={() => p.onCaret?.()}
-      onBlur={() => p.onCaret?.()}
+      onBlur={() => {
+        settleComposition();
+        p.onCaret?.();
+      }}
       onKeyDown={(e) => {
         if (p.keys?.(e)) return;
         if (e.key === "Enter" && !e.isComposing && p.onEnter && (e.metaKey || e.ctrlKey || (!e.shiftKey && !coarse()))) {

@@ -208,6 +208,81 @@ test("at the cap: design refuses, and an Add it adds nothing and puts the card u
   expect(core.decisions.isPending(cards(core)[1]!.decisionId)).toBe(true);
 });
 
+test("a redraw puts a new look on the partner it names and changes nothing else of it", async () => {
+  const { core, work, opened } = boot();
+  const made = core.partners.add({ name: "企鹅", about: "管邮件和日程" });
+  expect(made.ok).toBe(true);
+  const id0 = (made as { ok: true; partner: { id: string } }).partner.id;
+  const before = core.partners.list().length;
+  const r = await design(core, { to: "企鹅", looks: "海盗船船长造型" });
+  expect(r.ok).toBe(true);
+  expect(opened[0]!.title).toBe("重新画企鹅的样子");
+  const brief = opened[0]!.brief;
+  expect(brief).toContain("to give their partner 企鹅 a new look");
+  expect(brief).toContain('only `name`, exactly "企鹅"');
+  // Its own file keeps its name and nothing else: the figure is all that changes.
+  expect(await check(core, r.drawing!.taskId, drawDraft(work, { partner: { name: "企鹅" } }))).toContain("It checks out: 企鹅");
+  done(core, r.drawing!.taskId);
+  await until(() => cards(core).length === 1);
+  const card = cards(core)[0]!;
+  expect(card.question).toBe("企鹅 的新样子画好了，要换上吗？");
+  expect(card.goLabel).toBe("换上");
+  expect(card.holdLabel).toBe("先不要");
+  expect(card.partnerDraft!.target).toEqual({ id: id0, name: "企鹅" });
+  // The card describes the partner as it stands, not what the drawing task wrote.
+  expect(card.partnerDraft!.about).toBe("管邮件和日程");
+  expect(card.partnerDraft!.figure.slug).toMatch(/^draft-[0-9a-f]{16}$/);
+  // Wear it: the same partner, the new figure, nothing else touched and nobody added.
+  core.decisions.decide(card.decisionId, "go");
+  await until(() => core.partners.get(id0)?.figure !== undefined);
+  const after = core.partners.get(id0)!;
+  expect(after.name).toBe("企鹅");
+  expect(after.about).toBe("管邮件和日程");
+  expect(after.figure).toBe("owl");
+  expect(core.customFigures.get("owl")?.tint).toBe("none");
+  expect(core.partners.list().length).toBe(before);
+  // Idempotent: the same Wear it again installs nothing new.
+  expect(core.partnerDrafts.add(card.decisionId)).toEqual({ ok: true, partnerId: id0 });
+  expect(core.customFigures.list().map((f) => f.slug)).toEqual(["owl"]);
+});
+
+test("a redraw never renames its partner, and a full home still gets one", async () => {
+  const { core, work } = boot();
+  const made = core.partners.add({ name: "企鹅" });
+  const id0 = (made as { ok: true; partner: { id: string } }).partner.id;
+  const its = core.partners.get(id0)!.figure;
+  const { drawing } = await design(core, { to: "企鹅", looks: "海盗船船长造型" });
+  // A file that renames it is sent back to the task, never put up.
+  expect(await check(core, drawing!.taskId, drawDraft(work, { partner: { name: "海鸥" } }))).toContain("a redraw keeps this partner's name");
+  // The cap counts partners: a redraw adds none, so it still starts.
+  for (let i = core.partners.list().length; i < PARTNERS_MAX; i++) expect(core.partners.add({ name: `伙伴${i}` }).ok).toBe(true);
+  expect((await design(core, { to: "企鹅", looks: "海盗船船长造型" })).ok).toBe(true);
+  // A name nobody has is said plainly, with who there is.
+  const no = await design(core, { to: "海鸥", looks: "一只海鸥" });
+  expect(no.ok).toBe(false);
+  expect(no.error).toContain('no partner called "海鸥"');
+  expect(no.error).toContain("企鹅");
+  // Nothing of the partner moved: same figure as before, same one partner.
+  expect(core.partners.get(id0)?.figure).toBe(its);
+  expect(core.partners.list().filter((p) => p.name === "企鹅").length).toBe(1);
+});
+
+test("a redraw of a partner who is gone puts nothing up again", async () => {
+  const { core, work } = boot();
+  const made = core.partners.add({ name: "企鹅", about: "管邮件" }) as { ok: true; partner: { id: string } };
+  const { drawing } = await design(core, { to: "企鹅", looks: "海盗船船长造型" });
+  await check(core, drawing!.taskId, drawDraft(work, { partner: { name: "企鹅" } }));
+  done(core, drawing!.taskId);
+  await until(() => cards(core).length === 1);
+  const card = cards(core)[0]!;
+  expect(core.partners.remove(made.partner.id).ok).toBe(true);
+  core.decisions.decide(card.decisionId, "go");
+  await new Promise((r) => setTimeout(r, 40));
+  expect(cards(core).length).toBe(1);
+  expect(core.customFigures.list().length).toBe(0);
+  expect(core.partners.list().some((p) => p.name === "企鹅")).toBe(false);
+});
+
 test("a figure folder's slug: ascii words from its name, else a short hash, never a taken one", () => {
   expect(figureSlugFor("Owl", () => false)).toBe("owl");
   expect(figureSlugFor("Clay Owl", (s) => s === "clay-owl")).toBe("clay-owl-2");

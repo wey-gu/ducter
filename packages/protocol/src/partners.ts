@@ -115,6 +115,11 @@ export interface PartnerDraftAsk {
   /** The task that drew it; Not now keeps the draft there. */
   taskId: string;
   name: string;
+  /**
+   * D852: a redraw of a partner the person already has: only its figure changes (its name, what it
+   * looks after, how it talks, its memory and its conversations stay). Absent: a new partner.
+   */
+  target?: { id: string; name: string };
   about?: string;
   /** How it talks (the partner file's `profile.style`), one line. */
   style?: string;

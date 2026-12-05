@@ -297,6 +297,30 @@ test("the card: the question, the figure in its six states, its facts, Add it an
   expect(A.drawnAdd?.name).toBe("小鸮");
 });
 
+// D852: a redraw of a partner the person already has: its own question and Wear it, no cap line even
+// in a full home, and the words of the look it now wears rather than of a partner coming.
+test("a redraw: its own question and Wear it, no cap in a full home, and it says it wears it", async () => {
+  await setUp("zh", 8);
+  const redraw = {
+    taskId: "t_draw",
+    name: "小鸮",
+    about: "研究资料和论文",
+    style: "安静，条理清楚，先说结论",
+    figure: OWL,
+    target: { id: "p3", name: "小鸮" },
+  };
+  const conv = await draw(card({ question: "小鸮 的新样子画好了，要换上吗？", goLabel: "换上", partnerDraft: redraw }));
+  expect(conv.textContent).toContain("小鸮的新样子画好了，要换上吗？");
+  expect(conv.textContent).not.toContain("一个家最多这么多");
+  // The partner as it stands, and the new figure in its six states.
+  expect(conv.textContent).toContain("管：研究资料和论文");
+  expect(conv.all().filter((e) => cls(e).startsWith("avatar")).every((f) => f.attrs["data-figure"] === OWL.slug)).toBe(true);
+  expect(conv.all().filter((e) => e.localName === "button").map((b) => b.textContent)).toEqual(["换上", "先不要"]);
+  // Wearing it, and waiting on it: the words of a look being put on, never of a partner coming.
+  expect((await draw(card({ resolved: { decisionId: "dp1", option: "go", by: "user" }, partnerDraft: redraw }))).textContent).toContain("小鸮换上了。");
+  expect((await draw(card({ pending: "go", partnerDraft: redraw }))).textContent).toContain("正在给它换上…");
+});
+
 test("at the cap it says so and offers no Add; Not now is still there", async () => {
   await setUp("en", 8);
   const conv = await draw(card({ question: "小鸮 is ready. Add it?" }));

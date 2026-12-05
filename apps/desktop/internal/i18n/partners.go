@@ -104,6 +104,10 @@ var zhPartners = Table{
 	"pdraft.kept":     "先不加。草稿留在画它的任务里，随时可以再加。",
 	"pdraft.replaced": "画了新的一版，在下面。",
 	"pdraft.stage":    "%s 的样子",
+	"pdraft.redraw.q": "%s 的新样子画好了，要换上吗？",
+	"pdraft.redraw.go": "换上",
+	"pdraft.wearing":  "正在给它换上…",
+	"pdraft.worn":     "%s 换上了。",
 	"partners.meet":   "挑一个样子。哪个都一样能干，以后随时能换。",
 	"said.figure":     "好，我现在是%s了，还是我。",
 }
@@ -208,6 +212,10 @@ var enPartners = Table{
 	"pdraft.kept":     "Not now. The draft stays with the task that drew it, ready whenever you are.",
 	"pdraft.replaced": "There's a newer drawing below.",
 	"pdraft.stage":    "How %s looks",
+	"pdraft.redraw.q": "%s's new look is ready. Wear it?",
+	"pdraft.redraw.go": "Wear it",
+	"pdraft.wearing":  "Putting it on…",
+	"pdraft.worn":     "%s is wearing it.",
 	"partners.meet":   "Pick how it looks. Any of them can do the same things, and you can change it any time.",
 	"said.figure":     "There: I'm %s now. Still me.",
 }

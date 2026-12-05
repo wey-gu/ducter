@@ -25,22 +25,28 @@ export function PartnerDraftBody({ d }: { d: DecisionState }) {
   const pd = d.partnerDraft!;
   A.noteDraftFigure(pd.figure);
   const open = !d.resolved && !d.pending;
-  const full = draftFull(pd.name);
+  // D852: a redraw dresses a partner the person already has, so the home can't be full for it.
+  const redraw = !!pd.target;
+  const full = !redraw && draftFull(pd.name);
   const wear = { figure: pd.figure.slug, look: pd.look ?? "sand" };
   const settled = d.resolved
     ? d.resolved.by === "ended"
       ? t("pdraft.replaced")
       : d.resolved.option === "go"
-        ? t("partners.added", pd.name)
+        ? redraw
+          ? t("pdraft.worn", pd.name)
+          : t("partners.added", pd.name)
         : t("pdraft.kept")
     : d.pending === "go"
-      ? t("pdraft.adding")
+      ? redraw
+        ? t("pdraft.wearing")
+        : t("pdraft.adding")
       : d.pending
         ? t("pdraft.kept")
         : "";
   return (
     <>
-      <div class="q">{t("pdraft.q", pd.name)}</div>
+      <div class="q">{t(redraw ? "pdraft.redraw.q" : "pdraft.q", pd.name)}</div>
       <div class={`pd-stage${open ? "" : " settled"}`} role="group" aria-label={t("pdraft.stage", pd.name)}>
         <div class="pd-row">
           {STAGE.filter((p) => (PARTNER_POSES as readonly string[]).includes(p)).map((p) => (
@@ -59,7 +65,7 @@ export function PartnerDraftBody({ d }: { d: DecisionState }) {
           {full && <div class="dl pd-full">{t("pdraft.full", PARTNERS_MAX)}</div>}
           {/* D482: the one action first, declining as quiet text after it. */}
           <div class="dk-acts" role="group">
-            {!full && <Btn kind="primary" label={t("pdraft.go")} about={pd.name} onClick={() => A.addDrawn(d.decisionId, pd.name)} />}
+            {!full && <Btn kind="primary" label={t(redraw ? "pdraft.redraw.go" : "pdraft.go")} about={pd.name} onClick={() => (redraw ? A.decide(d.decisionId, "go") : A.addDrawn(d.decisionId, pd.name))} />}
             <span class="dk-quiet">
               <Btn kind="text" label={t("pdraft.hold")} about={pd.name} onClick={() => A.decide(d.decisionId, "hold")} />
             </span>

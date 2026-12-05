@@ -174,8 +174,8 @@ func TestPartnerDraftRedraw(t *testing.T) {
 		GoLabel: app.L.T("pdraft.redraw.go"), HoldLabel: app.L.T("pdraft.hold"), DefaultOption: "hold",
 		PartnerDraft: &protocol.PartnerDraftAsk{
 			TaskID: "t_draw", Name: name, Look: "sky", Figure: pdraftFig,
-			About: appWords(lang, "研究资料、读论文、整理笔记", "Research, papers and notes"),
-			Style: appWords(lang, "安静，条理清楚，先说结论", "Quiet and orderly; it leads with the answer."),
+			About:  appWords(lang, "研究资料、读论文、整理笔记", "Research, papers and notes"),
+			Style:  appWords(lang, "安静，条理清楚，先说结论", "Quiet and orderly; it leads with the answer."),
 			Target: &protocol.PartnerDraftTarget{ID: "p2", Name: name},
 		},
 	}))

@@ -61,7 +61,8 @@ export function offersWeek(events: readonly LoggedEvent[], now: number, zone?: s
  *   todoOffersADay     D781's ordinary to-do offer cards a day (OFFER_DAILY)
  *   offersADay         D453's offers with a find a day (notes, fold-ins, the picks) (OFFERS_A_DAY)
  * A push of finished tasks alone is the person's own "also when done" (done is level 2): counted
- * and shown, never inside the interruptions.
+ * and shown, never inside the interruptions. Since D-PENDING-DONEBATCH the pusher sends them as one
+ * push at most once an hour, so one push_sent (why done, count n) is one done push, not n.
  */
 export const ATTENTION_BUDGET = { interruptionsADay: 5, nightWakes: 0, todoOffersADay: OFFER_DAILY, offersADay: OFFERS_A_DAY } as const;
 

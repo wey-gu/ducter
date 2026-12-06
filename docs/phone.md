@@ -91,8 +91,9 @@ You get a notification **only when something waits for you and you haven't seen 
 half a minute. If several things come up close together, they arrive as one, so your phone
 doesn't buzz over and over.
 
-- **Results don't notify you** by default. Turn on **Also tell me when something's done** if
-  you want them.
+- **Results don't notify you** by default. Turn on **Also say when something's done** if
+  you want them. Finished tasks then come together, at most one notification an hour saying how
+  many are done; a task that didn't work still tells you on its own.
 - **Send a test** checks that notifications reach this phone.
 - **Stop notifications** turns them off for this phone.
 - On **Android**, in Chrome, you can answer with **Go** or **Hold** straight from the

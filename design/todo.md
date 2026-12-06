@@ -4163,12 +4163,16 @@ Codex first, once OAR is near 1.0. See `research/17`.
   18, 9, 11, 10, 8, 2, 4; tasks done 170, 129 of them silently.
 - [x] **A to-do offer card was pushed like an ask** (found by the run above): fixed in D871
   (6); the pusher now skips `offer` as it skips `findId`, a time-sensitive one still goes.
-- [ ] **Done pushes, 5–19 a day on hel**, all from the person's own 做完了也说一声 / Also say when
+- [x] **Done pushes, 5–19 a day on hel**, all from the person's own 做完了也说一声 / Also say when
   something's done. Idea: under that setting, finished tasks go as one push at the next quiet gap
   (or at most one an hour), naming how many, instead of one per task inside the 15-minute
   coalescing; a failure stays its own. Needs its own decision (it changes what the setting means).
   Trigger: the lead's call, or attention-week's done pushes still over 5 a day after a week of
   `push_sent`.
+  Done in D-PENDING-DONEBATCH: one push at most once an hour, naming how many; a failure alone.
+- [ ] **Re-run attention-week on hel a week after D-PENDING-DONEBATCH ships**: done pushes a day
+  should fall to the waking hours' count at most (≤ 15) and, on the author's days, to a few.
+  Trigger: a release with it on hel and a week of `push_sent`.
 
 ## Counting the aha (D464)
 

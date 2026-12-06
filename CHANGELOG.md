@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.189 - 2026-12-07
+
+<!-- whats-new
+zh: 待办提议不再推送打扰你，只在你打开时出现
+zh: 设置更顺手：改过的登录信息说改好了，同一登录不再重复
+en: To-do offers no longer push to your phone; they wait for you
+en: An edited sign-in says it changed; the same sign-in is never added twice
+-->
+
+**Attention**
+- A to-do offer no longer sends a push; it waits in the conversation until you look. A time-sensitive one (a review request, a mention, something due by tomorrow) still reaches you.
+- `ducter check run attention-week` shows, day by day, what reached you: pushes, questions, offers, what waited for the morning, and how many tasks finished without needing you.
+
+**Settings**
+- Saving a sign-in or card you edited says it changed, not the line for a new one.
+- Adding the same site and username again updates the one you have instead of adding a second.
+- Agent messaging says what Nowledge Mem is: a free memory tool your messages go through.
+- The picture of a pose on the Mac follows the light theme.
+- On a phone, Read again sits beside its short note; Find a setting has its title on wide screens.
+
+**Bring your AI along**
+- `ducter import <export>` reads a ChatGPT export on your computer and shows what it would bring in: what it noted about you, your custom instructions and recurring tasks. Nothing is written yet.
+
 ## 0.1.188 - 2026-12-06
 
 <!-- whats-new

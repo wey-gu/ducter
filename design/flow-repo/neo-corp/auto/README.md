@@ -93,8 +93,8 @@ Not a developer, or it's just for you? Add the skill once to your agent's own sk
 It reads back and asks one question. On your yes it keeps the Auto in `~/auto/` on this computer, gives it
 its own Nowledge Bridge address with your Mem login, puts it on the computer's own clock, and runs it once
 so you see it work. Each round may read, write its records and answer the mail it read, nothing else, so
-checking expenses needs no gate here. Requests come by Bridge mail; a chat group's posts, once Mem's bot
-forwards them, are answered in their own thread. "Stop the expense check" stops it. The whole first hour,
+checking expenses needs no gate here. Requests are posts in a chat group you connect to it (Feishu, Slack; once
+Mem's bot forwards them), answered in their own thread. "Stop the expense check" stops it. The whole first hour,
 step by step: [WALK.md](WALK.md).
 
 ### If you decide what waits, and don't use a coding agent

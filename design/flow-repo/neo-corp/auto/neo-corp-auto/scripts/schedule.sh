@@ -1,12 +1,15 @@
 #!/bin/sh
 # schedule.sh: put one Auto on this computer's own clock, list them, or stop one. POSIX sh.
 #
-#   schedule.sh add  <name> "<min> <hour> * * <weekdays>" <runner command...>
+#   schedule.sh add    <name> "<min> <hour> * * <weekdays>" <round command...>
+#   schedule.sh runner <name> <round command...>     only the runner, no clock (the first round uses it)
 #   schedule.sh list
-#   schedule.sh stop <name>
+#   schedule.sh stop   <name>
 #
-# add writes ~/auto/.run/<name>.sh (this PATH, then the command; the round's whole tool list is in it),
-# then a LaunchAgent on macOS (runs at the next wake if the Mac slept through the time) or a crontab line
+# runner writes ~/auto/.run/<name>.sh: this PATH, with ~/auto/.run/<name>.bin first, then the command.
+# That folder holds an `nmem` that runs the real one only for what a round needs (bridge inbox, open,
+# reply; resources get) and refuses everything else, `bridge send` included, whatever agent runs it.
+# add writes the runner, then a LaunchAgent on macOS (runs at the next wake if the Mac slept through the time) or a crontab line
 # elsewhere (skipped while asleep). Output goes to ~/auto/logs/<name>.log. The time is this computer's.
 # <weekdays> is * or numbers (0 or 7 Sunday … 6), lists and ranges: 1-5, 1,3,5. Minute and hour: numbers.
 # NEO_CORP_DRY=1 prints what it would do and changes nothing. AUTO_HOME moves ~/auto.
@@ -27,7 +30,46 @@ days() { # expand a weekday field to numbers 0-6, one per line
   done | sort -u
 }
 
+write_runner() { # write_runner <name> <command...>
+  name=$1; shift
+  runner=$home/.run/$name.sh; bin=$home/.run/$name.bin
+  real=$(command -v nmem 2>/dev/null || true)
+  if [ "${NEO_CORP_DRY:-}" = 1 ]; then
+    printf '+ write %s: PATH=%s:%s; %s\n' "$runner" "$bin" "$PATH" "$*"
+    [ -z "$real" ] || printf '+ write %s/nmem: only bridge inbox|open|reply and resources get, then %s\n' "$bin" "$real"
+    return 0
+  fi
+  mkdir -p "$home/.run" "$home/logs" "$bin"
+  if [ -n "$real" ]; then
+    { printf '#!/bin/sh\n# A round may only read its inbox, open, read an attachment and reply. Written by schedule.sh.\n'
+      printf 'real=%s\n' "'$real'"
+      cat <<'GUARD'
+w= n=0 skip=
+for a in "$@"; do
+  if [ -n "$skip" ]; then skip=; continue; fi
+  case "$a" in
+    --agent-context|--space|--space-id|--resolved-space-id|--api-url|--api|--return-host) skip=1 ;;
+    -*) ;;
+    *) w="$w $a"; n=$((n + 1)); [ "$n" -lt 2 ] || break ;;
+  esac
+done
+case "$w" in " bridge inbox"|" bridge open"|" bridge reply"|" resources get") exec "$real" "$@" ;; esac
+echo "nmem:$w is refused in a scheduled round (only bridge inbox, open, reply and resources get)" >&2
+exit 3
+GUARD
+    } > "$bin/nmem"; chmod 755 "$bin/nmem"
+  fi
+  { printf '#!/bin/sh\n# %s: one round. Stop: schedule.sh stop %s\n' "$name" "$name"
+    printf 'PATH=%s; export PATH\n' "'$bin:$PATH'"; printf '%s\n' "$*"; } > "$runner"; chmod 700 "$runner"
+}
+
 case "${1:-}" in
+runner)
+  [ $# -ge 3 ] || die 'runner <name> <round command...>'
+  name=$2; shift 2
+  printf '%s' "$name" | grep -Eqx '[a-z0-9][a-z0-9-]*' || die "name: lowercase letters, digits, -"
+  write_runner "$name" "$@"
+  echo "runner $home/.run/$name.sh" ;;
 add)
   [ $# -ge 4 ] || die 'add <name> "<min> <hour> * * <weekdays>" <runner command...>'
   name=$2; spec=$3; shift 3
@@ -39,11 +81,8 @@ EOF
   case "$dow" in '*'|*[!0-9,-]*) [ "$dow" = '*' ] || die "weekdays must be *, numbers, lists or ranges: $dow" ;; esac
   case "$mi$hr" in ''|*[!0-9]*) die "minute and hour must be numbers: $spec" ;; esac
   [ "$dom$mon" = '**' ] || die "day of month and month must be *: $spec"
+  write_runner "$name" "$@"
   runner=$home/.run/$name.sh; log=$home/logs/$name.log
-  run mkdir -p "$home/.run" "$home/logs"
-  if [ "${NEO_CORP_DRY:-}" = 1 ]; then printf '+ write %s: PATH=%s; %s\n' "$runner" "$PATH" "$*"
-  else { printf '#!/bin/sh\n# %s: one round, started by this computer'"'"'s clock. Stop: schedule.sh stop %s\n' "$name" "$name"
-         printf 'PATH=%s; export PATH\n' "'$PATH'"; printf '%s\n' "$*"; } > "$runner"; chmod 700 "$runner"; fi
   if mac; then
     p=$(plist "$name"); ints=
     if [ "$dow" = '*' ]; then ints="<dict><key>Hour</key><integer>$hr</integer><key>Minute</key><integer>$mi</integer></dict>"
@@ -76,7 +115,7 @@ stop)
   if mac; then run launchctl bootout "gui/$(id -u)/$(label "$name")" 2>/dev/null || true; run rm -f "$(plist "$name")"
   else if [ "${NEO_CORP_DRY:-}" = 1 ]; then echo "+ crontab: remove $(tag "$name")"
        else { crontab -l 2>/dev/null | grep -vF "$(tag "$name")" || true; } | crontab -; fi; fi
-  run rm -f "$home/.run/$name.sh"
+  run rm -rf "$home/.run/$name.sh" "$home/.run/$name.bin"
   echo "stopped $name; its folder, records and log stay" ;;
-*) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; [ "${1:-}" = -h ] || [ "${1:-}" = --help ] ;;
+*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; [ "${1:-}" = -h ] || [ "${1:-}" = --help ] ;;
 esac

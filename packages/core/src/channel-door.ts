@@ -109,7 +109,7 @@ export interface ChannelDoorDeps {
   helper: (id: string) => Helper | undefined;
   /** The runner: absent until it is wired (then every item waits for the owner as before). */
   runner: () => { openTask(input: OpenInput): Promise<{ taskId: string; title?: string }> } | undefined;
-  handoffs: () => { claim(messageId: string, taskId: string): HandoffBody | undefined; all(): HandoffBody[]; givenAgent(a: { body: Bodies["bridge_msg"]; at: string }): HandoffBody | undefined; finishForTask(taskId: string, state: "done" | "returned", o?: { outcome?: string; why?: string; say?: boolean }): Promise<HandoffBody | undefined> } | undefined;
+  handoffs: () => { claim(messageId: string, taskId: string): HandoffBody | undefined; all(): HandoffBody[]; givenAgent(a: { body: Bodies["bridge_msg"]; at: string; title?: string }): HandoffBody | undefined; finishForTask(taskId: string, state: "done" | "returned", o?: { outcome?: string; why?: string; say?: boolean }): Promise<HandoffBody | undefined> } | undefined;
   /** Words into the thread a delivered message is in, under the Auto's name (the binding's reply). */
   post: (messageId: string, text: string) => Promise<boolean>;
   /** The Auto's owner (its file's), for the brief and the line when it couldn't be done. */
@@ -327,6 +327,8 @@ export function createChannelDoor(d: ChannelDoorDeps): ChannelDoor {
     async arrive(body, raw) {
       const logIn = (b: Bodies["bridge_msg"]) => d.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: b });
       const x = body.binding!;
+      // The item is named by the poster's own words (its first line, whole), never by the line that says who and where.
+      const title = raw.text.split("\n").find((l) => l.trim())?.trim().slice(0, 120);
       // One key per post (the app's own message id, else the Bridge message's): forwarded again, it is nothing.
       if (x.key && d.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 5000 }).some((e) => (e.body as Bodies["bridge_msg"]).direction === "in" && (e.body as Bodies["bridge_msg"]).binding?.key === x.key))
         return { to: "duplicate", event: logIn({ ...body, state: "duplicate" }) };
@@ -354,12 +356,12 @@ export function createChannelDoor(d: ChannelDoorDeps): ChannelDoor {
       }
       if (h && api.canTake(h.id)) {
         const event = logIn({ ...body, state: "auto" });
-        const record = d.handoffs()?.givenAgent({ body, at: event.ts });
+        const record = d.handoffs()?.givenAgent({ body, at: event.ts, ...(title ? { title } : {}) });
         if (record && !record.taskId) await api.take({ record, body }).catch((err) => console.warn(`[channel-door] the Auto's task didn't open: ${(err as Error).message}`));
         return { to: "auto", event };
       }
       const event = logIn(body);
-      d.handoffs()?.givenAgent({ body, at: event.ts });
+      d.handoffs()?.givenAgent({ body, at: event.ts, ...(title ? { title } : {}) });
       return { to: "owner", event };
     },
     setBridgeSay(fn) {

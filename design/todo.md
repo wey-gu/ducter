@@ -4854,6 +4854,10 @@ its scripts never. Each later stage of the RFC waits on its trigger; none change
 - [ ] The bound-channel reader (`DOOR_SYSTEM`, `channel-door.ts`) on a real cheapest model: a small eval of posts in a claims channel (claims, receipts alone, corrections, thanks, people talking, an emoji, a question about one's own claim), zh and en. Trigger: before a team's real channel is bound.
 - [ ] A real task on a bound item: `inbox_reply` for one question and the outcome, and the owner's yes before marking paid, on a real Slack workspace. Trigger: the expense Auto's first week on hel.
 - [ ] The Auto's page names a bound item's poster with what the chat app says when they aren't in the people file (today it shows their display name, like anyone's). Trigger: the first unknown poster in a real channel.
+- [ ] A chat group through Mem's connector (D-PENDING-BRIDGEDOOR, `channels.md` §20) against a real Mem build: the `source` row and `chat_attachment` references as Mem ships them (rename in `chat-origin.ts` only), a Bridge reply landing in the thread, a re-forward under a new id. Trigger: Mem's connector in a build.
+- [ ] Mem's report of its connected groups and its connector page (the `memChat` seam in `core.ts`: nothing sets it, so the Auto's page lists only Ducter's own bindings and offers Ducter's own setup). Trigger: Mem exposes either.
+- [ ] The chat-group words on the Auto's page (TODO-naming in `i18n-keep.ts` and `keep.go`) once the author decides research/295. Trigger: the author's call.
+- [ ] A direct message to Mem's bot for an Auto (groups only today, the author 2026-12-07). Trigger: a real ask.
 - [ ] The offer's draft reads the owner's current words but not the examples (`autos.examples`): once both are on, the replay before a change also runs on 以后这类都照这样办. Trigger: both settings on for one owner.
 
 - [x] **Settings pass 10 leftovers (D859; D858's four closed there).** Closed by D870 (Find a setting's

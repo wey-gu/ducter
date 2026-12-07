@@ -29,7 +29,7 @@ const boxOf = (sel: string, w: number, max = 900) => `(() => {
 const rowSel = (label: string) => `(() => [...document.querySelectorAll(".kp-rules .edit-row")].find((r) => r.querySelector(".k")?.textContent === ${JSON.stringify(label)}))()`;
 
 for (const run of runs) {
-  const label = run.lang === "zh" ? "群" : "Groups";
+  const label = run.lang === "zh" ? "群" : "Chat groups";
   for (const w of [390, 1400]) {
     for (const dark of [false, true]) {
       const page = await openPage({ width: w, height: w < 600 ? 844 : 1000, dark, phone: w < 600 });

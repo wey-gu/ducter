@@ -452,7 +452,7 @@ export const keepWords: { zh: Record<string, string>; en: Record<string, string>
     "keep.takesFrom.keep": "Keep it",
     "keep.takesFrom.removeOne": "Remove “%s”",
     // TODO-naming (D-PENDING-BRIDGEDOOR): placeholder words while the naming study runs (see zh above).
-    "keep.rule.groups": "Groups",
+    "keep.rule.groups": "Chat groups",
     "keep.group.state": "People in %s can hand it work",
     "keep.group.handed": "%d handed in",
     "keep.groups.none": "Not in a group yet",

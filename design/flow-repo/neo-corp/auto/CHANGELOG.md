@@ -8,9 +8,12 @@
   cron elsewhere; `list`, `stop`), and runs it once. Each round's command fixes its tools (Claude Code
   `dontAsk` with an allow-list; Codex's sandbox), so expense checks run there without the gate.
   `references/home.md`; the first hour walked before and after in [WALK.md](WALK.md).
-- An inbox Auto reads who and where only from Mem's structured `source` (a chat group's post), reads
-  attachments with `resources get`, answers each request once with `reply` in its thread, starting with
-  the Auto's title, and says nothing to a thank-you.
+- An inbox Auto answers a connected chat group only (no direct messages for now): it reads who and where
+  only from Mem's structured `source`, attachments with `resources get`, answers each request once with
+  `reply` in its thread, starting with the Auto's title, and says nothing to a thank-you. New optional
+  `serves:` in AUTO.md says whom it takes requests from; without it, anyone in the connected group.
+- `schedule.sh` puts an `nmem` guard first on the round's PATH: only `bridge inbox`, `open`, `reply` and
+  `resources get` reach the real `nmem` (the code stop on `bridge send` under Codex).
 
 - **An Auto is one folder,** `auto/<name>/`: `AUTO.md` and everything it owns (its policy, the shape of
   its records, its tools and tests) are shared as they are; `binding.md` holds one team's owner, records

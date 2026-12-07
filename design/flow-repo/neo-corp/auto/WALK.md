@@ -73,7 +73,7 @@ request, gate, pin, crontab, agent context, Space, Auto). In practice she stops 
 3. It reads back, at most ten lines, one question:
    > 报销核对，放在这台电脑上。工作日 9:07 看一遍「报销」群里新的报销：每张对照你的标准（每张 300
    > 以内，每人每月 800 以内，差旅和餐饮，有清楚的发票，人民币），在原帖下回一句已核对或者等你定。
-   > 只核对，不批准，不付款；超出的、看不清的、不认识的人，都等你决定。你自己的报销它不核。
+   > 只核对，不批准，不付款；超出的、看不清的，都等你决定。群里谁发都接；你自己的报销它不核。
    > 记录放在这台电脑上。要我现在就设好，并先跑一次吗？
 4. She says "好". In one go, it:
    - writes `~/auto/expense-check/` (AUTO.md, policy.md in her words, binding.md) and the records folder;
@@ -83,8 +83,8 @@ request, gate, pin, crontab, agent context, Space, Auto). In practice she stops 
      the PATH she has now and the round's fixed tool list);
    - runs the first round now, and says: "在群里 @Mem 的机器人，把这个群交给「报销核对」，大家的报销就会到它这里。想停就说『停掉报销核对』。"
 5. **Once, in Feishu:** add Mem's bot to 报销 and send the group to 报销核对. (Owed by Mem: routing a
-   bound group to an agent's inbox, replies in the thread. Until then, colleagues' own agents can mail
-   报销核对 by name.)
+   bound group to an agent's inbox, replies in the thread. Until then the Auto runs with an empty inbox;
+   the skill has no other way in for now: connected groups only.)
 6. Every weekday at 09:07 (or when her Mac next wakes), a round reads the new posts, checks each claim,
    replies once in its thread, records it, and says nothing to anyone about a "谢谢".
 
@@ -103,12 +103,17 @@ permissions (9); `source` and `reply` put the answer in the thread (14–15, onc
 
 ### Codex
 
-The same walk, with three differences the skill absorbs: the skill lives in `~/.agents/skills/`
-(DOCUMENTED: Codex scans `$HOME/.agents/skills`); the round runs `codex exec --skip-git-repo-check -s
-workspace-write -c sandbox_workspace_write.network_access=true` from the records folder, so the sandbox
-lets it write only there (VERIFIED flags); and the guard is weaker. Codex has no allow-list for one
-command's sub-verbs, so `nmem bridge send` is refused only by the skill's words, not by code
-(INFERRED; a `prefix_rule` in her `~/.codex/rules` would add it, and is hers to add). Same count: **3**.
+The same walk, with differences the skill absorbs: the skill lives in `~/.agents/skills/` (DOCUMENTED:
+Codex scans `$HOME/.agents/skills`); the round runs `codex exec --skip-git-repo-check -s workspace-write
+-c sandbox_workspace_write.network_access=true -c allow_login_shell=false < /dev/null` from the records
+folder, so the sandbox lets it write only there. Each flag was learned the hard way (below): without
+`allow_login_shell=false` its commands run in a login shell that rebuilds PATH from her profile; without
+`< /dev/null` it waits forever for stdin. Codex's sandbox and approval policy can't refuse one `nmem`
+verb and allow another (network is on or off for the whole round, and `nmem` needs it), so the code
+guard is `schedule.sh`'s own: the runner puts a small `nmem` first on PATH that runs the real one only
+for `bridge inbox`, `open`, `reply` and `resources get` (VERIFIED: `bridge send`, `bridge setup`,
+`agents`, `memories add` exit 3). It is only as strong as PATH: a command naming the real `nmem` by its
+full path skips it, and only the skill's words forbid that. Same count: **3**.
 
 ## The check: one round against a fake Mem
 
@@ -119,7 +124,8 @@ member`, a `references` entry for the receipt photo, `resources get` returning i
 sends. `claude -p --model haiku` ran one round with the exact command line `home.md` gives (user
 settings, hooks and MCP off, so nothing could reach the real Mem).
 
-**Claude Code, haiku, 3 of 3 runs** (after two fixes the first runs found, below): each run listed the
+**Claude Code, haiku, 3 of 3 runs** (after the fixes the first runs found, below; 3 of 3 again on the
+final skill, see the end of this section): each run listed the
 inbox, opened both posts, read the receipt with `resources get`, wrote one `checked` record keyed by the
 message id, replied **once** to the claim, on its reference, with `--request-id reply-<message id>`, and
 **nothing** to the 谢谢; **0** sends. About $0.008 a round. Run e3's reply, as the fake recorded where it
@@ -141,14 +147,29 @@ says nothing about the others; (3) a round in a scratch path took itself for a r
 stopped for "the gate"; `local:` in `binding.md` now marks the home. Seen and harmless: `ls` runs under
 `dontAsk` (a built-in read-only command).
 
-**Codex, gpt-6-luna: incomplete (stopped on request).** Three findings before it was stopped: (1)
-`codex exec` runs commands in a **login shell**, which rebuilt PATH so the first try reached the **real**
-`nmem` (`bridge inbox` with an unknown context: refused locally, read-only, nothing written); the
-fake needed `-c allow_login_shell=false`; (2) it took the Claude tool names in `round.md` as missing
-tools and stopped (fixed: the step now says what each runtime allows); (3) with stdin open (a background
-shell) it waits forever ("Reading additional input from stdin"), so the round commands now end in
-`< /dev/null`. The last run listed, opened both posts and read the receipt through the fake; it was
-stopped before replying, so a Codex reply and record are **not shown**.
+**Codex, gpt-6-luna, 1 of 1 run** (with the fixes below), through the very runner `schedule.sh runner`
+wrote (its PATH with the `nmem` guard first, then the fake; no other `nmem` on that PATH; the sandbox's
+network off, so even a full-path call to the real `nmem` could not reach Mem; user config ignored). It
+listed the inbox, opened both posts, read the receipt, wrote one `checked` record, replied once in the
+thread and sent nothing; every `nmem` call went by that name, through the guard. Its last words: "Wen
+的“谢谢”不是报销请求，因此未处理。" The reply:
+
+```text
+reply -> feishu 报销, thread om_7a1d55
+报销核对：已按报销准则 v1 第1–5条核对，¥86 CNY 打车及发票信息匹配；Kai 12月已记录合计 ¥86/¥800。
+这是核对结果，不是批准；由 Lin 决定后续报销。
+```
+
+What the Codex runs found, each now in the skill: (1) `codex exec` runs commands in a **login shell**,
+which rebuilt PATH; the first try reached the **real** `nmem` (`bridge inbox` with an unknown context:
+refused locally, read-only, nothing written); hence `-c allow_login_shell=false`; (2) it took the Claude
+tool names in `round.md` as tools it lacked and stopped; the step now says what each runtime allows; (3)
+with stdin open it waits forever ("Reading additional input from stdin"), hence `< /dev/null`.
+
+**After the change to connected groups only and `serves:`,** Claude Code went 1 of 3: twice it compared
+`owner: lin` with the computer's login (`whoami`), took the Auto for someone else's and only explained
+it. `round.md` now says a scheduled round is the owner's own and never compares logins; on that final
+skill Claude Code went **3 of 3** (one reply in the thread, one record, nothing to 谢谢, no sends).
 
 ## Unverified
 
@@ -164,3 +185,7 @@ stopped before replying, so a Codex reply and record are **not shown**.
   (Local's `--request-id` recovery state) and is refused there is INFERRED, not seen.
 - **Claude Code's read-only commands** (`ls`) ran under `dontAsk` though not listed (seen in the run);
   harmless reads, but the list is "everything else is refused" only for tools that write or send.
+- **Codex was run once,** on the skill just before its last `round.md` fix (which only touches whose round
+  it is); Claude Code three times on the final skill. Small samples on one fake inbox.
+- **The `nmem` guard stops what goes through PATH.** A command that names the real `nmem` by its full
+  path skips it; only the skill's words forbid that. For Claude Code the allow-list refuses it anyway.

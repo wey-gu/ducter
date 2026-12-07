@@ -424,24 +424,67 @@ describe("reconcile: the file wins, one way", () => {
     expect(core.keeps!.get(k.keepId)!.life).toBe("on");
   });
 
-  test("instructions that are too long say how long and the most, in the person's language (D891)", async () => {
+  test("a merged file whose instructions run past the advised length takes effect, with one quiet line and its count (D896)", async () => {
     const { core, k, github, text } = await bound();
+    core.settings.set({ language: "zh" });
     const long = `${text.trimEnd()}\n\n${"Check each pull request's CI, and say what failed. ".repeat(48)}\n`;
     const read = parseKeepSpec(long);
-    expect(read).toMatchObject({ ok: false, long: { max: 2000 } });
-    const n = (read as { long: { n: number } }).long.n;
+    if (!read.ok) throw new Error(read.error);
+    const n = [...read.spec.said].length;
     expect(n).toBeGreaterThan(2000);
+    expect(n).toBeLessThan(8000);
+    const commit = github.write(long);
+    // New words do more, so the owner's Go comes first, as for any other change of the words.
+    expect(await core.keepSpecs!.reconcile(k.keepId)).toBe("asked");
+    const [ask] = asks(core, k.keepId);
+    expect(ask!.goLabel).toBe("照文件改");
+    answer(core, ask!.decisionId, "go", "user");
+    await tick();
+    // The newer file runs, never the older one.
+    expect(core.keeps!.get(k.keepId)!.said).toContain("say what failed");
+    expect(core.keeps!.get(k.keepId)!.spec!.broken).toBeUndefined();
+    expect(core.keeps!.get(k.keepId)!.spec!.wait).toBeUndefined();
+    const notes = () => edits(core, k.keepId).filter((e) => e.file?.note?.includes(String(n)));
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]!.file).toMatchObject({ commit: commit.slice(0, 7), note: `要做的事写了 ${n} 个字，比建议的 2000 字长，照样按这一版在跑` });
+    // Said once: the same file looked at again adds no line and no ask.
+    expect(await core.keepSpecs!.reconcile(k.keepId)).toBe("same");
+    expect(notes()).toHaveLength(1);
+    // Its own export reads the whole words back, not the first 2000.
+    const ex = await core.keepSpecs!.exportText(k.keepId);
+    if (!ex.ok) throw new Error(ex.error);
+    expect(ex.text).toContain("say what failed. Check each pull request's CI, and say what failed.");
+    const back = parseKeepSpec(ex.text);
+    expect(back.ok && [...back.spec.said].length).toBeGreaterThan(2000);
+    // In English, the same line in English.
+    core.settings.set({ language: "en" });
+    const longer = `${long.trimEnd()}\nAnd say which commit it ran on.\n`;
+    github.write(longer);
+    expect(await core.keepSpecs!.reconcile(k.keepId)).toBe("asked");
+    answer(core, asks(core, k.keepId).at(-1)!.decisionId, "go", "user");
+    await tick();
+    const m = [...(parseKeepSpec(longer) as { ok: true; spec: { said: string } }).spec.said].length;
+    expect(edits(core, k.keepId).at(-1)!.file!.note).toBe(`Its instructions are ${m} characters long, more than the 2000 suggested; it runs on this version all the same`);
+  });
+
+  test("instructions past the hard ceiling are refused and say how long and the most, in the person's language (D891, D896)", async () => {
+    const { core, k, github, text } = await bound();
+    const long = `${text.trimEnd()}\n\n${"Check each pull request's CI, and say what failed. ".repeat(170)}\n`;
+    const read = parseKeepSpec(long);
+    expect(read).toMatchObject({ ok: false, long: { max: 8000 } });
+    const n = (read as { long: { n: number } }).long.n;
+    expect(n).toBeGreaterThan(8000);
     core.settings.set({ language: "zh" });
     github.write(long);
     expect(await core.keepSpecs!.reconcile(k.keepId)).toBe("broken");
     const [ask] = asks(core, k.keepId);
-    expect(ask!.question).toContain(`要做的事写了 ${n} 个字，最多 2000 个字`);
+    expect(ask!.question).toContain(`要做的事写了 ${n} 个字，最多 8000 个字`);
     expect(ask!.goLabel).toBe("开个 PR 修好它");
-    expect(core.keeps!.get(k.keepId)!.spec!.broken).toMatchObject({ long: { n, max: 2000 } });
+    expect(core.keeps!.get(k.keepId)!.spec!.broken).toMatchObject({ long: { n, max: 8000 } });
     core.settings.set({ language: "en" });
     github.write(`${long}\n`);
     expect(await core.keepSpecs!.reconcile(k.keepId)).toBe("broken");
-    expect(asks(core, k.keepId).at(-1)!.question).toContain(`its instructions are ${n} characters long, and the most is 2000`);
+    expect(asks(core, k.keepId).at(-1)!.question).toContain(`its instructions are ${n} characters long, and the most is 8000`);
   });
 
   test("a deleted file pauses the Keep, with one line naming the commit and one ask (D831)", async () => {

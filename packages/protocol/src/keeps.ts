@@ -230,6 +230,12 @@ export const KEEP_CAP_MAX = 30;
  *  so its file reads them back and export never refuses an Auto it runs. */
 export const KEEP_TITLE_MAX = 48;
 export const KEEP_SAID_MAX = 2000;
+/** D896 (proposed): an Auto file's instructions may run past KEEP_SAID_MAX, the length Ducter
+ *  advises and takes by talking or on the page: a merged file over it still takes effect, and its
+ *  owner gets one quiet line with the count. Every round reads the instructions whole, so a hard
+ *  ceiling still refuses a file that is plainly wrong (a whole runbook pasted in): at this length a
+ *  round's words are still a small part of its context and its cost. */
+export const KEEP_SAID_HARD_MAX = 8000;
 export const KEEP_RULE_MAX = KEEP_SAID_MAX;
 /** D620: a doorbell's label (the caller's "about" header) is at most this many printable
  *  characters; it is shown to the person, never read into the model. */

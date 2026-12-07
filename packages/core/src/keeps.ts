@@ -17,7 +17,7 @@ import { KEEP_EXAMPLE_TOOL, notTheirWords, replayExamples, type ExampleJudge, ty
 import type { Bodies, HelperItem, KeepAction, KeepsApi, KeepMakeInput, KeepChange, KeepChanged, KeepBody, KeepCard, KeepEdit, KeepEnd, KeepAskRound, KeepEndLook, KeepField, KeepFrom, KeepItem, KeepPage, KeepProposal, KeepRound, KeepSheet, KeepWake, LangTag, LogEvent, OngoingItem, Place, RoutineTrigger, RoutineView, TaskCard, TaskLoopBody } from "@ducter/protocol";
 import { actingPersona } from "./acting.ts";
 import { standingOf } from "./keep-specs.ts";
-import { BELL_ABOUT_MAX, BELL_COALESCE_MS, BELL_JOIN_MS, BELL_RATE_MAX, BELL_RATE_WINDOW_MS, fill, prWakeOf, words, KEEP_CAP_MAX, KEEP_CAP_MIN, KEEP_RULE_MAX, KEEP_SAID_MAX, KEEP_TITLE_MAX, type KeepBellUrl, type PrWake } from "@ducter/protocol";
+import { BELL_ABOUT_MAX, BELL_COALESCE_MS, BELL_JOIN_MS, BELL_RATE_MAX, BELL_RATE_WINDOW_MS, fill, prWakeOf, words, KEEP_CAP_MAX, KEEP_CAP_MIN, KEEP_RULE_MAX, KEEP_SAID_HARD_MAX, KEEP_SAID_MAX, KEEP_TITLE_MAX, type KeepBellUrl, type PrWake } from "@ducter/protocol";
 import { detect } from "@ducter/protocol/src/lang.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -1884,7 +1884,10 @@ export function createKeeps(o: {
     if (c.title !== undefined && (!c.title.trim() || [...c.title.trim()].length > KEEP_TITLE_MAX)) return `A title is 1 to ${KEEP_TITLE_MAX} characters.`;
     if (c.address !== undefined && (!c.address.trim() || [...c.address.trim()].length > KEEP_TITLE_MAX)) return `A name is 1 to ${KEEP_TITLE_MAX} characters.`;
     for (const f of ["until", "speaks", "limits"] as const) if (c[f] !== undefined && [...c[f]!].length > KEEP_RULE_MAX) return `Keep it under ${KEEP_RULE_MAX} characters.`;
-    if (c.said !== undefined && (!c.said.trim() || [...c.said].length > KEEP_SAID_MAX)) return `The words are 1 to ${KEEP_SAID_MAX} characters.`;
+    // D896 (proposed): a file's instructions may be longer than talk and the page take; the parser
+    // refused anything past the hard ceiling already.
+    const saidMax = by === "file" ? KEEP_SAID_HARD_MAX : KEEP_SAID_MAX;
+    if (c.said !== undefined && (!c.said.trim() || [...c.said].length > saidMax)) return `The words are 1 to ${saidMax} characters.`;
     if (c.also !== undefined && !c.also.trim()) return "also: the person's words, from now on.";
     if (c.also !== undefined && [...`${(c.said ?? k.said).trim()}\n\n${c.also.trim()}`].length > KEEP_SAID_MAX) return `What they said would pass ${KEEP_SAID_MAX} characters: ask them which earlier words to drop (they can edit them on its page).`;
     if (c.everyMinutes !== undefined && (!Number.isInteger(c.everyMinutes) || c.everyMinutes < 5 || c.everyMinutes > 7 * 24 * 60)) return "A rhythm is between 5 minutes and a week.";
@@ -2150,7 +2153,7 @@ export function createKeeps(o: {
       for (const tail of [k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : "", k.until ? fill(w.untilLine, { until: k.until }) : ""]) if (tail && own.endsWith(tail)) own = own.slice(0, -tail.length).trim();
     }
     const said = own && !k.said.includes(own) ? `${k.said.trim()}\n\n${own}` : k.said.trim();
-    const s: KeepSpec = { ...(k.spec?.version === "keep/1" ? { version: "keep/1" as const } : {}), title: k.title, run: k.run, said: [...said].slice(0, KEEP_SAID_MAX).join("") };
+    const s: KeepSpec = { ...(k.spec?.version === "keep/1" ? { version: "keep/1" as const } : {}), title: k.title, run: k.run, said: [...said].slice(0, KEEP_SAID_HARD_MAX).join("") };
     if (k.spec?.keeper) s.keeper = k.spec.keeper;
     // D846, D864: the owner, documents, records and a folder's binding as the file had them when applied.
     const neo = k.spec?.neo;

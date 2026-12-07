@@ -131,9 +131,14 @@ waits for its person, the file doesn't read (and why), or it is paused.
 
 The Auto keeps running on its last good version, and you get one card under **Needs you** saying why in
 plain words, for example *line 7, max-per-day is a whole number from 1 to 30, like 6*, or *its
-instructions are 2408 characters long, and the most is 2000*. Tap **Open a pull request that fixes it**
+instructions are 8412 characters long, and the most is 8000*. Tap **Open a pull request that fixes it**
 and Ducter starts one task that drafts the fix as a pull request for you to review and merge; **Leave it**
 does nothing. Once a commit fixes the file, it is read within ten minutes.
+
+Instructions longer than 2000 characters still read: the merged file takes effect like any other, and
+the Auto's page gets one quiet line with the count, for example *Its instructions are 2408 characters
+long, more than the 2000 suggested; it runs on this version all the same*. Every run reads the
+instructions whole, so long detail is better kept in a policy document the Auto names.
 
 ## What never goes in the repository
 

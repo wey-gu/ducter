@@ -311,11 +311,17 @@ describe("the schedule: one orthogonal model (the fourth and fifth cold reads)",
     expect(diffKeepSpec(base, { ...base, address: "ducter-release" }).fields).toEqual([{ field: "address", move: "widens" }]);
   });
 
-  test("D891: instructions over the most say how long they are", () => {
+  test("D896: instructions past the advised 2000 still read; past the hard ceiling they say how long they are (D891)", () => {
     const said = "Check each pull request's CI, and say what failed. ".repeat(48).trim();
-    const r = parseKeepSpec(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b", said));
-    expect(r).toMatchObject({ ok: false, long: { n: [...said].length, max: 2000 } });
-    expect((r as { error: string }).error).toContain(`(they are ${[...said].length})`);
+    expect([...said].length).toBeGreaterThan(2000);
+    const ok = parseKeepSpec(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b", said));
+    expect(ok).toMatchObject({ ok: true, spec: { said } });
+    const ceiling = "长".repeat(8000);
+    expect(parseKeepSpec(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b", ceiling))).toMatchObject({ ok: true });
+    const past = "Check each pull request's CI, and say what failed. ".repeat(170).trim();
+    const r = parseKeepSpec(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b", past));
+    expect(r).toMatchObject({ ok: false, long: { n: [...past].length, max: 8000 } });
+    expect((r as { error: string }).error).toContain(`(they are ${[...past].length})`);
   });
 
   test("wakes: every 2h on weekdays 09:00-19:00, and a moved window's class", () => {
@@ -386,7 +392,7 @@ describe("what a new file changes, ranges and shape", () => {
     expect(refused(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b\nmax-per-day: 0")).line).toBe(7);
     expect(refused(file(`auto: 1\ntitle: ${"长".repeat(49)}\ntask: each-item\nruns-on: wey-gu\ninbox: b`))).toMatchObject({ error: "title is at most 48 characters", line: 3 });
     expect(refused(file("auto: 1\ntitle: B\ntask: each-item\nruns-on: wey-gu\ninbox: b\nnever:\n  - " + "x".repeat(2001))).error).toContain("2000");
-    expect(refused(file("auto: 1\ntitle: B\ntask: one\nruns-on: wey-gu\nwhen:\n  every: 2h", "x".repeat(2001))).error).toContain("2000");
+    expect(refused(file("auto: 1\ntitle: B\ntask: one\nruns-on: wey-gu\nwhen:\n  every: 2h", "x".repeat(8001))).error).toContain("8000");
   });
 
   test("a secret is never written in the file, in any runtime's block", () => {

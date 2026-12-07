@@ -266,8 +266,9 @@ The format belongs to the team, not to Ducter. Its full contract for another run
    `each-item`), `when` (`every`, `time`, `on`, `day`, `zone`), `inbox`, `max-per-day`, `until`,
    `tells-you`, `never`, `accounts`, and the instructions under the front matter. Ranges are D829's,
    except that a rule's words (`until`, `tells-you`, each `never` item, `ducter.watches`) are at most 2000
-   characters, like the instructions: Ducter takes them by talking at that length, and export never
-   refuses an Auto it runs (D853).
+   characters, the instructions' advised length: Ducter takes them by talking at that length, and export
+   never refuses an Auto it runs (D853). The instructions may run to 8000 in a file, with a quiet line
+   past 2000 (§5.4 step 6, D896).
    `never` instructs the agent; the lock is `accounts`.
 3. **Runtime options go in a block named after the runtime.** For Ducter, `ducter:` with `agent`
    (`claude-code`, `codex`, `pi`, `opencode`, `cursor`, or `auto`), `computer` (which of the person's
@@ -492,14 +493,24 @@ on the keeper's computer without the keeper knowing, which is the D61 floor.
    **「{title}」的文件在 {commit} 读不了：{why}。它还按 {applied} 那一版在跑，等有提交把文件改好。/ The
    file of “{title}” at {commit} doesn't read: {why}. It keeps running on {applied} until a commit fixes
    the file.** `{why}` is **第 {line} 行，{error} / line {line}, {error}**, or for instructions over the
-   most **要做的事写了 {n} 个字，最多 {max} 个字 / its instructions are {n} characters long, and the most
-   is {max}**. Reading the same commit again can't help, and the next commit is read by itself, so the
+   hard ceiling (8000, D896) **要做的事写了 {n} 个字，最多 {max} 个字 / its instructions are {n} characters
+   long, and the most is {max}**. Reading the same commit again can't help, and the next commit is read by itself, so the
    Go is **开个 PR 修好它 / Open a pull request that fixes it**: the person's own tap opens one task whose
    brief names the file, the reason and the rule (make it read again, keep what it does the same, move
    long detail into its policy document, check it with `ducter auto plan`, never push to the default
    branch; the owner merges). **先这样 / Leave it** is the default. Like every Auto file's ask, its answer
    is carried out by code where the file is read and wakes no partner turn (on hel a woken partner sent the
    old **再读一次 / Read it again** as a steer into an unrelated running task).
+6. **A merged file whose instructions are long (D896, proposed, the author's call).** 2000 characters is
+   the advised length, the one talk and the page take: every round reads the instructions whole, so short
+   words keep each round's attention on them, and long detail belongs in the policy document. A merged
+   file past it still takes effect (through the owner's Go when its words do more, like any other change
+   of the words); refusing it left the older version running unseen (hel, 2026-12-07: 2408 characters, the
+   new release flow never ran). Each time the words change, the Auto's page gets one quiet line with the
+   count: **要做的事写了 {n} 个字，比建议的 {max} 字长，照样按这一版在跑 / Its instructions are {n}
+   characters long, more than the {max} suggested; it runs on this version all the same**. No card, no
+   ask. Past a hard ceiling of 8000 characters (about a whole runbook pasted in: still a small part of a
+   round's context and cost, but plainly not words for every round) the file doesn't read, as in step 5.
 
 ### 5.5 The words for a difference
 

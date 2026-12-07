@@ -18,7 +18,7 @@
 import type { AutoApplyDone, AutoFieldChange, AutoPending, AutoPlanRow, AutoPullFile, AutoStanding } from "@ducter/protocol";
 import type { AutoGit } from "./auto-git.ts";
 import type { Bodies, KeepAdoptPlan, KeepBody, KeepSpec, KeepSpecAt, KeepSpecBinding, KeepSpecDiff, KeepSpecField, LangTag, RoutineTrigger } from "@ducter/protocol";
-import { AUTO_DIRS, AUTO_SPEC_V1, KEEP_SPEC_EVERY_MS, KEEP_SPEC_FIELD_WORDS, autoBindingItems, autoBindingPath, autoBindingPaths, autoBranch, autoContext, autoFilesChanged, autoPackageDir, autoPackageWords, autoStem, diffKeepSpec, fill, homeSlug, isAutoPackagePath, keeperOf, ownerOf, parseAutoFile, parseKeepSpec, patchAutoPackage, patchSpecText, renderKeepSpec, shortSha, specPath, specRepo, specUrl, words } from "@ducter/protocol";
+import { AUTO_DIRS, AUTO_SPEC_V1, KEEP_SAID_MAX, KEEP_SPEC_EVERY_MS, KEEP_SPEC_FIELD_WORDS, autoBindingItems, autoBindingPath, autoBindingPaths, autoBranch, autoContext, autoFilesChanged, autoPackageDir, autoPackageWords, autoStem, diffKeepSpec, fill, homeSlug, isAutoPackagePath, keeperOf, ownerOf, parseAutoFile, parseKeepSpec, patchAutoPackage, patchSpecText, renderKeepSpec, shortSha, specPath, specRepo, specUrl, words } from "@ducter/protocol";
 import { createHash } from "node:crypto";
 import { describeTrigger } from "./schedule.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -104,6 +104,7 @@ const W = {
     widenHold: "先不改",
     broken: "「{title}」的文件在 {commit} 读不了：{why}。它还按 {applied} 那一版在跑，等有提交把文件改好。",
     whyLong: "要做的事写了 {n} 个字，最多 {max} 个字",
+    longLine: "要做的事写了 {n} 个字，比建议的 {max} 字长，照样按这一版在跑",
     whyLine: "第 {line} 行，{error}",
     brokenGo: "知道了",
     brokenFixGo: "开个 PR 修好它",
@@ -164,6 +165,7 @@ const W = {
     widenHold: "Not now",
     broken: "The file of “{title}” at {commit} doesn't read: {why}. It keeps running on {applied} until a commit fixes the file.",
     whyLong: "its instructions are {n} characters long, and the most is {max}",
+    longLine: "Its instructions are {n} characters long, more than the {max} suggested; it runs on this version all the same",
     whyLine: "line {line}, {error}",
     brokenGo: "Got it",
     brokenFixGo: "Open a pull request that fixes it",
@@ -680,6 +682,14 @@ export function createKeepSpecs(o: {
     return specWith(now, want, fields.filter((f) => f.move === "narrows" || f.move === "moves" || f.move === "neither").map((f) => f.field));
   }
 
+  /** D896 (proposed): words a file gave past the advised length still take effect; its owner gets
+   *  this one quiet line on its page, with the count, each time the words change. */
+  function noteLong(keepId: string, said: string, commit?: string) {
+    const n = [...said].length;
+    if (n <= KEEP_SAID_MAX) return;
+    keeps.fileLine(keepId, { ...(commit ? { commit: shortSha(commit) } : {}), note: fill(w().longLine, { n: String(n), max: String(KEEP_SAID_MAX) }) });
+  }
+
   /** Apply a file's spec to its Auto through the one change path, and write what was applied. */
   async function applySpec(k: KeepBody, spec: KeepSpec, b: Omit<KeepSpecBinding, "at"> & { at?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
     const now = keeps.specOf(k.keepId);
@@ -699,6 +709,7 @@ export function createKeepSpecs(o: {
     if (Object.keys(change).length) {
       const r = await keeps.change(k.keepId, change, { by: "file", ...(b.commit ? { commit: shortSha(b.commit) } : {}) });
       if (!r.ok) return { ok: false, error: r.error };
+      if (change.said !== undefined) noteLong(k.keepId, spec.said, b.commit);
     }
     const cur = keeps.get(k.keepId)!;
     const old = cur.spec;
@@ -1271,6 +1282,7 @@ export function createKeepSpecs(o: {
       delete (change as { everyMinutes?: number }).everyMinutes;
       if (Object.keys(change).length) await keeps.change(keepId, change, { by: "file" });
     }
+    noteLong(keepId, spec.said, a.commit);
     const cur = keeps.get(keepId)!;
     const check = await pinCheck(a.repo, spec);
     keeps.bind(keepId, {

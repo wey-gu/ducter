@@ -72,14 +72,14 @@ naming its line.
 | `tells-you` | 什么时候告诉你 | text, ≤ 2000 | When it tells its person, in words. Always to its person, in their runtime (in Ducter), wherever they are | any change does more |
 | `never` | 绝不做 | a list, each item ≤ 2000; a single string reads as one item | What it must not do | adding an item, or the field, does less; editing or removing one does more |
 | `accounts` | 用到的账号 | list of names, ≤ 12 | The sign-ins it may use, **by name only** ([accounts.md](accounts.md)). No `accounts` means no sign-ins; reading the public web needs none | a new name does more, a dropped one does less |
-| instructions | 要做的事 | text, ≤ 2000 | The person's words under the front matter | any change does more |
+| instructions | 要做的事 | text, 2000 advised, ≤ 8000 | The person's words under the front matter. Every round reads them whole, so keep them short and put long detail in a `policy` document. Past 2000 the file still applies, and its runtime tells the owner once, quietly, how long they are; past 8000 the file doesn't read (D896, proposed) | any change does more |
 
 **Examples (optional; D846 §7, from [research 277](../../research/277-exp-feedback-examples.md)).**
 The words may end with a section headed `## Examples` (or `## 例子`): what the person asked for when
 they corrected the Auto, each example two lines, the situation as a `- ` line and what they want in it
 as an indented `Want:` (`想要：`) line under it. Nothing else follows the section; at most 30 examples,
 each line at most 300 characters; a half example refuses the file, with its line. They don't count
-toward the 2000 characters. A round reads them as the owner's precedents (a kept correction moved the
+toward the instructions' length. A round reads them as the owner's precedents (a kept correction moved the
 next round from 0/3 to 3/3 where the model didn't already know it, research 281). A runtime **may**
 replay them before a change to the other fields applies (asking, with effects off, whether the new file
 still does what each example wants) and say any it would break before it applies. An example comes only
@@ -277,7 +277,7 @@ latest commit of the default branch that touched the file.
 | changed | pending | changed in {runtime}; PR #{n} carries it |
 | waiting | pending | waiting for {person} to say yes |
 | not-now | pending | {person} said not now; still runs {commit} |
-| unreadable | failure | doesn't read: {why}; still runs {commit} (the reason in words: `line 7, max-per-day is a whole number from 1 to 30, like 6`, or `its instructions are 2408 characters long, and the most is 2000`) |
+| unreadable | failure | doesn't read: {why}; still runs {commit} (the reason in words: `line 7, max-per-day is a whole number from 1 to 30, like 6`, or `its instructions are 8412 characters long, and the most is 8000`) |
 | paused | error | paused: {why} |
 | moving | pending | moving to {runs-on}; runs here until then |
 | ended | error | not run any more |

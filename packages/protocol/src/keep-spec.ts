@@ -25,7 +25,7 @@
 import { HELPER_DAILY, HELPER_NAME_MAX } from "./helpers.ts";
 import { redactWith } from "./redact.ts";
 import type { KeepChange, KeepRun } from "./keeps.ts";
-import { KEEP_CAP_MAX, KEEP_CAP_MIN, KEEP_RULE_MAX, KEEP_SAID_MAX, KEEP_TITLE_MAX } from "./keeps.ts";
+import { KEEP_CAP_MAX, KEEP_CAP_MIN, KEEP_RULE_MAX, KEEP_SAID_HARD_MAX, KEEP_TITLE_MAX } from "./keeps.ts";
 
 /** D829's schema: still read, as an alias for `auto/1` with its own meaning of `keeper`. */
 export const KEEP_SPEC_V1 = "keep/1";
@@ -759,7 +759,7 @@ function readPackage(path: string, autoText: string, bindingText: string | null,
   if (!words) throw new Bad("the instructions under the fixed lines are what every round hears first: they can't be empty");
   const pkg: AutoPackageInfo = { dir, values, ...(peopleV ? { people: peopleV } : {}), ...(inboxFrom?.length ? { inboxFrom } : {}), ...(from ? { from: from.s } : {}), ducter: !!dv, ...(files ? { files: { ...files } } : {}) };
   const said = `${words}\n\n${bindingBlock({ owner: owner.s, ...(recordsV ? { records: recordsV } : {}), ...(policy ? { policy: [policy] } : {}) }, pkg)}`;
-  const spec = specFrom(m, said, a.examples, a.end, { saidMax: `the instructions and binding.md's values together are at most ${KEEP_SAID_MAX} characters` });
+  const spec = specFrom(m, said, a.examples, a.end, { saidMax: `the instructions and binding.md's values together are at most ${KEEP_SAID_HARD_MAX} characters` });
   spec.package = pkg;
   return spec;
 }
@@ -933,7 +933,9 @@ function specFrom(f: Map<string, Value>, said: string, examples: KeepSpecExample
   const title = str(f.get("title"), "title", "title", KEEP_TITLE_MAX);
   if (!title) throw new Bad("title is its short name", 1);
   if (!said) throw new Bad("the words under the rules are what every round hears first: they can't be empty");
-  if (chars(said) > KEEP_SAID_MAX) throw new Bad(`${o.saidMax ?? `the words are at most ${KEEP_SAID_MAX} characters`} (they are ${chars(said)})`, end + 2, undefined, { n: chars(said), max: KEEP_SAID_MAX });
+  // D896 (proposed): past KEEP_SAID_MAX the file still reads (its owner is told it is long); only
+  // past the hard ceiling is it refused.
+  if (chars(said) > KEEP_SAID_HARD_MAX) throw new Bad(`${o.saidMax ?? `the words are at most ${KEEP_SAID_HARD_MAX} characters`} (they are ${chars(said)})`, end + 2, undefined, { n: chars(said), max: KEEP_SAID_HARD_MAX });
   const spec: KeepSpec = { ...(version ? { version } : {}), title, run, said };
   if (others.length) spec.others = others;
   // The `spec:` line names the spec the file follows, like JSON's $schema: kept as text, never fetched.

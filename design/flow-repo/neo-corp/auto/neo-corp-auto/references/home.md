@@ -26,8 +26,8 @@ then one line per thing done:
    own words, `starters/`), `binding.md`. One that answers a chat group has `inbox: <name>` in AUTO.md
    in place of `when`. `binding.md` always has `local:`, which marks the Auto as living here:
    `local: {clock: "7 9 * * 1-5", agent: claude, bridge: auto-<name>}` (`bridge` only after step 2).
-2. **Its own address,** only for an Auto that answers a chat group (`inbox:` in AUTO.md) and only when
-   `nmem` is installed and signed in. With their Mem login, no new key, nothing for them to do:
+2. **Its own address,** only for an Auto that takes requests (`inbox:` in AUTO.md: a chat group's posts,
+   other agents' hand-offs) and only when `nmem` is installed and signed in. With their Mem login, no new key, nothing for them to do:
    ```sh
    nmem --json spaces list                       # the Space they work in; one, or the one Mem marks default
    nmem --json agents context enroll --operation-id "$(uuidgen)" --name auto-<name> \

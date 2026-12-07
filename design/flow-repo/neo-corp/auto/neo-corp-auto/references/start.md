@@ -31,8 +31,8 @@ question.
    from; that only their yes makes it do more; what it never does; each document's clauses as written;
    where results go. Then one question that also carries anything you couldn't default: a missing limit,
    or where items come from ("Where do claims arrive: posts in a chat group, a folder, your mail?"). Posts
-   in a chat group make it an `inbox:` Auto ([`inbox.md`](inbox.md)): it answers each in its own
-   thread. Who it serves defaults to anyone in that group; write `serves:` only if they narrow it. Stop.
+   in a chat group, or work other agents hand it, make it an `inbox:` Auto ([`inbox.md`](inbox.md)): it
+   answers each once, a post in its thread. Who it serves defaults to anyone in that group and any agent; write `serves:` only if they narrow it. Stop.
    A Mem folder they name: find its id yourself first ([`mem.md`](mem.md)), never ask for an id.
 5. **On their yes** (on this computer: [`home.md`](home.md) instead):
    - One pull request with the folder `auto/<name>/`, any team document, and this skill's whole folder

@@ -8,10 +8,12 @@
   cron elsewhere; `list`, `stop`), and runs it once. Each round's command fixes its tools (Claude Code
   `dontAsk` with an allow-list; Codex's sandbox), so expense checks run there without the gate.
   `references/home.md`; the first hour walked before and after in [WALK.md](WALK.md).
-- An inbox Auto answers a connected chat group only (no direct messages for now): it reads who and where
-  only from Mem's structured `source`, attachments with `resources get`, answers each request once with
+- An inbox Auto takes posts from a connected chat group (of chat apps, groups and channels only, never a
+  person's direct messages) and hand-offs from other agents over Bridge: it reads who and where only from
+  Mem's structured fields (`source` for a post, `sender` for a hand-off), attachments with `resources get`, answers each request once with
   `reply` in its thread, starting with the Auto's title, and says nothing to a thank-you. New optional
-  `serves:` in AUTO.md says whom it takes requests from; without it, anyone in the connected group.
+  `serves:` in AUTO.md says whom it takes requests from; without it, anyone in the connected group and any
+  agent that hands it work.
 - `schedule.sh` puts an `nmem` guard first on the round's PATH: only `bridge inbox`, `open`, `reply` and
   `resources get` reach the real `nmem` (the code stop on `bridge send` under Codex).
 

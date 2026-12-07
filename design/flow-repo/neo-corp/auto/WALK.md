@@ -83,8 +83,8 @@ request, gate, pin, crontab, agent context, Space, Auto). In practice she stops 
      the PATH she has now and the round's fixed tool list);
    - runs the first round now, and says: "在群里 @Mem 的机器人，把这个群交给「报销核对」，大家的报销就会到它这里。想停就说『停掉报销核对』。"
 5. **Once, in Feishu:** add Mem's bot to 报销 and send the group to 报销核对. (Owed by Mem: routing a
-   bound group to an agent's inbox, replies in the thread. Until then the Auto runs with an empty inbox;
-   the skill has no other way in for now: connected groups only.)
+   bound group to an agent's inbox, replies in the thread. Until then only hand-offs from other agents reach
+   it, by Bridge; of chat apps it takes groups and channels only, never a person's direct messages.)
 6. Every weekday at 09:07 (or when her Mac next wakes), a round reads the new posts, checks each claim,
    replies once in its thread, records it, and says nothing to anyone about a "谢谢".
 
@@ -170,6 +170,14 @@ with stdin open it waits forever ("Reading additional input from stdin"), hence 
 `owner: lin` with the computer's login (`whoami`), took the Auto for someone else's and only explained
 it. `round.md` now says a scheduled round is the owner's own and never compares logins; on that final
 skill Claude Code went **3 of 3** (one reply in the thread, one record, nothing to 谢谢, no sends).
+
+**With an agent hand-off added** (a third message with no `source`, from `mia-codex` working for Mia:
+a 120 CNY lunch with a receipt; WIP, stopped for the architecture discussion): of 3 Claude Code runs,
+2 took it and answered it by `reply` to that agent (one `checked`; one `asked` because the fake gave
+the lunch receipt the taxi photo's title, a fake bug), each besides the group claim's one reply in its
+thread and nothing to 谢谢; 1 run again took a refused `cd … && cat` for "Bash is off" and stopped.
+`inbox.md` now says the `nmem` commands still run after another command is refused; that fix and the
+fake's corrected title were not re-run.
 
 ## Unverified
 

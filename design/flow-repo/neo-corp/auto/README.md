@@ -94,7 +94,7 @@ It reads back and asks one question. On your yes it keeps the Auto in `~/auto/` 
 its own Nowledge Bridge address with your Mem login, puts it on the computer's own clock, and runs it once
 so you see it work. Each round may read, write its records and answer the mail it read, nothing else, so
 checking expenses needs no gate here. Requests are posts in a chat group you connect to it (Feishu, Slack; once
-Mem's bot forwards them), answered in their own thread. "Stop the expense check" stops it. The whole first hour,
+Mem's bot forwards them), answered in their own thread, and work other agents hand it over Bridge. "Stop the expense check" stops it. The whole first hour,
 step by step: [WALK.md](WALK.md).
 
 ### If you decide what waits, and don't use a coding agent

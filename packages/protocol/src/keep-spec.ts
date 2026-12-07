@@ -127,6 +127,9 @@ export interface KeepSpec {
   examples?: KeepSpecExample[];
   /** D864: read from a package, `auto/<name>/AUTO.md` with its `binding.md`: what the binding gave. */
   package?: AutoPackageInfo;
+  /** D899: a one-file Auto's policy documents in the repository, path → blob, when read with them
+   *  (a folder's are in `package.files`). A change in one waits for the owner's Go. */
+  files?: Record<string, string>;
 }
 
 /**
@@ -223,7 +226,7 @@ export interface KeepSpecBinding {
   broken?: { sha: string; commit?: string; line?: number; error: string; decisionId?: string; /** The words are too long (D891). */ long?: { n: number; max: number } };
   /** D846, D864: the file's owner, documents, records and (a package) what its binding gave, as
    *  applied, so a later look compares the file with what runs rather than with nothing. */
-  neo?: { owner?: string; policy?: string[]; records?: string; backup?: string; package?: AutoPackageInfo };
+  neo?: { owner?: string; policy?: string[]; records?: string; backup?: string; package?: AutoPackageInfo; /** D899: a one-file Auto's policy documents as applied, path → blob. */ files?: Record<string, string> };
 }
 
 /** The fields a file holds, by their names in the file. */
@@ -597,14 +600,37 @@ export function autoBindingItems(s: KeepSpec): string[] {
   ];
 }
 
-/** The folder's files that differ between two reads of it (both read with their files). */
+/**
+ * The surface's files that differ between two reads of it (both read with their files): a folder's
+ * (D864), or the policy documents a one-file Auto names (D899). A one-file Auto applied before it
+ * was read with its documents has nothing to compare: what it reads now is where it starts.
+ */
 export function autoFilesChanged(a: KeepSpec, b: KeepSpec): string[] {
-  const fa = a.package?.files ?? {};
-  const fb = b.package?.files;
+  const fb = b.package?.files ?? (b.package ? undefined : b.files);
   if (!fb) return [];
-  const dir = b.package!.dir;
+  const fa0 = a.package?.files ?? a.files;
+  if (!b.package && !fa0) return [];
+  const fa = fa0 ?? {};
+  const dir = b.package?.dir;
   const out: string[] = [];
-  for (const p of [...new Set([...Object.keys(fa), ...Object.keys(fb)])].sort()) if (fa[p] !== fb[p]) out.push(p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : p);
+  for (const p of [...new Set([...Object.keys(fa), ...Object.keys(fb)])].sort()) if (fa[p] !== fb[p]) out.push(dir && p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : p);
+  return out;
+}
+
+/**
+ * D899: the policy documents a one-file Auto names that are files in its repository (never a Mem
+ * Artifact, a link or a path out of the repository), from the repository's root. Only these are
+ * read with it: the check that pins a folder's policy, never any other file.
+ */
+export function autoPolicyPaths(spec: Pick<KeepSpec, "policy">): string[] {
+  const out: string[] = [];
+  for (const raw of spec.policy ?? []) {
+    const v = raw.trim();
+    if (!v || v.startsWith("mem:") || /^[a-z][a-z0-9+.-]*:/i.test(v)) continue;
+    const p = v.replace(/^\/+/, "");
+    if (!p || p.split("/").some((x) => x === "." || x === ".." || x === "") || /[\s\p{Cc}]/u.test(p)) continue;
+    if (!out.includes(p)) out.push(p);
+  }
   return out;
 }
 
@@ -766,7 +792,11 @@ function readPackage(path: string, autoText: string, bindingText: string | null,
 
 /** D864: one reader for both forms: a folder's AUTO.md with its binding, or one file. */
 export function parseAutoFile(path: string, text: string, binding?: string | null, files?: Record<string, string>): KeepSpecRead {
-  return isAutoPackagePath(path) ? parseAutoPackage(path, text, binding ?? null, files) : parseKeepSpec(text);
+  if (isAutoPackagePath(path)) return parseAutoPackage(path, text, binding ?? null, files);
+  const r = parseKeepSpec(text);
+  // D899: the policy documents it was read with ride on its spec, as a folder's files ride on its package.
+  if (r.ok && files && Object.keys(files).length) r.spec.files = { ...files };
+  return r;
 }
 
 /** Which of a field's two names the file used, refusing one that names both. */
@@ -1913,7 +1943,11 @@ export function diffKeepSpec(now: KeepSpec, want: KeepSpec): KeepSpecDiff {
     if (autoBindingItems(now).join("\n") !== autoBindingItems(want).join("\n")) mark("binding", "widens");
     if (autoFilesChanged(now, want).length) mark("files", "widens");
     if (now.said.trim() !== want.said.trim()) change.said = want.said.trim();
-  } else if (now.said.trim() !== want.said.trim()) mark("said", "widens"), (change.said = want.said.trim());
+  } else {
+    if (now.said.trim() !== want.said.trim()) mark("said", "widens"), (change.said = want.said.trim());
+    // D899: a one-file Auto's policy documents are read with it as a folder's are: one that changed can rule more.
+    if (autoFilesChanged(now, want).length) mark("files", "widens");
+  }
   // D854: a check is code the keeper's home runs, so a new one, another path or a
   // longer timeout waits for the keeper's Go; dropping one wakes more. Either way the person decides.
   if (JSON.stringify(now.check ?? null) !== JSON.stringify(want.check ?? null)) mark("check", "widens");

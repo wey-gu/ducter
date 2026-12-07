@@ -18,7 +18,7 @@
 import type { AutoApplyDone, AutoFieldChange, AutoPending, AutoPlanRow, AutoPullFile, AutoStanding } from "@ducter/protocol";
 import type { AutoGit } from "./auto-git.ts";
 import type { Bodies, KeepAdoptPlan, KeepBody, KeepSpec, KeepSpecAt, KeepSpecBinding, KeepSpecDiff, KeepSpecField, LangTag, RoutineTrigger } from "@ducter/protocol";
-import { AUTO_DIRS, AUTO_SPEC_V1, KEEP_SPEC_EVERY_MS, KEEP_SPEC_FIELD_WORDS, autoBindingItems, autoBindingPath, autoBindingPaths, autoBranch, autoContext, autoFilesChanged, autoPackageDir, autoPackageWords, autoStem, diffKeepSpec, fill, homeSlug, isAutoPackagePath, keeperOf, ownerOf, parseAutoFile, parseKeepSpec, patchAutoPackage, patchSpecText, renderKeepSpec, shortSha, specPath, specRepo, specUrl, words } from "@ducter/protocol";
+import { AUTO_DIRS, AUTO_SPEC_V1, KEEP_SPEC_EVERY_MS, KEEP_SPEC_FIELD_WORDS, autoBindingItems, autoBindingPath, autoBindingPaths, autoBranch, autoContext, autoFilesChanged, autoPackageDir, autoPackageWords, autoPolicyPaths, autoStem, diffKeepSpec, fill, homeSlug, isAutoPackagePath, keeperOf, ownerOf, parseAutoFile, parseKeepSpec, patchAutoPackage, patchSpecText, renderKeepSpec, shortSha, specPath, specRepo, specUrl, words } from "@ducter/protocol";
 import { createHash } from "node:crypto";
 import { describeTrigger } from "./schedule.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -100,6 +100,9 @@ const W = {
   zh: {
     widen: "「{title}」的文件在 {commit} 改了，有的地方会让它做得更多：{fields}。照文件改吗？",
     widenBy: "{author} 在 {commit} 改了「{title}」的文件，有的地方会让它做得更多：{fields}。照文件改吗？",
+    widenDocs: "「{title}」依据的文档改了：{paths}。改过的规矩可能让它做得更多。照新的来吗？",
+    docsField: "依据的文档 {paths}",
+    widenDocsGo: "照新的来",
     widenGo: "照文件改",
     widenHold: "先不改",
     broken: "「{title}」的文件在 {commit} 读不了：{why}。它还按 {applied} 那一版在跑，等有提交把文件改好。",
@@ -160,6 +163,9 @@ const W = {
   en: {
     widen: "The file of “{title}” changed at {commit}, and some of it lets it do more: {fields}. Apply the file?",
     widenBy: "{author} changed the file of “{title}” at {commit}, and some of it lets it do more: {fields}. Apply the file?",
+    widenDocs: "A document “{title}” follows changed: {paths}. The new rules may let it do more. Follow them?",
+    docsField: "the document it follows, {paths}",
+    widenDocsGo: "Follow them",
     widenGo: "Apply the file",
     widenHold: "Not now",
     broken: "The file of “{title}” at {commit} doesn't read: {why}. It keeps running on {applied} until a commit fixes the file.",
@@ -442,6 +448,9 @@ function specWith(live: KeepSpec, from: KeepSpec, fields: KeepSpecField[]): Keep
         break;
       case "files":
         if (from.package) s.package = { ...(s.package ?? from.package), ...(from.package.files ? { files: from.package.files } : {}) };
+        // D899: a one-file Auto's policy documents, as read.
+        else if (from.files) s.files = { ...from.files };
+        else delete s.files;
         break;
       case "ducter":
         break;
@@ -549,10 +558,11 @@ export function createKeepSpecs(o: {
    * One Auto as it reads at a ref (the default branch when omitted). A file is read as before; a
    * folder's AUTO.md with its binding, and the surface's other files (the folder's, the policy and
    * the people file its binding names) by blob. Its `sha` is one id over all of them, so a change to
-   * any of them is a new version of the Auto (spec/1.md §2: the pin narrows to exactly this).
+   * any of them is a new version of the Auto (spec/1.md §2: the pin narrows to exactly this). D899:
+   * a one-file Auto is read with the policy documents its header names, the same way.
    */
   async function readAuto(repo: string, path: string, ref?: string): Promise<AutoText> {
-    if (!isAutoPackagePath(path)) return ref ? git.readFile(repo, path, ref) : o.read.read(repo, path);
+    if (!isAutoPackagePath(path)) return readOneFile(repo, path, ref);
     const dir = autoPackageDir(path);
     const main = ref ? await git.readFile(repo, path, ref) : await o.read.read(repo, path);
     if (main.state !== "ok") return main;
@@ -584,9 +594,31 @@ export function createKeepSpecs(o: {
     return { state: "ok", sha, text: main.text, binding, files, ...(commit ? { commit } : {}), ...(author ? { author } : {}) };
   }
 
-  /** The cheap look: a file's blob, or a folder's one id. */
-  async function blobAuto(repo: string, path: string): Promise<SpecBlob> {
-    if (!isAutoPackagePath(path)) return o.read.blob(repo, path);
+  /**
+   * D899: one file, with the policy documents it names that live in the repository, each by blob
+   * as a folder's binding's are. With none, its id is the file's own blob, as before; with some,
+   * one id over the file and them, so a change to any of them is a new version of the Auto.
+   */
+  async function readOneFile(repo: string, path: string, ref?: string): Promise<AutoText> {
+    const main = ref ? await git.readFile(repo, path, ref) : await o.read.read(repo, path);
+    if (main.state !== "ok") return main;
+    const head = parseKeepSpec(main.text);
+    const docs = head.ok ? autoPolicyPaths(head.spec).filter((p) => p !== path) : [];
+    if (!docs.length) return main;
+    const files: Record<string, string> = {};
+    for (const p of docs) {
+      const f = await git.readFile(repo, p, ref);
+      if (f.state === "error") return f;
+      files[p] = f.state === "ok" ? f.sha : "missing";
+    }
+    const lines = [`${path} ${main.sha}`, ...Object.entries(files).map(([p, sha]) => `${p} ${sha}`)].sort();
+    const sha = createHash("sha1").update(lines.join("\n")).digest("hex");
+    return { ...main, sha, files };
+  }
+
+  /** The cheap look: a file's blob, or a folder's one id (D899: a file that names policy documents is read with them). */
+  async function blobAuto(repo: string, path: string, b?: KeepSpecBinding): Promise<SpecBlob> {
+    if (!isAutoPackagePath(path) && !autoPolicyPaths(b?.neo ?? {}).length) return o.read.blob(repo, path);
     const r = await readAuto(repo, path);
     return r.state === "ok" ? { state: "ok", sha: r.sha } : r;
   }
@@ -730,7 +762,7 @@ export function createKeepSpecs(o: {
 
   /** D846, D864: what a file says that the Keep doesn't hold itself, kept on its binding as applied. */
   function neoOf(spec: KeepSpec): KeepSpecBinding["neo"] {
-    const n = { ...(spec.owner ? { owner: spec.owner } : {}), ...(spec.policy ? { policy: [...spec.policy] } : {}), ...(spec.records ? { records: spec.records } : {}), ...(spec.backup ? { backup: spec.backup } : {}), ...(spec.package ? { package: spec.package } : {}) };
+    const n = { ...(spec.owner ? { owner: spec.owner } : {}), ...(spec.policy ? { policy: [...spec.policy] } : {}), ...(spec.records ? { records: spec.records } : {}), ...(spec.backup ? { backup: spec.backup } : {}), ...(spec.package ? { package: spec.package } : {}), ...(spec.files ? { files: { ...spec.files } } : {}) };
     return Object.keys(n).length ? n : undefined;
   }
 
@@ -847,9 +879,12 @@ export function createKeepSpecs(o: {
     if (!widens.length || !k.spec) return;
     closeAsks(k);
     const x = w();
-    const names = [...new Set(widens.map((y) => x.field[y.field]))].join(x.sep);
-    const vars = { title: k.title, commit: shortSha(f.commit) || shortSha(f.sha), fields: names, author: f.author ?? "" };
-    const decisionId = ask(k, "file", fill(f.author ? x.widenBy : x.widen, vars), x.widenGo, x.widenHold, { kind: "widen", keepId: k.keepId, ...(f.commit ? { commit: f.commit } : {}) });
+    // D899: a one-file Auto's policy document is named by its path, and a change to only those says so.
+    const docs = spec.package ? [] : autoFilesChanged({ ...spec, files: k.spec.neo?.files }, spec);
+    const names = [...new Set(widens.map((y) => (y.field === "files" && docs.length ? fill(x.docsField, { paths: docs.join(x.sep) }) : x.field[y.field])))].join(x.sep);
+    const vars = { title: k.title, commit: shortSha(f.commit) || shortSha(f.sha), fields: names, author: f.author ?? "", paths: docs.join(x.sep) };
+    const onlyDocs = docs.length > 0 && widens.every((y) => y.field === "files");
+    const decisionId = ask(k, "file", fill(onlyDocs ? x.widenDocs : f.author ? x.widenBy : x.widen, vars), onlyDocs ? x.widenDocsGo : x.widenGo, x.widenHold, { kind: "widen", keepId: k.keepId, ...(f.commit ? { commit: f.commit } : {}) });
     keeps.bind(k.keepId, {
       ...k.spec,
       broken: undefined,
@@ -1321,7 +1356,7 @@ export function createKeepSpecs(o: {
         }
       }
       // 2. What the file says now.
-      const blob = await blobAuto(b.repo, b.path);
+      const blob = await blobAuto(b.repo, b.path, b);
       if (stopped) return "same";
       if (blob.state === "error") {
         if (!(await signedIn())) return "unread"; // signed out: nothing changes (D829)

@@ -8,7 +8,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KEEP_SPEC_FIELD_WORDS, diffKeepSpec, sameInbox, homeSlug, keeperOf, ownerOf, parseKeepSpec, patchSpecText, renderKeepSpec, specPath, specRepo, type KeepSpec, type KeepSpecAt } from "../src/keep-spec.ts";
+import { KEEP_SPEC_FIELD_WORDS, autoFilesChanged, autoPolicyPaths, diffKeepSpec, sameInbox, homeSlug, keeperOf, ownerOf, parseKeepSpec, patchSpecText, renderKeepSpec, specPath, specRepo, type KeepSpec, type KeepSpecAt } from "../src/keep-spec.ts";
 
 const flow = (name: string) => readFileSync(join(import.meta.dir, "..", "..", "..", "design", "flow-repo", "auto", name), "utf8");
 const FLOW = ["bug-triage.md", "main-ci-watch.md", "pr-babysitter.md", "support-drafts.md", "weekly-papers.md"] as const;
@@ -515,5 +515,20 @@ describe("when.check: a script the runtime runs before a wake", () => {
     expect(out).toContain("  every: 45m");
     expect(out).toContain("  check: auto/checks/my-prs.sh");
     expect((parseKeepSpec(out) as { spec: KeepSpec }).spec.check).toEqual({ path: "auto/checks/my-prs.sh" });
+  });
+});
+
+describe("a one-file Auto's policy documents (D899)", () => {
+  const base: KeepSpec = { title: "Mem release", run: "fresh", said: "Cut the release when the thread says so.", policy: ["release/policy.md", "mem:artifact/0b5e"] };
+  test("only the repository's own files are read: never a Mem Artifact, a link or a path out", () => {
+    expect(autoPolicyPaths({ policy: ["release/policy.md", "mem:artifact/0b5e", "mem:rules@2", "https://x.example/p.md", "../up.md", "release/policy.md"] })).toEqual(["release/policy.md"]);
+    expect(autoPolicyPaths({})).toEqual([]);
+  });
+  test("a changed document does more; the same blob is no change; one applied before it was read starts there", () => {
+    const now = { ...base, files: { "release/policy.md": "a1" } };
+    expect(diffKeepSpec(now, { ...base, files: { "release/policy.md": "b2" } }).fields).toEqual([{ field: "files", move: "widens" }]);
+    expect(diffKeepSpec(now, { ...base, files: { "release/policy.md": "a1" } }).fields).toEqual([]);
+    expect(autoFilesChanged(base, { ...base, files: { "release/policy.md": "b2" } })).toEqual([]);
+    expect(autoFilesChanged(now, { ...base, files: { "release/policy.md": "missing" } })).toEqual(["release/policy.md"]);
   });
 });

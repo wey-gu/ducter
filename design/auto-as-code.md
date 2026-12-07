@@ -296,6 +296,15 @@ The format belongs to the team, not to Ducter. Its full contract for another run
      binding; that exact blob is what runs. The ten-minute look also reads the script's blob: a new one is
      one widening ask (**when: check**), and it runs only after the keeper's Go. Adding, changing or
      removing `check` in the file widens too (new code runs, or rounds start without it).
+
+7. **The documents a file names (D899).** A one-file Auto is read with each `policy` entry that is a file
+   in its repository (never a `mem:` document, a link or a path with `..`), each by blob, the way a
+   folder's binding's policy and people files are (§4.1). With none, the Auto's version is its file's
+   blob; with some, one id over the file and them. A changed document is one widening ask that names it
+   (**「{title}」依据的文档改了：{paths}… / A document “{title}” follows changed: {paths}…**, Go **照新的来 /
+   Follow them**, default **先不改 / Not now**); the file's own fields compare as before, so a reformat
+   asks nothing. An Auto applied before its documents were read starts from its first read. No other
+   file in the repository is read; `records` is where the Auto writes, so it is never pinned.
    - **Where.** A shallow checkout of the repository's default branch under the home's data folder
      (`auto-checks/repos/`), fetched with the home's own `gh` credentials; the script runs from its root
      only when its blob there is the pinned one, with no TTY, the basic environment with nothing
@@ -387,6 +396,7 @@ nothing running on the old form changes.
   - A change to another file shows as **the folder's files**, by path.
   - Both do more, so both wait for the keeper's Go. A lower `per-day` does less and applies at once.
   - Another Auto's folder never touches this one: the pin narrows as the gate's does.
+  - A one-file Auto's `policy` documents are read the same way (D899, §4 item 7).
 - **Moving from one file to a folder.** The running Auto pauses once its old file is gone. The keeper's
   own `ducter auto apply` then binds it to the folder in the same repository: the same Auto, resumed,
   never a second one. What the folder adds waits for the Go.

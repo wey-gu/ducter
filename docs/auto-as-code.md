@@ -57,6 +57,10 @@ you through Bridge.
   fix or one that reads as quieter.** These words steer the agent, and an agent can open a pull request
   as you. The one exception: adding an item to the `never` list does less. Batch wording fixes into one pull
   request, so there is one card.
+- **A document the file names under `policy`** counts as part of it. When a document in the repository
+  that it follows changes (say `release/policy.md`), its person gets one card naming the document, and
+  the Auto keeps following the version they last said yes to until they answer. Other files in the
+  repository never ask.
 - **When it wakes:** `every` (`day`, `week`, `month`, `30m`, `2h`), `on` (`weekdays` or `[mon, thu]`),
   `time`, `between: "09:00-18:00"` for a rhythm, and for a month `day: 15`, `last` or `last-fri`.
   Waking at any new time does more; fewer wakes do less; moving the clock (`09:00` → `08:30`) is

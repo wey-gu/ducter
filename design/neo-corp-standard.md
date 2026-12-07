@@ -123,6 +123,13 @@ policy, and the binding's people file. Another Auto's folder is not on it, so a 
 that Auto (a one-file Auto pins all of `auto/`). Ordinary code is data, not instructions, and is not pinned. A symlink or submodule in or
 above the surface fails closed.
 
+**Ducter's own check** (D864, D854, D899) is narrower than the gate's and needs no pin file: the
+owner's Go is the pin. It reads an Auto in a folder as `AUTO.md`, `binding.md`, every other file in the
+folder, and the policy and people files the binding names; a one-file Auto as its file, its
+`when.check` script, and each policy document it names that is a file in the repository. Each by blob; a
+change to any waits for the owner's Go, and until then the last version they said yes to runs. It does
+not pin the rest of the instruction surface (`CLAUDE.md`, `.claude/` and the like); the gate does.
+
 **The pin** is one line, `auto/<name>/AUTO.md owner=<owner> commit=<sha> surface=<id>`, written by
 `neo-corp-gate print` and saved on the owner's yes **outside the repository**: a file only they can write
 (`~/.config/neo-corp/pins`), or a variable in their own scheduler or cloud environment.

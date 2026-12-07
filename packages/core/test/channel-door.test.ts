@@ -45,7 +45,7 @@ function setup(o: { judge?: (text: string) => DoorVerdict | undefined | Promise<
     helper: (id) => (id === helper.id ? helper : undefined),
     runner: () => (o.noRunner ? undefined : { openTask: async (input) => (opened.push(input), { taskId: `t_exp${++n}` }) }),
     handoffs: () => handoffs,
-    post: (id, text) => bind!.reply(id, text),
+    post: (id, text, o) => bind!.reply(id, text, o),
     owner: () => "wey-gu",
   });
   bind = createChannelBind({
@@ -125,6 +125,20 @@ test("the Auto asking its owner for a yes (before marking paid) wakes the owner'
   await waitFor(() => handoffs.ofHelper("h_exp")[0]?.state === "returned");
   // Anything not a bound item's is untouched.
   expect(door.wakes(report("t_other", "done", "x"))).toBe(true);
+});
+
+test("D898: the task's reply that waits for :ok: says which, in the poster's language; the brief tells it how", async () => {
+  const { rig, opened, door } = setup();
+  await rig.linked("slack");
+  rig.sl.inChannel("UKAI00001", "午饭 120 元，帮我报一下", {}, CLAIM);
+  await waitFor(() => opened.length === 1);
+  expect(opened[0]!.brief).toContain("inbox_reply's awaits");
+  await waitFor(() => posts().length === 1);
+  expect(await door.reply("t_exp1", "核对好了：午饭 120 元，在准则之内。", { awaits: "ok" })).toBe(true);
+  expect(posts().at(-1)!.text).toBe("核对好了：午饭 120 元，在准则之内。\n给这条点 :ok: 就开始。");
+  rig.sl.reacts("UKAI00001", CLAIM, rig.sl.lastTs(), "heart");
+  await waitFor(() => posts().length === 3);
+  expect(posts().at(-1)!.text).toBe("kai，要开始请给上面那条点 :ok:，:heart: 不算。");
 });
 
 test("a task that answered in the thread itself: its done isn't posted a second time", async () => {

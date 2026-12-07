@@ -1924,18 +1924,19 @@ export function startCore(opts: CoreOptions = {}): Core {
     helper: (id) => helpers.get(id),
     runner: () => runner,
     handoffs: () => handoffs,
-    post: (messageId, text) => channelBindRef?.reply(messageId, text) ?? Promise.resolve(false),
+    post: (messageId, text, o) => channelBindRef?.reply(messageId, text, o) ?? Promise.resolve(false),
     owner: ownerOfHelper,
   }));
   mcp.registerWhen(
     "task",
     "inbox_reply",
     "Write into the chat thread the work you are on came from (a post in a channel bound to the Auto's inbox): one question when something you need is missing (their answer comes back to you as a new message), or the outcome when you are done. Short, in the poster's language; the user is not in that thread.",
-    { type: "object", properties: { text: { type: "string", description: "Your words to the person who posted it" } }, required: ["text"] },
+    { type: "object", properties: { text: { type: "string", description: "Your words to the person who posted it" }, awaits: { type: "string", description: "Only when this post asks someone to approve by reacting: the one reaction that counts, by its Slack name (ok for :ok:)" } }, required: ["text"] },
     async (args, ctx) => {
       if (!ctx.taskId || !channelDoor.taskOf(ctx.taskId)) return { ok: false, note: "This task isn't working on a post from a bound channel: there is no thread to write into." };
       const text = typeof (args as { text?: unknown })?.text === "string" ? (args as { text: string }).text : "";
-      const ok = await channelDoor.reply(ctx.taskId, text);
+      const awaits = typeof (args as { awaits?: unknown })?.awaits === "string" ? (args as { awaits: string }).awaits : undefined;
+      const ok = await channelDoor.reply(ctx.taskId, text, awaits ? { awaits } : undefined);
       return ok ? { ok: true, note: "Posted into their thread. Their answer, if any, arrives here as a new message." } : { ok: false, note: "It didn't go into the thread (the chat app refused or is away). Carry on; your done summary is posted when you report." };
     },
     (ctx) => !!channelDoor.taskOf(ctx.taskId),

@@ -46,6 +46,7 @@ export * from "./themes.ts";
 export * from "./partners.ts";
 export * from "./helpers.ts";
 export * from "./handoff.ts";
+export * from "./chat-origin.ts";
 export * from "./keeps.ts";
 export * from "./keep-spec.ts";
 export * from "./auto.ts";
@@ -1124,7 +1125,9 @@ export interface Bodies {
     // D883, in: "auto" = a bound channel's post the home handed straight to the Auto's
     // task (the binding is the owner's go); "not_work" = a post there the reader found asks the Auto
     // for nothing (thanks, chit-chat): no item. Neither wakes the partner.
-    state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "standing" | "bound" | "auto" | "not_work";
+    // D-PENDING-BRIDGEDOOR, in: "duplicate" = a post Mem's connector forwarded again under a new Bridge id
+    // (the same provider message): kept so it is never read again, nothing else.
+    state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "standing" | "bound" | "auto" | "not_work" | "duplicate";
     // D448, out: the task `taskId` wrote it (agent_message: a task on an agent with no Bridge of its
     // own) and Ducter carried it, under the partner's identity with the task named. Never a claim or
     // a result: never owed, never followed through with the person.
@@ -1182,7 +1185,11 @@ export interface Bodies {
     // follow-up for a reply or a reaction, where it came from (`via`: the chat app, channel and thread),
     // and who said it, found by their chat-app id in the flow repo's auto/tables/people.md (unknown: nobody
     // there). The words and attachments are in `text`. Its reply goes into the thread, never through Mem.
-    binding?: { conversation: string; kind: "act" | "follow-up"; via: { kind: "slack"; channel: string; thread: string }; who: string; whoId: string; member?: string; unknown?: true };
+    // D-PENDING-BRIDGEDOOR: `via.kind` "mem" = Nowledge Mem's chat-app connector forwarded it as Bridge mail
+    // (`app` the chat app, `channel` the group's name): its replies go back by Bridge `reply` to this
+    // message, which Mem posts into the thread; "slack" = Ducter's own adapter (D856).
+    // `key`: Mem's one key per post (provider + provider_message_id), so a post forwarded twice is one item.
+    binding?: { conversation: string; kind: "act" | "follow-up"; via: { kind: "slack" | "mem"; app?: string; channel: string; thread: string }; who: string; whoId: string; member?: string; unknown?: true; key?: string };
   };
   // D619: the latest read receipt Mem gave for one message Ducter sent on the person's behalf
   // (bridge_msg out), read on the inbox check Ducter already runs. One per op, appended only when the

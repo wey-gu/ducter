@@ -5,7 +5,7 @@
 // Keep's own page in the board's place (never Settings, never Bridge): its life, 你说的, 在等你,
 // 手上的, 每一轮 (silent rounds folded), a talk box, and 怎么做 with 暂停 and 停下. The receipt
 // card under the partner's words when one is made is here too.
-import { KEEP_SPEC_FIELD_WORDS, cutAtWord, foldRounds, noOrphan, keepBeat, shortSha, type HandoffLine, type KeepCard, type KeepChange, type KeepEdit, type KeepEditLine, type KeepField, type KeepItem, type KeepPage, type KeepProposal, type KeepRound, type KeepSheet, type KeepSpecFact, type KeepSpecField, type ServerFrame } from "@ducter/protocol";
+import { KEEP_SPEC_FIELD_WORDS, cutAtWord, foldRounds, noOrphan, keepBeat, shortSha, type HandoffLine, type KeepCard, type KeepChange, type KeepEdit, type KeepEditLine, type KeepField, type KeepGroups, type KeepItem, type KeepPage, type KeepProposal, type KeepRound, type KeepSheet, type KeepSpecFact, type KeepSpecField, type ServerFrame } from "@ducter/protocol";
 import { Fragment, type ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
@@ -53,6 +53,8 @@ export const K = {
   // D620: the doorbell row's own state, and the URL only this page may show (once).
   bell: undefined as { id: string; url: string } | undefined,
   bellOpen: false,
+  // D-PENDING-BRIDGEDOOR: the groups row, opened to connect one.
+  groupsOpen: false,
   bellBusy: false,
   bellError: "",
   bellSending: "" as "" | "on" | "off" | "new",
@@ -80,6 +82,7 @@ export function openKeep(id: string, field?: KeepField) {
   K.done = undefined;
   K.bell = undefined;
   K.bellOpen = false;
+  K.groupsOpen = false;
   K.bellBusy = false;
   K.bellError = "";
   K.bellSending = "";
@@ -103,6 +106,7 @@ export function closeKeep() {
   K.pause = K.stop = false;
   K.bell = undefined;
   K.bellOpen = false;
+  K.groupsOpen = false;
   A.changed();
 }
 
@@ -1035,6 +1039,9 @@ function HowItRuns({ k }: { k: KeepPage }) {
             }
           />
         ))}
+        {/* D-PENDING-BRIDGEDOOR: the groups whose people can hand it work; opened, the one way to connect
+            another (Mem's page when the person's Mem has a chat-app connector, else Ducter's own). */}
+        {helper && k.groups && <GroupsRow g={k.groups} title={k.title} ended={ended} />}
         {!helper && bellRow}
         {!ended && (
           <div class="acts">
@@ -1101,6 +1108,46 @@ function HowItRuns({ k }: { k: KeepPage }) {
       </div>
       {done && <Changed done={done} id={k.id} />}
     </>
+  );
+}
+
+/** D-PENDING-BRIDGEDOOR: 群 / Groups (TODO-naming): one line per connected group; opened, the one way to connect another. */
+function GroupsRow({ g, title, ended }: { g: KeepGroups; title: string; ended: boolean }) {
+  const fold = () => ((K.groupsOpen = false), A.changed());
+  // Each group its own line; what it handed in its own quieter line under it (never joined).
+  const values: string[] = [];
+  const soft: number[] = [];
+  for (const x of g.list) {
+    values.push(t("keep.group.state", x.name));
+    if (x.handed) soft.push(values.push(t("keep.group.handed", x.handed)) - 1);
+  }
+  if (!values.length) values.push(t("keep.groups.none"));
+  const connect = () => {
+    if (g.connect.by === "mem") window.open(g.connect.url, "_blank", "noopener,noreferrer");
+    else A.openSettings("chats");
+  };
+  return (
+    <EditRow
+      label={t("keep.rule.groups")}
+      values={values}
+      soft={soft}
+      editable={!ended}
+      open={K.groupsOpen}
+      saveLabel={t("keep.groups.done")}
+      onOpen={() => ((K.groupsOpen = true), A.changed())}
+      onSave={fold}
+      onCancel={fold}
+      foot={
+        <>
+          <Btn kind="secondary" size="sm" label={t("keep.groups.connect")} about={title} onClick={connect} />
+          <span class="end">
+            <Btn kind="primary" size="sm" label={t("keep.groups.done")} onClick={fold} />
+          </span>
+        </>
+      }
+    >
+      <span class="later-note">{t(g.connect.by === "mem" ? "keep.groups.mem.what" : "keep.groups.ducter.what")}</span>
+    </EditRow>
   );
 }
 

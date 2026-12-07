@@ -212,6 +212,17 @@ export const keepWords: { zh: Record<string, string>; en: Record<string, string>
     "keep.takesFrom.remove": "移除",
     "keep.takesFrom.keep": "留着",
     "keep.takesFrom.removeOne": "移除「%s」",
+    // TODO-naming (D-PENDING-BRIDGEDOOR): placeholder words while the naming study runs (research/295's
+    // recommendation, pending the author); swap them here and in apps/desktop/internal/i18n/keep.go.
+    // Never 门 / door on screen; avoid 收到 / 条消息 / 处理了.
+    "keep.rule.groups": "群",
+    "keep.group.state": "「%s」里的人可以直接交给它",
+    "keep.group.handed": "群里交来 %d 个",
+    "keep.groups.none": "还没接到群里",
+    "keep.groups.connect": "让群里的人直接交给它…",
+    "keep.groups.mem.what": "在 Nowledge Mem 里选一个群。群里的人交来的事，它直接接下，在群里回话。",
+    "keep.groups.ducter.what": "在你接到 Ducter 的 Slack 或飞书里选一个群。群里的人交来的事，它直接接下，在群里回话。",
+    "keep.groups.done": "完成",
     "keep.limits.none": "没有上限",
     "keep.speaks.news": "有新进展就说一句",
     "keep.speaks.every": "每一轮都说一声",
@@ -440,6 +451,15 @@ export const keepWords: { zh: Record<string, string>; en: Record<string, string>
     "keep.takesFrom.remove": "Remove",
     "keep.takesFrom.keep": "Keep it",
     "keep.takesFrom.removeOne": "Remove “%s”",
+    // TODO-naming (D-PENDING-BRIDGEDOOR): placeholder words while the naming study runs (see zh above).
+    "keep.rule.groups": "Groups",
+    "keep.group.state": "People in %s can hand it work",
+    "keep.group.handed": "%d handed in",
+    "keep.groups.none": "Not in a group yet",
+    "keep.groups.connect": "Take requests from a group…",
+    "keep.groups.mem.what": "Pick a group in Nowledge Mem. What people there send, it takes and answers in the group.",
+    "keep.groups.ducter.what": "Pick a group in the Slack or Feishu you connected to Ducter. What people there send, it takes and answers in the group.",
+    "keep.groups.done": "Done",
     "keep.limits.none": "No limit",
     "keep.speaks.news": "Tell me when there's news",
     "keep.speaks.every": "Tell me after every round",

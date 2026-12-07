@@ -451,6 +451,12 @@ export interface CoreOptions {
    */
   /** D883: the reader of a bound channel's posts (tests pass a fake; else the cheapest model once the runner is set). */
   channelDoor?: { judge?: DoorJudge };
+  /**
+   * D-PENDING-BRIDGEDOOR: what the person's Nowledge Mem says about its chat-app connector: the page to
+   * connect a group there, and the groups it forwards to each Auto. Absent (Mem has no such report
+   * yet): an Auto's page offers Ducter's own chat-app setup. Tests and demos pass one.
+   */
+  memChat?: () => { url?: string; groups(helperId: string): { name: string; app: string }[] } | undefined;
   standing?: { autos?: () => import("./standing-desk.ts").DeskAuto[]; read?: import("./standing-yes.ts").StandingYesDeps["read"]; draft?: import("./standing-desk.ts").Drafter; receiptFields?: import("./standing-yes.ts").StandingYesDeps["receiptFields"] };
   keeps?: { endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec };
   /** D661 (private research, 2026-11-27 §3.3 rule 4): the cheap model's one line per report (tests and demos pass a fake). */
@@ -1909,6 +1915,23 @@ export function startCore(opts: CoreOptions = {}): Core {
     handoffs: () => handoffs,
     post: (messageId, text) => channelBindRef?.reply(messageId, text) ?? Promise.resolve(false),
     owner: ownerOfHelper,
+    title: (helperId) => keepsRef?.all().find((x) => x.from.kind === "helper" && x.from.helperId === helperId && x.life !== "stopped")?.title,
+    // D-PENDING-BRIDGEDOOR: a group Mem's chat-app connector forwards comes in by `arrive` (the partner's
+    // Bridge check): the same reader, the same follow-up into a task at work.
+    judge: (q) => (doorJudge ? doorJudge(q) : Promise.resolve(undefined)),
+    about: (id) => {
+      const h = helpers.get(id);
+      return [h?.about, h?.brief].filter((x) => x?.trim()).join("\n\n");
+    },
+    atWork: (taskId) => {
+      const c = tasks.get(taskId);
+      return !!c && !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention);
+    },
+    tellTask: async (taskId, text) => {
+      if (!runner) return false;
+      await runner.send(taskId, text, undefined, "partner");
+      return true;
+    },
   }));
   mcp.registerWhen(
     "task",
@@ -2600,6 +2623,22 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     // D837: the quiet rules that take what one teammate in one chat app hands an Auto, for its page.
     takesFrom: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],
+    // D-PENDING-BRIDGEDOOR: the groups whose people can hand an Auto work: Ducter's own bindings (D856)
+    // and Mem's connector's when Mem reports them; one way to connect another, Mem's when it has one.
+    groups: (helperId) => {
+      const mem = opts.memChat?.();
+      const own = (channelBindRef?.lines() ?? []).filter((l) => l.helper === helperId).map((l) => ({ name: l.channel, app: "slack", by: "ducter" as const }));
+      const viaMem = (mem?.groups(helperId) ?? []).filter((g) => !own.some((o) => o.name === g.name && o.app === g.app)).map((g) => ({ name: g.name, app: g.app, by: "mem" as const }));
+      // What each group handed in: its new items (a thread's first post the reader took as work).
+      const handed = new Map<string, number>();
+      for (const e of log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 5000 })) {
+        const b = e.body as Bodies["bridge_msg"];
+        if (b.direction !== "in" || b.helper !== helperId || b.binding?.kind !== "act" || (b.state && b.state !== "auto")) continue;
+        handed.set(b.binding.via.channel, (handed.get(b.binding.via.channel) ?? 0) + 1);
+      }
+      const withCount = <T extends { name: string }>(g: T) => ((n) => (n ? { ...g, handed: n } : g))(handed.get(g.name));
+      return { list: [...own, ...viaMem].map(withCount), connect: mem?.url ? { by: "mem" as const, url: mem.url } : { by: "ducter" as const } };
+    },
   }));
   let keepSync = false;
   const syncKeeps = () => {

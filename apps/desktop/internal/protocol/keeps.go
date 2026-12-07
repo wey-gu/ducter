@@ -228,6 +228,30 @@ type KeepPage struct {
 	// D837: the quiet rules that take what one teammate in one chat app
 	// hands it, without asking again; removable here.
 	TakesFrom []TeamHandRule `json:"takesFrom,omitempty"`
+	// D-PENDING-BRIDGEDOOR: the groups whose people can hand this Auto work, and
+	// the one way to connect another (Mem's page when it has one, else Ducter's own).
+	Groups *KeepGroups `json:"groups,omitempty"`
+}
+
+// KeepGroups (D-PENDING-BRIDGEDOOR): an Auto's connected groups.
+type KeepGroups struct {
+	List    []KeepGroup      `json:"list"`
+	Connect KeepGroupConnect `json:"connect"`
+}
+
+// KeepGroup is one group: its name as people see it, its chat app, and who carries it.
+type KeepGroup struct {
+	Name string `json:"name"`
+	App  string `json:"app"`
+	By   string `json:"by"`
+	// Pieces of work its people handed in (absent: none yet).
+	Handed int `json:"handed,omitempty"`
+}
+
+// KeepGroupConnect is the one way offered: "mem" with its page's URL, or "ducter".
+type KeepGroupConnect struct {
+	By  string `json:"by"`
+	URL string `json:"url,omitempty"`
 }
 
 // TeamHandRule (D837): an Auto takes what this teammate in this chat app hands it.

@@ -40,6 +40,9 @@ type editRowOpts struct {
 	// href, when set on a row that can't change, makes the whole row open that page elsewhere (a
 	// Keep's file on GitHub, D829): the same row, hover and chevron.
 	href string
+	// soft: the values (by index) that are a quiet fact about the one before (a group's count,
+	// D-PENDING-BRIDGEDOOR), in the muted ink.
+	soft map[int]bool
 }
 
 // editRow is a rule's row: XS 700 muted label at the text edge, its value
@@ -74,7 +77,11 @@ func (a *App) editRow(c *ui.Context, o editRowOpts) {
 					Font(t.Mono).FontSize(t.MonoSM).TextColor(t.Ink).LineHeight(a.leading(1.5)).Selectable()
 				continue
 			}
-			uiText(c.Key(fmt.Sprint("v", j)), text).FontSize(t.SM).TextColor(t.Ink).LineHeight(a.leading(1.5))
+			ink := t.Ink
+			if o.soft[j] {
+				ink = t.InkMuted
+			}
+			uiText(c.Key(fmt.Sprint("v", j)), text).FontSize(t.SM).TextColor(ink).LineHeight(a.leading(1.5))
 		}
 		if o.muted != "" {
 			uiText(c.Key("m"), o.muted).FontSize(t.SM).TextColor(t.InkMuted)

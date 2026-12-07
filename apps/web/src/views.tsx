@@ -2943,7 +2943,7 @@ export function OnHand() {
   useEffect(() => {
     if (A.S.welcomed) A.send({ t: "sources" });
   }, [A.S.welcomed]);
-  const nothing = b.lanes.slice(0, 4).every((l) => !l.length) && !A.S.partnerDecisions().length && !loose.length && !A.S.missedToday().length && !routines.length && !calls.length && !(pile && (pile.open > 0 || pile.clearedToday > 0));
+  const nothing = !K.open && b.lanes.slice(0, 4).every((l) => !l.length) && !A.S.partnerDecisions().length && !loose.length && !A.S.missedToday().length && !routines.length && !calls.length && !(pile && (pile.open > 0 || pile.clearedToday > 0));
   const wide = useWide();
   // D216: the one list, as the phone or beside the conversation.
   return (

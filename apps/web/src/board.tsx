@@ -148,7 +148,8 @@ export function Board() {
   const loose = A.S.armedWaiters().filter((w) => !w.taskId);
   const routines = A.S.routines().filter((r) => r.state === "active" || r.state === "paused");
   const calls = A.S.onHand?.calls ?? [];
-  const nothing = b.lanes.slice(0, 4).every((l) => !l.length) && !A.S.partnerDecisions().length && !loose.length && !A.S.missedToday().length && !routines.length && !calls.length;
+  // A Keep's page open is never "nothing on hand" (an Auto with no task of its own yet still has its page).
+  const nothing = !K.open && b.lanes.slice(0, 4).every((l) => !l.length) && !A.S.partnerDecisions().length && !loose.length && !A.S.missedToday().length && !routines.length && !calls.length;
   return (
     <>
       <FullTop>

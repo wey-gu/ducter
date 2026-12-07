@@ -333,6 +333,28 @@ export interface KeepPage extends KeepSheet {
    *  ("以后 {name} 交来的都接" / "Whatever {name} hands it"), kept by the person's own
    *  tap or words, removable here. */
   takesFrom?: import("./handoff.ts").TeamHandRule[];
+  /** D-PENDING-BRIDGEDOOR: the groups whose people can hand this Auto work, and the one way to connect another. */
+  groups?: KeepGroups;
+}
+
+/** D-PENDING-BRIDGEDOOR: an Auto's connected groups (a helper's page only). */
+export interface KeepGroups {
+  /** Ducter's own bindings (D856) and, when Mem reports them, Mem's connector's. */
+  list: KeepGroup[];
+  /**
+   * The one way offered, never both as equals: Nowledge Mem's page for its chat-app connector when the
+   * person's Mem has one (`url` opens it there), else Ducter's own chat-app setup (Settings › Chat apps).
+   */
+  connect: { by: "mem"; url: string } | { by: "ducter" };
+}
+export interface KeepGroup {
+  /** The group as people see it ("#claim", "报销群"). */
+  name: string;
+  /** The chat app ("slack", "feishu", …). */
+  app: string;
+  by: "ducter" | "mem";
+  /** Pieces of work its people handed in (posts the reader took as work); absent: none yet. */
+  handed?: number;
 }
 
 /** D829: the one fact a bound Keep's page shows: the file and the commit it runs on. */

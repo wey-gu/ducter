@@ -6,7 +6,7 @@ when:
   on: [mon]
   time: "09:07"
 policy: policy.md
-# serves: anyone in the connected group   # optional, the owner's words; an inbox Auto only
+# serves: anyone in the connected group, and any agent   # optional, the owner's words; an inbox Auto only
 needs:
   approver: who decides what waits and pays (one person; the owner may be it, never on their own bill)
   receipts: where receipts arrive (a folder in this repository, a mail address, a chat channel)

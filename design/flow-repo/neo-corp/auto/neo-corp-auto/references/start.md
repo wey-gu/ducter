@@ -3,7 +3,12 @@
 The person said what they want done again and again. All of it happens in this conversation, with one
 question.
 
-1. **Stakes.** If it checks expenses, touches payments, or writes anything others will act on as settled,
+0. **Where it lives,** decided by you, never asked. In a git repository that they develop in with a
+   team: here, as `auto/<name>/`, by pull request (the steps below as written). Anywhere else (their home
+   folder, no git, "just on my computer"): on this computer, `~/auto/<name>/`, and [`home.md`](home.md)
+   replaces step 5. Say which in the read-back, in plain words ("kept on this computer").
+1. **Stakes.** On this computer ([`home.md`](home.md)) the round's fixed tool list stands in for the gate,
+   so expense checks run there as they are. In a repository: if it checks expenses, touches payments, or writes anything others will act on as settled,
    it needs the gate ([`schedule.md`](schedule.md)): say so plainly and offer the gated way (their own
    computer's scheduler, or a runtime that runs the gate's checks itself), or a low-stakes version that only drafts a list for them. Never set
    it up on a cloud schedule alone. Everything else (pull requests, digests, answers) needs no gate but
@@ -25,9 +30,11 @@ question.
 4. **One read-back, one question.** At most ten short lines: what it does; when; where its items come
    from; that only their yes makes it do more; what it never does; each document's clauses as written;
    where results go. Then one question that also carries anything you couldn't default: a missing limit,
-   or where items come from ("Where do receipts arrive: photos you send me, a folder, your mail?"). Stop.
+   or where items come from ("Where do claims arrive: posts in a chat group, a folder, your mail?"). Posts
+   in a group or mail from colleagues' agents make it an `inbox:` Auto ([`inbox.md`](inbox.md)): it
+   answers each in its own thread. Stop.
    A Mem folder they name: find its id yourself first ([`mem.md`](mem.md)), never ask for an id.
-5. **On their yes:**
+5. **On their yes** (on this computer: [`home.md`](home.md) instead):
    - One pull request with the folder `auto/<name>/`, any team document, and this skill's whole folder
      (`.claude/skills/neo-corp-auto/` for Claude Code, `.agents/skills/` for Codex), even if it is
      untracked here: a cloud run and the gate see only what is committed. Don't ask. Say: **"It starts once

@@ -83,6 +83,20 @@ Anything near money, such as checking expenses, comes second. It needs [the gate
 script that refuses to start the agent if anyone changed the Auto, its rules or the agent's instructions
 since the owner said yes.
 
+### No repository: on your own computer
+
+Not a developer, or it's just for you? Add the skill once to your agent's own skills folder
+(`~/.claude/skills/` for Claude Code, `~/.agents/skills/` for Codex), then say what you want anywhere:
+
+> 每天早上帮我核对报销群里的报销：每张 300 以内，每人每月 800 以内。
+
+It reads back and asks one question. On your yes it keeps the Auto in `~/auto/` on this computer, gives it
+its own Nowledge Bridge address with your Mem login, puts it on the computer's own clock, and runs it once
+so you see it work. Each round may read, write its records and answer the mail it read, nothing else, so
+checking expenses needs no gate here. Requests come by Bridge mail; a chat group's posts, once Mem's bot
+forwards them, are answered in their own thread. "Stop the expense check" stops it. The whole first hour,
+step by step: [WALK.md](WALK.md).
+
 ### If you decide what waits, and don't use a coding agent
 
 You install nothing yourself; your organization gives your usual assistant this skill. Write your policy the way you would anyway ("travel and meals up to 300 a bill, 800

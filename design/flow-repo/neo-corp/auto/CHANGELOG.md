@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **On your own computer, no repository** (proposed with an Auto's one home): outside a team's git
+  repository the skill keeps the Auto in `~/auto/<name>/`, gives it its own Bridge address with the
+  person's Mem login, puts it on the computer's clock with `scripts/schedule.sh` (a LaunchAgent on a Mac,
+  cron elsewhere; `list`, `stop`), and runs it once. Each round's command fixes its tools (Claude Code
+  `dontAsk` with an allow-list; Codex's sandbox), so expense checks run there without the gate.
+  `references/home.md`; the first hour walked before and after in [WALK.md](WALK.md).
+- An inbox Auto reads who and where only from Mem's structured `source` (a chat group's post), reads
+  attachments with `resources get`, answers each request once with `reply` in its thread, starting with
+  the Auto's title, and says nothing to a thank-you.
+
 - **An Auto is one folder,** `auto/<name>/`: `AUTO.md` and everything it owns (its policy, the shape of
   its records, its tools and tests) are shared as they are; `binding.md` holds one team's owner, records
   and people and is never copied. A colleague installs one by giving their agent the folder's link

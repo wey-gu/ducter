@@ -886,3 +886,53 @@ or group. Evidence: `research/235` §5.
   resources download for a large file. **Not built (owed):** reactions
   (`im.message.reaction.created_v1`), pictures and files out, buttons, the partner reading a group
   thread when @-mentioned in it (§13's `thread` for Feishu). See `todo.md`.
+
+## 20. A group through Nowledge Mem's chat connector (D-PENDING-BRIDGEDOOR; D882's direction)
+
+**Built 2026-12-07 in the home, the web client and the Mac; checked against a fake helper mailbox
+and the fake clock only** (`packages/partner/test/group-via-bridge.test.ts`). Mem's connector is
+still being designed: the envelope below is Mem's own proposal, not yet read from any Mem build.
+
+- **The moment.** The same finance lead and 报销群 as §18.1 and §19, but the lead never set up a
+  chat app in Ducter: they connected 报销群 to the expense Auto in Nowledge Mem, whose hosted bot is
+  in the group. *Who:* the colleague who posts there has no Ducter and need not be in the lead's
+  Space; the lead is any of the three users (the consumer and the fresh user never meet a bot token
+  this way). *Felt before:* a team's group reached an Auto only through an app the keeper ran
+  themselves (§18, §19). *After:* 顺滑, the same 收到, one question and the outcome in the thread;
+  放心, the owner hears only a yes the Auto needs or a broken task (§18.1, unchanged).
+- **Groups only.** A group or channel the owner connected; a direct message to Mem's bot is not
+  this path yet.
+- **What arrives.** Mem forwards each post as ordinary Bridge mail to the Auto's contact. Its row
+  carries a structured `source {kind: "im", provider, conversation_id, conversation_name, thread_id,
+  provider_message_id, subject_id, principal_kind, display_name_snapshot, member_name, …}` that Mem's
+  server derives (never what a client wrote), `references` with `origin: "chat_attachment"` for its
+  files, and a `body` that is only the person's words. One parser reads it
+  (`packages/protocol/src/chat-origin.ts`); a rename on Mem's side is one edit there. Only that
+  structured field counts: words in a body that look like one are ordinary mail.
+- **The same door.** The partner's Bridge check hands such mail to `channel-door.ts`'s `arrive`, before
+  its sender rules (the connection is the owner's go, as the binding file is in §18.1). From there it
+  is §18.1's code: a reply in a thread whose task is at work goes into the task unread; any other post
+  is read once by the cheapest model; work is one D609 record (`mem:<app>:<group>/<thread>`), taken
+  by the Auto's own task under its daily cap; past the cap it waits for the owner as Bridge mail to a
+  helper always has.
+- **Who may use it is the Auto's.** Anyone in the group reaches the Auto. Someone Mem doesn't hold
+  as a member (`principal_kind` other than member) is marked unknown and the task is told only what
+  the app says (their id); code never admits or refuses a poster (D883 (6)).
+- **Where its words go is the message's.** Ducter's own binding answers through Ducter's own adapter;
+  Mem's through Bridge `reply` to the forwarded message, which Mem posts into the thread. That reply
+  goes through the partner's one outgoing path (D106: logged before it runs; an outcome Mem doesn't
+  confirm is recovered on the same operation, never sent again), quietly: a line that didn't reach a
+  thread is not the owner's to hear. Mem's bot posts under its own name, so the Auto's name leads
+  its words: **报销核对：收到，在处理了。**
+- **Never twice.** One key per post, Mem's `provider` and `provider_message_id` (else the Bridge
+  message's id): the same post forwarded again under a new Bridge id is logged `duplicate` and
+  nothing else happens.
+- **On the Auto's page.** One more rule row, **群 / Chat groups** (TODO-naming: research/295's words,
+  pending the author): one line per group, **「{group}」里的人可以直接交给它 / People in {group} can
+  hand it work**, and under it, quieter, **群里交来 {n} 个 / {n} handed in**; with none, **还没接到群里 /
+  Not in a group yet**. Opened, one sentence and **让群里的人直接交给它… / Take requests from a group…**:
+  Mem's page for its connector when the person's Mem reports one, else Settings › 聊天软件 (§18, §19).
+  One way, never both as equals. Ducter's own bindings and Mem's groups share the list.
+- **Not verified / not built.** Any Mem build: the `source` shape, Bridge `reply` landing in the
+  thread, a re-forward under a new id, the page link (`memChat`, a seam nothing sets yet) and Mem's
+  report of its groups; the reader on a real cheapest model (§18.1's todo).

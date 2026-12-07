@@ -59,7 +59,7 @@ if (some) {
   const group = zh ? "报销群" : "Expense claims";
   const body = { direction: "in" as const, messageId: "bm-demo-1", from: `Feishu ${group}`, agent: `Feishu ${group}`, helper: helperId, text: `Mia Chen ${zh ? "在" : "in"} ${group}${zh ? "：" : ": "}${words}`, binding: { conversation: "mem:feishu:oc_claims/om_1", kind: "act" as const, via: { kind: "mem" as const, app: "feishu", channel: group, thread: "om_1" }, who: "Mia Chen", whoId: "ou_mia", unknown: true as const, key: "feishu:om_1" } };
   const e = core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body });
-  core.handoffs!.givenAgent({ body, at: e.ts });
+  core.handoffs!.givenAgent({ body, at: e.ts, title: words });
 }
 console.log(`[demo] keep=${keep.keepId} port=${core.port} open=http://127.0.0.1:${core.port}/app#keep=${keep.keepId}/full`);
 process.on("SIGINT", async () => {

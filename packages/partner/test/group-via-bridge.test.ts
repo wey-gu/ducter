@@ -135,6 +135,9 @@ describe("a Mem group's post goes through the same door", () => {
     expect(e.body).toMatchObject({ messageId: "bm-1", helper: t.helperId, state: "auto", binding: { kind: "act", via: { kind: "mem", app: "feishu", channel: "报销群", thread: "om_1" }, unknown: true } });
     expect(triggersPartner(e)).toBe(false);
     expect(t.fc.core.handoffs!.byMessage("bm-1")).toMatchObject({ state: "taken", taskId: "t_exp1", from: { binding: "mem:feishu:oc_claims/om_1" } });
+    // Named by the poster's own words, never by the line that says who and where.
+    expect(t.fc.core.handoffs!.byMessage("bm-1")?.item.title).toBe("上周出差的打车费，86 元");
+    expect(t.opened[0]!.title).toBe("上周出差的打车费，86 元");
     // 收到 by Bridge reply to the forwarded message (Mem posts it into the thread).
     expect(t.hb.replies).toEqual([{ messageId: "bm-1", text: "报销核对：收到，在处理了。" }]);
     expect(t.outs().filter((b) => b.state === "sent")[0]).toMatchObject({ inReplyTo: "bm-1", helper: t.helperId, taskId: "t_exp1" });

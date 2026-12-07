@@ -744,6 +744,15 @@ Feishu shows only the app's. For a finance lead whose team lives in Feishu it st
 permissions on the keeper's app and the app @-added to 报销群; nothing to learn for the colleagues
 who post there. Details: `channels.md` §19.
 
+A group can also reach an Auto with no app of the keeper's (D-PENDING-BRIDGEDOOR, D882's direction):
+the owner connects it in Nowledge Mem, whose chat connector forwards each post as Bridge mail to the
+Auto's contact with a structured `source` Mem derives, and posts the Auto's Bridge reply into the
+thread. The home sends it through the same door as a bound channel (read, the Auto's task, 收到 / the
+question / the outcome, the owner woken only for a yes or a failure); only where the words go differs.
+The Auto's page lists every group whose people can hand it work, whichever carries it, with one way to
+connect another: Mem's page when the person's Mem has the connector, else Ducter's own chat apps.
+Details: `channels.md` §20.
+
 ### 9.1 Between runtimes (described, not built)
 
 An Auto run by ai-now hands work to one run by Ducter the same way any agent does: Bridge mail to the

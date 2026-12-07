@@ -321,6 +321,12 @@ go), answering in the thread; a post that asks the Auto for nothing makes no ite
 yes the Auto asks or a broken task (`channels.md` §18.1). The standing desk is not involved: it reads
 Bridge mail from Space members.
 
+**A group connected through Nowledge Mem's chat connector (D-PENDING-BRIDGEDOOR, built 2026-12-07;
+a fake mailbox only):** the same, with Mem carrying the group: each post is Bridge mail to the Auto's
+contact with Mem's server-derived `source`, and the Auto's answer is a Bridge reply Mem posts into the
+thread. Who may use the Auto stays its own rules: a poster Mem doesn't hold as a member reaches it as
+unknown, and its policy decides (`channels.md` §20).
+
 **Phase 2, still owed:** a live Auto wired at the home (the desk's Auto list is empty in production); records
 in a real Mem folder (once Cloud folders are on); the owner's own Auto on hel for a week with
 `autos.standingYes` on; Mem's release as an Auto.

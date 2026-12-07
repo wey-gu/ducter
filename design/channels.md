@@ -828,6 +828,16 @@ fake clock only** (`packages/core/test/channel-bind.test.ts`). No real workspace
 - **Any chat app.** The door reads the binding's message (`binding.via`), never Slack's shape.
 - **Not verified:** a real workspace; the reader's prompt on a real cheapest model (no eval of it yet);
   a real task using `inbox_reply`.
+- **A reply that waits for one reaction (D898, proposed, the author's call).** When the Auto's rules
+  have someone approve a step by reacting, its task passes that reaction's Slack name as `inbox_reply`'s
+  `awaits` (the brief says so). Code then makes the post say which, in the poster's language, unless its
+  words already name it: **给这条点 :ok: 就开始。/ React :ok: to this to start.** Someone who reacts to
+  that post with another one (👍, ✅, a skin tone dropped before comparing) is told once per post in the
+  thread: **lin，要开始请给上面那条点 :ok:，:+1: 不算。/ lin, to start, react :ok: to the message above;
+  :+1: doesn't count.** (the people file's name, else Slack's). The reaction still reaches the Auto as a
+  follow-up, unchanged: which reaction and whose counts is its own rules' business, and code reads no
+  meaning into the words. Slack only: Feishu's reactions aren't read yet. Checked against the fake
+  Slack only (`channel-bind.test.ts`, `channel-door.test.ts`).
 
 ## 19. A Feishu group: the partner's @, and a group bound to an Auto's inbox (D884)
 

@@ -152,6 +152,45 @@ test("the Auto's reply goes into the thread as 「{Auto}（{owner} 的 Auto）�
   expect(envOf({ text: told[0]!.text } as Bodies["bridge_msg"])).toMatchObject({ kind: "follow-up", reaction: "ok", conversation: `slack:${CLAIM}/${root}` });
 });
 
+test("D898: a reply that waits for :ok: says so; another reaction on it is told once in the thread and still reaches the Auto", async () => {
+  const { rig, bind, handoffs, told } = setup();
+  await rig.linked("slack");
+  const root = rig.sl.inChannel("UKAI00001", "准备 0.10.3 的 rc1", {}, CLAIM);
+  const act = await waitFor(() => boundMsgs()[0]);
+  handoffs.claim(act.messageId, "t_exp");
+  expect(await bind.reply(act.messageId, "计划：先打 rc1 的 tag，在 M3 和 Windows 上装好再报版本号。", { awaits: ":ok:", lang: "zh" })).toBe(true);
+  const plan = rig.sl.sent("chat.postMessage").at(-1)!;
+  expect(plan.text).toBe("计划：先打 rc1 的 tag，在 M3 和 Windows 上装好再报版本号。\n给这条点 :ok: 就开始。");
+  const planTs = rig.sl.lastTs();
+  const posts = () => rig.sl.sent("chat.postMessage").length;
+  const before = posts();
+  // A thumbs-up is not the yes: one short hint in the thread, naming who and which one counts.
+  rig.sl.reacts("ULIN00001", CLAIM, planTs, "+1::skin-tone-2");
+  await waitFor(() => told.length === 1);
+  await waitFor(() => posts() === before + 1);
+  expect(rig.sl.sent("chat.postMessage").at(-1)).toMatchObject({ channel: CLAIM, thread_ts: root, text: "lin，要开始请给上面那条点 :ok:，:+1: 不算。" });
+  // It still reaches the Auto: what counts is its own rules' business.
+  expect(envOf({ text: told[0]!.text } as Bodies["bridge_msg"])).toMatchObject({ kind: "follow-up", reaction: "+1::skin-tone-2" });
+  // Once per post: a second wrong one (anyone's) adds no line; :ok: itself adds none.
+  rig.sl.reacts("UKAI00001", CLAIM, planTs, "white_check_mark");
+  rig.sl.reacts("ULIN00001", CLAIM, planTs, "ok");
+  await waitFor(() => told.length === 3);
+  await new Promise((r) => setTimeout(r, 100));
+  expect(posts()).toBe(before + 1);
+  // A post whose words already name it isn't told twice; one with no awaits never hints.
+  expect(await bind.reply(act.messageId, "Plan ready. React :ok: when you want me to start.", { awaits: "ok", lang: "en" })).toBe(true);
+  expect(rig.sl.sent("chat.postMessage").at(-1)!.text).toBe("Plan ready. React :ok: when you want me to start.");
+  const enTs = rig.sl.lastTs();
+  rig.sl.reacts("USTRANGE1", CLAIM, enTs, "thumbsup");
+  await waitFor(() => posts() === before + 3);
+  expect(rig.sl.sent("chat.postMessage").at(-1)!.text).toMatch(/^\S+, to start, react :ok: to the message above; :thumbsup: doesn.t count\.$/);
+  expect(await bind.reply(act.messageId, "Done: rc1 is tagged.")).toBe(true);
+  rig.sl.reacts("ULIN00001", CLAIM, rig.sl.lastTs(), "tada");
+  await waitFor(() => told.length === 5);
+  await new Promise((r) => setTimeout(r, 100));
+  expect(posts()).toBe(before + 4);
+});
+
 test("someone not in auto/tables/people.md is marked unknown, never guessed from their name or words", async () => {
   const { rig } = setup();
   await rig.linked("slack");

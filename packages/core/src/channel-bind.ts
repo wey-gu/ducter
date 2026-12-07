@@ -81,6 +81,10 @@ interface Conv {
   ids: string[];
   /** The Slack messages in it: the people's and the Auto's posts (a reaction names one of these). */
   ts: string[];
+  /** D898 (proposed): the Auto's posts that wait for one reaction (Slack's name, e.g. `ok`), by ts,
+   *  with the language they were written in; `hinted`: those that already told someone of another one. */
+  awaits?: Record<string, { reaction: string; lang: LangTag }>;
+  hinted?: string[];
   /** Follow-ups that came before any task of the Auto took the conversation. */
   pending?: { messageId: string; text: string; who: string; whoId: string; member?: string; unknown?: true }[];
 }
@@ -110,6 +114,15 @@ interface State {
 
 /** One message on its way to the Auto: the rendered mail, who sent it, and the poster's own words (for the reader). */
 type Msg = { messageId: string; text: string; kind: "act" | "follow-up"; who: string; whoId: string; member?: string; unknown?: true; raw?: { text: string; files: string[]; reaction?: string } };
+
+/** D898 (proposed): a reply that waits for one reaction, and the language its words are in. */
+export interface ReplyOpts {
+  awaits?: string;
+  lang?: LangTag;
+}
+
+/** A Slack reaction's name as one word: `:ok:` → `ok`, a skin tone dropped (`+1::skin-tone-2` → `+1`). */
+export const reactionName = (r: string) => r.trim().replace(/^:+|:+$/g, "").split("::")[0]!.toLowerCase();
 
 export type BindingMail = (inbox: string, text: string, messageId: string) => Promise<{ ok: true; messageId: string } | { ok: false; unknown?: boolean }>;
 
@@ -151,8 +164,10 @@ export interface ChannelBind {
   unbind(id: string): boolean;
   /** A message id this binding delivered (its reply goes into the thread). */
   owns(messageId: string): boolean;
-  /** The Auto's reply on a conversation, posted into its thread; true when it went. */
-  reply(messageId: string, text: string): Promise<boolean>;
+  /** The Auto's reply on a conversation, posted into its thread; true when it went. D898 (proposed):
+   *  `awaits` names the one reaction the post asks for (Slack only): the post says which, and anyone who
+   *  reacts to it with another is told once in the thread. */
+  reply(messageId: string, text: string, o?: ReplyOpts): Promise<boolean>;
   /** Bridge mail that answers what this binding sent to another runtime (its id in our sent mail). */
   answers(inReplyTo: string): boolean;
   /** That answer, posted into the thread. */
@@ -167,8 +182,8 @@ export interface ChannelBind {
 }
 
 const WORDS = {
-  zh: { as: "{auto}（{owner} 的 Auto）", said: "{who} 在{where}：{text}", reacted: "{who} 在{where} 点了 :{reaction}:", unknown: "（auto/tables/people.md 里没有这个人）", file: "附件", group: "「{name}」", channel: " #{name}" },
-  en: { as: "{auto} ({owner}'s Auto)", said: "{who} in {where}: {text}", reacted: "{who} reacted :{reaction}: in {where}", unknown: "(not in auto/tables/people.md)", file: "attachment", group: "{name}", channel: "#{name}" },
+  zh: { as: "{auto}（{owner} 的 Auto）", said: "{who} 在{where}：{text}", reacted: "{who} 在{where} 点了 :{reaction}:", awaits: "给这条点 :{reaction}: 就开始。", hint: "{who}，要开始请给上面那条点 :{reaction}:，:{got}: 不算。", unknown: "（auto/tables/people.md 里没有这个人）", file: "附件", group: "「{name}」", channel: " #{name}" },
+  en: { as: "{auto} ({owner}'s Auto)", said: "{who} in {where}: {text}", reacted: "{who} reacted :{reaction}: in {where}", awaits: "React :{reaction}: to this to start.", hint: "{who}, to start, react :{reaction}: to the message above; :{got}: doesn't count.", unknown: "(not in auto/tables/people.md)", file: "attachment", group: "{name}", channel: "#{name}" },
 };
 /** A Slack channel's id (C…/G…) or a Feishu group's chat_id (oc_…). */
 const SLACK_ID = /^[CG][A-Z0-9]{6,}$/;
@@ -497,6 +512,15 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
           return true;
         }
         if (e.kind === "message") c.ts.push(e.ts);
+        // D898 (proposed): another reaction on a post that waits for one is told once, in the thread.
+        // The reaction still reaches the Auto: what counts is its own rules' business.
+        const want = e.kind === "reaction" && e.on ? c.awaits?.[e.on] : undefined;
+        if (want && e.reaction && reactionName(e.reaction) !== want.reaction && !c.hinted?.includes(e.on!)) {
+          const HW = wordsOf(want.lang);
+          // Slack writes a person it knows as a mention; the people file's name when it has one.
+          const hint = fill(HW.hint, { who: p?.name ?? e.from.name ?? `<@${e.from.id}>`, reaction: want.reaction, got: reactionName(e.reaction) });
+          if (await post(c, hint)) c.hinted = [...(c.hinted ?? []), e.on!];
+        }
       }
       working.add(messageId);
       try {
@@ -542,9 +566,9 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
       return true;
     },
     owns: (messageId) => messageId.startsWith(BOUND_MSG) && !!convOfMsg(messageId),
-    async reply(messageId, text) {
+    async reply(messageId, text, o) {
       const c = convOfMsg(messageId);
-      return c ? post(c, text) : false;
+      return c ? post(c, text, o) : false;
     },
     answers: (inReplyTo) => inReplyTo in st.sent,
     async relay(inReplyTo, text) {
@@ -610,14 +634,20 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
   };
 
   /** The Auto's words into its thread, under its own name. */
-  const post = async (c: Conv, text: string): Promise<boolean> => {
+  const post = async (c: Conv, text0: string, o: ReplyOpts = {}): Promise<boolean> => {
     const row = st.rows.find((r) => r.inbox === c.inbox) ?? { id: "", channel: "", inbox: c.inbox };
     const a = autoOf(row);
     const W = wordsOf(d.lang());
     const name = a.owner ? fill(W.as, { auto: a.title, owner: a.owner }) : a.title;
+    // D898 (proposed): a post that waits for one reaction says which (Slack only: Feishu's reactions
+    // aren't read yet), unless its own words already name it.
+    const want = o.awaits && !c.service ? reactionName(o.awaits) : "";
+    const lang = o.lang ?? d.lang();
+    const text = want && !text0.includes(`:${want}:`) ? `${text0.trimEnd()}\n${fill(wordsOf(lang).awaits, { reaction: want })}` : text0;
     const ts = c.service ? await d.post(c.chat, text, c.thread, { name }, c.service) : await d.post(c.chat, text, c.thread, { name });
     if (!ts) return false;
     c.ts.push(ts);
+    if (want) c.awaits = { ...c.awaits, [ts]: { reaction: want, lang } };
     save();
     return true;
   };

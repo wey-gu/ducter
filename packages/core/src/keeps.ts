@@ -2159,6 +2159,8 @@ export function createKeeps(o: {
     if (neo?.records) s.records = neo.records;
     if (neo?.backup) s.backup = neo.backup;
     if (neo?.package) s.package = { ...neo.package, values: neo.package.values.map((v) => ({ ...v })) };
+    // D899: a one-file Auto's policy documents as applied, so the next read compares with them.
+    if (neo?.files) s.files = { ...neo.files };
     // D854: the file's check as applied (it lives on the binding: Ducter never makes one).
     if (k.spec?.check && f.kind !== "helper") s.check = { path: k.spec.check.path, ...(k.spec.check.timeout !== undefined ? { timeout: k.spec.check.timeout } : {}) };
     if (f.kind === "loop") {

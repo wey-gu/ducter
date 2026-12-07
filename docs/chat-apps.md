@@ -125,6 +125,12 @@ connection, so your computer needs no public address. Choose the console your te
    - `im:message.p2p_msg:readonly`
    - `im:message:send_as_bot`
    - `im:message:update`
+
+   To use it in group chats too, add these four as well (the first one needs your admin's review):
+   - `im:message.group_msg`
+   - `im:message:readonly`
+   - `im:chat:readonly`
+   - `contact:user.employee_id:readonly`
 4. Under **Events & Callbacks › Event Configuration** (事件与回调 › 事件配置), choose **Receive
    events through a long connection** (使用长连接接收事件), then add this event:
    - `im.message.receive_v1`
@@ -138,9 +144,17 @@ Your partner says **Linked. Talk to me here any time.** If Settings says **The a
 yet**, check that all three permissions, the event and the published version are there; the
 steps stay open.
 
-Feishu answers your **direct messages** with the app; anyone else who writes to it gets no reply,
-and it doesn't join group chats yet. It has no buttons yet: reply **好** or **ok** to go ahead,
-**先等等** or **wait** to hold.
+Feishu answers your **direct messages** with the app; anyone else who writes to it gets no reply.
+It has no buttons yet: reply **好** or **ok** to go ahead, **先等等** or **wait** to hold. Pictures
+and files you send it arrive too.
+
+### In a Feishu group
+
+With the four group permissions, add the app to a group: in that group, **@ the app** and tap
+**Add** (添加). Then **@ it there** and it answers in a thread under your message; keep talking in
+that thread without the @. Everyone in the group can read the thread. It only answers you: if a
+teammate @-mentions it and asks it to hand something to one of your Autos, you get one card to
+take it or not, as in Slack.
 
 ## Connect DingTalk
 
@@ -302,4 +316,5 @@ that someone tried.
 - A small "via Telegram" mark under your message in the Ducter app.
 - A Telegram bot, Slack app, Feishu / Lark app, DingTalk app or WeCom bot of its own for each of
   your partners.
-- Feishu / Lark, DingTalk and WeCom group chats, pictures, files and buttons.
+- DingTalk and WeCom group chats, pictures, files and buttons; Feishu / Lark buttons and sending
+  pictures and files.

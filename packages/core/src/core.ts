@@ -1970,8 +1970,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.get(taskId);
       return !!c && !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention);
     },
-    post: (chat, text, thread, as) => channels.postAs("slack", chat, text, thread, as),
-    chatName: (chat) => channels.chatName("slack", chat),
+    post: (chat, text, thread, as, kind) => channels.postAs(kind ?? "slack", chat, text, thread, as),
+    chatName: (chat, kind) => channels.chatName(kind ?? "slack", chat),
     // Attachments are kept in Nowledge Mem (D566's path) and passed as its references.
     saveFile: async (bytes, name) => {
       const mf = bindingMemFiles;
@@ -2627,7 +2627,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // and Mem's connector's when Mem reports them; one way to connect another, Mem's when it has one.
     groups: (helperId) => {
       const mem = opts.memChat?.();
-      const own = (channelBindRef?.lines() ?? []).filter((l) => l.helper === helperId).map((l) => ({ name: l.channel, app: "slack", by: "ducter" as const }));
+      const own = (channelBindRef?.lines() ?? []).filter((l) => l.helper === helperId).map((l) => ({ name: l.channel, app: l.service ?? "slack", by: "ducter" as const }));
       const viaMem = (mem?.groups(helperId) ?? []).filter((g) => !own.some((o) => o.name === g.name && o.app === g.app)).map((g) => ({ name: g.name, app: g.app, by: "mem" as const }));
       // What each group handed in: its new items (a thread's first post the reader took as work).
       const handed = new Map<string, number>();

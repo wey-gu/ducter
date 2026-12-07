@@ -737,6 +737,13 @@ once (thanks and chit-chat make no item), and the home opens the Auto's task its
 cap; the poster hears 收到, one question if needed and the outcome in the thread, and the owner's partner
 wakes only for a yes the Auto asks or a failed task (`channels.md` §18.1).
 
+A Feishu / Lark group binds the same way (D884): its `chat_id` in the row (`| 报销群 | oc_… |
+expenses |`), or `inbox-from: "feishu 报销群 (oc_…)"`, people by `feishu_user_id`; the keeper's own
+Feishu app carries it, and the Auto's reply goes into the message's thread with its name first, since
+Feishu shows only the app's. For a finance lead whose team lives in Feishu it starts with four more
+permissions on the keeper's app and the app @-added to 报销群; nothing to learn for the colleagues
+who post there. Details: `channels.md` §19.
+
 ### 9.1 Between runtimes (described, not built)
 
 An Auto run by ai-now hands work to one run by Ducter the same way any agent does: Bridge mail to the

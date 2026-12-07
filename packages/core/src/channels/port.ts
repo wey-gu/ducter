@@ -117,12 +117,18 @@ export interface BotInfo {
  */
 export interface BoundEvent {
   kind: "message" | "reaction";
+  /** D884: the chat app it came from (the hub sets it; absent: Slack). */
+  service?: ChannelKind;
   chat: string;
-  /** The message's own ts; for a reaction, Slack's event time. */
+  /** The message's own ts; for a reaction, Slack's event time. Feishu: the message's id (om_…). */
   ts: string;
+  /** When it was said, as Slack writes a ts ("seconds.micro"), for an app whose ids are not times
+   *  (Feishu). Absent: `ts` is the time. */
+  at?: string;
   /** The thread it is in (absent or equal to ts: it starts one). */
   thread?: string;
-  from: { id: string; name?: string };
+  /** `alt`: the person's other ids the app gave with it (Feishu's user_id and union_id; `id` is the open_id). */
+  from: { id: string; name?: string; alt?: string[] };
   text?: string;
   files?: InFile[];
   /** A reaction: its name and the message it is on. */
@@ -165,9 +171,10 @@ export interface Channel {
    * service didn't answer). Absent: the chat app has no threads to read.
    */
   thread?(chat: string, ts: string, o: { before: string; after?: string; max: number }): Promise<{ said: ThreadSaid[]; more: number } | { unread: "scope" | "failed" }>;
-  /** D856, Slack: a channel's name without the # (channels:read), for a binding that names it. */
+  /** D856, Slack: a channel's name without the # (channels:read), for a binding that names it.
+   *  Feishu: a group's name (im:chat:readonly). */
   chatName?(chat: string): Promise<string | undefined>;
-  /** D856, Slack: what a bound channel said while nobody read it, as the binding reads it. */
+  /** D856: what a bound channel said while nobody read it, as the binding reads it (Slack, Feishu). */
   missed?: MissedSource;
 }
 

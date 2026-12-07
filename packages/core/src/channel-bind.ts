@@ -17,12 +17,18 @@
 //  - Never twice: each event has one key, kept here (a resend after a restart is dropped), and a mail
 //    whose outcome is unknown is never sent again (D106). Slack's 429 is the hub's outbox's.
 //
+// D884: the same binding for a Feishu / Lark group, through the person's own Custom App
+// (D622) over the long connection: a row whose id is a group's chat_id (oc_…), or one that names the
+// app in its own column; people by their Feishu ids; the Auto's reply into the message's thread
+// (reply_in_thread), its name first (Feishu shows only the app's own name). One binding, two apps:
+// nothing here knows more of an app than its ids and the words for where a message was.
+//
 // Code guards only what it must: which channel is bound (the file and the person's unbind), the
 // conversation's identity, and who sent it. What the Auto does with it is its own file's business.
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Bodies, LangTag } from "@ducter/protocol";
+import type { Bodies, ChannelKind, LangTag } from "@ducter/protocol";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
 import { HANDOFF_TERMINAL } from "@ducter/protocol/src/handoff.ts";
 import { BOUND_MSG } from "@ducter/protocol/src/helpers.ts";
@@ -38,9 +44,15 @@ const FILE_MAX = 20 * 1024 * 1024;
 /** A thread is read back (replies, reactions) while it is this young. */
 const OPEN_DAYS = 14;
 
+/** The chat apps a channel may be bound in (absent on a row or a conversation: Slack). */
+export type BindService = "slack" | "feishu";
+const svcOf = (x: { service?: BindService }): BindService => x.service ?? "slack";
+
 /** One row of channels.md: a channel (its #name, its id when written) feeding one inbox. */
 export interface BindRow {
   id: string;
+  /** Feishu / Lark: a group (`channel` is its name, without a #). Absent: Slack. */
+  service?: "feishu";
   channel: string;
   channelId?: string;
   inbox: string;
@@ -49,15 +61,18 @@ export interface BindRow {
   owner?: string;
 }
 
-/** One person of auto/tables/people.md, by their Slack id. */
+/** One person of auto/tables/people.md, by their Slack id and / or their Feishu ids. */
 export interface BindPerson {
-  slackId: string;
+  slackId?: string;
+  /** Feishu / Lark: their user_id (tenant-wide), open_id (this app's) or union_id, as the table has them. */
+  feishu?: string[];
   name?: string;
   member?: string;
 }
 
 interface Conv {
   inbox: string;
+  service?: "feishu";
   chat: string;
   thread: string;
   root: string;
@@ -88,6 +103,9 @@ interface State {
   last: Record<string, string>;
   /** A row bound by name: the channel id it was found at. */
   chats: Record<string, string>;
+  /** Feishu: an open_id (what a group's history names) → the person's id in people.md, learnt from a live
+   *  message that carried their user_id or union_id too. */
+  learnt: Record<string, string>;
 }
 
 /** One message on its way to the Auto: the rendered mail, who sent it, and the poster's own words (for the reader). */
@@ -111,10 +129,10 @@ export interface ChannelBindDeps {
   tellTask: (taskId: string, text: string) => Promise<boolean>;
   /** Whether a task is still at work (a finished one starts the conversation's next round instead). */
   atWork: (taskId: string) => boolean;
-  /** The hub: a post into the thread under the Auto's name; its ts. */
-  post: (chat: string, text: string, thread: string, as: { name: string; icon?: string }) => Promise<string | undefined>;
+  /** The hub: a post into the thread under the Auto's name; its ts. `kind`: the chat app (absent: Slack). */
+  post: (chat: string, text: string, thread: string, as: { name: string; icon?: string }, kind?: ChannelKind) => Promise<string | undefined>;
   /** The hub: a channel's name without the # (for a row that names it). */
-  chatName?: (chat: string) => Promise<string | undefined>;
+  chatName?: (chat: string, kind?: ChannelKind) => Promise<string | undefined>;
   /** A file kept in Nowledge Mem: its reference, or undefined when it wasn't kept. */
   saveFile?: (bytes: Uint8Array, name: string) => Promise<string | undefined>;
   onChange?: () => void;
@@ -128,8 +146,8 @@ export interface ChannelBind {
   repo(): string | undefined;
   /** A bound channel's message or reaction (true: it was the binding's). */
   incoming(e: BoundEvent): Promise<boolean>;
-  /** Settings' lines: one per bound channel the person hasn't unbound. */
-  lines(): { id: string; channel: string; auto: string; /** The helper this home runs at its inbox. */ helper?: string }[];
+  /** Settings' lines: one per bound channel the person hasn't unbound (`service` absent: Slack). */
+  lines(): { id: string; channel: string; auto: string; service?: "feishu"; /** The helper this home runs at its inbox. */ helper?: string }[];
   unbind(id: string): boolean;
   /** A message id this binding delivered (its reply goes into the thread). */
   owns(messageId: string): boolean;
@@ -143,19 +161,27 @@ export interface ChannelBind {
   setMail(fn: BindingMail | undefined): void;
   /** On start and every reconnect: each bound channel's messages since the last one read, its open
    *  threads' replies, and the reactions standing on their messages; each delivered once. */
-  catchUp(src: MissedSource): Promise<void>;
+  catchUp(src: MissedSource, kind?: ChannelKind): Promise<void>;
   /** Follow-ups waiting for a task, and mail waiting for Bridge: tried again (a hand-off changed; a minute's look). */
   flush(): Promise<void>;
 }
 
 const WORDS = {
-  zh: { as: "{auto}（{owner} 的 Auto）", said: "{who} 在 #{channel}：{text}", reacted: "{who} 在 #{channel} 点了 :{reaction}:", unknown: "（auto/tables/people.md 里没有这个人）", file: "附件" },
-  en: { as: "{auto} ({owner}'s Auto)", said: "{who} in #{channel}: {text}", reacted: "{who} reacted :{reaction}: in #{channel}", unknown: "(not in auto/tables/people.md)", file: "attachment" },
+  zh: { as: "{auto}（{owner} 的 Auto）", said: "{who} 在{where}：{text}", reacted: "{who} 在{where} 点了 :{reaction}:", unknown: "（auto/tables/people.md 里没有这个人）", file: "附件", group: "「{name}」", channel: " #{name}" },
+  en: { as: "{auto} ({owner}'s Auto)", said: "{who} in {where}: {text}", reacted: "{who} reacted :{reaction}: in {where}", unknown: "(not in auto/tables/people.md)", file: "attachment", group: "{name}", channel: "#{name}" },
 };
+/** A Slack channel's id (C…/G…) or a Feishu group's chat_id (oc_…). */
+const SLACK_ID = /^[CG][A-Z0-9]{6,}$/;
+const FEISHU_ID = /^oc_[A-Za-z0-9]{6,}$/;
+/** The chat app a row's own column names (飞书 / Feishu / Lark), else undefined. */
+const appOf = (v: string): "feishu" | "slack" | undefined => (/^(feishu|lark|飞书)$/i.test(v.trim()) ? "feishu" : /^slack$/i.test(v.trim()) ? "slack" : undefined);
+/** The label a message carries for where it came from (`Slack #claim`, `Feishu 报销群`). */
+const labelOf = (row: { service?: BindService; channel: string }) => `${svcOf(row) === "feishu" ? "Feishu" : "Slack"} ${row.channel}`.trim();
 const wordsOf = (lang: LangTag) => (String(lang).toLowerCase().startsWith("zh") ? WORDS.zh : WORDS.en);
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-const clean = (s: string) => s.replace(/[`*_]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+// An underscore inside a word is part of it (Feishu's oc_… and ou_… ids); only emphasis around a cell is dropped.
+const clean = (s: string) => s.replace(/[`*]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim().replace(/^_+|_+$/g, "").trim();
 
 /** The cells of one Markdown table row (`| a | b |`). */
 const cells = (line: string) =>
@@ -177,17 +203,22 @@ export function parseChannelsMd(text: string): BindRow[] {
     const head = cells(lines[i]!).map((h) => clean(h).toLowerCase());
     const inboxAt = head.findIndex((h) => /inbox|收件/.test(h));
     const idAt = head.findIndex((h) => /\bid\b/.test(h));
-    const nameAt = head.findIndex((h, n) => n !== idAt && n !== inboxAt && /channel|频道/.test(h));
+    // D884: a column naming the chat app (`App`, `Chat app`, `聊天软件`), for a row by name only.
+    const appAt = head.findIndex((h, n) => n !== idAt && n !== inboxAt && /^(app|chat app|im|聊天软件|应用)$/.test(h));
+    const nameAt = head.findIndex((h, n) => n !== idAt && n !== inboxAt && n !== appAt && /channel|频道|群|group/.test(h));
     if (inboxAt < 0 || nameAt < 0) continue;
     const out: BindRow[] = [];
     for (let j = i + 2; j < lines.length && lines[j]!.trim().startsWith("|"); j++) {
       const c = cells(lines[j]!).map(clean);
       const inbox = (c[inboxAt] ?? "").toLowerCase();
-      const name = (c[nameAt] ?? "").replace(/^#/, "").trim();
       const cid = idAt >= 0 ? (c[idAt] ?? "").trim() : "";
-      if (!/^[a-z0-9-]{1,48}$/.test(inbox) || (!name && !/^[CG][A-Z0-9]{6,}$/.test(cid))) continue;
-      const channel = `#${name || cid}`;
-      out.push({ id: hash(`${channel}|${inbox}`).slice(0, 12), channel, ...(/^[CG][A-Z0-9]{6,}$/.test(cid) ? { channelId: cid } : {}), inbox });
+      // A Feishu group's chat_id says which app it is; else the row's own app column; else Slack.
+      const service = FEISHU_ID.test(cid) ? "feishu" : SLACK_ID.test(cid) ? "slack" : (appOf(appAt >= 0 ? (c[appAt] ?? "") : "") ?? "slack");
+      const name = (c[nameAt] ?? "").replace(service === "slack" ? /^#/ : /^$/, "").trim();
+      const valid = service === "feishu" ? FEISHU_ID : SLACK_ID;
+      if (!/^[a-z0-9-]{1,48}$/.test(inbox) || (!name && !valid.test(cid))) continue;
+      const channel = service === "feishu" ? name || cid : `#${name || cid}`;
+      out.push({ id: hash(`${service === "feishu" ? "feishu:" : ""}${channel}|${inbox}`).slice(0, 12), ...(service === "feishu" ? { service } : {}), channel, ...(valid.test(cid) ? { channelId: cid } : {}), inbox });
     }
     return out;
   }
@@ -200,6 +231,14 @@ export function parseChannelsMd(text: string): BindRow[] {
  * not this binding's and read as nothing.
  */
 export function parseInboxFrom(value: string, inbox: string): BindRow | undefined {
+  // D884: `feishu 报销群 (oc_…)`, `lark oc_…`, `飞书 报销群`.
+  const fs = /^(?:feishu|lark|飞书)\s+(.*?)\s*(?:\(?\s*(oc_[A-Za-z0-9]{6,})\s*\)?)?\s*$/i.exec(value.trim());
+  if (fs) {
+    const name = (fs[1] ?? "").trim();
+    if ((!name && !fs[2]) || !/^[a-z0-9-]{1,48}$/.test(inbox) || name.length > 80) return undefined;
+    const channel = name || fs[2]!;
+    return { id: hash(`feishu:${channel}|${inbox}`).slice(0, 12), service: "feishu", channel, ...(fs[2] ? { channelId: fs[2] } : {}), inbox };
+  }
   const m = /^slack\s+(?:#([A-Za-z0-9._-]{1,80}))?\s*(?:\(?\s*([CG][A-Z0-9]{6,})\s*\)?)?\s*$/i.exec(value.trim());
   if (!m || (!m[1] && !m[2]) || !/^[a-z0-9-]{1,48}$/.test(inbox)) return undefined;
   const channel = `#${m[1] ?? m[2]}`;
@@ -224,14 +263,14 @@ export function parsePeopleMd(text: string): BindPerson[] {
     }
     if (inCsv && l.trim().startsWith("```")) {
       inCsv = false;
-      if (csv[0]?.some((h) => /slack/i.test(h))) rows.push(...csv);
+      if (csv[0]?.some((h) => /slack|feishu|lark/i.test(h))) rows.push(...csv);
       continue;
     }
     if (inCsv) {
       if (l.trim()) csv.push(l.split(",").map((c) => c.trim()));
       continue;
     }
-    if (l.trim().startsWith("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? "") && /slack/i.test(l)) {
+    if (l.trim().startsWith("|") && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? "") && /slack|feishu|lark/i.test(l)) {
       rows.push(cells(l).map(clean));
       for (let j = i + 2; j < lines.length && lines[j]!.trim().startsWith("|"); j++) rows.push(cells(lines[j]!).map(clean));
     }
@@ -239,23 +278,26 @@ export function parsePeopleMd(text: string): BindPerson[] {
   const out: BindPerson[] = [];
   let head: string[] = [];
   for (const r of rows) {
-    if (r.some((h) => /^slack[_ ]?user[_ ]?id$|^slack$/i.test(h))) {
+    if (r.some((h) => /^slack[_ ]?user[_ ]?id$|^slack$|^(feishu|lark)[_ ]?(user|open|union)?[_ ]?id$/i.test(h))) {
       head = r.map((h) => h.toLowerCase());
       continue;
     }
     const at = (re: RegExp) => head.findIndex((h) => re.test(h));
-    const id = r[at(/slack/)] ?? "";
-    if (!/^[UW][A-Z0-9]{6,}$/.test(id)) continue;
+    const sid = r[at(/slack/)] ?? "";
+    const slackId = /^[UW][A-Z0-9]{6,}$/.test(sid) ? sid : undefined;
+    // Feishu / Lark: any of user_id (tenant-wide, the admin console's 用户 ID), open_id (ou_, this app's), union_id (on_).
+    const feishu = head.map((h, n) => (/^(feishu|lark)/.test(h) ? (r[n] ?? "").trim() : "")).filter((x) => /^[A-Za-z0-9_-]{2,64}$/.test(x));
+    if (!slackId && !feishu.length) continue;
     const name = r[at(/^name$|名字/)] || undefined;
     const member = r[at(/member/)] || undefined;
-    out.push({ slackId: id, ...(name ? { name } : {}), ...(member ? { member: member.startsWith("mem:") ? member : `mem:member/${member}` } : {}) });
+    out.push({ ...(slackId ? { slackId } : {}), ...(feishu.length ? { feishu } : {}), ...(name ? { name } : {}), ...(member ? { member: member.startsWith("mem:") ? member : `mem:member/${member}` } : {}) });
   }
   return out;
 }
 
 export function createChannelBind(d: ChannelBindDeps): ChannelBind {
   const path = join(d.dataDir, CHANNEL_BIND_FILE);
-  const empty = (): State => ({ rows: [], people: [], off: [], convs: {}, seen: [], sent: {}, queue: [], last: {}, chats: {} });
+  const empty = (): State => ({ rows: [], people: [], off: [], convs: {}, seen: [], sent: {}, queue: [], last: {}, chats: {}, learnt: {} });
   const read = (): State => {
     try {
       if (!existsSync(path)) return empty();
@@ -273,7 +315,7 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
     if (b.direction === "in" && b.messageId.startsWith(BOUND_MSG)) seen.add(b.messageId);
   }
   const working = new Set<string>(); // keys being delivered now (Slack resends one not acknowledged in 3 s)
-  const names = new Map<string, string | null>(); // channel id → its name (null: the app couldn't say)
+  const names = new Map<string, string | null>(); // "app:channel id" → its name (null: the app couldn't say)
   let mail: BindingMail | undefined;
   const save = () => {
     st.seen = [...seen].slice(-SEEN_MAX);
@@ -292,16 +334,18 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
   const note = (what: string) => console.info(`[channel-binding] ${what}`);
   const live = () => st.rows.filter((r) => !st.off.includes(r.id));
 
-  /** The row a channel is bound by: its id, else its name as Slack says it. */
-  const rowFor = async (chat: string): Promise<BindRow | undefined> => {
-    const rows = live();
+  /** The row a channel is bound by: its id, else its name as the chat app says it. */
+  const rowFor = async (chat: string, service: BindService = "slack"): Promise<BindRow | undefined> => {
+    const rows = live().filter((r) => svcOf(r) === service);
     if (!rows.length) return undefined;
     const byId = rows.find((r) => r.channelId === chat || st.chats[r.id] === chat);
     if (byId) return byId;
     if (!rows.some((r) => !r.channelId)) return undefined;
-    if (!names.has(chat)) names.set(chat, (await d.chatName?.(chat).catch(() => undefined)) ?? null);
-    const name = names.get(chat);
-    const row = name ? rows.find((r) => !r.channelId && r.channel.slice(1).toLowerCase() === name.toLowerCase()) : undefined;
+    const nk = `${service}:${chat}`;
+    if (!names.has(nk)) names.set(nk, (await (service === "slack" ? d.chatName?.(chat) : d.chatName?.(chat, service))?.catch(() => undefined)) ?? null);
+    const name = names.get(nk);
+    const bare = (r: BindRow) => (svcOf(r) === "slack" ? r.channel.slice(1) : r.channel);
+    const row = name ? rows.find((r) => !r.channelId && bare(r).toLowerCase() === name.toLowerCase()) : undefined;
     // Found by its name: its id is kept, and from now on a catch-up reads it back too.
     if (row) (st.chats[row.id] = chat), (st.last[chat] ??= nowTs());
     return row;
@@ -312,7 +356,15 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
   const heard = (chat: string, ts: string) => {
     if (!st.last[chat] || later(ts, st.last[chat])) st.last[chat] = ts;
   };
-  let catching: Promise<void> | undefined;
+  const catching = new Map<BindService, Promise<void>>();
+  /** Feishu: the person a message is from, by its open_id, its user_id / union_id, or an open_id learnt before. */
+  const feishuPerson = (from: BoundEvent["from"]): BindPerson | undefined => {
+    const ids = [from.id, ...(from.alt ?? [])];
+    const p = st.people.find((x) => x.feishu?.some((id) => ids.includes(id))) ?? (st.learnt[from.id] ? st.people.find((x) => x.feishu?.includes(st.learnt[from.id]!)) : undefined);
+    // A group's history names people by open_id only: remember who this one is.
+    if (p?.feishu?.length && !p.feishu.includes(from.id) && st.learnt[from.id] !== p.feishu[0]) st.learnt[from.id] = p.feishu[0]!;
+    return p;
+  };
   const autoOf = (row: BindRow) => {
     const l = d.local(row.inbox);
     return { title: l?.title ?? row.title ?? row.inbox, owner: l?.owner ?? row.owner, helper: l?.helper };
@@ -335,8 +387,8 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
 
   /** Into the Auto this home runs, as Bridge mail to its inbox would come. */
   const deliverLocal = async (c: Conv, row: BindRow, helper: string, m: Msg) => {
-    const binding = { conversation: `slack:${c.chat}/${c.thread}`, kind: m.kind, via: { kind: "slack" as const, channel: row.channel, thread: c.thread }, who: m.who, whoId: m.whoId, ...(m.member ? { member: m.member } : {}), ...(m.unknown ? { unknown: true as const } : {}) };
-    const base: Bodies["bridge_msg"] = { direction: "in", messageId: m.messageId, from: `Slack ${row.channel}`, agent: `Slack ${row.channel}`, helper, text: m.text, sentAt: iso(), binding };
+    const binding = { conversation: `${svcOf(c)}:${c.chat}/${c.thread}`, kind: m.kind, via: { kind: svcOf(c), channel: row.channel, thread: c.thread }, who: m.who, whoId: m.whoId, ...(m.member ? { member: m.member } : {}), ...(m.unknown ? { unknown: true as const } : {}) };
+    const base: Bodies["bridge_msg"] = { direction: "in", messageId: m.messageId, from: labelOf(row), agent: labelOf(row), helper, text: m.text, sentAt: iso(), binding };
     if (m.kind === "follow-up") {
       const h = d.handoffs?.byMessage(c.root);
       if (h && !HANDOFF_TERMINAL.has(h.state)) {
@@ -388,7 +440,7 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
     const helper = d.local(row.inbox)?.helper;
     if (helper) return deliverLocal(c, row, helper, m);
     if (m.kind === "act" && !(await isWork(row, m))) {
-      logIn({ direction: "in", messageId: m.messageId, from: `Slack ${row.channel}`, agent: `Slack ${row.channel}`, text: m.text, sentAt: iso(), state: "not_work" });
+      logIn({ direction: "in", messageId: m.messageId, from: labelOf(row), agent: labelOf(row), text: m.text, sentAt: iso(), state: "not_work" });
       return;
     }
     const q = { key: m.messageId, inbox: row.inbox, text: m.text, conv: `${c.chat}/${c.thread}`, messageId: m.messageId };
@@ -414,23 +466,25 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
     },
     repo: () => st.repo,
     async incoming(e) {
-      const row = await rowFor(e.chat);
+      const service: BindService = e.service === "feishu" ? "feishu" : "slack";
+      const row = await rowFor(e.chat, service);
       if (!row) return false;
       // One key per event, the same whether it came live or was read back: a message by its ts, a
       // reaction by its message, person and name (a reaction read back has no time of its own).
       const key = e.kind === "message" ? `m:${e.chat}:${e.ts}` : `r:${e.chat}:${e.on}:${e.from.id}:${e.reaction}`;
-      if (e.kind === "message") heard(e.chat, e.ts);
+      if (e.kind === "message") heard(e.chat, e.at ?? e.ts);
       const messageId = `${BOUND_MSG}${hash(key).slice(0, 24)}`;
       if (seen.has(messageId) || working.has(messageId)) return true;
-      const p = st.people.find((x) => x.slackId === e.from.id);
+      const p = service === "slack" ? st.people.find((x) => x.slackId === e.from.id) : feishuPerson(e.from);
       const who = p?.name ?? e.from.name ?? e.from.id;
       const W = wordsOf(d.lang());
-      const channelName = row.channel.slice(1);
+      const where = service === "slack" ? fill(W.channel, { name: row.channel.slice(1) }) : fill(W.group, { name: row.channel });
+
       let c: Conv | undefined;
       let kind: "act" | "follow-up";
       if (e.kind === "message" && (!e.thread || e.thread === e.ts)) {
         kind = "act";
-        c = st.convs[`${e.chat}/${e.ts}`] ??= { inbox: row.inbox, chat: e.chat, thread: e.ts, root: messageId, at: iso(), ids: [], ts: [e.ts] };
+        c = st.convs[`${e.chat}/${e.ts}`] ??= { inbox: row.inbox, ...(service === "feishu" ? { service } : {}), chat: e.chat, thread: e.ts, root: messageId, at: iso(), ids: [], ts: [e.ts] };
       } else {
         kind = "follow-up";
         const on = e.kind === "message" ? e.thread! : e.on!;
@@ -453,28 +507,33 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
           if (d.saveFile && (f.bytes === undefined || f.bytes <= FILE_MAX)) ref = await f.fetch().then((b) => d.saveFile!(b, name), () => undefined).catch(() => undefined);
           attachments.push({ ...(ref ? { ref } : {}), name });
         }
+        // Feishu: the open_id is this app's; the user_id (tenant-wide) is the table's when it has one.
+        const userId = p?.feishu?.find((x) => !/^o[nu]_/.test(x)) ?? e.from.alt?.find((x) => !/^o[nu]_/.test(x));
+        const ids = service === "slack" ? { slack_user_id: e.from.id } : { feishu_open_id: e.from.id, ...(userId ? { feishu_user_id: userId } : {}) };
         const env = {
-          conversation: `slack:${e.chat}/${c.thread}`,
+          conversation: `${service}:${e.chat}/${c.thread}`,
           kind,
           to: row.inbox,
-          from: p ? { member: p.member ?? null, name: who, slack_user_id: e.from.id } : { member: null, unknown: true, name: who, slack_user_id: e.from.id },
-          slack: { channel: e.chat, ts: e.ts, thread_ts: c.thread, ...(e.kind === "reaction" ? { on: e.on } : {}) },
+          from: p ? { member: p.member ?? null, name: who, ...ids } : { member: null, unknown: true, name: who, ...ids },
+          ...(service === "slack"
+            ? { slack: { channel: e.chat, ts: e.ts, thread_ts: c.thread, ...(e.kind === "reaction" ? { on: e.on } : {}) } }
+            : { feishu: { chat_id: e.chat, message_id: e.ts, root_id: c.thread } }),
           ...(e.text ? { text: e.text } : {}),
           ...(e.reaction ? { reaction: e.reaction } : {}),
           ...(attachments.length ? { attachments } : {}),
         };
         const shown = `${who}${p ? "" : ` ${W.unknown}`}`;
-        const line = e.kind === "reaction" ? fill(W.reacted, { who: shown, channel: channelName, reaction: e.reaction ?? "" }) : fill(W.said, { who: shown, channel: channelName, text: (e.text ?? "").split("\n")[0]!.slice(0, 200) });
+        const line = e.kind === "reaction" ? fill(W.reacted, { who: shown, where, reaction: e.reaction ?? "" }) : fill(W.said, { who: shown, where, text: (e.text ?? "").split("\n")[0]!.slice(0, 200) });
         await deliver(c, row, { messageId, text: render(env, line), kind, who, whoId: e.from.id, ...(p?.member ? { member: p.member } : {}), ...(p ? {} : { unknown: true as const }), raw: { text: e.text ?? "", files: attachments.map((x) => x.name), ...(e.reaction ? { reaction: e.reaction } : {}) } });
         seen.add(messageId);
         save();
-        note(`delivered: a ${kind} from ${row.channel} to ${row.inbox}${p ? "" : " (someone unknown)"}`);
+        note(`delivered: a ${kind} from ${labelOf(row)} to ${row.inbox}${p ? "" : " (someone unknown)"}`);
       } finally {
         working.delete(messageId);
       }
       return true;
     },
-    lines: () => live().map((r) => ({ id: r.id, channel: r.channel, auto: autoOf(r).title, ...(autoOf(r).helper ? { helper: autoOf(r).helper } : {}) })),
+    lines: () => live().map((r) => ({ id: r.id, channel: r.channel, auto: autoOf(r).title, ...(r.service ? { service: r.service } : {}), ...(autoOf(r).helper ? { helper: autoOf(r).helper } : {}) })),
     unbind(id) {
       if (!st.rows.some((r) => r.id === id) || st.off.includes(id)) return false;
       st.off.push(id);
@@ -497,23 +556,31 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
       mail = fn;
       if (fn && st.queue.length) void api.flush();
     },
-    catchUp(src) {
-      // One read-back at a time; a reconnect during one waits for it.
-      return (catching ??= (async () => {
+    catchUp(src, kind) {
+      const service: BindService = kind === "feishu" ? "feishu" : "slack";
+      const tag = (e: BoundEvent): BoundEvent => (service === "slack" ? e : { ...e, service });
+      // A conversation's age: Slack's thread ts is its time; Feishu's ids are not times, so when it was carried.
+      const born = (c: Conv) => (svcOf(c) === "slack" ? Number(c.thread.split(".")[0]) : Date.parse(c.at) / 1000);
+      // One read-back per app at a time; a reconnect during one waits for it.
+      const running = catching.get(service);
+      if (running) return running;
+      const job = (async () => {
         try {
           for (const chat of Object.keys(st.last)) {
-            if (!(await rowFor(chat))) continue;
+            if (!(await rowFor(chat, service))) continue;
             const since = st.last[chat]!;
-            for (const e of await src.history(chat, since)) await api.incoming(e);
-            const fresh = Object.values(st.convs).filter((c) => c.chat === chat && d.now() / 1000 - Number(c.thread.split(".")[0]) < OPEN_DAYS * 86400);
-            for (const c of fresh) for (const e of await src.replies(chat, c.thread, since)) await api.incoming(e);
-            for (const c of fresh) for (const ts of [...c.ts]) for (const e of await src.reactions(chat, ts)) await api.incoming(e);
+            for (const e of await src.history(chat, since)) await api.incoming(tag(e));
+            const fresh = Object.values(st.convs).filter((c) => c.chat === chat && svcOf(c) === service && d.now() / 1000 - born(c) < OPEN_DAYS * 86400);
+            for (const c of fresh) for (const e of await src.replies(chat, c.thread, since)) await api.incoming(tag(e));
+            for (const c of fresh) for (const ts of [...c.ts]) for (const e of await src.reactions(chat, ts)) await api.incoming(tag(e));
           }
           save();
         } finally {
-          catching = undefined;
+          catching.delete(service);
         }
-      })());
+      })();
+      catching.set(service, job);
+      return job;
     },
     async flush() {
       let dirty = false;
@@ -521,10 +588,11 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
         if (!c.pending?.length) continue;
         const h = d.handoffs?.byMessage(c.root);
         if (!h?.taskId || HANDOFF_TERMINAL.has(h.state) || !d.atWork(h.taskId)) continue;
-        const row = st.rows.find((r) => r.inbox === c.inbox);
+        const row = st.rows.find((r) => r.inbox === c.inbox && svcOf(r) === svcOf(c)) ?? st.rows.find((r) => r.inbox === c.inbox);
         const helper = d.local(c.inbox)?.helper;
         for (const m of c.pending.splice(0)) {
-          logIn({ direction: "in", messageId: m.messageId, from: `Slack ${row?.channel ?? ""}`.trim(), agent: `Slack ${row?.channel ?? ""}`.trim(), ...(helper ? { helper } : {}), text: m.text, sentAt: iso(), taskId: h.taskId, state: "task", binding: { conversation: `slack:${c.chat}/${c.thread}`, kind: "follow-up", via: { kind: "slack", channel: row?.channel ?? "", thread: c.thread }, who: m.who, whoId: m.whoId, ...(m.member ? { member: m.member } : {}), ...(m.unknown ? { unknown: true as const } : {}) } });
+          const label = labelOf({ service: svcOf(c), channel: row?.channel ?? "" });
+          logIn({ direction: "in", messageId: m.messageId, from: label, agent: label, ...(helper ? { helper } : {}), text: m.text, sentAt: iso(), taskId: h.taskId, state: "task", binding: { conversation: `${svcOf(c)}:${c.chat}/${c.thread}`, kind: "follow-up", via: { kind: svcOf(c), channel: row?.channel ?? "", thread: c.thread }, who: m.who, whoId: m.whoId, ...(m.member ? { member: m.member } : {}), ...(m.unknown ? { unknown: true as const } : {}) } });
           await d.tellTask(h.taskId, m.text);
         }
         dirty = true;
@@ -547,7 +615,7 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
     const a = autoOf(row);
     const W = wordsOf(d.lang());
     const name = a.owner ? fill(W.as, { auto: a.title, owner: a.owner }) : a.title;
-    const ts = await d.post(c.chat, text, c.thread, { name });
+    const ts = c.service ? await d.post(c.chat, text, c.thread, { name }, c.service) : await d.post(c.chat, text, c.thread, { name });
     if (!ts) return false;
     c.ts.push(ts);
     save();

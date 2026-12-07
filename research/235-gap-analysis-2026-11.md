@@ -142,6 +142,40 @@ threads in this slice; they are in `todo.md` with the live check on a real tenan
 no tenant and never calls one). Built and checked against a fake open platform and long connection
 only (`packages/core/test/fake-feishu.ts` and `channels-feishu.test.ts`); zero live calls.
 
+## 5. Feishu groups, for the partner's @ and an Auto's inbox (D884, 2026-12-07)
+
+The next Feishu slice: a group chat the app is in, so the person can @ the partner there and a team
+can bind a group (报销群) to an Auto's inbox as D856 binds a Slack channel. Facts read on the open
+platform's own pages on 2026-12-07 (fetched as `.md`), and on the official Node SDK at v1.77.0. No
+tenant or app was used.
+
+| Question | Answer | Tag | Source |
+|---|---|---|---|
+| Who may use the long connection | Self-built apps only (长连接模式仅支持企业自建应用); at most 50 connections per app; cluster mode, one random client gets each event; handled within 3 s or it is pushed again | VERIFIED | [long-connection mode](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/event-subscription-guide/long-connection-mode) |
+| The console's long-connection choice | Saving it fails unless a client is connected at that moment | VERIFIED | same page |
+| Missed events | Pushed again at 15 s, 5 min, 1 h, 6 h (at most 4 retries), at least once; de-duplicate by `message_id`, not `event_id`. That an event with no client online follows the same schedule is INFERRED; no page promises a longer queue | VERIFIED / INFERRED | [event overview](https://open.feishu.cn/document/server-docs/event-subscription-guide/overview), [receive](https://open.feishu.cn/document/server-docs/im-v1/message/events/receive) |
+| Which scope makes `im.message.receive_v1` fire in a group | Any one of: `im:message.group_at_msg:readonly` (only messages that @ the bot) or `im:message.group_msg` (every message, labelled 敏感权限); direct and group scopes are separate; the bot must be in the group | VERIFIED | [receive](https://open.feishu.cn/document/server-docs/im-v1/message/events/receive) |
+| Whether a sensitive scope waits for the admin | Approval is the tenant admin's, per app or by a 免审 rule; that a sensitive scope normally waits for review is INFERRED | VERIFIED / INFERRED | [custom app review](https://open.feishu.cn/document/home/intro-to-custom-app-review) |
+| The event's fields | `sender.sender_id {open_id, union_id, user_id}`, `sender_type` user/bot; `message {message_id, root_id, parent_id, thread_id, create_time (ms), chat_id, chat_type p2p/group, message_type, content (JSON string), mentions[{key, id{open_id,…}, name}]}`; no sender name (only `mentions[].name`) | VERIFIED | same page |
+| Identity | `open_id` is per app; `union_id` per developer organisation; `user_id` per tenant (the admin console's 用户 ID), and it is in the event only with `contact:user.employee_id:readonly` | VERIFIED | [user identity](https://open.feishu.cn/document/home/user-identity-introduction/introduction) |
+| Answering in a thread | `POST /im/v1/messages/:message_id/reply` with `reply_in_thread: true` makes (or continues) a thread (话题); the answer has `thread_id`; 230071: the group doesn't allow threads | VERIFIED | [reply](https://open.feishu.cn/document/server-docs/im-v1/message/reply) |
+| Pictures and files in | `image {image_key}`, `file {file_key, file_name}`, `post` with `img`/`media` tags; downloaded by `GET /im/v1/messages/:id/resources/:key?type=image|file`, scope `im:message:readonly` (or `im:message`, `im:message.history:readonly`), **not `im:resource`**; under 100 MB whole; the bot in that chat | VERIFIED | [content](https://open.feishu.cn/document/server-docs/im-v1/message-content-description/message_content), [resources](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/message-resource/get) |
+| Reading back history | `GET /im/v1/messages` with `container_id_type` chat or thread, `start_time` in seconds (chat only), `ByCreateTimeAsc`, 50 a page; in an ordinary group the chat lists thread roots and a thread is listed under its `thread_id`; groups need `im:message.group_msg` too | VERIFIED | [list](https://open.feishu.cn/document/server-docs/im-v1/message/list) |
+| A group's name | `GET /im/v1/chats/:chat_id`, scope `im:chat:readonly` (or `im:chat`, `im:chat:read`) | VERIFIED | [chat get](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/im-v1/chat/get) |
+| Rate limits | Send and reply: 1000/min and 50/s per app, 5 QPS to one person, 5 QPS per group shared by its bots, 230020; the gateway's 429 carries `x-ogw-ratelimit-reset`; a text message edits at most 20 times | VERIFIED | [create](https://open.feishu.cn/document/server-docs/im-v1/message/create), [rate limits](https://open.feishu.cn/document/ukTMukTMukTM/uUzN04SN3QjL1cDN), [update](https://open.feishu.cn/document/server-docs/im-v1/message/update) |
+| Adding the app to a group | In the group, @ the app and tap 添加 / Add (the group's Settings › Bots path is client-dependent) | DOCUMENTED (the author's own Feishu work, Nowledge Mem notes) | — |
+| Lark | The same APIs, scopes and long connection on `open.larksuite.com`; Lark's receive page lists fewer group scopes (the `include_bot` ones) | VERIFIED / INFERRED | [Lark receive](https://open.larksuite.com/document/server-docs/im-v1/message/events/receive) |
+| The official Node SDK | `@larksuiteoapi/node-sdk` has `WSClient` (since 1.24.0), MIT, about 30 MB unpacked, with axios, protobufjs and ws; its `Frame` has `payload_encoding` 6, `payload_type` 7 and `LogIDNew` 9 besides the fields Ducter writes | DOCUMENTED | [larksuite/node-sdk](https://github.com/larksuite/node-sdk) |
+
+**What this means for the build.** The group needs four more permissions and nothing else in the
+console: `im:message.group_msg` (every group message, so a claim needn't @ anyone; also the history
+read-back), `im:message:readonly` (pictures, files and history), `im:chat:readonly` (a row that names
+the group), `contact:user.employee_id:readonly` (the tenant-wide user ID, so a team's people table
+can name people by the ID their admin console shows). The same one event carries every case. The
+history names a sender by `open_id` only, so the binding remembers each open_id it saw live with a
+user ID. No SDK: the frames, the ack and the calls stay the ~600 lines of `feishu.ts` (D622's reason,
+unchanged: 30 MB and three HTTP/socket libraries for what `fetch` and `WebSocket` already do).
+
 ## Implications for Ducter
 
 1. Proof (#1) stays the first thing the author's server should run; nothing here replaces it.
@@ -156,6 +190,10 @@ only (`packages/core/test/fake-feishu.ts` and `channels-feishu.test.ts`); zero l
 6. Gap #5's first app is built with fakes (D622): Feishu / Lark is one card over both open
    platforms, a direct-message window with the same pairing and stranger rules; the live tenant
    check and the group/files/buttons slices stay in `todo.md`. DingTalk and WeCom are still open.
+7. Groups (§5, D884): the partner's @ in a Feishu group and a group bound to an Auto's
+   inbox are one adapter change on D856's binding, with four extra permissions; `im:message.group_msg`
+   is a sensitive scope a tenant admin approves, so a team's first group is a request to the admin,
+   said in the step. Buttons, files out and reactions stay in `todo.md`.
 
 **Summary.** Since research/218 most of its list closed in code (D502, D503, D505) or stays the
 author's (live checks, the errand, the bare Mac, the mic). Against the open agent app the clearest

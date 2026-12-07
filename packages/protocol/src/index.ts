@@ -1187,9 +1187,9 @@ export interface Bodies {
     // there). The words and attachments are in `text`. Its reply goes into the thread, never through Mem.
     // D-PENDING-BRIDGEDOOR: `via.kind` "mem" = Nowledge Mem's chat-app connector forwarded it as Bridge mail
     // (`app` the chat app, `channel` the group's name): its replies go back by Bridge `reply` to this
-    // message, which Mem posts into the thread; "slack" = Ducter's own adapter (D856).
+    // message, which Mem posts into the thread; "slack" and "feishu" = Ducter's own adapters (D856, D884).
     // `key`: Mem's one key per post (provider + provider_message_id), so a post forwarded twice is one item.
-    binding?: { conversation: string; kind: "act" | "follow-up"; via: { kind: "slack" | "mem"; app?: string; channel: string; thread: string }; who: string; whoId: string; member?: string; unknown?: true; key?: string };
+    binding?: { conversation: string; kind: "act" | "follow-up"; via: { kind: "slack" | "feishu" | "mem"; app?: string; channel: string; thread: string }; who: string; whoId: string; member?: string; unknown?: true; key?: string };
   };
   // D619: the latest read receipt Mem gave for one message Ducter sent on the person's behalf
   // (bridge_msg out), read on the inbox check Ducter already runs. One per op, appended only when the

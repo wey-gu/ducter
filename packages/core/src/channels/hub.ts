@@ -199,11 +199,14 @@ type Policy = "buttons" | "open" | "never";
 /** D856: what the hub needs of the channel bindings. */
 export interface ChannelBinding {
   incoming(e: BoundEvent): Promise<boolean>;
-  lines(): { id: string; channel: string; auto: string }[];
+  /** `service` absent: Slack (D884: a Feishu group's line is on Feishu's card). */
+  lines(): { id: string; channel: string; auto: string; service?: ChannelKind }[];
   unbind(id: string): boolean;
-  /** What a bound channel said while nobody read it (start, and every reconnect). */
-  catchUp?(src: MissedSource): Promise<void>;
+  /** What a bound channel said while nobody read it (start, and every reconnect), for one chat app. */
+  catchUp?(src: MissedSource, kind?: ChannelKind): Promise<void>;
 }
+/** D856 / D884: the chat apps a channel can be bound in. */
+const BINDABLE = new Set<ChannelKind>(["slack", "feishu"]);
 
 /** research/79 §6: which cards a chat app may answer with a button. */
 export function cardPolicy(d: Bodies["decision"]): Policy {
@@ -649,8 +652,8 @@ export function createChannels(deps: ChannelDeps): Channels {
       if (l?.trouble) return { ...base, state: "cant_connect", reason: l.trouble };
       if (!l?.up) return { ...base, state: "starting" };
       const until = rec.linked ? openUntil(kind) : undefined;
-      // D856: the channels bound to an Auto's inbox, one line each (Slack only).
-      const bound = kind === "slack" ? (binding?.lines() ?? []) : [];
+      // D856: the channels bound to an Auto's inbox, one line each, on their own app's card.
+      const bound = BINDABLE.has(kind) ? (binding?.lines() ?? []).filter((b) => (b.service ?? "slack") === kind).map(({ id, channel, auto }) => ({ id, channel, auto })) : [];
       // D531: a Slack app made before chat:write.customize: Settings asks for a reinstall.
       // D856: and one without reactions:read or channels:read, while a channel is bound.
       const reinstall = l.ch.caps.as && (l.bot?.customize === false || l.bot?.reinstall === true || (bound.length > 0 && l.bot?.bindScopes === false));
@@ -1417,11 +1420,11 @@ export function createChannels(deps: ChannelDeps): Channels {
         trouble: (t) => live.get(kind) === l && setTrouble(kind, t),
         changed: () => live.get(kind) === l && changed(),
         // D856: a bound channel's messages and reactions go to the Auto, before the partner's rules.
-        ...(kind === "slack" ? { bound: (e: BoundEvent) => (binding && !paused ? binding.incoming(e) : Promise.resolve(false)) } : {}),
-        ...(kind === "slack"
+        ...(BINDABLE.has(kind) ? { bound: (e: BoundEvent) => (binding && !paused ? binding.incoming(kind === "slack" ? e : { ...e, service: kind }) : Promise.resolve(false)) } : {}),
+        ...(BINDABLE.has(kind)
           ? {
               connected: () => {
-                if (binding?.catchUp && ch.missed && !paused) void binding.catchUp(ch.missed).catch((err) => console.warn(`[channels] slack: reading back a bound channel: ${(err as Error).message}`));
+                if (binding?.catchUp && ch.missed && !paused) void (kind === "slack" ? binding.catchUp(ch.missed) : binding.catchUp(ch.missed, kind)).catch((err) => console.warn(`[channels] ${kind}: reading back a bound channel: ${(err as Error).message}`));
               },
             }
           : {}),
@@ -1624,6 +1627,8 @@ export function createChannels(deps: ChannelDeps): Channels {
       const l = live.get(kind);
       if (!l?.up) return undefined;
       text = redact(text);
+      // An app that shows only its own name on every message (Feishu): the Auto's name goes first, as {name}：.
+      if (!l.ch.caps.as) text = fill(w().as, { name: as.name.slice(0, 80), text });
       const max = l.ch.caps.maxText - 64;
       let first: string | undefined;
       // One line per chat (Slack's Retry-After is the outbox's); the Auto's name on each part.
@@ -1644,7 +1649,8 @@ export function createChannels(deps: ChannelDeps): Channels {
       return l?.up && l.ch.chatName ? l.ch.chatName(chat) : undefined;
     },
     unbind(kind, id) {
-      if (kind !== "slack" || !binding) return false;
+      if (!BINDABLE.has(kind) || !binding) return false;
+      if (!binding.lines().some((b) => b.id === id && (b.service ?? "slack") === kind)) return false;
       const ok = binding.unbind(id);
       if (ok) changed();
       return ok;

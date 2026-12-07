@@ -10,7 +10,7 @@
 // Tokens ride only in the Authorization header; no error or log line here ever carries one.
 import { randomUUID } from "node:crypto";
 import { parseMarkdown } from "./format.ts";
-import { ChannelError, RetryAfter, type BotInfo, type Channel, type ChannelEvents, type InMessage, type OutPart } from "./port.ts";
+import { ChannelError, RetryAfter, type BotInfo, type BoundEvent, type Channel, type ChannelEvents, type InFile, type MissedSource, type OutPart } from "./port.ts";
 
 /** The two open platforms one card covers: feishu.cn in China, larksuite.com elsewhere. */
 export const FEISHU_ORIGIN = "https://open.feishu.cn";
@@ -25,6 +25,18 @@ export const FEISHU_MAX_TEXT = 20_000;
 /** D622: what the person asks for when making the app; Settings shows the same names. */
 export const FEISHU_SCOPES = ["im:message.p2p_msg:readonly", "im:message:send_as_bot", "im:message:update"] as const;
 export const FEISHU_EVENTS = ["im.message.receive_v1"] as const;
+/**
+ * D884: what a group needs on top, for the partner @-mentioned there and a group bound
+ * to an Auto's inbox (research/235 §5): every message in the groups the bot is in (also what lets a
+ * group's history be read back), reading a message's pictures and files and its history, a group's
+ * name, and the person's tenant-wide user ID (people.md's `feishu_user_id`). The same one event
+ * carries them; nothing else is subscribed.
+ */
+export const FEISHU_GROUP_SCOPES = ["im:message.group_msg", "im:message:readonly", "im:chat:readonly", "contact:user.employee_id:readonly"] as const;
+/** The largest picture or file fetched from a message (the resources API serves under 100 MB whole). */
+export const FEISHU_MAX_DOWNLOAD = 50 * 1024 * 1024;
+/** At most this many pages of a group's history are read back after a drop (50 a page). */
+const MISSED_PAGES = 20;
 
 export interface FeishuOpts {
   appId: string;
@@ -40,15 +52,40 @@ export interface FeishuOpts {
 }
 
 type Json = Record<string, unknown>;
+/** A mention's id is an object in the event ({open_id, union_id, user_id}) and a string in the history. */
+type FeishuMention = { key?: string; name?: string; id?: string | { open_id?: string } };
 type FeishuMessage = {
   message_id?: string;
   root_id?: string;
   parent_id?: string;
+  thread_id?: string;
+  create_time?: string;
   chat_id?: string;
   chat_type?: string;
   message_type?: string;
   content?: string;
-  mentions?: { key?: string; name?: string; id?: string }[];
+  mentions?: FeishuMention[];
+};
+/** One message as im/v1/messages lists a chat's (or a thread's) history. */
+type FeishuItem = {
+  message_id?: string;
+  root_id?: string;
+  parent_id?: string;
+  thread_id?: string;
+  create_time?: string;
+  chat_id?: string;
+  msg_type?: string;
+  deleted?: boolean;
+  sender?: { id?: string; id_type?: string; sender_type?: string };
+  body?: { content?: string };
+  mentions?: FeishuMention[];
+};
+const mentionId = (x: FeishuMention) => (typeof x.id === "string" ? x.id : x.id?.open_id);
+/** Feishu's create_time (milliseconds) as Slack writes a time ("seconds.micro"), for ordering. */
+export const feishuAt = (ms: string | undefined) => {
+  const n = Number(ms);
+  if (!ms || !Number.isFinite(n) || n <= 0) return undefined;
+  return `${Math.floor(n / 1000)}.${String((n % 1000) * 1000).padStart(6, "0")}`;
 };
 type FeishuEvent = {
   header?: { event_id?: string; event_type?: string; create_time?: string; app_id?: string; tenant_key?: string };
@@ -353,8 +390,8 @@ export function createFeishu(o: FeishuOpts): Channel {
     if (m.message_type === "text") {
       let text = String(c.text ?? "");
       // The person's @ of the bot (or anyone) is structure, not words; only the bot's own is dropped.
-      for (const x of m.mentions ?? []) if (x.key) text = text.split(x.key).join(x.id && x.id === me?.id ? "" : x.name ? `@${x.name}` : "");
-      return text;
+      for (const x of m.mentions ?? []) if (x.key) text = text.split(x.key).join(me && mentionId(x) === me.id ? "" : x.name ? `@${x.name}` : "");
+      return text.replace(/^\s+/, "");
     }
     if (m.message_type === "post") {
       // Rich text: its title and each paragraph's words. Pictures are said as a bracket, never guessed.
@@ -376,7 +413,68 @@ export function createFeishu(o: FeishuOpts): Channel {
       }
       return parts.join("\n");
     }
+    // A picture, a file, a video or a voice message has no words of its own: its file is what it says.
+    if (m.message_type === "image" || m.message_type === "file" || m.message_type === "media" || m.message_type === "audio") return "";
     return undefined;
+  };
+
+  /** One picture or file of a message, fetched only when asked for (im:message:readonly; the bot in that chat). */
+  const resource = (messageId: string, key: string, type: "image" | "file", name: string): InFile => ({
+    name,
+    async fetch() {
+      const t = await accessToken();
+      let res: Response;
+      try {
+        res = await f(`${api}/im/v1/messages/${encodeURIComponent(messageId)}/resources/${encodeURIComponent(key)}?type=${type}`, { headers: { authorization: `Bearer ${t}` } });
+      } catch {
+        throw new ChannelError("network", "Feishu can't be reached (resources)");
+      }
+      if (res.status === 429) throw new RetryAfter(Math.max(1, Number(res.headers.get("x-ogw-ratelimit-reset") ?? res.headers.get("retry-after")) || 1) * 1000);
+      // An error is JSON; the file itself is bytes.
+      if (!res.ok || (res.headers.get("content-type") ?? "").includes("application/json")) {
+        const j = (await res.json().catch(() => ({}))) as { code?: number; msg?: string };
+        return apiError(Number(j.code ?? res.status), String(j.msg ?? "no file"), "resources");
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length > FEISHU_MAX_DOWNLOAD) throw new ChannelError("refused", "Feishu: the file is too large to keep");
+      return bytes;
+    },
+  });
+  /** The pictures and files a message carries: an image, a file, a video or voice, or pictures inside rich text. */
+  const filesOf = (messageId: string, type: string | undefined, content: string | undefined): InFile[] => {
+    let c: Record<string, unknown>;
+    try {
+      c = JSON.parse(content ?? "{}") as Record<string, unknown>;
+    } catch {
+      return [];
+    }
+    if (type === "image" && typeof c.image_key === "string") return [resource(messageId, c.image_key, "image", "image.png")];
+    if ((type === "file" || type === "media" || type === "audio") && typeof c.file_key === "string")
+      return [resource(messageId, c.file_key, "file", typeof c.file_name === "string" && c.file_name ? c.file_name : type === "audio" ? "voice.opus" : "file")];
+    if (type === "post") {
+      const out: InFile[] = [];
+      for (const line of (c.content as unknown[]) ?? []) {
+        if (!Array.isArray(line)) continue;
+        for (const el of line) {
+          const x = el as { tag?: string; image_key?: string; file_key?: string };
+          if (x.tag === "img" && x.image_key) out.push(resource(messageId, x.image_key, "image", "image.png"));
+          else if (x.tag === "media" && x.file_key) out.push(resource(messageId, x.file_key, "file", "file"));
+        }
+      }
+      return out;
+    }
+    return [];
+  };
+  const mentionsMe = (ms: FeishuMention[] | undefined) => !!me && (ms ?? []).some((x) => mentionId(x) === me!.id);
+
+  /** A group message as a channel binding reads it: people's own words, never an @ of the bot (that one is the partner's). */
+  const boundOf = (m: { id: string; chat: string; root?: string; at?: string; from: string; alt: string[]; type?: string; content?: string; mentions?: FeishuMention[] }): BoundEvent | undefined => {
+    if (mentionsMe(m.mentions)) return undefined;
+    const text = textOf({ ...(m.type ? { message_type: m.type } : {}), ...(m.content ? { content: m.content } : {}), ...(m.mentions ? { mentions: m.mentions } : {}) }) ?? "";
+    const files = filesOf(m.id, m.type, m.content);
+    if (!text.trim() && !files.length) return undefined;
+    const thread = m.root && m.root !== m.id ? m.root : undefined;
+    return { kind: "message", chat: m.chat, ts: m.id, ...(m.at ? { at: m.at } : {}), ...(thread ? { thread } : {}), from: { id: m.from, ...(m.alt.length ? { alt: m.alt } : {}) }, ...(text.trim() ? { text } : {}), ...(files.length ? { files } : {}) };
   };
 
   const onEvent = async (j: FeishuEvent, on: ChannelEvents) => {
@@ -386,22 +484,103 @@ export function createFeishu(o: FeishuOpts): Channel {
     const sender = j.event?.sender;
     if (!m?.message_id || !m.chat_id || !sender?.sender_id?.open_id) return note("ignored: a message with no sender or chat");
     if (sender.sender_type !== "user") return note("ignored: a message from an app");
-    if (m.chat_type !== "p2p") return note(`ignored: a message (${m.chat_type ?? "?"})`);
+    const openId = sender.sender_id.open_id;
+    const files = filesOf(m.message_id, m.message_type, m.content);
+    if (m.chat_type === "p2p") {
+      const text = textOf(m) ?? "";
+      if (!text.trim() && !files.length) return note("ignored: a message with no words");
+      note("received: a direct message");
+      const parent = m.parent_id && m.parent_id !== m.message_id ? m.parent_id : undefined;
+      await on.message({
+        id: m.message_id,
+        // The open_id is where a reply goes (`receive_id_type=open_id`); the chat_id is the window
+        // the event came from. A direct chat's open_id is stable across devices; the chat_id is not
+        // what Feishu's send API takes for a person.
+        chat: openId,
+        from: { id: openId, name: "" },
+        direct: true,
+        text,
+        ...(parent ? { replyTo: parent } : {}),
+        ...(files.length ? { files } : {}),
+      });
+      return;
+    }
+    // D884: a group (a topic group too). A group bound to an Auto's inbox takes its
+    // people's messages first; an @ of the bot is the partner's (D531's shape); a reply in a thread
+    // goes on to the hub, which takes it only in a thread a partner answers in (D571).
+    const root = m.root_id && m.root_id !== m.message_id ? m.root_id : undefined;
+    if (on.bound) {
+      const alt = [sender.sender_id.user_id, sender.sender_id.union_id].filter((x): x is string => !!x);
+      const at = feishuAt(m.create_time ?? j.header?.create_time);
+      const d = boundOf({ id: m.message_id, chat: m.chat_id, ...(m.root_id ? { root: m.root_id } : {}), ...(at ? { at } : {}), from: openId, alt, ...(m.message_type ? { type: m.message_type } : {}), ...(m.content ? { content: m.content } : {}), ...(m.mentions ? { mentions: m.mentions } : {}) });
+      if (d && (await on.bound(d))) return note("taken: a message in a bound group");
+    }
+    const mention = mentionsMe(m.mentions);
+    if (!mention && !root) return; // a group's own talk: none of the partner's, and no journal line for each
     const text = textOf(m) ?? "";
-    if (!text.trim()) return note("ignored: a message with no words");
-    note("received: a direct message");
-    const parent = m.parent_id && m.parent_id !== m.message_id ? m.parent_id : undefined;
+    if (!text.trim() && !files.length) return note("ignored: a group message with no words");
+    note(mention ? "received: a mention in a group" : "received: a reply in a group thread");
     await on.message({
       id: m.message_id,
-      // The open_id is where a reply goes (`receive_id_type=open_id`); the chat_id is the window
-      // the event came from. A direct chat's open_id is stable across devices; the chat_id is not
-      // what Feishu's send API takes for a person.
-      chat: sender.sender_id.open_id,
-      from: { id: sender.sender_id.open_id, name: "" },
-      direct: true,
+      chat: m.chat_id,
+      from: { id: openId, name: "" },
+      direct: false,
+      ...(mention ? { mention: true } : {}),
       text,
-      ...(parent ? { replyTo: parent } : {}),
+      ...(root ? { replyTo: root } : {}),
+      ...(files.length ? { files } : {}),
     });
+  };
+
+  /** One history read, waiting Feishu's 429 a few times at most. */
+  const listPage = async (q: URLSearchParams) => {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await call<{ data?: { items?: FeishuItem[]; has_more?: boolean; page_token?: string } }>("GET", `/im/v1/messages?${q}`);
+      } catch (err) {
+        if (!(err instanceof RetryAfter) || tries >= 5) throw err;
+        await new Promise((res) => setTimeout(res, Math.min(err.ms, 60_000)));
+      }
+    }
+  };
+  /** A chat's (or a thread's) messages, oldest first, paged (im:message:readonly with im:message.group_msg). */
+  const list = async (type: "chat" | "thread", id: string, oldest: string): Promise<FeishuItem[]> => {
+    const all: FeishuItem[] = [];
+    let page: string | undefined;
+    // start_time is seconds, and only for a chat (a thread is read whole and filtered).
+    const start = Math.max(0, Math.floor(Number(oldest.split(".")[0]) || 0));
+    for (let n = 0; n < MISSED_PAGES; n++) {
+      const q = new URLSearchParams({ container_id_type: type, container_id: id, ...(type === "chat" ? { start_time: String(start) } : {}), sort_type: "ByCreateTimeAsc", page_size: "50", ...(page ? { page_token: page } : {}) });
+      const r = await listPage(q);
+      all.push(...(r.data?.items ?? []));
+      page = r.data?.page_token || undefined;
+      if (!r.data?.has_more || !page) break;
+    }
+    return all;
+  };
+  const asBound = (chat: string, items: FeishuItem[], oldest: string) =>
+    items
+      .filter((x) => x.message_id && x.sender?.sender_type === "user" && x.sender.id && !x.deleted)
+      .map((x) => {
+        const at = feishuAt(x.create_time);
+        return boundOf({ id: x.message_id!, chat, ...(x.root_id ? { root: x.root_id } : {}), ...(at ? { at } : {}), from: x.sender!.id!, alt: [], ...(x.msg_type ? { type: x.msg_type } : {}), ...(x.body?.content ? { content: x.body.content } : {}), ...(x.mentions ? { mentions: x.mentions } : {}) });
+      })
+      .filter((e): e is BoundEvent => !!e && (!e.at || Number(e.at) > Number(oldest)));
+  const missed: MissedSource = {
+    async history(chat, oldest) {
+      return asBound(chat, await list("chat", chat, oldest), oldest).filter((e) => !e.thread);
+    },
+    async replies(chat, thread, oldest) {
+      // A reply in a thread (话题) is listed under the thread, not the chat: its thread_id is the
+      // root message's. A plain quote-reply chain has none, and is in the chat's own list.
+      const root = (await call<{ data?: { items?: FeishuItem[] } }>("GET", `/im/v1/messages/${encodeURIComponent(thread)}`).catch(() => undefined))?.data?.items?.[0];
+      const items = root?.thread_id ? await list("thread", root.thread_id, oldest) : await list("chat", chat, oldest);
+      return asBound(chat, items, oldest).filter((e) => e.thread === thread);
+    },
+    // Reactions are not read (owed: im.message.reaction.created_v1).
+    async reactions() {
+      return [];
+    },
   };
 
   const handle = async (bytes: Uint8Array, reassemble: Reassembler, on: ChannelEvents) => {
@@ -466,6 +645,8 @@ export function createFeishu(o: FeishuOpts): Channel {
         ws.onopen = () => {
           pause = o.backoffMs ?? 2_000;
           on.trouble(undefined);
+          // D856: each (re)connect reads back what a bound group said meanwhile.
+          on.connected?.();
         };
         ws.onmessage = (m: MessageEvent) => {
           const data = m.data as unknown;
@@ -490,9 +671,10 @@ export function createFeishu(o: FeishuOpts): Channel {
 
   return {
     kind: "feishu",
-    // Text and edits, no buttons (Feishu cards need a card callback, owed), no files yet. The hub
-    // then asks for a typed 好 / 先等等 as it does in WeChat, and says Open in Ducter where it must.
-    caps: { buttons: false, edit: true, typing: false, files: false, as: false, maxText: FEISHU_MAX_TEXT, maxDownload: 0, maxUpload: 0, silent: false },
+    // Text and edits, no buttons (Feishu cards need a card callback, owed). Pictures and files come
+    // in; none go out yet, so `files` stays false. The hub then asks for a typed 好 / 先等等 as it
+    // does in WeChat, and says Open in Ducter where it must.
+    caps: { buttons: false, edit: true, typing: false, files: false, as: false, maxText: FEISHU_MAX_TEXT, maxDownload: FEISHU_MAX_DOWNLOAD, maxUpload: 0, silent: false },
     async start(on) {
       events = on;
       await accessToken();
@@ -521,16 +703,18 @@ export function createFeishu(o: FeishuOpts): Channel {
     async send(chat, p: OutPart) {
       const text = plainText(p.text) || "…";
       const content = JSON.stringify({ text });
+      // A group's chat_id (oc_…): an answer goes into the message's thread (reply_in_thread); a person's open_id: a quote.
+      const group = chat.startsWith("oc_");
       if (p.replyTo) {
         try {
-          const r = await call<{ data?: { message_id?: string } }>("POST", `/im/v1/messages/${encodeURIComponent(p.replyTo)}/reply`, { msg_type: "text", content });
+          const r = await call<{ data?: { message_id?: string } }>("POST", `/im/v1/messages/${encodeURIComponent(p.replyTo)}/reply`, { msg_type: "text", content, ...(group ? { reply_in_thread: true } : {}), uuid: randomUUID().slice(0, 50) });
           if (r.data?.message_id) return r.data.message_id;
         } catch (err) {
           // A message that was recalled can't be quoted; send plainly rather than lose the words.
           if (!(err instanceof ChannelError) || err.trouble !== "refused") throw err;
         }
       }
-      const r = await call<{ data?: { message_id?: string } }>("POST", "/im/v1/messages?receive_id_type=open_id", {
+      const r = await call<{ data?: { message_id?: string } }>("POST", `/im/v1/messages?receive_id_type=${group ? "chat_id" : "open_id"}`, {
         receive_id: chat,
         msg_type: "text",
         content,
@@ -544,6 +728,11 @@ export function createFeishu(o: FeishuOpts): Channel {
     },
     async typing() {},
     async answerTap() {},
+    async chatName(chat) {
+      const r = await call<{ data?: { name?: string } }>("GET", `/im/v1/chats/${encodeURIComponent(chat)}`).catch(() => undefined);
+      return r?.data?.name || undefined;
+    },
+    missed,
     async sendFile() {
       throw new ChannelError("refused", "Feishu: files aren't sent yet");
     },

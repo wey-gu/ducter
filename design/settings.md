@@ -2648,7 +2648,7 @@ once; D697 and earlier are above). A later pass starts from the shortest lines.
 | 账号 / Accounts | D817, pass 4, D855, pass 8, pass 1207 |
 | 待办来源 / To-do sources | D817, D845, pass 8, pass 10, pass 1207 |
 | 导入 / Import | D817, D845, pass 8, pass 9, pass 1207 |
-| 聊天软件 / Chat apps | D817, pass 4, D851; Slack's bound channels (D856) pass 8, pass 1207 |
+| 聊天软件 / Chat apps | D817, pass 4, D851; Slack's bound channels (D856) pass 8, pass 1207; Feishu's group line and bound groups (D884, `.shots/feishu/group-after`) |
 | 密码和银行卡 / Passwords & cards | D817, D826, D845; Exit passwords D840; every form pass 9; a saved entry's name and the word after a save pass 10, pass 1207 |
 | 外观和声音 / This computer | D817, D851, D855, pass 8, pass 1207 |
 | 插件 / Plugins | D817, D851, pass 8, pass 10, pass 1207 |

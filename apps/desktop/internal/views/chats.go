@@ -40,6 +40,11 @@ const (
 
 // D622: the exact names the Feishu / Lark app asks for; the web card shows the same three.
 var feishuScopes = []string{"im:message.p2p_msg:readonly", "im:message:send_as_bot", "im:message:update"}
+
+// feishuGroupScopes is D884's extra line: a group (an @ of the partner there, a group
+// bound to an Auto's inbox), its pictures and files, its name, and people's tenant-wide user ID.
+// The same list as core's FEISHU_GROUP_SCOPES.
+var feishuGroupScopes = []string{"im:message.group_msg", "im:message:readonly", "im:chat:readonly", "contact:user.employee_id:readonly"}
 var feishuEvents = []string{"im.message.receive_v1"}
 
 // D687 (research/252): the "two pastes" apps, DingTalk and WeCom, from one table: their
@@ -608,6 +613,9 @@ func (a *App) chatCard(c *ui.Context, v protocol.ChannelView, manifest string) {
 		for _, b := range v.Bound {
 			b := b
 			line := a.L.T("chats.sl.bound", b.Channel, b.Auto)
+			if v.Kind == "feishu" {
+				line = a.L.T("chats.fs.bound", b.Channel, b.Auto) // a group, by its name: its messages, not posts
+			}
 			a.chatRow(c, "bound:"+b.ID, line, "", func() {
 				// D857: 解除 is a quiet destructive action as the foot's 断开 Slack is (D289:
 				// the failed ink only under the pointer), and its words end on the card's one right
@@ -722,6 +730,14 @@ func (a *App) chatConnect(c *ui.Context, kind, manifest, who string, again bool)
 						a.chatChip(c, x, t.MonoSM)
 					}
 				})
+				// D884: the one extra line for groups, quiet under the three.
+				a.note(c, a.L.T("chats.fs.step2.group"))
+				ui.Column(c).Gap(t.S1).Children(func() {
+					for _, x := range feishuGroupScopes {
+						a.chatChip(c, x, t.MonoSM)
+					}
+				})
+				a.note(c, a.L.T("chats.fs.group.add"))
 			})
 			a.chatStep(c, 3, a.L.T("chats.fs.step3"), func() {
 				ui.Column(c).Gap(t.S1).Children(func() {

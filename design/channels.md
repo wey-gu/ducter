@@ -1,7 +1,7 @@
 # Chat apps: Telegram, Slack, Feishu / Lark, DingTalk, WeCom and WeChat as more windows on the one conversation
 
 > Design note for principles 6, 7 (one conversation, jobs and the living message) · Decisions:
-> D276, D301 (WeChat, §9), D516 (several partners, §10), D649 (asking switches, §10), D531 (Slack as it is today, faces, @ in a channel, §11), D622 (Feishu / Lark, §14), D687 (DingTalk and WeCom, §15–§16), D709 (the memory lines, §17) · Evidence: `research/88` (the recommendation built here), `research/79` §1 and §6
+> D276, D301 (WeChat, §9), D516 (several partners, §10), D649 (asking switches, §10), D531 (Slack as it is today, faces, @ in a channel, §11), D622 (Feishu / Lark, §14), D687 (DingTalk and WeCom, §15–§16), D709 (the memory lines, §17), D856 (a channel bound to an Auto's inbox, §18), D884 (a Feishu group, §19) · Evidence: `research/88` (the recommendation built here), `research/79` §1 and §6
 > (Telegram, which cards may be buttons), `(private research, 2026-11-13)` §1 (an outbox, linking), `research/235` §4 (Feishu / Lark), `research/252` (DingTalk and WeCom).
 > Status: **built 2026-11-16 (core, the web client, the Mac app), checked against fake servers
 > only.** No real Telegram bot or Slack workspace was used; see "What is not verified". Feishu /
@@ -448,9 +448,9 @@ hel needs the new manifest before it is seen live.
   page. The teammate is told `交给 {Auto} 了` only once a task of the Auto claims the record, in the
   thread the ask came from; any other ask gets nothing and the partner never replies to them. The
   once-a-day stranger line stays for DMs and other strangers, not for a mention the partner reads.
-  D531's "anyone else's mention: nothing" is superseded for this case. Feishu, DingTalk and WeCom
-  are direct-chat-only today, so only Slack delivers a teammate's mention (their group/thread
-  delivery is in `todo.md`).
+  D531's "anyone else's mention: nothing" is superseded for this case. Slack and Feishu / Lark
+  (§19) deliver a teammate's mention; DingTalk and WeCom are direct-chat-only today (their
+  group/thread delivery is in `todo.md`).
 
 - **Can't read.** An app without the two scopes (known from `x-oauth-scopes`, or Slack's
   `missing_scope`) is `unread: "scope"`; any other refusal or the wait running out, `"failed"`. The
@@ -530,8 +530,9 @@ and the long-connection frame codec as the Go and Rust SDKs write it (research/2
   self-built app, whether `im.message.receive_v1` arrives over the long connection as soon as the
   version is published, the 3 s ack under load, `PUT /im/v1/messages/:id` for a text message, the
   20-edit limit, `applink` opening the chat on desktop and phone, Lark's English console labels and
-  the larksuite.com origin end to end. **Not built (owed):** group @-mentions, threads, pictures and
-  files, interactive cards with buttons, a per-partner app. See `todo.md`.
+  the larksuite.com origin end to end. **Not built (owed):** pictures and files out, interactive
+  cards with buttons, a per-partner app. Group @-mentions, threads and pictures and files in are §19.
+  See `todo.md`.
 
 ## 15. DingTalk, the person's own internal app over Stream (D687)
 
@@ -822,3 +823,66 @@ fake clock only** (`packages/core/test/channel-bind.test.ts`). No real workspace
 - **Any chat app.** The door reads the binding's message (`binding.via`), never Slack's shape.
 - **Not verified:** a real workspace; the reader's prompt on a real cheapest model (no eval of it yet);
   a real task using `inbox_reply`.
+
+## 19. A Feishu group: the partner's @, and a group bound to an Auto's inbox (D884)
+
+**Built 2026-12-07 in the home, the web client and the Mac; checked against the fake open platform
+and long connection only** (`packages/core/test/channel-bind-feishu.test.ts`). No real tenant, app
+or group. Evidence: `research/235` §5.
+
+- **Who, and the moment.** A finance lead whose team files expense claims in a Feishu group
+  (报销群), and the colleagues who post there; they use Feishu all day and never open Ducter. The
+  Auto's keeper, often the heavy developer, already linked their own Feishu app (§14). The fresh
+  user meets none of it unless they @ the partner in a group. *Felt before:* the team's Auto could
+  only be reached by Slack or Bridge mail, so a Feishu team had a second place to file claims, or
+  a person retyping them. *After:* 顺滑, a claim posted in 报销群 is answered in its own thread by
+  **报销核对（wey-gu 的 Auto）**; 放心, the binding is the same reviewed file as Slack's, one plain
+  line in Settings undoes it, and nobody in the group can make the partner act for the person.
+- **How it starts.** Nothing new to learn: the Feishu card's step 2 has one more quiet line, **要在群里也能用，
+  再加这四个（第一个要等管理员审核）/ To use me in groups too, add these four (the first needs
+  your admin's review)** with the four names as chips, then **发布以后，在群里 @ 这个应用，点「添加」/ Once it is
+  published, @ the app in a group and tap Add**. No new screen, no new field; the App ID and App Secret
+  are still the only things the person pastes, and Ducter never asks for their Feishu password.
+- **The permissions** (`FEISHU_GROUP_SCOPES`): `im:message.group_msg` (every message in the groups
+  the app is in, so a claim needs no @; also what the history read-back needs; a sensitive scope the
+  tenant admin reviews), `im:message:readonly` (a message's pictures and files, and the history),
+  `im:chat:readonly` (a group's name, for a row that names it) and `contact:user.employee_id:readonly`
+  (the tenant-wide user ID in the event, so people.md can use the ID the admin console shows). The
+  event is the same `im.message.receive_v1`; nothing else is subscribed. An app made before this
+  keeps working in direct messages; groups reach it once the four are added and a version published.
+- **What arrives, by rule** (`feishu.ts`): a direct message is §14's, now with its pictures and files.
+  In a group, a message is first offered to the binding (D856); one that @-mentions the app is the
+  partner's (`mention`, §11's rules: the linked person's words, answered in a thread under them; a
+  teammate's for the partner to judge, D837); a reply in a thread goes to the hub, which takes it
+  only in a thread a partner answers in (D571); a group's own talk reaches nobody and writes no
+  journal line. Answers to a group go with `reply_in_thread`, so the group stays quiet.
+- **A group bound to an Auto's inbox.** The same `channels.md` row as Slack's, with the group's
+  `chat_id` (`| 报销群 | oc_… | expenses | … |`), or a row that names the group with the app in its
+  own column (`| 飞书 | 报销群 | expenses |`, found by `GET /im/v1/chats/:id`); D864's binding.md says
+  `inbox-from: "feishu 报销群 (oc_…)"`. People are found in people.md by `feishu_user_id` (or
+  `feishu_open_id`, `feishu_union_id`); the history names people by open_id only, so the binding
+  remembers each open_id it saw live with a user ID; anyone not found is unknown, never guessed.
+  A message is an `act` (`feishu:<chat_id>/<message_id>`), a reply in its thread a follow-up on the
+  same conversation; pictures and files go to Nowledge Mem and arrive as its references. The
+  envelope carries `feishu {chat_id, message_id, root_id}` and `from {feishu_open_id,
+  feishu_user_id}` where Slack's carries `slack {…}` and `slack_user_id`.
+- **Straight to the Auto (D883, §18.1)** holds unchanged: the door reads `binding.via`, so a Feishu
+  post is read once, taken by the home under the Auto's daily cap, and 收到, the question and the
+  outcome go into its thread through the same reply path.
+- **The reply.** The Auto's words go into the message's thread with its name first, **报销核对（wey-gu
+  的 Auto）：…**, because Feishu shows only the app's own name and face on a message (§10's `{name}：`
+  rule, done in the hub's `postAs` for any app without `caps.as`).
+- **No lost claim.** On every (re)connect the binding reads back each bound group's messages since
+  the last one it read (`GET /im/v1/messages`, chat container, `start_time`) and the replies in each
+  conversation's thread (thread container, by the root's `thread_id`), each once by its key. Feishu
+  itself pushes a missed event again for about seven hours (research/235 §5).
+- **Settings.** Feishu's card shows its bound groups, one line each, **报销群里的消息交给「报销核对」/
+  Messages in 报销群 go to 报销核对**, with **解除 / Unbind**; a Slack row of the same file stays on
+  Slack's card. No new screen.
+- **Not verified.** A real tenant: `im:message.group_msg` through a real admin's review, the
+  @ → Add path on desktop and phone, `reply_in_thread` in a group that doesn't allow threads
+  (230071: today the reply falls back to a plain message in the group), a topic group (话题群),
+  the thread container's paging, `user_id` arriving once the contact scope is granted, the
+  resources download for a large file. **Not built (owed):** reactions
+  (`im.message.reaction.created_v1`), pictures and files out, buttons, the partner reading a group
+  thread when @-mentioned in it (§13's `thread` for Feishu). See `todo.md`.

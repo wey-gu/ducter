@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.194 - 2026-12-07
+
+<!-- whats-new
+zh: 群里有人提报销，Auto 直接接手，在帖子里回复
+zh: 飞书群也能交给 Auto 了
+en: A request posted in a connected channel goes straight to the Auto
+en: Feishu and Lark groups can hand work to an Auto too
+-->
+
+**Autos**
+- A post in a channel connected to an Auto goes straight to it: a quick read decides whether it is work (thanks and chit-chat make nothing), the Auto says it got it in the thread, asks there if something is missing, and posts the outcome. Your partner only hears about it when the Auto needs your yes, or when it couldn't finish.
+- Feishu and Lark groups can be connected to an Auto, like a Slack channel: posts, threads, pictures and files come in, and missed messages are read back after a reconnect.
+
+**Chat apps**
+- The Feishu card lists the extra permissions a group needs, and shows which group goes to which Auto.
+
 ## 0.1.193 - 2026-12-07
 
 <!-- whats-new

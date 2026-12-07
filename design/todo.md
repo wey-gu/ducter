@@ -1829,13 +1829,19 @@ Built against a fake open platform and long connection only (`fake-feishu.ts`).
   self-built app, whether the version's publish is enough for events to arrive, the 3 s ack under a
   burst, `PUT /im/v1/messages/:id` for a text message and the 20-edit limit, and `applink` opening
   the app's chat on desktop and phone. Trigger: the live run above.
-- [ ] **Group @-mentions and threads** (the Slack shape, `channels.md` §11–§13), if a person's team
-  works in a Feishu group: the app hears `im.message.receive_v1` in a group, only the linked
-  person's @ is taken, its answer goes in a thread, a teammate's words are outside data. Trigger: a
-  person asks, or the author's own team moves there.
-- [ ] **Pictures and files both ways** (D206/D259): upload via `im/v1/images` / `im/v1/files`,
-  download through `im/v1/messages/:id/resources/:file_key`; set `caps.files` and the max sizes only
-  after the live run. Trigger: the live run passes.
+- [x] **Group @-mentions and threads** (the Slack shape, `channels.md` §11–§13): built with fakes as
+  D884 (`channels.md` §19), with pictures and files in.
+- [ ] **A Feishu group, live** (D884, §19): the four group permissions on a real app,
+  `im:message.group_msg` through a real admin's review, @ → 添加 on desktop and phone, a claim in
+  a bound group answered in its thread under the Auto's name, `user_id` in the event once the contact
+  scope is granted, a reply where the group doesn't allow threads (230071), a topic group (话题群),
+  the read-back after a night down. Trigger: the first team on Feishu binds a group.
+- [ ] **The partner reads a Feishu group thread it is @-mentioned in** (§13's `thread` for Feishu:
+  the thread container by the root's `thread_id`). Trigger: the live run above.
+- [ ] **Reactions in a bound Feishu group** (`im.message.reaction.created_v1`,
+  `im:message.reactions:read`) as Slack's follow-ups. Trigger: an Auto whose policy reads an OK.
+- [ ] **Pictures and files out** (D206/D259): upload via `im/v1/images` / `im/v1/files`; set
+  `caps.files` and `maxUpload` only after the live run. (In is built, §19.) Trigger: the live run passes.
 - [ ] **Buttons on an interactive card** (card 2.0, `card.action.trigger`), so a reversible card is
   a tap as in Slack, instead of a typed 好. Trigger: the files slice is in, or a person asks.
 - [ ] **A per-partner Feishu app** (D516's owed other half): its own app ID and secret for another
@@ -4806,7 +4812,7 @@ its scripts never. Each later stage of the RFC waits on its trigger; none change
 - [x] Build (3), on Slack: a teammate's ask becomes one line to the person with Take it / Not now; the per-teammate rule on the Auto's page; the record's `from` names the chat app and the teammate; the teammate hears 交给 {auto} 了 once a task takes it. See D839.
 - [ ] The other outcomes to a chat-app teammate: a returned or declined record says why back in the thread where the ask came from (D609's "answers go back where they came from"), once, and only after the task's own words. Trigger: the first real returned hand-off to an Auto.
 - [ ] A per-day bound on teammate mentions themselves: a teammate can wake a partner turn with every @-mention (a busy channel is a cost, and a wrong one is a reply nobody wants). A small daily cap per chat app and per teammate, with the person told once, the way a sender's quota works in Bridge (D163). Trigger: a real workspace with more than a handful of mentions a day.
-- [ ] Feishu, DingTalk and WeCom group/thread delivery: their adapters are direct-chat-only today (D622/D687), so a teammate's @-mention cannot arrive there yet; the hub's `chat_other`, the guard and the card need nothing new when they do. Trigger: the first real team on one of them.
+- [ ] DingTalk and WeCom group/thread delivery: their adapters are direct-chat-only today (D687), so a teammate's @-mention cannot arrive there yet; the hub's `chat_other`, the guard and the card need nothing new when they do (Feishu's is built, D884). Trigger: the first real team on one of them.
 - [ ] The person's "以后 {name} 交来的都接" said in Ducter after a card in a chat app: the partner has to carry the chat app and the teammate from the conversation (the card's data is not in its context); the spoken path is `keep_change takes_from` with the two of them. Trigger: a live miss, or research/271's follow-up.
 - Draft the Bridge chat-app adapter proposal for the Mem team; send only on the author's go.
 
@@ -4816,7 +4822,8 @@ its scripts never. Each later stage of the RFC waits on its trigger; none change
 - [x] Catch up events missed while the home was down: history after the last read `ts`, replies and `reactions.get` in threads under 14 days old, on start and every reconnect, each once (`channels.md` §18).
 - [ ] A removed reaction (taking an OK back) for an Auto whose policy reads `people/approvers.md`. Trigger: the release or access Auto bound live.
 - [ ] An Auto's own clay icon for its thread posts (today the app's icon). Trigger: Autos get icons.
-- [ ] Feishu / DingTalk / WeCom channels bound the same way (their adapters are direct-only). Trigger: a team asks.
+- [x] Feishu / Lark groups bound the same way: D884 (`channels.md` §19), fakes only; its live run is under Feishu / Lark above.
+- [ ] DingTalk / WeCom groups bound the same way (their adapters are direct-only). Trigger: a team asks.
 
 ## The partner in an emergency
 

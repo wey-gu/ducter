@@ -78,6 +78,8 @@ const LARK_APPS = "https://open.larksuite.com/app";
 /** D622: the exact names the app asks for; the same three in the Mac card. */
 const FEISHU_SCOPES = ["im:message.p2p_msg:readonly", "im:message:send_as_bot", "im:message:update"];
 const FEISHU_EVENTS = ["im.message.receive_v1"];
+/** D884: the extra line for groups (core's FEISHU_GROUP_SCOPES). */
+const FEISHU_GROUP_SCOPES = ["im:message.group_msg", "im:message:readonly", "im:chat:readonly", "contact:user.employee_id:readonly"];
 /** D687 (research/252): where DingTalk's app is made; Settings shows the same link. */
 const DINGTALK_CONSOLE = "https://open-dev.dingtalk.com";
 /** D531: the partner's face, as Slack shows it per message; the same PNG to upload as the app's icon. */
@@ -307,12 +309,16 @@ function ChannelCard({ v, manifest }: { v: ChannelView; manifest: string }) {
             <Row title={linkedWho(v)} line={v.kind === "slack" ? t("chats.sl.linked.goes") : t("chats.linked.goes", name)} />
           )}
           {/* D856: a channel the team's channels.md binds to an Auto, one plain line each. */}
-          {(v.bound ?? []).map((b) => (
-            <Row key={b.id} title={t("chats.sl.bound", b.channel, b.auto)}>
-              {/* D857: a quiet destructive action, as the foot's 断开 (D289); the Mac's quietDanger. */}
-              <DangerButton quiet label={t("chats.sl.unbind")} about={t("chats.sl.bound", b.channel, b.auto)} onClick={() => A.send({ t: "channel_unbind", kind: v.kind, id: b.id })} />
-            </Row>
-          ))}
+          {(v.bound ?? []).map((b) => {
+            // A Feishu group is bound by its name: its messages, not posts.
+            const line = t(v.kind === "feishu" ? "chats.fs.bound" : "chats.sl.bound", b.channel, b.auto);
+            return (
+              <Row key={b.id} title={line}>
+                {/* D857: a quiet destructive action, as the foot's 断开 (D289); the Mac's quietDanger. */}
+                <DangerButton quiet label={t("chats.sl.unbind")} about={line} onClick={() => A.send({ t: "channel_unbind", kind: v.kind, id: b.id })} />
+              </Row>
+            );
+          })}
           <ForgetFoot kind={v.kind} name={name} note={who} label={t("chats.forget", name)}>
             {v.state === "linked" && <Btn kind="text" size="sm" label={t("chats.unlink")} about={name} onClick={() => A.send({ t: "channel_unlink", kind: v.kind })} />}
           </ForgetFoot>
@@ -425,6 +431,16 @@ function FeishuSetup({ domain, setDomain, appId, setAppId, secret, setSecret, ba
             </code>
           ))}
         </span>
+        {/* D884: the one extra line for groups, quiet under the three. */}
+        <small class="chat-have">{t("chats.fs.step2.group")}</small>
+        <span class="chat-scopes">
+          {FEISHU_GROUP_SCOPES.map((x) => (
+            <code class="chat-chip" key={x}>
+              {x}
+            </code>
+          ))}
+        </span>
+        <small class="chat-have">{t("chats.fs.group.add")}</small>
       </Step>
       <Step n={3} text={t("chats.fs.step3")}>
         <span class="chat-scopes">

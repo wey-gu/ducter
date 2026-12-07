@@ -124,6 +124,8 @@ repos: [mia/shop]
 
 [`gate/neo-corp-gate`](gate/neo-corp-gate) 是一个 POSIX shell 脚本，只依赖 git。每一轮开始前，它先核对仓库里 agent 会当作指令读的东西（Auto、它的规则、技能、`CLAUDE.md`、`AGENTS.md`、`.claude/`、`.agents/` 等等）是不是和负责人 pin 下的完全一样，再让 agent 在那个提交上运行。只要有人改过，就什么都不启动，并告诉负责人一次，直到负责人看过改动、重新 pin。
 
+**只在没有别的程序替你跑 Auto 时才需要。** 门禁和 pin 是给用普通定时任务（cron、launchd）加 Claude Code 或 Codex 跑的 Auto 用的。如果是 [Ducter](https://ducter.ai) 在跑，这一节可以跳过：不用装，也不用 pin。Ducter 自己核对：会让它做得更多的改动要等你点头，跑的就是你点过头的那一版。
+
 ```sh
 cp /tmp/neo-corp/auto/gate/neo-corp-gate ~/.local/bin/ && chmod +x ~/.local/bin/neo-corp-gate
 neo-corp-gate --help

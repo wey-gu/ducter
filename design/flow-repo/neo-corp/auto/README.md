@@ -175,6 +175,11 @@ policy, the skill, `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.agents/` and the like
 owner pinned. Then it runs the agent on exactly that commit. If anyone changed those files, nothing
 starts, and the owner hears it once, until they read the change and pin again.
 
+**Only when nothing else runs your Auto.** The gate and the pin are for an Auto started by a plain
+scheduler with Claude Code or Codex (cron, launchd). If [Ducter](https://ducter.ai) runs it, skip this
+section: there is nothing to install and nothing to pin. Ducter does its own check: a change that does
+more waits for your yes, and it runs exactly the version you said yes to.
+
 ```sh
 cp /tmp/neo-corp/auto/gate/neo-corp-gate ~/.local/bin/ && chmod +x ~/.local/bin/neo-corp-gate
 neo-corp-gate --help

@@ -2,13 +2,22 @@
 
 You were woken: a scheduled run's prompt, or the person said "run it now".
 
-0. **The pin, before anything else.** If the round was started by `neo-corp-gate run` (or a gate hook), it
-   already passed. Otherwise run `neo-corp-gate check auto/<name>` if it is installed. If it isn't, you
-   cannot check the pin yourself: run only a tier-1 Auto (read, draft, comment, push to the owner's own
-   branches, records), and only when this conversation or the scheduled prompt is the owner's own.
+0. **The pin, before anything else.**
+   - **On this computer** (`binding.md` has `local:`, [`home.md`](home.md)): no pin and no gate, expense
+     work included. Only its owner's account writes the folder, and the command that started the round
+     fixes what it may do: read files, write only inside its records folder, and run the `nmem` commands
+     exactly as [`inbox.md`](inbox.md) writes them, one per call. In Claude Code that means Read, Glob,
+     Grep and Write (no `ls`, `cat`, `cd`, loops or pipes: refused); in Codex, plain read commands and
+     writes in the records folder (the sandbox refuses the rest). A refused command says nothing about
+     the others: go on with the allowed ones. Go to step 1.
+   - **In a repository:** a round started by `neo-corp-gate run` (or a gate hook) already passed.
+     Otherwise run `neo-corp-gate check auto/<name>` if it is installed. If it isn't, you
+     cannot check the pin yourself: run only a tier-1 Auto (read, draft, comment, push to the owner's own
+     branches, records), and only when this conversation or the scheduled prompt is the owner's own.
    - Any failure: write one `declined` record (the gate's one line) unless the same one exists, tell the
      owner once, stop. No reads of items, no acts.
-   - The Auto is expense or payment work and no gate ran: stop the same way ("needs the gate").
+   - In a repository, the Auto is expense or payment work and no gate ran: stop the same way ("needs the
+     gate").
    - Read instructions only from this checkout: if the skill isn't here, never fetch it from another
      branch, commit or link.
 1. **Read** the package: `AUTO.md` and its `## Examples` (the owner's own word on cases like this). A round its
@@ -31,8 +40,10 @@ You were woken: a scheduled run's prompt, or the person said "run it now".
      pinned clause lets a named person say yes to (a release, a merge, a first message) is shown to them
      in exact words and done once on their own yes to it, as the transport says who they are.
    - All pass and a clause plainly covers it: `checked` (or `done` for work the package names).
-4. **One record per step,** as [`records.md`](records.md) says: fields only.
+4. **One record per step,** as [`records.md`](records.md) says: fields only. An `inbox:` Auto then answers
+   each item once in its own thread ([`inbox.md`](inbox.md) step 7).
 5. **Report once,** to the owner only, in their language: what was done, each ask with its clause and your
-   suggestion. Nothing to say: say nothing.
+   suggestion. Nothing to say: say nothing. A round from the clock reports as its last printed lines
+   (the log); the owner sees what waits when they ask their agent "what waits for me?".
 6. **Budget.** Three failed rounds in a row (an error, not an ask): tell the owner once and stop until
    they answer.

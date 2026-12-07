@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **An Auto Ducter runs needs no pin and no gate.** The README, `schedule.md` and `round.md` step 0 say
+  so: a round Ducter started passed the pin step, since Ducter runs only the version its owner said yes to.
+  The gate and the pin are for an Auto a plain scheduler starts with Claude Code or Codex.
 - **An Auto is one folder,** `auto/<name>/`: `AUTO.md` and everything it owns (its policy, the shape of
   its records, its tools and tests) are shared as they are; `binding.md` holds one team's owner, records
   and people and is never copied. A colleague installs one by giving their agent the folder's link

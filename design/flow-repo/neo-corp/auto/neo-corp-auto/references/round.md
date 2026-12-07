@@ -3,7 +3,8 @@
 You were woken: a scheduled run's prompt, or the person said "run it now".
 
 0. **The pin, before anything else.** If the round was started by `neo-corp-gate run` (or a gate hook), it
-   already passed. Otherwise run `neo-corp-gate check auto/<name>` if it is installed. If it isn't, you
+   already passed. A round Ducter started passed it too: Ducter runs only the version its owner said yes
+   to, and there is no pin to check. Otherwise run `neo-corp-gate check auto/<name>` if it is installed. If it isn't, you
    cannot check the pin yourself: run only a tier-1 Auto (read, draft, comment, push to the owner's own
    branches, records), and only when this conversation or the scheduled prompt is the owner's own.
    - Any failure: write one `declined` record (the gate's one line) unless the same one exists, tell the

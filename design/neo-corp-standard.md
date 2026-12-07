@@ -26,7 +26,7 @@ work is [research 289](../research/289-auto-coverage.md); a whole worked example
 
 | Path | What stops a round that shouldn't run | Today |
 |---|---|---|
-| **Gated** | `neo-corp-gate run` checks the owner's pin over everything agents read as instructions, then starts the agent in a fresh worktree of exactly that commit (§2). Code, outside the model, configured where a teammate's commit can't reach | The owner's own scheduler (`neo-corp-gate run auto/x -- claude -p …`, or `-- codex exec …`); Ducter; an organization's managed hooks (`neo-corp-gate hook`, exit 2; Claude Code server-managed settings, Codex `requirements.toml`), which check the current checkout and so leave the gap between check and read that `run` closes |
+| **Gated** | `neo-corp-gate run` checks the owner's pin over everything agents read as instructions, then starts the agent in a fresh worktree of exactly that commit (§2). Code, outside the model, configured where a teammate's commit can't reach | The owner's own scheduler (`neo-corp-gate run auto/x -- claude -p …`, or `-- codex exec …`); an organization's managed hooks (`neo-corp-gate hook`, exit 2; Claude Code server-managed settings, Codex `requirements.toml`), which check the current checkout and so leave the gap between check and read that `run` closes |
 | **Model-checked** | The model's own reading of the skill. A teammate's commit to the skill folder can change those words | Claude Code cloud scheduled tasks; a hook in the repository or in a user's local settings (a committed `disableAllHooks: true` turns user hooks off); CI workflows kept in the repository |
 
 **Tier 1, any path:** an Auto that only reads, drafts, comments, pushes to its owner's own branches, and
@@ -114,6 +114,15 @@ its owner's own runtime, which only the owner writes, needs neither for its own 
 there still reads a shared policy only at its pinned version. On Mem that check can be code today: a
 script over `nmem artifacts history` and `read --json` compares the version and the SHA-256 of the
 text it read with the pin, and hands the agent exactly those bytes (research/private/294).
+
+**Ducter runs no gate and reads no pins (D897, proposed).** Its own check is code too: a change to an
+Auto's file that does more waits for the owner's yes on a card, and what runs is exactly the version
+shown, recorded in the owner's Log. That version covers a folder Auto's whole folder (its binding and
+`when.check` script) and the policy and people files its binding names; for a one-file Auto, the file
+and its `when.check` script. Not on it today: a one-file Auto's `policy` document, and the repository's
+own instruction files (`CLAUDE.md`, `.claude/` and the like). So for an Auto Ducter runs there is
+nothing to pin; the gate and the pins are for an Auto run outside a runtime, by a plain cron with
+Claude Code or Codex.
 
 **What is pinned** is the *instruction surface*: every path an agent reads as instructions, by class, at
 any depth, case-insensitively (`.claude/`, `.agents/`, `.codex/`, `.cursor/`, `.github/copilot*`, every

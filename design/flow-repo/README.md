@@ -93,6 +93,9 @@ The full format, every field and every rule: [`SPEC.md`](SPEC.md).
 - **Anyone** may open a pull request. CODEOWNERS adds each file's person as a reviewer.
 - **A new file runs only after its person's yes**, so a file someone else wrote for you never runs by
   itself.
+- **Nothing to pin.** For an Auto your Ducter runs, that yes is the whole check: Ducter runs exactly the
+  version its person said yes to. `neo-corp-gate` and a pins file are only for an Auto run outside
+  Ducter, by a plain cron with Claude Code or Codex ([the gate](neo-corp/auto/README.md#the-gate)).
 
 Any change to the words does more, even a typo fix: words steer the agent. The one exception is adding
 an item to `never`. Batch wording fixes into one pull request, so there is one card. The card stays
@@ -115,7 +118,7 @@ Exit codes: 0 done · 1 couldn't run · 2 mistyped · 3 waits on a Needs you car
 
 Copy an example, set `runs-on`, write the instructions as you would say them to a person, add your
 CODEOWNERS line and open a pull request. Once it merges, its card arrives; or run `ducter auto apply`
-and say yes there. One yes is enough. Already made one by talking? `export --all` is a shortcut.
+and say yes there. One yes is enough: no pin, no gate. Already made one by talking? `export --all` is a shortcut.
 
 ### Change one
 

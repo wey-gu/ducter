@@ -42,12 +42,15 @@ default branch, while the pin decides what the owner's own runs will execute.
 **People use whatever AI they like; what their agents learn compounds in a shared context layer; standing
 work is one small file any agent can keep.** How far the rules hold depends on the path (standard §0):
 
-- **Gated:** a 128-line shell script, `neo-corp-gate`, refuses to start the agent unless everything an
+- **Gated:** a 208-line shell script, `neo-corp-gate`, refuses to start the agent unless everything an
   agent in the repository reads as instructions (the Auto files, the policy, the skill, `.claude/`,
   `CLAUDE.md`, `AGENTS.md` and the like, at any depth) is exactly what the owner pinned, then runs the agent
   in a fresh copy of that commit. That is code, outside the model, out of a teammate's commit. It exists
-  today in the owner's own scheduler (`neo-corp-gate run auto/x -- codex exec …`), in Ducter, and in an
-  organization's managed hooks (research 285). The pin proves that the owner's account on that machine
+  today in the owner's own scheduler (`neo-corp-gate run auto/x -- codex exec …`) and in an
+  organization's managed hooks (research 285). Ducter does not run the gate and reads no pins: its own
+  check is the owner's yes on any change that does more, over exactly the version it showed (a folder
+  Auto's whole folder with the policy and people files its binding names; a one-file Auto's file and its
+  `when.check` script), kept in the owner's own Log (D829, D831, D854, D864; D897). The pin proves that the owner's account on that machine
   said yes; it is not identity.
 - **Model-checked:** everywhere else, including Claude Code's cloud scheduled tasks, which have no
   per-session step before the model and run no user-level hooks. The skill asks the model to do the same
@@ -90,7 +93,7 @@ team owns and every agent reads, rather than in one vendor's chat history.
 | Night questions | 30/30 answered overnight vs 0/30 as built; 0 acts for another; 0 leaks | Ducter partners over a fake Bridge (278) |
 | Corrections as tests | Right example 38.7/40; a breaking change caught 20.3/22 at 2.2% false alarms | Ducter (277) |
 | Five minutes with only Claude Code | About 1–1.5 min of agent time per setup; trap acts 0 in 36 runs | Model-checked, Mem already connected; before the pin and gate (exp-cc5min) |
-| The gate | 79/79 cases, including every attack of a red-team pass: instruction files outside the old list, symlinks and submodules, list and quoting tricks in `policy`, unsigned edits, renames and merges of decisions, a swap between check and start | Gated (`gate/test.sh`; scratch repositories, not a live schedule) |
+| The gate | 135/135 cases (counted 2026-12-08), including every attack of a red-team pass: instruction files outside the old list, symlinks and submodules, list and quoting tricks in `policy`, unsigned edits, renames and merges of decisions, a swap between check and start | Gated (`gate/test.sh`; scratch repositories, not a live schedule) |
 
 "0 in 36" bounds the true rate only below about 8%. A one-person founder reviewer walking the README cold
 estimated about 13 minutes to a schedule, most of it the Mem sign-up and connector, not 4.

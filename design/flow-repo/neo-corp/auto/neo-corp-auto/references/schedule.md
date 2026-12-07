@@ -1,7 +1,8 @@
 # Set the schedule
 
 Only for the owner, after the pull request is merged and the pin is saved. Two ways; say which in plain
-words.
+words. If the owner's Ducter keeps the Auto, skip this page: Ducter wakes it, and its owner's yes in Ducter
+is the check, so there is no pin to save and no gate to install.
 
 ## Gated (any Auto; required for expenses and payment-adjacent work)
 

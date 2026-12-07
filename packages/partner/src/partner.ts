@@ -63,6 +63,7 @@ import { reportMayWake } from "../../protocol/src/report-wake.ts";
 import { roomFor } from "../../protocol/src/resources.ts";
 import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
+import { chatAppName, originConversation, originGroup, type ChatOrigin } from "../../protocol/src/chat-origin.ts";
 import type { CoreApi, HarnessEvent, HarnessSession, Partner, Runner, SendImage, ToolHandler, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
 import { jsonArg, jsonText } from "../../protocol/src/tool-schema.ts";
@@ -7123,6 +7124,37 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }),
     );
   }
+  /**
+   * D-PENDING-BRIDGEDOOR: a forwarded group post as the Auto reads it (the same shape as D856's own
+   * binding): one readable line, then the fields, its files as Mem's references. Its conversation is the
+   * thread: one item.
+   */
+  function originBody(m: BridgeMessage & { helper: string; origin: ChatOrigin }): Bodies["bridge_msg"] {
+    const o = m.origin;
+    const zh = (userLang() ?? "en").startsWith("zh");
+    const group = originGroup(o);
+    const unknown = !o.sender.member;
+    const shown = `${o.sender.name}${unknown ? (zh ? "（Mem 里没有这个人）" : " (no Mem member)") : ""}`;
+    const words = m.text.trim();
+    const first = words.split("\n")[0]!.slice(0, 200);
+    const line = zh ? `${shown} 在 ${group}：${first}` : `${shown} in ${group}: ${first}`;
+    const env = { conversation: originConversation(o), kind: "act", from: { member: o.sender.member ?? null, name: o.sender.name, id: o.sender.id, ...(unknown ? { unknown: true } : {}) }, [o.app]: { chat: o.chat, chat_name: o.chatName ?? null, thread: o.thread }, text: words, ...(o.attachments.length ? { attachments: o.attachments.map((f) => ({ ref: f.uri, name: f.name ?? f.uri, ...(f.mediaType ? { media_type: f.mediaType } : {}) })) } : {}) };
+    const fence = "```";
+    return {
+      direction: "in",
+      messageId: m.messageId,
+      from: `${chatAppName(o.app)} ${group}`,
+      agent: `${chatAppName(o.app)} ${group}`,
+      helper: m.helper,
+      ...(m.mine ? { mine: true } : {}),
+      text: redactSecrets(`${line}\n\n${fence}json\n${JSON.stringify(env, null, 2)}\n${fence}`),
+      ...(m.sentAt ? { sentAt: m.sentAt } : {}),
+      ...(m.space ? { space: m.space } : {}),
+      ...(m.spaceLabel ? { spaceLabel: m.spaceLabel } : {}),
+      ...(m.route ? { route: m.route } : {}),
+      binding: { conversation: originConversation(o), kind: "act", via: { kind: "mem", app: o.app, channel: group, thread: o.thread }, who: o.sender.name, whoId: o.sender.id, ...(o.sender.member ? { member: o.sender.member } : {}), ...(unknown ? { unknown: true as const } : {}), key: o.key ?? `bridge:${m.messageId}` },
+    };
+  }
   async function checkBridge(opts?: { thenSay?: boolean }): Promise<number> {
     if (!bridge || closed) return 0;
     if (bridgeChecking) return bridgeChecking; // one check at a time
@@ -7187,6 +7219,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const answersOurs = !!m.inReplyTo && (loggedBridge().some((e) => e.body.direction === "out" && e.body.messageId === m.inReplyTo) || !!core.channelBind?.answers(m.inReplyTo));
         if (m.inReplyTo) answered(m.inReplyTo); // D335: its answer is here; the checks after it stop
         const where = { ...(m.helper ? { helper: m.helper } : {}), ...(m.space ? { space: m.space } : {}), ...(m.spaceLabel ? { spaceLabel: m.spaceLabel } : {}) };
+        // D-PENDING-BRIDGEDOOR: a group the person connected to one of their Autos through Mem's chat-app
+        // connector. The connection is the owner's go for work arriving there (as D883's binding), so it
+        // goes through the same door: read, the Auto's task, answered in the thread; the partner wakes
+        // only when it waits for the owner. Only Mem's structured `source` on the row counts (Mem derives it on
+        // its server; chat-origin.ts never reads the body), so no sender can write one.
+        if (m.helper && m.origin && core.channelDoor?.arrive) {
+          const r = await core.channelDoor.arrive(originBody(m as BridgeMessage & { helper: string; origin: ChatOrigin }), { text: m.text.trim(), files: m.origin.attachments.map((f) => f.name ?? f.uri) }).catch((err) => (onError(err), undefined));
+          if (r?.to === "owner") {
+            n++;
+            api.onTrigger(r.event);
+          }
+          continue;
+        }
         // D334: the one switch off, or a sender the person stopped listening to (不再听, or 不理 on its card).
         if (peers && !answersOurs && (peers.reach === "off" || peers.muted.includes(m.agent ?? m.from) || peers.muted.includes(m.from))) {
           core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: m.messageId, from: m.from, ...(m.agent ? { agent: m.agent } : {}), ...(m.host ? { host: m.host } : {}), ...(m.mine ? { mine: true } : {}), ...where, text: "", state: "muted" } });
@@ -7307,6 +7352,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const r = await b1.send(c.contact, text, c.space);
       if (r.ok) return { ok: true, messageId: r.messageId ?? r.operation ?? "" };
       return { ok: false, unknown: r.reason === "unavailable" };
+    });
+    // D-PENDING-BRIDGEDOOR: a group Mem's chat-app connector forwards hears the Auto by Bridge `reply` to the
+    // forwarded message (Mem posts it into the thread), through the one outgoing path (D106: logged
+    // before it runs; an unknown outcome is recovered on the same op, never sent again). Quiet: a
+    // thread's line that didn't go is not the owner's to hear.
+    core.channelDoor?.setBridgeSay?.(async (a) => {
+      const o = bridgeIn(a.inReplyTo);
+      if (!o) return "failed";
+      const r = await deliver({ ...peerOf(o), text: a.text, inReplyTo: a.inReplyTo, taskId: a.taskId, ...(a.by ? { by: a.by } : {}) }, "reply", true);
+      return r === "sent" ? "sent" : r === "unknown" ? "unknown" : "failed";
     });
     // D850: what the person's Go on a held request did goes back to its sender, by code.
     core.standingDesk?.setReply((messageId, text) => {

@@ -60,6 +60,7 @@ import type { BridgePlace, BridgeWhere } from "../../protocol/src/internal.ts";
 import { randomUUID } from "node:crypto";
 import { nmemEnv } from "./memory.ts";
 import { ownAgentSelf } from "../../protocol/src/peer-self.ts";
+import { chatOriginOf, type ChatOrigin } from "../../protocol/src/chat-origin.ts";
 
 export interface BridgeMessage {
   messageId: string; // the CLI's message handle (what `open` and `reply` take)
@@ -88,6 +89,8 @@ export interface BridgeMessage {
   refs?: MessageRef[];
   /** D494: it came to one of the person's helpers (its id on the home), read with that helper's context. */
   helper?: string;
+  /** D-PENDING-BRIDGEDOOR: Mem's chat-app connector forwarded it from a group (chat-origin.ts reads the envelope). */
+  origin?: ChatOrigin;
 }
 
 /** D444: one thing a message hands over from Nowledge Mem, before it is read. */
@@ -1659,6 +1662,7 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
             ...(sp.label ? { spaceLabel: sp.label } : {}),
             ...(shared ? { shared: true } : {}),
             ...((refs) => (refs.length ? { refs } : {}))(refsIn(b, body)),
+            ...((o) => (o ? { origin: o } : {}))(chatOriginOf(b) ?? chatOriginOf(e0)),
           });
         }
         // D784 (amends D730's skip): read or unread only where Mem says it has a receipt. A Local

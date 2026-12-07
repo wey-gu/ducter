@@ -276,7 +276,13 @@ export interface CoreApi {
     setMail(fn: ((inbox: string, text: string, messageId: string) => Promise<{ ok: true; messageId: string } | { ok: false; unknown?: boolean }>) | undefined): void;
   };
   /** D883: the tasks working on a bound channel's item (core/src/channel-door.ts); their outcome goes into the thread by code. */
-  channelDoor?: { taskOf(taskId: string | undefined): { messageId: string; helper: string } | undefined };
+  channelDoor?: {
+    taskOf(taskId: string | undefined): { messageId: string; helper: string } | undefined;
+    /** D-PENDING-BRIDGEDOOR: a post Mem's chat-app connector forwarded to an Auto's contact, through the same door. */
+    arrive?(body: import("./index.ts").Bodies["bridge_msg"], raw: { text: string; files: string[] }): Promise<{ to: "task" | "not_work" | "auto" | "owner" | "duplicate"; event: import("./index.ts").LogEvent }>;
+    /** The partner's Bridge reply, the way a Mem group's thread hears the Auto. */
+    setBridgeSay?(fn: ((a: { inReplyTo: string; helper: string; taskId: string; text: string; by?: "task" }) => Promise<"sent" | "failed" | "unknown">) | undefined): void;
+  };
   /** D413: what the person said may go without asking. D495: recorded by the partner's without_asking tool. */
   standing?: {
     list(): import("./standing.ts").StandingView[];

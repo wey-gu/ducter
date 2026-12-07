@@ -1054,6 +1054,8 @@ export function EditRow(p: {
   foot?: ComponentChildren;
   /** D829: a row that opens a page elsewhere (a Keep's file on GitHub): the same row, a link, its chevron. */
   href?: string;
+  /** D-PENDING-BRIDGEDOOR: the values (by index) that are a quiet fact about the one before (a group's count), muted. */
+  soft?: number[];
 }) {
   if (p.href && !p.editable)
     return (
@@ -1062,8 +1064,8 @@ export function EditRow(p: {
           <span class="k">{p.label}</span>
           <Chev />
         </span>
-        {p.values.map((v) => (
-          <span key={v} class={`v${p.mono ? " mono" : ""}`} aria-hidden="true">
+        {p.values.map((v, i) => (
+          <span key={v} class={`v${p.mono ? " mono" : ""}${p.soft?.includes(i) ? " m" : ""}`} aria-hidden="true">
             {v}
           </span>
         ))}
@@ -1083,8 +1085,8 @@ export function EditRow(p: {
           <span class="k">{p.label}</span>
           <Chev />
         </span>
-        {p.values.map((v) => (
-          <span key={v} class={`v${p.mono ? " mono" : ""}`} aria-hidden="true">
+        {p.values.map((v, i) => (
+          <span key={v} class={`v${p.mono ? " mono" : ""}${p.soft?.includes(i) ? " m" : ""}`} aria-hidden="true">
             {v}
           </span>
         ))}
@@ -1108,8 +1110,8 @@ export function EditRow(p: {
         <span class="k">{p.label}</span>
       </span>
       {!p.open &&
-        p.values.map((v) => (
-          <span key={v} class={`v${p.mono ? " mono" : ""}`}>
+        p.values.map((v, i) => (
+          <span key={v} class={`v${p.mono ? " mono" : ""}${p.soft?.includes(i) ? " m" : ""}`}>
             {v}
           </span>
         ))}

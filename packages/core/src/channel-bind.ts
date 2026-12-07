@@ -129,7 +129,7 @@ export interface ChannelBind {
   /** A bound channel's message or reaction (true: it was the binding's). */
   incoming(e: BoundEvent): Promise<boolean>;
   /** Settings' lines: one per bound channel the person hasn't unbound. */
-  lines(): { id: string; channel: string; auto: string }[];
+  lines(): { id: string; channel: string; auto: string; /** The helper this home runs at its inbox. */ helper?: string }[];
   unbind(id: string): boolean;
   /** A message id this binding delivered (its reply goes into the thread). */
   owns(messageId: string): boolean;
@@ -474,7 +474,7 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
       }
       return true;
     },
-    lines: () => live().map((r) => ({ id: r.id, channel: r.channel, auto: autoOf(r).title })),
+    lines: () => live().map((r) => ({ id: r.id, channel: r.channel, auto: autoOf(r).title, ...(autoOf(r).helper ? { helper: autoOf(r).helper } : {}) })),
     unbind(id) {
       if (!st.rows.some((r) => r.id === id) || st.off.includes(id)) return false;
       st.off.push(id);

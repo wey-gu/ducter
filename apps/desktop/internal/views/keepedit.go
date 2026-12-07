@@ -344,6 +344,7 @@ func (a *App) keepRules(c *ui.Context, k *protocol.KeepPage) {
 				key, label string
 				values     []string
 				muted      string
+				soft       map[int]bool
 				can        bool
 				openIt     func()
 				editor     func()
@@ -662,6 +663,49 @@ func (a *App) keepRules(c *ui.Context, k *protocol.KeepPage) {
 				rules = append(rules, r)
 			}
 
+			// D-PENDING-BRIDGEDOOR: 群 / Groups (TODO-naming): one line per group whose people can
+			// hand it work; opened, the one way to connect another (Mem's page when the person's
+			// Mem has a chat-app connector, else Ducter's own chat apps in Settings).
+			if k.Run == "perItem" && k.Groups != nil {
+				g := k.Groups
+				vals := []string{a.L.T("keep.groups.none")}
+				soft := map[int]bool{}
+				if len(g.List) > 0 {
+					vals = make([]string, 0, 2*len(g.List))
+					for _, x := range g.List {
+						vals = append(vals, a.L.T("keep.group.state", wholeName(x.Name)))
+						if x.Handed > 0 {
+							soft[len(vals)] = true
+							vals = append(vals, a.L.T("keep.group.handed", x.Handed))
+						}
+					}
+				}
+				r := rule{key: "groups", label: a.L.T("keep.rule.groups"), values: vals, soft: soft, can: true}
+				r.openIt = func() {}
+				r.editor = func() {
+					what := "keep.groups.ducter.what"
+					if g.Connect.By == "mem" {
+						what = "keep.groups.mem.what"
+					}
+					uiText(c.Key("groups-what"), a.L.T(what)).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45))
+				}
+				r.foot = func() {
+					ui.Row(c.Key("groups-foot")).Width(a.ctlAvail).Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
+						if a.buttonFor(c, a.L.T("keep.groups.connect"), k.Title, btnSecondary, t.ControlSM, t.Surface) {
+							if g.Connect.By == "mem" && g.Connect.URL != "" {
+								a.openLink(g.Connect.URL)
+							} else {
+								a.openTab(TabChats)
+							}
+						}
+						if a.buttonFor(c, a.L.T("keep.groups.done"), k.Title, btnPrimary, t.ControlSM, t.Surface) {
+							e.open, e.err, e.errAt = "", "", ""
+						}
+					})
+				}
+				rules = append(rules, r)
+			}
+
 			for i, r := range rules {
 				r := r
 				err := ""
@@ -669,7 +713,7 @@ func (a *App) keepRules(c *ui.Context, k *protocol.KeepPage) {
 					err = e.err
 				}
 				a.editRow(c, editRowOpts{
-					key: r.key, label: r.label, values: r.values, muted: r.muted,
+					key: r.key, label: r.label, values: r.values, muted: r.muted, soft: r.soft,
 					can: r.can && k.Life != "done" && k.Life != "stopped", open: e.open == r.key, saving: e.saving == r.key,
 					foot: r.foot,
 					err:  err, about: r.label, last: i == len(rules)-1, editor: r.editor,

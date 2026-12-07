@@ -534,6 +534,8 @@ export function createKeeps(o: {
   handoffs?: () => HandoffsApi | undefined;
   /** D837: the Quiet rules that take what one teammate in one chat app hands this Auto, for its page. */
   takesFrom?: (keepId: string) => import("@ducter/protocol").TeamHandRule[];
+  /** D-PENDING-BRIDGEDOOR: an Auto's connected groups and the one way to connect another, for its page. */
+  groups?: (helperId: string) => import("@ducter/protocol").KeepGroups | undefined;
   /** D620: the home's address the person already uses (its primary way), for a doorbell URL. */
   homeBase?: () => string | undefined;
   /** D650: the read a testable end runs (the home's own gh); absent in a test that never ends by a look. */
@@ -2492,6 +2494,7 @@ export function createKeeps(o: {
         ...(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? { handoffs: (o.handoffs?.()?.ofHelper(k.from.helperId) ?? []).map(handoffLine) } : {}),
         // D837: the quiet rules that take what one teammate in one chat app hands it (its page line, removable there).
         ...(o.takesFrom ? { takesFrom: o.takesFrom(k.keepId) } : {}),
+        ...((g) => (g ? { groups: g } : {}))(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? o.groups?.(k.from.helperId) : undefined),
       };
     },
     act,

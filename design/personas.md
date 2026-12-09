@@ -37,7 +37,7 @@ one's conversation.
 | Memory (Mem) | the person's own profile in the one Mem (every partner's L1 reads it) | its own Mem identity (D18, D141); a second partner's is `ducter-<id>`, bound once Mem answers (D312), its bundle (profile and its own rules) read into its L1 at its session's start (D486) |
 | Tasks, routines, Keeps, groups, waits | listed together in On hand (every partner's, D546) | owned by the partner that opened them (D31: `card.persona`; a Keep's, a group's, a routine's and a wait's `persona`, D546) |
 | Devices, projects, places | yes (D31) | |
-| Accounts (connections), keys, subscriptions | yes: they are the person's | which accounts a partner may use: later (below) |
+| Accounts (connections), keys, subscriptions | yes: they are the person's; read once per home for proactive help, one budget (D958) | **它能用的账号 / Accounts it can use**: all by default; a partner others can talk to starts with none (D958 phase 3, owed) |
 | 不用问我的 / Without asking (kept goes, D413, D774) | yes: one list, the person's; any partner keeps one from the person's own words to it, and a kept go covers a write whichever partner stages it (D792, #384) | answering a task's ask under a kept go (D499) and the goes listed for a task: its own tasks only |
 | Settings | notifications, quiet hours, look and sound, devices; **默认用什么想事情 / What partners think with by default** (D536) | its name, look, what it looks after (D486); what it thinks with when the person gives it its own (D536); later its own talk and memory switches |
 | Chat apps (Telegram, Slack, WeChat, Feishu / Lark, iMessage) | one thread per chat app, the default's contact (D516) | who the person's words are for (a reply, its name first, the one the thread is with — kept until they change it — or a switch by asking); with several, every partner's words lead with its name |
@@ -100,6 +100,11 @@ A family that needs privacy from each other needs separate homes.
   (**这类不用告诉我**), weights and learning stay the person's, and every event about an offer is
   recorded with the partner whose it is. The home's own questions and the to-do pile stay the
   default partner's; a partner with nothing to offer says nothing.
+- **What the accounts bring is the first partner's until the person says otherwise (D958).** An
+  account is read once per home, one budget. The first partner says what it brings; when the judge
+  finds a find plainly in another partner's 它管什么, the first partner asks once for that kind
+  (**这类出行的事，以后让多比跟你说？**) and a yes adds the kind to that partner's **它替你留意 /
+  Looks out for**, shown on its page. Never routed silently. (Phase 2, owed.)
 
 ## Switching: the list of partners (zero concepts, D513)
 

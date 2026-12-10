@@ -3098,7 +3098,7 @@ class AppState {
   }
 
   /** D309: a partner's new name or look (the default's name is setSettings'). */
-  setPartner(id: string, patch: { name?: string; look?: PartnerLook; /** D565 / #374 */ figure?: PartnerFigureId; about?: string; /** D536: null: the same as the default partner's. */ brain?: Brain | null; /** D770: null: the same as New tasks start. */ taskAgent?: HarnessId | null }) {
+  setPartner(id: string, patch: { name?: string; look?: PartnerLook; /** D565 / #374 */ figure?: PartnerFigureId; about?: string; /** D536: null: the same as the default partner's. */ brain?: Brain | null; /** D770: null: the same as New tasks start. */ taskAgent?: HarnessId | null; /** D958 */ looksOut?: string[] }) {
     if (id === DEFAULT_PARTNER && patch.name) {
       this.setSettings({ name: patch.name });
       const { name: _n, ...rest } = patch;

@@ -722,6 +722,13 @@ runs out the person hears it **once, plainly, with the one action** — the cap 
 Go raises the month's budget to the next clean number (D650's shape) and sets it; Hold leaves the
 month on 只说急的. "Only when you ask" costs nothing.
 
+**Paced by day (D958).** A month is not spent in its first week: a source's day has room for what
+its month has left (to the soft cap) over the days left, so a quiet day's room carries forward, and
+each watched account of the source gets an equal part of that room, so a busy Slack never eats the
+mail's. An account past its room reads only the urgent lane until tomorrow, silently (tomorrow reads
+again); what it did not read waits, never marked seen. Measured: hel's 8M December was spent by the
+8th at about 0.9M a day before this.
+
 ## 11. The first account: one moment, one question
 
 1. The person taps **用这些账号** (oo) or **检查并添加** (a key). The card lands (§12), and

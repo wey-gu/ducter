@@ -234,6 +234,10 @@ interface VerdictRec {
   /** Who decided: the partner's model, or code's tests (the model looks again at the next morning run). */
   by: "model" | "code";
   at: number;
+  /** D958: the model's word on whose it is (judge.ts Verdict). */
+  for?: string;
+  about?: string;
+  given?: boolean;
 }
 
 interface State {
@@ -266,10 +270,19 @@ interface State {
   urgent?: { day: string; items: number; tokens: number };
   /** D729: the month's one budget-raise card (its decision), asked once at the cap. */
   budgetAsk?: { decisionId: string; source: string; next: number };
+  /**
+   * D958: per partner, the kinds the person kept with the first partner (asked once), and the
+   * given ones last seen on its record (a kind taken back from its page counts as kept).
+   */
+  gives?: Record<string, { kept: string[]; seen?: string[] }>;
+  /** D958: the one give question open now. */
+  giveAsk?: { decisionId: string; partner: string; about: string };
   /** D458: the spotter's word on each lead it saw (offered or not), so a lead is asked about once; kept SPOT_KEEP_DAYS. */
   spots?: Record<string, { offer: boolean; at: number }>;
   ignored: { kind: FindKind; at: number }[];
   month: { key: string; tokens: Record<string, number>; told: string[]; /** D729: the sources whose urgent lane spent the reserve too (each said once more). */ toldOut?: string[] };
+  /** D958: today's pace: each source's month spend when the day began, and today's spend per source and per account. */
+  pace?: { day: string; before: Record<string, number>; by: Record<string, number> };
   offered: Record<string, string>; // connectionId -> the first-look note
   /** D250: when each first-look offer was made; gone once answered. */
   offeredAt?: Record<string, number>;
@@ -483,7 +496,9 @@ export interface ProactiveOptions {
    * offer spoken in its own conversation, in the same shared attention budget and one notification.
    * Absent (one partner, or partners off): everything is the default partner's, as before.
    */
-  partners?: () => { id: string; name: string }[];
+  partners?: () => { id: string; name: string; about?: string; looksOut?: string[] }[];
+  /** D958: a yes to the give question: the kind joins that partner's 它替你留意 (its record, shown on its page). */
+  give?: (partner: string, about: string) => void;
   /** D458: picks the leads worth offering (the cheapest model); set later, like the judge. Absent: code's joins only. */
   spotter?: Spotter;
   /** D502: cross-source findings over the ledger, in shadow (the cheapest model); set later, like the judge. Absent: no shadow pass. */
@@ -675,13 +690,42 @@ export function createProactive(o: ProactiveOptions): Proactive {
     }
     save();
   };
-  const overBudget = (connectionId?: string) => {
+  /** D958: today's pace, begun afresh each day from what the month has left. */
+  const paceNow = () => {
+    const d = today();
+    if (st.pace?.day !== d) st.pace = { day: d, before: { ...st.month.tokens }, by: {} };
+    return st.pace;
+  };
+  /**
+   * D958: a day's room for a source: what its month has left (to the soft cap) over the days left,
+   * so a quiet day's room carries to the rest of the month and no month is spent in its first week.
+   * Each account of the source gets an equal part of it, so a busy Slack never eats the mail's.
+   */
+  const dayRoom = (connectionId: string): number => {
+    const cap = softCap();
+    if (!Number.isFinite(cap)) return Number.POSITIVE_INFINITY;
+    const p = paceNow();
+    const [y, m, dd] = today().split("-").map(Number) as [number, number, number];
+    const daysLeft = new Date(Date.UTC(y, m, 0)).getUTCDate() - dd + 1;
+    return Math.max(0, cap - (p.before[connectionId] ?? 0)) / Math.max(1, daysLeft);
+  };
+  const accountsOf = (connectionId: string) => Math.max(1, o.connections.apps(connectionId).filter((a) => !a.excluded && lookFor(a.service)).length);
+  /** The source (or, given, the one account of it) is over: the month's soft cap, or today's room. */
+  const overBudget = (connectionId?: string, account?: string): boolean => {
     rollMonth();
     const cap = softCap();
-    return connectionId ? (st.month.tokens[connectionId] ?? 0) >= cap : Object.values(st.month.tokens).some((t) => t >= cap);
+    if (!connectionId) return Object.keys(st.month.tokens).some((id) => overBudget(id));
+    if ((st.month.tokens[connectionId] ?? 0) >= cap) return true;
+    const room = dayRoom(connectionId);
+    const p = paceNow();
+    if ((p.by[connectionId] ?? 0) >= room) return true;
+    return !!account && (p.by[account] ?? 0) >= room / accountsOf(connectionId);
   };
-  const spend = (connectionId: string, tokens: number) => {
+  const spend = (connectionId: string, tokens: number, account?: string) => {
     rollMonth();
+    const p = paceNow();
+    p.by[connectionId] = (p.by[connectionId] ?? 0) + tokens;
+    if (account) p.by[account] = (p.by[account] ?? 0) + tokens;
     st.month.tokens[connectionId] = (st.month.tokens[connectionId] ?? 0) + tokens;
     const name = o.connections.view().find((c) => c.id === connectionId);
     const who = name?.source === "oo" ? W.ooAccounts(lang()) : name?.name ?? "";
@@ -892,15 +936,20 @@ export function createProactive(o: ProactiveOptions): Proactive {
       return save(), tally;
     }
     // Batches per source, so each source's budget is its own.
+    // D958: and per account inside a source, so each account keeps its part of the day's room.
     const bySource = new Map<string, Item[]>();
-    for (const i of toRead) bySource.set(i.connectionId, [...(bySource.get(i.connectionId) ?? []), i]);
-    for (const [cid, list] of bySource) {
+    for (const i of toRead) {
+      const ak = `${i.connectionId}|${i.service}|${i.account ?? ""}`;
+      bySource.set(ak, [...(bySource.get(ak) ?? []), i]);
+    }
+    for (const [acct, list] of bySource) {
+      const cid = list[0]!.connectionId;
       // D729 (research/255 A): at the cap a source drops to 只说急的, and that must be true:
       // code's rules (stage1) still read the mail that can be urgent, from the reserved slice, at a
       // small daily ceiling. Everything not read is handed back (pending), never marked seen unread.
       let lane = list;
       let urgentLane = false;
-      if (overBudget(cid) && why !== "first") {
+      if (overBudget(cid, acct) && why !== "first") {
         if (outOfBudget(cid)) {
           later(list);
           continue;
@@ -913,7 +962,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
         }
       }
       for (let i = 0; i < lane.length; i += BATCH) {
-        if (!urgentLane && overBudget(cid) && why !== "first") {
+        if (!urgentLane && overBudget(cid, acct) && why !== "first") {
           // The budget ran out in the middle of this look: the rest waits (pending pins the
           // checkpoint), so a month at the budget cannot silently consume a look's mail as seen.
           later(lane.slice(i));
@@ -935,7 +984,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
             ud.items += batch.length;
             ud.tokens += r.tokens;
           }
-          spend(cid, r.tokens);
+          spend(cid, r.tokens, acct);
           const by = new Map(r.out.map((x) => [x.id, x]));
           const dd = day0();
           dd.read += batch.length;
@@ -1021,7 +1070,8 @@ export function createProactive(o: ProactiveOptions): Proactive {
     const z = lang();
     // D453: 每天最多 3 条 (and 只说急的) is restraint the person chose: there the old floor holds.
     const m0 = mode();
-    const ctx = { lang: z, today: today(), bars: st.bars, floor: m0 === "three" || m0 === "urgent" ? DEFAULT_BAR : OFFER_FLOOR, ...(focusNow.length ? { focus: focusNow } : {}) };
+    const looking = otherPartners().filter((p) => p.about?.trim()).map((p) => ({ id: p.id, about: p.about!.trim(), given: givenTo(p.id), kept: keptFrom(p.id) }));
+    const ctx = { lang: z, today: today(), bars: st.bars, floor: m0 === "three" || m0 === "urgent" ? DEFAULT_BAR : OFFER_FLOOR, ...(focusNow.length ? { focus: focusNow } : {}), ...(looking.length ? { partners: looking } : {}) };
     const hashes = new Map(open.map((c) => [c.key, hashOf(c)]));
     const known = (c: Candidate) => {
       const v = st.verdicts[c.key];
@@ -1047,7 +1097,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
       const record = (vs: Verdict[], by: VerdictRec["by"]) => {
         for (const v of vs) {
           const h = hashes.get(v.key);
-          if (h) st.verdicts[v.key] = { h, keep: v.keep, text: v.text, ...(v.why ? { why: v.why } : {}), by, at: now() };
+          if (h) st.verdicts[v.key] = { h, keep: v.keep, text: v.text, ...(v.why ? { why: v.why } : {}), by, at: now(), ...(v.for ? { for: v.for, about: v.about, ...(v.given ? { given: true } : {}) } : {}) };
         }
       };
       if (forModel.length) {
@@ -1069,8 +1119,39 @@ export function createProactive(o: ProactiveOptions): Proactive {
     return open
       .map((c) => ({ c, v: known(c) ?? (st.verdicts[c.key]?.h === hashes.get(c.key) ? st.verdicts[c.key] : undefined) }))
       .filter((x) => x.v?.keep)
-      .map((x) => ({ c: x.c, text: x.v!.text || words(x.c.words, z) }))
+      .map((x) => ({ c: whose(x.c, x.v!), text: x.v!.text || words(x.c.words, z) }))
       .sort((a, b) => b.c.cost - a.c.cost);
+  }
+
+  /**
+   * D958: an account's find is the first partner's until the person gave its kind to another: a
+   * given kind goes to that partner (its conversation, its Go, D713's one budget and push); a kind
+   * neither given nor kept is said by the first partner, which asks once (one question open at a time).
+   */
+  function whose(c: Candidate, v: VerdictRec): Candidate {
+    if (c.owner || !v.for || !v.about || !otherPartners().some((p) => p.id === v.for)) return c;
+    const given = givenTo(v.for);
+    if (v.given && given.length) return { ...c, owner: v.for };
+    const asked = (list: string[]) => list.some((a) => a.toLowerCase() === v.about!.toLowerCase());
+    if (!asked(given) && !asked(keptFrom(v.for))) askGive(v.for, v.about);
+    return c;
+  }
+  /** D958: the kinds on that partner's record (its page); one taken back since last seen is kept here. */
+  function givenTo(partner: string): string[] {
+    const now0 = otherPartners().find((p) => p.id === partner)?.looksOut ?? [];
+    const g = ((st.gives ??= {})[partner] ??= { kept: [] });
+    for (const k of g.seen ?? []) if (!now0.includes(k) && !g.kept.includes(k)) g.kept.push(k);
+    g.seen = [...now0];
+    return now0;
+  }
+  const keptFrom = (partner: string) => st.gives?.[partner]?.kept ?? [];
+  function askGive(partner: string, about: string): void {
+    if (st.giveAsk) return;
+    const decisionId = newId("d");
+    st.giveAsk = { decisionId, partner, about };
+    save();
+    const z = lang();
+    o.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: W.giveAsk(z, partnerName(partner), about), goLabel: W.giveGo(z), holdLabel: W.giveHold(z), defaultOption: "hold", reversible: true } });
   }
 
   /** D368: urgent first, then what touches the person's focus, each in the bar's order (the costliest first). */
@@ -2127,6 +2208,18 @@ export function createProactive(o: ProactiveOptions): Proactive {
       const r = e.body as Bodies["decision_resolved"];
       // D729: the month's one budget card. Go raises the person's setting (the next looks and
       // offers read with the fresh budget); Hold leaves the month on 只说急的. Nothing else happens.
+      // D958: the one give question. Yes gives the kind to that partner; anything else keeps it here (asked once).
+      if (st.giveAsk && r.decisionId === st.giveAsk.decisionId) {
+        const ask = st.giveAsk;
+        st.giveAsk = undefined;
+        const g = ((st.gives ??= {})[ask.partner] ??= { kept: [] });
+        if (r.option === "go" && r.by !== "default") {
+          o.give?.(ask.partner, ask.about);
+          g.seen = [...(g.seen ?? []), ask.about];
+        } else g.kept.push(ask.about);
+        save();
+        return;
+      }
       if (st.budgetAsk && r.decisionId === st.budgetAsk.decisionId) {
         const ask = st.budgetAsk;
         st.budgetAsk = undefined;
@@ -2837,6 +2930,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
       if (e.kind === "decision_resolved") {
         const id = (e.body as Bodies["decision_resolved"]).decisionId;
         if (st.budgetAsk?.decisionId === id) return false; // the month's budget card is the person's, not news
+        if (st.giveAsk?.decisionId === id) return false; // D958: whose a kind is, the person's word, not news
         return !byDecision(id);
       }
       return true;

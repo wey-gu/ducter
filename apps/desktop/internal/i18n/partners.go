@@ -70,6 +70,9 @@ var zhPartners = Table{
 	"partners.thinks.and":          "、",
 	// D770 (#361): another partner's own task default.
 	"partners.tasks.title":        "任务交给",
+	"partners.looksOut":           "它替你留意",
+	"partners.looksOut.back":      "收回",
+	"said.partner.looksOut.back":  "好，%s的事以后还是%s跟你说。",
 	"partners.tasks.same.pick":    "跟新任务默认一样",
 	"partners.tasks.acct":         "%s的任务默认交给它",
 	"said.partner.tasks":          "好，以后%s的任务交给 %s。",
@@ -186,6 +189,9 @@ var enPartners = Table{
 	"partners.thinks.and":          " and ",
 	// D770 (#361): another partner's own task default.
 	"partners.tasks.title":        "Tasks go to",
+	"partners.looksOut":           "Looks out for",
+	"partners.looksOut.back":      "Take back",
+	"said.partner.looksOut.back":  "Got it: %s goes back to %s.",
 	"partners.tasks.same.pick":    "Same as New tasks start",
 	"partners.tasks.acct":         "Takes %s's tasks by default",
 	"said.partner.tasks":          "Got it: %s's tasks go to %s from now on.",

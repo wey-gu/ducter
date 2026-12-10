@@ -57,6 +57,9 @@ const T = {
     budgetAsk: "「{name}」这个月的用量到了上限（{n}），我只替你看急事。要放宽到 {to} 吗？",
     budgetGo: "放宽到 {to}",
     budgetHold: "先这样",
+    giveAsk: "这类{about}的事，以后让{name}跟你说？",
+    giveGo: "好",
+    giveHold: "还是我来",
     budgetOut: "{name} 连急事的额度也用完了，这个月先不看了。",
     ooAccounts: "oo 里的账号",
     calendar: "日历",
@@ -94,6 +97,9 @@ const T = {
     budgetAsk: "“{name}” used this month's limit ({n}); I'll only look for what's urgent now. Raise it to {to}?",
     budgetGo: "Raise it to {to}",
     budgetHold: "Leave it",
+    giveAsk: "Should {name} tell you about {about} from now on?",
+    giveGo: "Yes",
+    giveHold: "Keep it with me",
     budgetOut: "{name} used the urgent reserve too; I'll stay quiet for the rest of the month.",
     ooAccounts: "Accounts in oo",
     calendar: "calendar",
@@ -149,6 +155,10 @@ export const W = {
   budgetAsk: (lang: LangTag, name: string, cap: number, next: number) => fill(words(T, lang).budgetAsk, { name, n: tokensWords(cap), to: tokensWords(next) }),
   budgetGo: (lang: LangTag, next: number) => fill(words(T, lang).budgetGo, { to: tokensWords(next) }),
   budgetHold: (lang: LangTag) => words(T, lang).budgetHold,
+  /** D958: asked once per partner and kind, the first time a find from the accounts plainly fits another partner. */
+  giveAsk: (lang: LangTag, name: string, about: string) => fill(words(T, lang).giveAsk, { name, about }),
+  giveGo: (lang: LangTag) => words(T, lang).giveGo,
+  giveHold: (lang: LangTag) => words(T, lang).giveHold,
   /** D729: the urgent lane's reserve is gone too: said once, plainly. */
   budgetOut: (lang: LangTag, name: string) => fill(words(T, lang).budgetOut, { name }),
   /** The name said for the accounts kept in oo. */

@@ -5143,5 +5143,5 @@ debugs an Auto from the Mac app. Also owed: a blocked report's own card (its sto
 thread and by the partner today), an eval scenario for `keep_change rule` with a fake bound Auto,
 and the live check on hel with mem-release.
 
-- **D958 phase 2: who says what the accounts bring.** The judge's call names the partner whose 它管什么 a find plainly fits; the first partner asks once per kind; 它替你留意 / Looks out for on the partner's page. Trigger: now (next build after phase 1 ships).
+- **D958 phase 2: 它替你留意 / Looks out for on the partner's page** (the engine's routing and the one question are built): the kinds given, each taken back with a tap. Trigger: now.
 - **D958 phase 3: 它能用的账号 / Accounts it can use** on each partner's page; a partner reachable by other people starts with none of the person's accounts. Trigger: after phase 2.

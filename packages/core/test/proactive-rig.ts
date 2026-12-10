@@ -42,7 +42,7 @@ export interface RigOptions {
   wider?: (ctx: Parameters<NonNullable<ProactiveOptions["wider"]>>[0], who?: { id: string; name: string }) => Promise<import("../src/proactive/wider.ts").Lead[]>;
   spotter?: ProactiveOptions["spotter"];
   /** D713 (persoffer): the other partners on this home, each with its own conversation and material. */
-  partners?: { id: string; name: string }[];
+  partners?: { id: string; name: string; about?: string }[];
   /** D833: Done for you as the acted check reads it, and its recorded models and stager (fakes). */
   acted?: ProactiveOptions["acted"];
 }

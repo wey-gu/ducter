@@ -234,6 +234,10 @@ interface VerdictRec {
   /** Who decided: the partner's model, or code's tests (the model looks again at the next morning run). */
   by: "model" | "code";
   at: number;
+  /** D958: the model's word on whose it is (judge.ts Verdict). */
+  for?: string;
+  about?: string;
+  given?: boolean;
 }
 
 interface State {
@@ -266,6 +270,10 @@ interface State {
   urgent?: { day: string; items: number; tokens: number };
   /** D729: the month's one budget-raise card (its decision), asked once at the cap. */
   budgetAsk?: { decisionId: string; source: string; next: number };
+  /** D958: the kinds from the accounts the person gave another partner (given) or kept with the first (kept), per partner. */
+  gives?: Record<string, { given: string[]; kept: string[] }>;
+  /** D958: the one give question open now. */
+  giveAsk?: { decisionId: string; partner: string; about: string };
   /** D458: the spotter's word on each lead it saw (offered or not), so a lead is asked about once; kept SPOT_KEEP_DAYS. */
   spots?: Record<string, { offer: boolean; at: number }>;
   ignored: { kind: FindKind; at: number }[];
@@ -485,7 +493,7 @@ export interface ProactiveOptions {
    * offer spoken in its own conversation, in the same shared attention budget and one notification.
    * Absent (one partner, or partners off): everything is the default partner's, as before.
    */
-  partners?: () => { id: string; name: string }[];
+  partners?: () => { id: string; name: string; about?: string }[];
   /** D458: picks the leads worth offering (the cheapest model); set later, like the judge. Absent: code's joins only. */
   spotter?: Spotter;
   /** D502: cross-source findings over the ledger, in shadow (the cheapest model); set later, like the judge. Absent: no shadow pass. */
@@ -1057,7 +1065,8 @@ export function createProactive(o: ProactiveOptions): Proactive {
     const z = lang();
     // D453: 每天最多 3 条 (and 只说急的) is restraint the person chose: there the old floor holds.
     const m0 = mode();
-    const ctx = { lang: z, today: today(), bars: st.bars, floor: m0 === "three" || m0 === "urgent" ? DEFAULT_BAR : OFFER_FLOOR, ...(focusNow.length ? { focus: focusNow } : {}) };
+    const looking = otherPartners().filter((p) => p.about?.trim()).map((p) => ({ id: p.id, about: p.about!.trim(), given: st.gives?.[p.id]?.given ?? [], kept: st.gives?.[p.id]?.kept ?? [] }));
+    const ctx = { lang: z, today: today(), bars: st.bars, floor: m0 === "three" || m0 === "urgent" ? DEFAULT_BAR : OFFER_FLOOR, ...(focusNow.length ? { focus: focusNow } : {}), ...(looking.length ? { partners: looking } : {}) };
     const hashes = new Map(open.map((c) => [c.key, hashOf(c)]));
     const known = (c: Candidate) => {
       const v = st.verdicts[c.key];
@@ -1083,7 +1092,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
       const record = (vs: Verdict[], by: VerdictRec["by"]) => {
         for (const v of vs) {
           const h = hashes.get(v.key);
-          if (h) st.verdicts[v.key] = { h, keep: v.keep, text: v.text, ...(v.why ? { why: v.why } : {}), by, at: now() };
+          if (h) st.verdicts[v.key] = { h, keep: v.keep, text: v.text, ...(v.why ? { why: v.why } : {}), by, at: now(), ...(v.for ? { for: v.for, about: v.about, ...(v.given ? { given: true } : {}) } : {}) };
         }
       };
       if (forModel.length) {
@@ -1105,8 +1114,30 @@ export function createProactive(o: ProactiveOptions): Proactive {
     return open
       .map((c) => ({ c, v: known(c) ?? (st.verdicts[c.key]?.h === hashes.get(c.key) ? st.verdicts[c.key] : undefined) }))
       .filter((x) => x.v?.keep)
-      .map((x) => ({ c: x.c, text: x.v!.text || words(x.c.words, z) }))
+      .map((x) => ({ c: whose(x.c, x.v!), text: x.v!.text || words(x.c.words, z) }))
       .sort((a, b) => b.c.cost - a.c.cost);
+  }
+
+  /**
+   * D958: an account's find is the first partner's until the person gave its kind to another: a
+   * given kind goes to that partner (its conversation, its Go, D713's one budget and push); a kind
+   * neither given nor kept is said by the first partner, which asks once (one question open at a time).
+   */
+  function whose(c: Candidate, v: VerdictRec): Candidate {
+    if (c.owner || !v.for || !v.about || !otherPartners().some((p) => p.id === v.for)) return c;
+    const g = st.gives?.[v.for];
+    if (v.given && g?.given.length) return { ...c, owner: v.for };
+    const asked = (list?: string[]) => (list ?? []).some((a) => a.toLowerCase() === v.about!.toLowerCase());
+    if (!asked(g?.given) && !asked(g?.kept)) askGive(v.for, v.about);
+    return c;
+  }
+  function askGive(partner: string, about: string): void {
+    if (st.giveAsk) return;
+    const decisionId = newId("d");
+    st.giveAsk = { decisionId, partner, about };
+    save();
+    const z = lang();
+    o.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: W.giveAsk(z, partnerName(partner), about), goLabel: W.giveGo(z), holdLabel: W.giveHold(z), defaultOption: "hold", reversible: true } });
   }
 
   /** D368: urgent first, then what touches the person's focus, each in the bar's order (the costliest first). */
@@ -2163,6 +2194,15 @@ export function createProactive(o: ProactiveOptions): Proactive {
       const r = e.body as Bodies["decision_resolved"];
       // D729: the month's one budget card. Go raises the person's setting (the next looks and
       // offers read with the fresh budget); Hold leaves the month on 只说急的. Nothing else happens.
+      // D958: the one give question. Yes gives the kind to that partner; anything else keeps it here (asked once).
+      if (st.giveAsk && r.decisionId === st.giveAsk.decisionId) {
+        const ask = st.giveAsk;
+        st.giveAsk = undefined;
+        const g = ((st.gives ??= {})[ask.partner] ??= { given: [], kept: [] });
+        (r.option === "go" && r.by !== "default" ? g.given : g.kept).push(ask.about);
+        save();
+        return;
+      }
       if (st.budgetAsk && r.decisionId === st.budgetAsk.decisionId) {
         const ask = st.budgetAsk;
         st.budgetAsk = undefined;
@@ -2873,6 +2913,7 @@ export function createProactive(o: ProactiveOptions): Proactive {
       if (e.kind === "decision_resolved") {
         const id = (e.body as Bodies["decision_resolved"]).decisionId;
         if (st.budgetAsk?.decisionId === id) return false; // the month's budget card is the person's, not news
+        if (st.giveAsk?.decisionId === id) return false; // D958: whose a kind is, the person's word, not news
         return !byDecision(id);
       }
       return true;

@@ -273,6 +273,42 @@ func (a *App) tasksPick(c *ui.Context, p protocol.PartnerInfo) {
 	})
 }
 
+// looksOut is 改一下's 它替你留意 / Looks out for (D958), the same as the
+// web's LooksOut: the kinds of things from the accounts the person gave this
+// partner, each the shared chip with its × whose press takes it back (the
+// first partner tells them again). Shown only once something was given.
+func (a *App) looksOut(c *ui.Context, p protocol.PartnerInfo) {
+	if p.ID == protocol.DefaultPartner || len(p.LooksOut) == 0 {
+		return
+	}
+	t := a.T
+	first := ""
+	for _, x := range a.S.Partners {
+		if x.ID == protocol.DefaultPartner {
+			first = x.Name
+		}
+	}
+	ui.Row(c.Key("looks-out:"+p.ID)).Gap(t.S4).Wrap().AlignItems(ui.Start).Padding(0, 0, 0, 52).Children(func() {
+		ui.Column(c.Key("looks-out-col:" + p.ID)).Gap(t.S1).MinWidth(0).Children(func() {
+			uiText(c, a.L.T("partners.looksOut")).FontSize(t.SM).TextColor(t.InkMuted)
+			ui.Row(c.Key("looks-out-chips:" + p.ID)).Gap(t.S2).Wrap().Children(func() {
+				for _, k := range p.LooksOut {
+					a.chipButtonClose(c, "looks-out:"+p.ID+":"+k, k, a.L.T("partners.looksOut.back"), false, true, func() {
+						rest := []string{}
+						for _, x := range p.LooksOut {
+							if x != k {
+								rest = append(rest, x)
+							}
+						}
+						a.send(protocol.PartnerSet{T: "partner_set", ID: p.ID, LooksOut: &rest})
+						a.say("looks:"+p.ID, a.L.T("said.partner.looksOut.back", k, first))
+					})
+				}
+			})
+		})
+	})
+}
+
 // partnersTaskingAgent is the other partners whose tasks go to this agent by
 // their own default, for 做事的's line (D770, #361).
 func (a *App) partnersTaskingAgent(harness string) string {

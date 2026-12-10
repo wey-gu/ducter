@@ -9,7 +9,7 @@ import { rig, type Rig } from "./proactive-rig.ts";
 
 const rigs: Rig[] = [];
 afterEach(() => rigs.splice(0).forEach((r) => r.stop()));
-const DOBBY = { id: "p2", name: "多比", about: "出行、家里的事" };
+const DOBBY: { id: string; name: string; about: string; looksOut?: string[] } = { id: "p2", name: "多比", about: "出行、家里的事" };
 
 /** Keeps everything; says every find is 多比's 出行 (given once the person gave it). */
 const seen: { partners?: unknown }[] = [];
@@ -43,6 +43,8 @@ test("the first partner says it and asks once; after a yes the kind is the other
   await r.p.morning();
   expect(finds(r, "channel:p2").length).toBeGreaterThan(0);
   expect(asks(r)).toHaveLength(1);
+  // The yes is on 多比's record (its page's 它替你留意).
+  expect(DOBBY.looksOut).toEqual(["出行"]);
 });
 
 test("one partner: nothing new (no partners in the judge's prompt, no question)", async () => {
@@ -72,4 +74,18 @@ test("the model's word on whose it is: only a partner offered, only with a kind,
   expect(by.get("b")!.for).toBeUndefined(); // not a partner it was offered
   expect(by.get("c")!.for).toBeUndefined(); // no kind to ask about
   expect(by.get("d")!.for).toBeUndefined(); // already that partner's own material
+});
+
+test("a kind taken back on the partner's page is the first partner's again, and is not asked about again", async () => {
+  const mine = { ...DOBBY, looksOut: ["出行"] };
+  const r = rig({ mode: "useful", fx: busyWeek(), partners: [mine], judge });
+  rigs.push(r);
+  await r.settle();
+  await r.p.morning(); // given: routed to 多比, nothing asked
+  expect(finds(r, "channel:p2").length).toBeGreaterThan(0);
+  expect(asks(r)).toHaveLength(0);
+  mine.looksOut = []; // the person taps it away on 多比's page
+  await r.advance(24 * 3_600_000, 30 * 60_000);
+  await r.p.morning();
+  expect(asks(r)).toHaveLength(0);
 });

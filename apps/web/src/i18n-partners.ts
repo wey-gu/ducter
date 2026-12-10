@@ -71,9 +71,12 @@ export const partnersWords: { zh: Record<string, string>; en: Record<string, str
     "partners.thinks.and": "、",
     // D770 (#361): another partner's own task default: its tasks go to one agent, else New tasks start's.
     "partners.tasks.title": "任务交给",
+    "partners.looksOut": "它替你留意",
+    "partners.looksOut.back": "收回",
     "partners.tasks.same.pick": "跟新任务默认一样",
     "partners.tasks.acct": "%s的任务默认交给它",
     "said.partner.tasks": "好，以后%s的任务交给 %s。",
+    "said.partner.looksOut.back": "好，%s的事以后还是%s跟你说。",
     "said.partner.tasks.direct": "好，以后%s的任务交给 %s。它只在你发话时干活，定时和重复的事我交给别的 AI。",
     "said.partner.tasks.same": "好，%s的任务又跟新任务默认一样了。",
     // D565: each partner's figure, its shape, and the one line of how it carries itself (never what it can do).
@@ -187,9 +190,12 @@ export const partnersWords: { zh: Record<string, string>; en: Record<string, str
     "partners.thinks.and": " and ",
     // D770 (#361): another partner's own task default: its tasks go to one agent, else New tasks start's.
     "partners.tasks.title": "Tasks go to",
+    "partners.looksOut": "Looks out for",
+    "partners.looksOut.back": "Take back",
     "partners.tasks.same.pick": "Same as New tasks start",
     "partners.tasks.acct": "Takes %s's tasks by default",
     "said.partner.tasks": "Got it: %s's tasks go to %s from now on.",
+    "said.partner.looksOut.back": "Got it: %s goes back to %s.",
     "said.partner.tasks.direct": "Got it: %s's tasks go to %s from now on. It works only when you ask, so anything on a timer or on repeat goes to another AI.",
     "said.partner.tasks.same": "Got it: %s's tasks follow New tasks start again.",
     // D565: each partner's figure, its shape, and the one line of how it carries itself (never what it can do).

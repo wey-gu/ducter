@@ -26201,6 +26201,8 @@ button.tray-main:focus-visible,
   min-width: 0;
 }
 .partners-set .partner-thinks-pick .pick > .small { color: var(--ink-muted); }
+/* D958: 它替你留意 / Looks out for: the kinds given, each the shared chip with its × (a press takes it back). */
+.partners-set .partner-looks-out { display: flex; flex-wrap: wrap; gap: var(--s2); min-width: 0; }
 /* D536: the shared one-line field (Field): 44 tall, the hairline turning into the one accent ring
    while typing (an inset ring, so the page's outer focus ring never stacks a second one outside it). */
 .field {

@@ -4406,7 +4406,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D713 (persoffer): with several partners, each gathers its own offers from its own
     // material: its tasks (a Keep's rounds are among them), its conversation. The home's to-do pile
     // and the Mem reads stay the default partner's.
-    ...(partners.on() ? { partners: () => partners.list().filter((p) => isOther(p.id)).map((p) => ({ id: p.id, name: p.name, ...(p.about ? { about: p.about } : {}) })) } : {}),
+    ...(partners.on() ? { partners: () => partners.list().filter((p) => isOther(p.id)).map((p) => ({ id: p.id, name: p.name, ...(p.about ? { about: p.about } : {}), ...(p.looksOut ? { looksOut: p.looksOut } : {}) })) } : {}),
+    // D958: a yes to "这类{kind}的事，以后让{name}跟你说？" joins the kind to its page's 它替你留意.
+    give: (id, about) => void partners.set(id, { looksOut: [...(partners.get(id)?.looksOut ?? []), about] }),
     // D458: offers from past the accounts: the default partner's finished tasks, what it was told, Mem.
     wider: (c, who) => {
       const owner = who?.id;

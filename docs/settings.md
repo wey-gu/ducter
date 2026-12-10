@@ -280,6 +280,13 @@ that partner's shape and colour, and an opened task says which partner gave it t
 - **Pass something on.** Say it to the partner you're talking to ("tell Home to remind me about the
   vaccine on Saturday"). It goes into that partner's conversation as your words, with **Passed on
   by …** over them, and that partner answers there. Nothing else of the conversation goes along.
+- **What your accounts bring.** Your first partner is the one that tells you about your mail,
+  calendar and Slack. When something plainly belongs to another partner (a changed flight when Home
+  looks after travel), your first partner still tells you, and asks once: "**Should Home tell you
+  about travel from now on?**" Say **Yes**, and from then Home tells you about travel in its own
+  conversation; say **Keep it with me**, and it won't ask about that again. What you gave a partner
+  shows on its row as **Looks out for**; tap one to take it back. However many partners you have,
+  you still get one morning note's worth of reminders and one notification.
 - **Change or remove one.** In **Your partners**, each partner is one row: its figure, its name,
   and one quiet line saying what it thinks with. The one you're talking with says **Talking now**
   and every row has a chevron at its end. Click the row itself to rename it, edit what it looks

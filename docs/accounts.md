@@ -191,6 +191,11 @@ partner says so once, plainly, and keeps just one thing going: it still reads th
 urgent and says only what can't wait; a card in the conversation offers the one way to raise the
 budget. What it didn't read is kept, and read once the budget is back.
 
+The month is spread over its days, so it never runs out in the first week: each day gets what the
+month has left over the days left, and a quiet day's share carries on to the next. Each account gets
+its own part of the day, so a busy Slack never crowds out your mail. On a heavy day an account reads
+only what can't wait until the next morning; nothing it skipped is lost.
+
 The morning message can also offer things that don't come from your accounts, each with a line
 under it saying where the idea came from:
 

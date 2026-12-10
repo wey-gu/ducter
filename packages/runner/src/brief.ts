@@ -72,12 +72,12 @@ export function autoRunBrief(a: AutoRunBrief, noReportTool = false): string {
   const first = a.files[0] ?? "";
   const report = noReportTool
     ? "When one of its rules or an outside check stops you, say which in your reply: the file and its words, or the check and its run's page."
-    : "When one of its rules stops you or makes you ask, pass `rule` in report_to_main: the file, its section or line, and its words (at most 160 characters); never a link, Ducter makes it. When an outside check refuses (a CI admission, a required review), pass `check`: its name and its run's page. When its owner says in this thread a rule for from now on (only a message the thread marks as theirs), pass `rule_change` with their words exactly, the file, the exact text to replace and the new text: Ducter opens a pull request for them to merge.";
+    : "When one of its rules stops you or makes you ask, pass `rule` in report_to_main: the file, its section or line, and its words (at most 160 characters); never a link, Ducter makes it. When an outside check refuses (a CI admission, a required review), pass `check`: its name and its run's page. When its owner says in this thread a rule for from now on (only a message the thread marks as theirs), pass `rule_change` with their words exactly, the file, the exact text to replace and the new text: Ducter opens a pull request for them to merge. One rule change is whole: every other edit the new rule needs before a run can follow it goes in `also` (in its files or one they link to, such as a table's moves), and where it overrides a step in another document, the new text says so.";
   return `
 ## This is a run of the Auto "${a.title}"
 
 Its rules are in ${a.repo}: ${read}. Read each at commit \`${a.commit}\`, the version Ducter applied, never from a working copy, which can change while you run: \`gh api "repos/${a.repo}/contents/${first}?ref=${a.commit}" --jq .content | base64 --decode\`, or \`git show ${a.commit}:${first}\` in a checkout of it. If they change while you run, Ducter tells you once, with the new commit; nothing else does.
-${report} Never change the rules yourself, and go on by them as they stand until Ducter tells you they changed.
+${report} What you set aside or stop is stopped where it lives (a hold on a pull request a merge queue would take, a cancelled run), never only in your words. Never change the rules yourself, and go on by them as they stand until Ducter tells you they changed.
 `;
 }
 

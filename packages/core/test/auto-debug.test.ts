@@ -173,6 +173,9 @@ test("an Auto's run's brief: its rules read at the applied commit, and how it na
   expect(b).toContain("never from a working copy");
   expect(b).toContain("pass `rule` in report_to_main");
   expect(b).toContain("`rule_change`");
+  // D957: a rule change is whole, and what it stops is stopped where it lives.
+  expect(b).toContain("goes in `also`");
+  expect(b).toContain("stopped where it lives");
 });
 
 // ---------- phase 1: why it stopped ----------
@@ -252,6 +255,43 @@ test("a rule change is refused when it isn't the Auto's own rule files, the text
   expect(await core.keepSpecs!.proposeRule(k.keepId, { file: POLICY, find: "##", replace: "#", said: "x" })).toMatchObject({ ok: false });
   expect(await core.keepSpecs!.proposeRule(k.keepId, { file: PATH, find: "title: Mem release\n", replace: "", said: "x" })).toMatchObject({ ok: false });
   expect(await core.keepSpecs!.proposeRule(k.keepId, { file: POLICY, find: "ok", replace: "ok!", said: "  " })).toMatchObject({ ok: false });
+});
+
+test("D957: one rule change carries every edit it needs, in its files or one they link to (a table's moves), as one pull request", async () => {
+  const { core, github, k } = await started();
+  const TABLE = "auto/tables/releases.md";
+  github.write(POLICY, `${POLICY_TEXT}\nThe rows are in [releases](../${TABLE}).\n`, "wey-gu");
+  github.write(TABLE, "```csv moves\nfrom,to,by\nplanned,preparing,release-approver\n```\n", "wey-gu");
+  github.write("auto/tables/people.md", "# People\n", "wey-gu");
+  const said = "暂停了的版本，审批人点头就接着切下一个 rc";
+  const r = await core.keepSpecs!.proposeRule(k.keepId, {
+    file: POLICY,
+    find: "Never retag a version that already shipped.",
+    replace: "Never retag a version that already shipped. A withheld rc recovers at its next rc on an approver's yes.",
+    said,
+    also: [{ file: TABLE, find: "planned,preparing,release-approver\n", replace: "planned,preparing,release-approver\nwithheld,preparing,release-approver\n" }],
+  });
+  expect(r.ok).toBe(true);
+  if (!r.ok) return;
+  // Both edits on Ducter's own branch, one pull request; the card shows each.
+  expect(github.fileAt(POLICY, "auto/mem-release-rule")).toContain("recovers at its next rc");
+  expect(github.fileAt(TABLE, "auto/mem-release-rule")).toContain("withheld,preparing,release-approver");
+  const card = decisions(core).find((d) => d.decisionId === r.decisionId)!;
+  expect(card.rulePr!.also).toEqual([{ file: TABLE, find: "planned,preparing,release-approver\n", replace: "planned,preparing,release-approver\nwithheld,preparing,release-approver\n" }]);
+  // A file no rule file links to stays out of reach, and one edit that doesn't land opens nothing.
+  const before = github.pulls.size;
+  expect(await core.keepSpecs!.proposeRule(k.keepId, { file: POLICY, find: "Approvals", replace: "Approval", said, also: [{ file: "auto/tables/people.md", find: "# People", replace: "# Roles" }] })).toMatchObject({ ok: false });
+  expect(await core.keepSpecs!.proposeRule(k.keepId, { file: POLICY, find: "Approvals", replace: "Approval", said, also: [{ file: TABLE, find: "not there", replace: "x" }] })).toMatchObject({ ok: false });
+  expect(github.pulls.size).toBe(before);
+});
+
+test("D957: the run's rule_change carries its other edits, bounded; a malformed one drops the change", () => {
+  const base = { said: "以后这样", file: POLICY, find: "a", replace: "b" };
+  const ok = normalizeReport("t", { state: "progress", summary: "x", rule_change: { ...base, also: [{ file: "auto/tables/releases.md", find: "c", replace: "d" }] } });
+  expect(ok.ruleChange!.also).toEqual([{ file: "auto/tables/releases.md", find: "c", replace: "d" }]);
+  expect(normalizeReport("t", { state: "progress", summary: "x", rule_change: { ...base, also: [{ file: "x.md" }] } }).ruleChange).toBeUndefined();
+  const many = normalizeReport("t", { state: "progress", summary: "x", rule_change: { ...base, also: Array.from({ length: 9 }, (_, i) => ({ file: `f${i}.md`, find: "c", replace: "d" })) } });
+  expect(many.ruleChange!.also).toHaveLength(5);
 });
 
 test("a merged rule pull request settles its card by itself", async () => {

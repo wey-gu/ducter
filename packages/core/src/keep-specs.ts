@@ -19,6 +19,7 @@ import type { AutoApplyDone, AutoFieldChange, AutoPending, AutoPlanRow, AutoPull
 import type { AutoGit } from "./auto-git.ts";
 import type { Bodies, KeepAdoptPlan, KeepBody, KeepSpec, KeepSpecAt, KeepSpecBinding, KeepSpecDiff, KeepSpecField, LangTag, RoutineTrigger } from "@ducter/protocol";
 import { AUTO_DIRS, AUTO_SPEC_V1, KEEP_SPEC_EVERY_MS, KEEP_SPEC_FIELD_WORDS, autoBranch, changedSections, rulePathCandidates, autoContext, autoStem, diffKeepSpec, fill, homeSlug, keeperOf, ownerOf, parseAutoFile, parseKeepSpec, patchSpecText, renderKeepSpec, shortSha, specPath, specRepo, specUrl, words } from "@ducter/protocol";
+import { RULE_ALSO_MAX, type RuleEdit } from "@ducter/protocol/src/auto-stop.ts";
 import { describeTrigger } from "./schedule.ts";
 import { gateOwner, gatePinLine } from "@ducter/protocol/src/gate-pin.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -97,7 +98,7 @@ export interface KeepSpecs {
    * never a task). `find` must stand exactly once in the file at the default branch's head, and an
    * Auto's file must still read after it. One card shows the edit; merging is the owner's, on GitHub.
    */
-  proposeRule(keepId: string, c: { file: string; find: string; replace: string; said: string; by?: string }): Promise<{ ok: true; pr: number; url: string; file: string; decisionId: string } | { ok: false; error: string; waitsForWrites?: true; /** The file as it stands (cut to 6000 characters) when the text to replace wasn't found once. */ current?: string }>;
+  proposeRule(keepId: string, c: { file: string; find: string; replace: string; said: string; by?: string; also?: RuleEdit[] }): Promise<{ ok: true; pr: number; url: string; file: string; decisionId: string } | { ok: false; error: string; waitsForWrites?: true; /** The file as it stands (cut to 6000 characters) when the text to replace wasn't found once. */ current?: string }>;
   stop(): void;
 }
 
@@ -911,6 +912,32 @@ export function createKeepSpecs(o: {
 
   // ---------- D946: change this rule, and the rules a live run reads ----------
 
+  /** D957: a repository path, normalized (no ./, no .., no leading /). */
+  function normPath(p: string): string {
+    const out: string[] = [];
+    for (const part of p.replace(/^\/+/, "").split("/")) {
+      if (!part || part === ".") continue;
+      if (part === "..") out.pop();
+      else out.push(part);
+    }
+    return out.join("/");
+  }
+  /** D957: a path a rule change might name among linked files (a Markdown file in the repository). */
+  function isLinkable(p: string): boolean {
+    return /\.md$/i.test(p) && !/^[a-z]+:/i.test(p);
+  }
+  /** D957: the Markdown files a rule file links to in its repository, as paths from the root. */
+  function linksIn(from: string, text: string): string[] {
+    const dir = from.includes("/") ? from.slice(0, from.lastIndexOf("/") + 1) : "";
+    const out: string[] = [];
+    for (const m of text.matchAll(/\]\(([^)\s#]+\.md)(?:#[^)]*)?\)/gi)) {
+      const t = m[1]!;
+      if (/^[a-z]+:/i.test(t)) continue;
+      out.push(normPath(t.startsWith("/") ? t : dir + t));
+    }
+    return out;
+  }
+
   /** The Auto's own file and the policy documents it names, as paths from the repository's root. */
   function ruleFiles(b: KeepSpecBinding): string[] {
     return [b.path, ...(b.neo?.policy ?? []).flatMap((p) => rulePathCandidates(b.path, p))];
@@ -923,42 +950,66 @@ export function createKeepSpecs(o: {
   }
 
   const proposing = new Set<string>();
-  async function proposeRule(keepId: string, c: { file: string; find: string; replace: string; said: string; by?: string }): Promise<{ ok: true; pr: number; url: string; file: string; decisionId: string } | { ok: false; error: string; waitsForWrites?: true; current?: string }> {
+  async function proposeRule(keepId: string, c: { file: string; find: string; replace: string; said: string; by?: string; also?: RuleEdit[] }): Promise<{ ok: true; pr: number; url: string; file: string; decisionId: string } | { ok: false; error: string; waitsForWrites?: true; current?: string }> {
     const k = keeps.get(keepId);
     const b = k?.spec;
     if (!k || !b || ended(k)) return { ok: false, error: "This Auto has no rules file in a repository, so there is no pull request to open." };
     const said = c.said.trim();
     if (!said) return { ok: false, error: "A rule change quotes the words it comes from; none were given." };
     if (!c.find || c.find === c.replace) return { ok: false, error: "find is the exact text to replace, and replace must differ from it." };
-    // Code guards the blast radius: only the Auto's own file and the documents it names.
-    const files = ruleFileOf(b, c.file);
-    if (!files.length) return { ok: false, error: `${c.file} isn't this Auto's file (${b.path}) or a document it names${b.neo?.policy?.length ? ` (${b.neo.policy.join(", ")})` : ""}.` };
+    // Code guards the blast radius: the Auto's own file, the documents it names, and (D957) the
+    // files those link to in its repository, such as the tables it keeps. The owner merges every one.
+    const edits = [{ file: c.file, find: c.find, replace: c.replace }, ...(c.also ?? []).slice(0, RULE_ALSO_MAX)];
+    for (const e of edits.slice(1)) if (!e.find || e.find === e.replace) return { ok: false, error: `In also (${e.file}): find is the exact text to replace, and replace must differ from it.` };
+    if (!ruleFileOf(b, c.file).length && !(c.also?.length || isLinkable(c.file))) return { ok: false, error: `${c.file} isn't this Auto's file (${b.path}) or a document it names${b.neo?.policy?.length ? ` (${b.neo.policy.join(", ")})` : ""}.` };
     if (!coversWrite(b.repo)) {
       askWrites(b.repo);
       return { ok: false, waitsForWrites: true, error: `Ducter may not write to ${b.repo} yet: the user has a card asking for that. Once they allow it, ask again.` };
     }
-    const key = `${keepId}\n${files.join(",")}\n${c.find}\n${c.replace}`;
+    const key = `${keepId}\n${edits.map((e) => `${e.file}\n${e.find}\n${e.replace}`).join("\n")}`;
     if (proposing.has(key)) return { ok: false, error: "This same change is being opened already." };
     proposing.add(key);
     try {
       const head = await git.defaultHead(b.repo).catch(() => undefined);
       if (!head) return { ok: false, error: `${b.repo} didn't answer.` };
-      let file = files[0]!;
-      let f: SpecText | undefined;
-      for (const p of files) {
-        f = await git.readFile(b.repo, p, head.sha).catch(() => undefined);
-        file = p;
-        if (f?.state === "ok") break;
+      // Each edit's file: the rule files first (their folder, then the root), then a file they link to.
+      const texts = new Map<string, string>();
+      const readAt = async (p: string) => {
+        if (texts.has(p)) return texts.get(p);
+        const f = await git.readFile(b.repo, p, head.sha).catch(() => undefined);
+        if (f?.state === "ok") texts.set(p, f.text);
+        return f?.state === "ok" ? f.text : undefined;
+      };
+      const rules = ruleFiles(b);
+      const linked = new Set<string>();
+      for (const p of rules) {
+        const t = await readAt(p);
+        if (t) for (const l of linksIn(p, t)) linked.add(l);
       }
-      if (f?.state !== "ok") return { ok: false, error: `${c.file} doesn't read at ${b.repo}'s head.` };
-      const at = f.text.indexOf(c.find);
-      if (at < 0) return { ok: false, error: `The text to replace isn't in ${file} as it stands now: copy it exactly from the file's text below.`, current: f.text.slice(0, 6000) };
-      if (f.text.indexOf(c.find, at + 1) >= 0) return { ok: false, error: `The text to replace stands more than once in ${file}: give more of it, so it stands once.`, current: f.text.slice(0, 6000) };
-      const text = f.text.slice(0, at) + c.replace + f.text.slice(at + c.find.length);
-      if (file === b.path) {
-        const p = parseAt(b.path, { text });
-        if (!p.ok) return { ok: false, error: `With this change ${file} wouldn't read: ${p.error}` };
+      const order: string[] = [];
+      for (const e of edits) {
+        const cands = [...ruleFileOf(b, e.file), ...[normPath(e.file), ...rulePathCandidates(b.path, e.file)].filter((x) => linked.has(x))];
+        let file: string | undefined;
+        for (const p of [...new Set(cands)]) if ((await readAt(p)) !== undefined) {
+          file = p;
+          break;
+        }
+        if (!cands.length) return { ok: false, error: `${e.file} isn't this Auto's file (${b.path}), a document it names, or a file they link to.` };
+        if (!file) return { ok: false, error: `${e.file} doesn't read at ${b.repo}'s head.` };
+        const now = texts.get(file)!;
+        const at = now.indexOf(e.find);
+        if (at < 0) return { ok: false, error: `The text to replace isn't in ${file} as it stands now: copy it exactly from the file's text below.`, current: now.slice(0, 6000) };
+        if (now.indexOf(e.find, at + 1) >= 0) return { ok: false, error: `The text to replace stands more than once in ${file}: give more of it, so it stands once.`, current: now.slice(0, 6000) };
+        texts.set(file, now.slice(0, at) + e.replace + now.slice(at + e.find.length));
+        if (!order.includes(file)) order.push(file);
+        e.file = file;
       }
+      if (order.includes(b.path)) {
+        const p = parseAt(b.path, { text: texts.get(b.path)! });
+        if (!p.ok) return { ok: false, error: `With this change ${b.path} wouldn't read: ${p.error}` };
+      }
+      const file = edits[0]!.file;
+      const writes = order.map((p) => ({ path: p, text: texts.get(p)! }));
       const x = w();
       const me = runsOnOf(await meNow());
       const by = c.by?.trim() || x.ruleYou;
@@ -967,7 +1018,7 @@ export function createKeepSpecs(o: {
       const stem = autoStem(b.path);
       let out: { pr: number; head: string } | { error: string } | undefined;
       for (let n = 1; n <= 10 && !out; n++) {
-        const r = await git.writePending(b.repo, [{ path: file, text }], `${stem}-rule${n > 1 ? `-${n}` : ""}`, undefined, words);
+        const r = await git.writePending(b.repo, writes, `${stem}-rule${n > 1 ? `-${n}` : ""}`, undefined, words);
         if ("foreign" in r) continue;
         out = r;
       }
@@ -994,7 +1045,7 @@ export function createKeepSpecs(o: {
           reversible: false,
           keep: { id: keepId, title: k.title, ask: "file" },
           auto,
-          rulePr: { repo: b.repo, file, find: c.find, replace: c.replace, said, by, pr: out.pr, url, title: k.title },
+          rulePr: { repo: b.repo, file, find: c.find, replace: c.replace, said, by, pr: out.pr, url, title: k.title, ...(edits.length > 1 ? { also: edits.slice(1) } : {}) },
         },
       } as never);
       autoAsks.set(decisionId, auto);

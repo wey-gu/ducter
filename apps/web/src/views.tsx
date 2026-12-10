@@ -944,17 +944,23 @@ export function AutoStopLine({ d }: { d: DecisionState }) {
 
 /** D946: the edit a rule's pull request makes: before and after, as text, and the words it comes from. */
 export function RulePrBody({ pr }: { pr: NonNullable<DecisionState["rulePr"]> }) {
+  // D957: every edit the pull request makes, each with its file; the words once, at the end.
+  const edits = [{ file: pr.file, find: pr.find, replace: pr.replace }, ...(pr.also ?? [])];
   return (
     <div class="rulepr" dir="auto">
-      <div class="rulepr-file">{pr.file}</div>
-      <div class="rulepr-row before">
-        <span class="rulepr-cap">{t("rulepr.before")}</span>
-        <del class="rulepr-text">{pr.find}</del>
-      </div>
-      <div class="rulepr-row after">
-        <span class="rulepr-cap">{t("rulepr.after")}</span>
-        <ins class="rulepr-text">{pr.replace}</ins>
-      </div>
+      {edits.map((e, i) => (
+        <div class="rulepr-edit" key={i}>
+          <div class="rulepr-file">{e.file}</div>
+          <div class="rulepr-row before">
+            <span class="rulepr-cap">{t("rulepr.before")}</span>
+            <del class="rulepr-text">{e.find}</del>
+          </div>
+          <div class="rulepr-row after">
+            <span class="rulepr-cap">{t("rulepr.after")}</span>
+            <ins class="rulepr-text">{e.replace}</ins>
+          </div>
+        </div>
+      ))}
       <div class="rulepr-said">{t("rulepr.said", pr.said.length > 160 ? `${pr.said.slice(0, 159)}…` : pr.said)}</div>
     </div>
   );

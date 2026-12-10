@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.206 - 2026-12-10
+
+<!-- whats-new
+zh: 在 Auto 的线程里说的话，它都会听到
+zh: 浏览器里登录的服务，也能接进来
+en: An Auto hears every reply in its thread
+en: Services that sign in in the browser can connect
+-->
+
+**Autos**
+- A reply in the thread an Auto is working in reaches it, even one that @-mentions someone else; the Auto decides whether it is for it.
+- Changing a rule from the thread opens one pull request with every edit the rule needs, its policy and the table it keeps together, and the card shows each edit.
+- An Auto that watches GitHub comments asks a small model first, so a "thanks" doesn't start a whole task.
+- `ducter auto plan` says which copy of an Auto file doesn't read, and at which commit.
+
+**Accounts**
+- A service that signs in on its own page connects with one card: open the sign-in page, say yes there, and come back.
+
+**Partners**
+- In Settings, a partner's figure opens large on a tap, and its look rests behind Change look until you want it.
+
 ## 0.1.205 - 2026-12-10
 
 <!-- whats-new

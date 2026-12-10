@@ -61,7 +61,7 @@ export interface AutoStop {
   owner?: string;
 }
 
-/** A change to one rule, as Ducter opens it. */
+/** A change to one rule, as Ducter opens it (one pull request, every edit it needs). */
 export interface AutoRuleChange {
   /** owner/repo and the file's path from the root. */
   repo: string;
@@ -73,7 +73,19 @@ export interface AutoRuleChange {
   said: string;
   /** Who said them: "you" (in Ducter) or their name in the thread. */
   by: string;
+  /** D957: the other edits the same rule needs (in the Auto's files or one they link to), in the one pull request. */
+  also?: RuleEdit[];
 }
+
+/** D957: one more edit of a rule change: a file, the exact words replaced (once) and what replaces them. */
+export interface RuleEdit {
+  file: string;
+  find: string;
+  replace: string;
+}
+
+/** D957: at most this many more edits ride in one rule change. */
+export const RULE_ALSO_MAX = 5;
 
 // One sentence a person reads, never labels stacked with colons; no line number or section mark (the
 // link carries the line), no field syntax (the push list, not `ducter: push`).

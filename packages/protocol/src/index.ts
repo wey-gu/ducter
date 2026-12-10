@@ -857,7 +857,7 @@ export interface Bodies {
     /** D946: set by Ducter (never the task) on an Auto's run: which gate or rule stopped it, with the link code built. */
     stop?: import("./auto-stop.ts").AutoStop;
     /** D946: the owner said a rule for from now on in the run's thread; the run relays it (their words verbatim) for Ducter to open as a pull request. */
-    ruleChange?: { said: string; file: string; find: string; replace: string };
+    ruleChange?: { said: string; file: string; find: string; replace: string; also?: import("./auto-stop.ts").RuleEdit[] };
   };
   /** D483: owns: what the task declared it owns outside ("owner/repo#123"), so news about it wakes it (core/src/owned.ts). */
   checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[] };

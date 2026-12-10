@@ -6,7 +6,7 @@ import { letGoPr, prIdentity } from "@ducter/protocol/src/owned.ts";
 import { directTurn } from "./direct.ts";
 import { normalizePicks, pickKey, PICK_LIMITS } from "@ducter/protocol/src/picks.ts";
 import { DEVICE_CODE_MINUTES, deviceFlowIn } from "@ducter/protocol/src/device-signin.ts";
-import { RULE_QUOTE_MAX, type AutoStop } from "@ducter/protocol/src/auto-stop.ts";
+import { RULE_ALSO_MAX, RULE_QUOTE_MAX, type AutoStop, type RuleEdit } from "@ducter/protocol/src/auto-stop.ts";
 
 const SUMMARY_MAX = 600;
 const STATES = ["progress", "needs_input", "blocked", "done", "failed"] as const;
@@ -75,7 +75,7 @@ export const reportToMainSchema = {
     },
     asks: {
       type: "array",
-      description: "Only when your brief lists the things asked: each one's state, in that order, with a short note of what came of it.",
+      description: "Only when your brief lists the asks: each one's state, in that order, with a short note of what came of it.",
       items: {
         type: "object",
         properties: { state: { type: "string", enum: STATES }, note: { type: "string" } },
@@ -86,13 +86,13 @@ export const reportToMainSchema = {
       type: "array",
       maxItems: MEDIA_LIMITS.perReport,
       description:
-        "Files the user should see with this report, as paths: a screenshot that shows the result, a picture you generated or drew, a file you made for them. They appear in the conversation. Only what shows the outcome or what they asked to see, never everything you read or tried. Paths in your working folder, the evidence folder your brief names, or where your image tool saved a picture. A file outside those is not sent: copy it into the evidence folder and report again.",
+        "Files the user should see with this report, as paths, shown in the conversation: a screenshot of the result, a picture or file you made for them. Only what shows the outcome or what they asked for, never everything you tried. Paths in your working folder, the evidence folder your brief names, or where your image tool saved it; any other file is not sent, so copy it into the evidence folder first.",
       items: { type: "string" },
     },
     picks: {
       type: "array",
       maxItems: PICK_LIMITS.offered,
-      description: "Only when your brief asks you to find places for the user to visit themselves: each a link, what is asked there, why it fits them, fit 3 (strong) to 1, heat, post time (ISO), and an optional short reply they could post (never sent).",
+      description: "Only when your brief asks for places the user visits themselves: each a link, what is asked there, why it fits them, fit 3 (strong) to 1, heat, post time (ISO), and an optional short reply they could post (never sent).",
       items: {
         type: "object",
         properties: { url: { type: "string" }, asked: { type: "string" }, why: { type: "string" }, fit: { type: "number" }, points: { type: "number" }, replies: { type: "number" }, at: { type: "string" }, draft: { type: "string" } },
@@ -110,8 +110,14 @@ export const reportToMainSchema = {
     check: { type: "object", description: "Auto run: an outside check that refused", properties: { name: { type: "string" }, url: { type: "string" } }, required: ["name"] },
     rule_change: {
       type: "object",
-      description: "Auto run: its owner said a rule from now on in the thread",
-      properties: { said: { type: "string", description: "their words, verbatim" }, file: { type: "string" }, find: { type: "string" }, replace: { type: "string" } },
+      description: "Auto run: a rule its owner set; also: its other edits",
+      properties: {
+        said: { type: "string", description: "verbatim" },
+        file: { type: "string" },
+        find: { type: "string" },
+        replace: { type: "string" },
+        also: { type: "array", items: { type: "object", properties: { file: { type: "string" }, find: { type: "string" }, replace: { type: "string" } } } },
+      },
       required: ["said", "file", "find", "replace"],
     },
     remember: {
@@ -278,8 +284,11 @@ export function normalizeAutoNamed(args: any): Pick<Bodies["report"], "rule" | "
   const w = args?.rule_change;
   // The text itself is kept as written (line breaks count in a file); only bounded.
   const raw = (x: unknown, n: number) => (typeof x === "string" && x.length <= n ? x : "");
-  if (w && typeof w === "object" && raw(w.said, 2000).trim() && s(w.file, 300) && raw(w.find, 4000) && typeof w.replace === "string" && w.replace.length <= 8000)
-    out.ruleChange = { said: w.said.trim(), file: s(w.file, 300), find: w.find, replace: w.replace };
+  if (w && typeof w === "object" && raw(w.said, 2000).trim() && s(w.file, 300) && raw(w.find, 4000) && typeof w.replace === "string" && w.replace.length <= 8000) {
+    // D957: the other edits the same rule needs, each bounded like the first; a malformed one drops the change.
+    const also = Array.isArray(w.also) ? w.also.slice(0, RULE_ALSO_MAX).map((e: { file?: unknown; find?: unknown; replace?: unknown }) => (e && typeof e === "object" && s(e.file, 300) && raw(e.find, 4000) && typeof e.replace === "string" && e.replace.length <= 8000 ? { file: s(e.file, 300), find: e.find as string, replace: e.replace } : undefined)) : [];
+    if (!also.some((e: unknown) => !e)) out.ruleChange = { said: w.said.trim(), file: s(w.file, 300), find: w.find, replace: w.replace, ...(also.length ? { also: also as RuleEdit[] } : {}) };
+  }
   return out;
 }
 

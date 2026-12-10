@@ -1782,6 +1782,15 @@ textarea,
   line-height: 1.45;
   min-width: 0;
 }
+/* D957: one edit of several: the same rows, a step of space between edits (row-gap carries the rest). */
+.rulepr-edit {
+  display: grid;
+  row-gap: 4px;
+  min-width: 0;
+}
+.rulepr-edit + .rulepr-edit {
+  margin-top: var(--s2);
+}
 .rulepr-file {
   font-family: var(--mono);
   color: var(--ink-soft);

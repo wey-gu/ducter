@@ -59,14 +59,19 @@ Two doors, one path (keep-specs' `proposeRule`, the D831 writer):
    should say if that isn't clear, then calls `keep_change` with `rule` {file, find, replace, said}.
    `said` must be the person's own words from their latest messages (never relayed, D943); code checks it.
 2. **"From now on …" in the thread**, by the owner's own linked account (D939 G, now marked on the
-   Log as `binding.owner`). The run relays it with report `rule_change` {said, file, find, replace};
+   Log as `binding.owner`). The run relays it with report `rule_change` {said, file, find, replace, also};
    code checks the words are a message the thread marks as the owner's, else nothing opens. The
    untrusted task never writes the repository.
 
 `proposeRule` (code guards; the model drafts):
 
-- only the Auto's own file and the policy documents it names (blast radius);
-- `find` stands exactly once in the file at the default branch's head (a miss returns the file's
+- only the Auto's own file, the policy documents it names, and (D957) the Markdown files those link to
+  in the same repository, such as the tables it keeps (blast radius; the owner merges every one);
+- **one rule change is whole (D957):** `also` carries up to five more edits the same rule needs before
+  a run can follow it (a table's move beside the policy line), all in one pull request; every edit
+  lands or nothing opens. The run's brief says so, and that a new rule overriding a step in another
+  document says it in its own words;
+- each `find` stands exactly once in its file at the default branch's head (a miss returns the file's
   text so the partner can quote it exactly);
 - an Auto file must still read after the edit;
 - writes need the standing `auto_write` (D891); without it, the existing ask for it;
@@ -75,7 +80,7 @@ Two doors, one path (keep-specs' `proposeRule`, the D831 writer):
 
 The card: **「{title}」改规则的 PR #{n} 开好了，改的是 {file}。合并之后才照新的跑。 / The pull request
 that changes a rule of “{title}” is open: #{n}, in {file}. It runs the new way only once it's
-merged.** It shows the edit (**原来 / Before**, struck; **改成 / After**) and **照这句话：「…」 / From
+merged.** It shows every edit, each under its file (**原来 / Before**, struck; **改成 / After**) and **照这句话：「…」 / From
 the words: “…”**. Go **去 GitHub 合并 / Merge on GitHub** opens the PR; Hold **关掉这个 PR / Close
 this pull request** closes it. No default. Merged or closed on GitHub, the card settles by itself at
 the next look. The thread hears **提了一个改规则的 PR：{url}，{owner} 合并之后才照新的来。 / I opened a

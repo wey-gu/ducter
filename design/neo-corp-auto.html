@@ -3,17 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Auto</title>
-<meta name="description" content="Auto and Neo-Corp: a job you repeat, written once in plain words as a skill that wakes by itself, does what you wrote and asks you about the rest.">
+<title>Auto: AI loops your team maintains</title>
+<meta name="description" content="Auto: AI loops your team maintains. Work that repeats is written once as a file; it wakes by itself, does what the file says, asks about the rest, and the team changes it together like code.">
 <!--
   design/neo-corp-auto.html: Auto (neo-corp auto/1) and the way of working around it, as a talk deck.
   A 16:9 slide deck and a design document in one file. Made the same way as design/context-loop.html.
   Served on the site at https://ducter.ai/talks/neo-corp-auto (apps/site/scripts/talks.mjs copies it).
 
   THE ORDER
-  - The story first, for an audience: the hook (work that waits for you to remember), what an Auto is,
-    then the three questions people ask (a new platform? can it run alone? does it burn money?), the real
-    Autos and the team. Then "The design" (format, waking, levels, where it lives, routing), for builders.
+  - The story first, for an audience, each slide one listener's question: the hook (work that waits for
+    you to remember), what an Auto is, a new platform?, can it run alone?, who does it listen to?, does
+    it burn money?, the real Autos, the team, how a team changes it, and the sync being an Auto too.
+    Then "The design" (format, waking, levels), for builders.
+  - N shows the speaker's notes for a slide (?notes=1 opens them); they never show on their own.
   - A scene that shows a message no one sent is labelled 示意 / Example on the slide itself.
 
   HOW TO UPDATE
@@ -474,6 +476,65 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
 .lane .s { font-size: 14px; line-height: 1.5; color: var(--ink-soft); font-weight: 600; }
 .lane .term { font-size: 13px; }
 
+/* Listen: a #release thread, each message with what it does to the Auto */
+.listen { display: grid; gap: 12px; }
+.listen .thread { gap: 10px; }
+.lrow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 236px; gap: 12px; align-items: center; }
+.lrow > img { width: 44px; height: 44px; }
+.lrow .who2 { font-size: 12.5px; font-weight: 700; color: var(--ink-muted); margin: 0 0 5px 4px; }
+.lrow .bubble { font-size: 14.5px; padding: 9px 14px; justify-self: start; }
+.lrow.auto .bubble { background: var(--surface-raised); }
+.lrow.off .bubble { box-shadow: none; background: var(--sunken); color: var(--ink-muted); }
+.verdict { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 800; line-height: 1.35; border-radius: var(--r-sm); padding: 8px 12px; }
+.verdict .dot { flex-shrink: 0; }
+.verdict.yes { background: var(--done-surface); color: var(--done-ink); } .verdict.yes .dot { background: var(--done-dot); }
+.verdict.mute { background: var(--sunken); color: var(--ink-muted); } .verdict.mute .dot { box-shadow: inset 0 0 0 1.5px var(--faint); }
+.verdict.no { background: var(--needs-surface); color: var(--needs-ink); } .verdict.no .dot { background: var(--accent); }
+
+/* Change: three ways in, one pull request, the next round */
+.chg { display: grid; grid-template-columns: minmax(0, 0.9fr) 40px minmax(0, 1.1fr); gap: 14px 14px; align-items: center; }
+.ways { display: grid; gap: 12px; }
+.way { padding: 14px 16px; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.way .nub { width: 22px; height: 22px; }
+.way .lbl { font-size: 16px; }
+.way .sub, .way .bubble { grid-column: 2; }
+.way .bubble { justify-self: start; font-size: 14px; padding: 8px 14px; }
+.chg .prc { padding: 18px 20px; display: grid; gap: 12px; align-content: start; }
+.prc h4 { margin: 0; display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 800; }
+.prc h4 img { width: 40px; height: 40px; }
+.prc .repo { font-size: 13px; font-weight: 700; color: var(--ink-muted); }
+.prc .diff { font-family: var(--mono); font-size: 13px; line-height: 1.6; border-radius: 10px; overflow: hidden; }
+.prc .diff span { display: block; padding: 3px 10px; white-space: pre-wrap; }
+.prc .diff .m { background: var(--needs-surface); color: var(--needs-ink); }
+.prc .diff .p { background: var(--done-surface); color: var(--done-ink); }
+.prc .steps { display: flex; gap: 8px; flex-wrap: wrap; }
+.prc .steps span { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); background: var(--sunken); border-radius: var(--pill); padding: 6px 12px; }
+.prc .steps .dot { background: var(--done-dot); }
+.chg .handled { grid-column: 3; font-size: 15px; }
+
+/* Sync: the sync's own file beside the loop it keeps */
+.sync { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.sync .filec { display: grid; gap: 8px; align-content: start; }
+.sync .filec .hd { display: flex; align-items: center; gap: 10px; padding-left: 4px; }
+.sync .filec .hd .mono { font-size: 13px; color: var(--ink); }
+.sync .filec .eg { font-size: 12px; font-weight: 700; color: var(--ink-muted); background: var(--sunken); border-radius: var(--pill); padding: 4px 10px; }
+.sync .code { font-size: 12.5px; }
+.loop2 { display: grid; gap: 10px; align-content: center; }
+.place { padding: 14px 16px; display: flex; align-items: center; gap: 14px; font-size: 16px; font-weight: 800; }
+.place img { width: 44px; height: 44px; }
+.place .sub { font-weight: 600; margin-top: 2px; }
+.flows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.flow { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); background: var(--sunken); border-radius: var(--r-md); padding: 10px 12px; line-height: 1.4; box-shadow: inset 0 2px 4px var(--well-shade); }
+.flow svg { width: 20px; height: 20px; color: var(--ink-muted); }
+.loop2 .never { line-height: 1.45; font-size: 13.5px; }
+
+/* Speaker's notes (N) */
+.frame { position: relative; }
+.notes { position: absolute; right: 64px; bottom: 100px; width: 560px; background: var(--term); color: var(--term-ink); border-radius: var(--r-md); padding: 14px 18px; font-size: 14px; line-height: 1.6; box-shadow: var(--drop); display: none; z-index: 3; }
+.notes b { color: var(--term-new); }
+.shownotes .notes:not(:empty) { display: block; }
+.narrow .notes { display: none !important; }
+
 /* Narrow windows (a phone): no deck; the slides stack and scroll, each stage scaled to the width. */
 .narrow body { overflow: auto; }
 .narrow #deck { position: static; }
@@ -571,7 +632,20 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 5 Cost -->
+<!-- 5 Listen -->
+<section class="slide" id="listen"><div class="frame"><main class="body"><section class="cap"></section>
+  <div class="stage"><div class="stage-in listen">
+    <div class="card thread rv"><div class="top2"><span class="ch">#release</span><span class="eg" data-t="trust.example"></span></div>
+      <div class="lrow"><img class="art" data-art="cloudIdle" alt=""><div><div class="who2" data-t="ls.mate"></div><div class="bubble" data-t="ls.m1"></div></div><div class="verdict yes"><span class="dot"></span><span data-t="ls.v1"></span></div></div>
+      <div class="lrow auto"><img class="art" data-art="waiting" alt=""><div><div class="who2">mem-release</div><div class="bubble" data-t="ls.m2"></div></div><div class="verdict yes"><span class="dot"></span><span data-t="ls.v2"></span></div></div>
+      <div class="lrow off"><img class="art" data-art="cloudIdle" alt=""><div><div class="who2" data-t="ls.mate"></div><div class="bubble" data-t="ls.m3"></div></div><div class="verdict mute"><span class="dot"></span><span data-t="ls.v3"></span></div></div>
+      <div class="lrow off"><img class="art" data-art="sproutIdle" alt=""><div><div class="who2" data-t="ls.other"></div><div class="bubble">ok</div></div><div class="verdict no"><span class="dot"></span><span data-t="ls.v4"></span></div></div>
+      <div class="lrow"><img class="art" data-art="beanIdle" alt=""><div><div class="who2" data-t="ls.appr"></div><div class="bubble">ok</div></div><div class="verdict yes"><span class="dot"></span><span data-t="ls.v5"></span></div></div>
+    </div>
+  </div></div>
+</main></div></section>
+
+<!-- 6 Cost -->
 <section class="slide" id="cost"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in cost">
     <div class="well lane rv">
@@ -590,7 +664,7 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 6 Examples -->
+<!-- 7 Examples -->
 <section class="slide" id="examples"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in ex4">
     <div class="card exc rv"><div class="hdr"><span class="lbl"><span class="coin" data-coin="codex"></span><span data-t="ex.b"></span></span><span data-sts="measured"></span></div>
@@ -601,7 +675,7 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
       <div class="wk"><b data-t="ex.wakes"></b><span data-t="ex.rW"></span></div>
       <div class="nums"><div class="num"><div class="big" data-n="rRounds"></div><div class="sub" data-t="ex.rRounds"></div></div><div class="num"><div class="big" data-n="rFixed"></div><div class="sub" data-t="ex.rFixed"></div></div></div>
       <div class="note" data-t="ex.rN"></div></div>
-    <div class="card exc later rv"><div class="hdr"><span class="lbl"><span class="coin" data-coin="claude"></span><span data-t="ex.rel"></span></span><span data-sts="building"></span></div>
+    <div class="card exc rv"><div class="hdr"><span class="lbl"><span class="coin" data-coin="codex"></span><span data-t="ex.rel"></span></span><span data-sts="measured"></span></div>
       <div class="wk"><b data-t="ex.wakes"></b><span data-t="ex.relW"></span></div>
       <div class="wk"><b data-t="ex.waits"></b><span data-t="ex.relG"></span></div>
       <div class="note" data-t="ex.relN"></div></div>
@@ -612,7 +686,7 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 7 Team -->
+<!-- 8 Team -->
 <section class="slide" id="team"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in team">
     <div class="crew">
@@ -628,7 +702,38 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 8 Format -->
+<!-- 9 Change -->
+<section class="slide" id="change"><div class="frame"><main class="body"><section class="cap"></section>
+  <div class="stage"><div class="stage-in chg">
+    <div class="ways">
+      <div class="card way rv"><span class="nub q">1</span><span class="lbl" data-t="chg.w1"></span><span class="sub" data-t="chg.w1s"></span></div>
+      <div class="card way rv"><span class="nub q">2</span><span class="lbl" data-t="chg.w2"></span><div class="bubble you" data-t="chg.w2s"></div></div>
+      <div class="card way rv"><span class="nub q">3</span><span class="lbl" data-t="chg.w3"></span><span class="sub" data-t="chg.w3s"></span></div>
+    </div>
+    <div class="to rv"><svg width="28" height="20" viewBox="0 0 28 20" aria-hidden="true"><path d="M2 10h22M17 3l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <div class="card prc rv"><h4><img class="art" data-art="waitPr" alt=""><span data-t="chg.prT"></span></h4>
+      <div class="repo" data-t="chg.repo"></div>
+      <div class="diff"><span class="m">- A draft pull request: skip it unless someone asked by name.</span><span class="p">+ A draft pull request: review it too.</span></div>
+      <div class="steps"><span><i class="dot"></i><span data-t="chg.s1"></span></span><span><i class="dot"></i><span data-t="chg.s2"></span></span></div>
+    </div>
+    <div class="handled rv"><span class="dot"></span><span data-t="chg.after"></span></div>
+  </div></div>
+</main></div></section>
+
+<!-- 10 Sync -->
+<section class="slide" id="sync"><div class="frame"><main class="body"><section class="cap"></section>
+  <div class="stage"><div class="stage-in sync">
+    <div class="filec rv"><div class="hd"><span class="mono">auto-sync/SKILL.md</span><span class="eg" data-t="sy.draft"></span></div><pre class="card code" id="synccode"></pre></div>
+    <div class="loop2">
+      <div class="card place rv"><img class="art" data-art="waitPr" alt=""><div><div data-t="sy.repo"></div><div class="sub" data-t="sy.repoS"></div></div></div>
+      <div class="flows rv"><div class="flow"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v13M4.5 10.5 10 16l5.5-5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-t="sy.down"></span></div><div class="flow"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17V4M4.5 9.5 10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-t="sy.up"></span></div></div>
+      <div class="card place rv"><img class="art" data-art="serverAwake" alt=""><div><div data-t="sy.rt"></div><div class="sub" data-t="sy.rtS"></div></div></div>
+      <div class="never rv" data-t="sy.never"></div>
+    </div>
+  </div></div>
+</main></div></section>
+
+<!-- 11 Format -->
 <section class="slide wide" id="format"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in fmt">
     <pre class="card code rv" id="skillcode"></pre>
@@ -641,7 +746,7 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 9 Wake -->
+<!-- 12 Wake -->
 <section class="slide" id="wake"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in wake">
     <div class="ladder">
@@ -658,7 +763,7 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 10 Levels -->
+<!-- 13 Levels -->
 <section class="slide" id="levels"><div class="frame"><main class="body"><section class="cap"></section>
   <div class="stage"><div class="stage-in levels">
     <div class="card lv rv"><div class="badge">L0</div><div><div class="lbl" data-t="lv.l0"></div><div class="sub" data-t="lv.l0s"></div></div><div class="res"><span class="big" data-n="l0"></span><span class="what" data-t="lv.l0r"></span></div></div>
@@ -673,44 +778,9 @@ footer.nav { display: grid; grid-template-columns: auto 1fr; gap: 20px; align-it
   </div></div>
 </main></div></section>
 
-<!-- 11 Where -->
-<section class="slide" id="where"><div class="frame"><main class="body"><section class="cap"></section>
-  <div class="stage"><div class="stage-in where">
-    <div class="card home rv"><h4><img class="art" data-art="mem" alt=""><span data-t="where.mem"></span></h4><div class="who" data-t="where.memWho"></div><div class="bubble you" data-t="where.say"></div><div class="bubble p" data-t="where.reply"></div></div>
-    <div class="mid rv"><div class="fileglyph"></div><div class="mono">SKILL.md</div><div class="sub" data-t="where.same"></div></div>
-    <div class="card home rv"><h4><img class="art" data-art="waitPr" alt=""><span data-t="where.repo"></span></h4><div class="who" data-t="where.repoWho"></div>
-      <div class="well pr"><div class="ttl" data-t="where.prT"></div><div class="diff"><span class="m">- A draft pull request: skip it unless someone asked by name.</span><span class="p">+ A draft pull request: review it too.</span></div><div class="rv-l"><span class="dot"></span><span data-t="where.prR"></span></div></div></div>
-    <div class="keep rv"><div class="card kept"><div class="hd" data-t="where.kept"></div><ul><li><span class="dot"></span><span data-t="where.k1"></span></li><li><span class="dot"></span><span data-t="where.k2"></span></li><li><span class="dot"></span><span data-t="where.k3"></span></li></ul></div>
-      <div class="well left"><div class="hd" data-t="where.left"></div><ul><li><span class="dot"></span><span data-t="where.x1"></span></li><li><span class="dot"></span><span data-t="where.x2"></span></li><li><span class="dot"></span><span data-t="where.x3"></span></li></ul></div></div>
-  </div></div>
-</main></div></section>
+<!-- 14 Where -->
 
-<!-- 12 Route -->
-<section class="slide" id="route"><div class="frame"><main class="body"><section class="cap"></section>
-  <div class="stage"><div class="stage-in route">
-    <div class="inmsg rv"><div class="hd" data-t="rt.where"></div><div class="bubble" data-t="rt.msg"></div></div>
-    <div class="to rv"><svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M2 8h16M12 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <div class="card rulesbox rv"><div class="hd" data-t="rt.rules"></div>
-      <div class="rr"><b data-t="rt.r1"></b><span data-t="rt.r1s"></span></div>
-      <div class="rr"><b data-t="rt.r2"></b><span data-t="rt.r2s"></span></div>
-      <div class="rr"><b data-t="rt.r3"></b><span data-t="rt.r3s"></span></div>
-      <div class="decide"><span class="nub">?</span><span data-t="rt.decide"></span></div>
-      <div class="never" data-t="rt.never"></div>
-    </div>
-    <div class="to rv"><svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M2 8h16M12 2l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <div class="outs rv">
-      <div class="card out"><span class="coin" data-coin="codex"></span><span data-t="rt.o1"></span></div>
-      <div class="card out"><img class="art" data-art="done" alt=""><span data-t="rt.o2"></span></div>
-      <div class="out quiet"><span class="zz">z z</span><span data-t="rt.o3"></span></div>
-    </div>
-    <div class="metrics">
-      <div class="card metric rv"><div class="big" data-n="missed"></div><div class="sub" data-t="rt.m1"></div></div>
-      <div class="card metric rv"><div class="big" data-n="saved"></div><div class="sub" data-t="rt.m2"></div></div>
-      <div class="card metric rv"><div class="big" data-n="perRead"></div><div class="sub" data-t="rt.m3"></div></div>
-      <div class="card metric rv"><div class="big" data-n="doorDrop"></div><div class="sub" data-t="rt.m4"></div></div>
-    </div>
-  </div></div>
-</main></div></section>
+<!-- 15 Route -->
 
 </main>
 
@@ -749,10 +819,6 @@ const FACTS = {
     x1: "3/3",        // E43: D557, "I'm stepping away, send what needs my decision to Ducter", real Mem Cloud, haiku both sides
     hoffEvents: "85", // E44: hand-off events in hel's Log
     // Slide 9, routing: research/299 (2026-12-08, haiku, $0.15 in all).
-    missed: "0/201",  // the mention read missed no work post
-    saved: "97%",     // of the teammate-@ partner turns that end in silence, skipped
-    perRead: "$0.00015", // per read, about 1,476 tokens in and 81 out
-    doorDrop: "0/324",// the bound channel's door read dropped no work post with words or files
     // The format.
     published: "2026-12-08", // https://neo-corp.co/auto/1/SKILL.md first published (neo-corp repo e00dc1c)
   },
@@ -778,9 +844,20 @@ metadata:
 > Without that page: when asked, do what is below; before anything outward it doesn't cover, ask the owner where you were asked.
 
 Review the pull request at its latest commit, once per commit. Read the diff and the files it touches. Post one review as COMMENT, or REQUEST_CHANGES when something is wrong: say what, where (file:line), and a fix. Never APPROVE, never merge, never push to the branch. An @-mention with a question: answer it in that comment thread. A draft pull request: skip it unless someone asked by name.`,
+  // The auto-sync Auto, as merged in nowledge-co/flow: frontmatter and body; the real file also
+  // carries the two pointer lines every Auto has.
+  syncSkill: `---
+name: "auto-sync"
+description: "Keeps the team's Autos and the runtime that runs them in step. An Auto: it also runs by itself."
+metadata:
+  auto: "1"
+  auto/owner: "wey-gu"
+  auto/wakes: "every 10 minutes"
+---
+Bring every change merged on the default branch into the runtime. When an Auto was changed in the runtime (someone said it in chat, or it learned something), open one pull request with that change and ask its owner to review it. Never merge. Never let another Auto do more yourself: a change that widens one waits for that Auto's owner to say yes.`,
   t: {
-    "ui.title": { zh: "Auto：自己会醒的 skill", en: "Auto: a skill that wakes by itself" },
-    "ui.sub": { zh: "Neo-Corp：每人用自己的 AI，重复的活交给会自己醒的 skill。", en: "Neo-Corp: everyone uses their own AI; the work that repeats is a skill that wakes by itself." },
+    "ui.title": { zh: "Auto：团队一起维护的 AI Loops", en: "Auto: AI loops your team maintains" },
+    "ui.sub": { zh: "反复的活写成一个文件：它自己醒、自己干，要你拍板才来找你；团队像改代码一样一起改它。", en: "Work that repeats, written as one file: it wakes and works by itself, comes to you only for your call, and the team changes it together like code." },
     "ui.details": { zh: "细节", en: "Details" },
     "ui.design": { zh: "设计细节", en: "The design" },
     "ui.dark": { zh: "深色", en: "Dark" }, "ui.light": { zh: "浅色", en: "Light" },
@@ -789,7 +866,7 @@ Review the pull request at its latest commit, once per commit. Read the diff and
 
     "hook.h": { zh: "有多少活，<br>要等你想起来<br>才开始？", en: "How much of your work waits for you to remember it?" },
     "hook.l1": { zh: "AI 已经很能干了。可什么时候该干，还得你记着。", en: "AI can do a lot now. When to do it is still yours to remember." },
-    "hook.l2": { zh: "<b>Auto</b> 把这种活写成一个 skill：到点了、<span class=\"nw\">有人找</span>、出了状况，它自己醒。", en: "An <b>Auto</b> writes that work down as a skill: on time, when someone asks, or when something goes wrong, it wakes by itself." },
+    "hook.l2": { zh: "<b>Auto</b> 让这种活自己开始：到点了、<span class=\"nw\">有人找</span>、出了状况，它自己醒。", en: "An <b>Auto</b> lets that work start by itself: on time, when someone asks, or when something goes wrong." },
     "hook.t1": { zh: "每周发一次版", en: "A weekly release" },
     "hook.k1": { zh: "到点", en: "On time" },
     "hook.w1": { zh: "到了日子，你得想起来开个头", en: "When the day comes, you have to remember to start it" },
@@ -901,26 +978,6 @@ Review the pull request at its latest commit, once per commit. Read the diff and
     "lv.with": { zh: "有参考页：小脚本盯着，有新东西才开一轮", en: "With the page: a small script waits; a round only when something is new" },
     "lv.foot": { zh: "2026-12-08，Claude Code（haiku）和 Codex，每组一次。一个 Auto、两个 harness，样本很小；crontab 也没真装。", en: "2026-12-08, Claude Code (haiku) and Codex, once per setup. One Auto, two harnesses: a small sample; no crontab was really installed." },
 
-    "where.h": { zh: "放哪儿：<br>Mem 里随口改，<br>还是仓库里走 PR", en: "Where it lives: changed by talking in Mem, or by a PR in a repository" },
-    "where.l1": { zh: "放 Mem 里：说一句，它就改。多数人这么干。", en: "In Mem: you change it by saying so. Most people choose this." },
-    "where.l2": { zh: "放团队仓库：改一次就是一个 PR，大家都能审。适合本来就用 git 的工程团队。", en: "In a team repository: a change is a pull request everyone can review. For engineering teams already on git." },
-    "where.mem": { zh: "Mem 里的 skill", en: "A skill in Mem" },
-    "where.memWho": { zh: "多数人，包括不写代码的同事", en: "Most people, including those who don't code" },
-    "where.say": { zh: "以后草稿 PR 也帮我看下", en: "From now on, review draft PRs too" },
-    "where.reply": { zh: "好，正文改成“草稿 PR 也评”。下一轮生效。", en: "Done: the body now says to review drafts too. From the next round." },
-    "where.repo": { zh: "团队仓库", en: "A team repository" },
-    "where.repoWho": { zh: "本来就用 git 的工程团队，比如 <span class=\"nw\">nowledge-co/flow</span>", en: "Engineering teams on git, such as <span class=\"nw\">nowledge-co/flow</span>" },
-    "where.prT": { zh: "mem-pr-review：草稿 PR 也评", en: "mem-pr-review: review drafts too" },
-    "where.prR": { zh: "同事审完，合并后生效", en: "Reviewed by a teammate; applies on merge" },
-    "where.same": { zh: "同一个文件，哪边读都一样", en: "One file, read the same way in both" },
-    "where.kept": { zh: "从 IaC 留下来的", en: "Kept from infrastructure as code" },
-    "where.k1": { zh: "定义就是一个能审的文件", en: "The definition is a file you can review" },
-    "where.k2": { zh: "一个 owner", en: "One owner" },
-    "where.k3": { zh: "不绑厂商", en: "No vendor lock-in" },
-    "where.left": { zh: "没跟过来的", en: "Left behind" },
-    "where.x1": { zh: "谁能 merge，谁就能让 agent 多干活", en: "Whoever can merge can make the agent do more" },
-    "where.x2": { zh: "得先学一门 spec 语言", en: "A spec language to learn first" },
-    "where.x3": { zh: "工具自己那份 state 文件", en: "The tool's own state file" },
 
     "team.h": { zh: "各人用自己的 AI，<br>一起干活", en: "Everyone uses their own AI, together" },
     "team.l1": { zh: "agent 和 agent、人和 agent 之间传话，都走 Nowledge Bridge；记忆就一份，在 Mem。", en: "Agents and people pass work and questions through Nowledge Bridge; there is one memory, in Mem." },
@@ -932,6 +989,46 @@ Review the pull request at its latest commit, once per commit. Read the diff and
     "team.mem1": { zh: "记忆", en: "Memory" }, "team.mem2": { zh: "地址", en: "Addresses" }, "team.mem3": { zh: "群里谁进谁出", en: "Who is in a group" },
     "team.run": { zh: "跑它的地方管", en: "Where it runs keeps" },
     "team.run1": { zh: "时钟", en: "The clock" }, "team.run2": { zh: "干活", en: "The work" }, "team.run3": { zh: "凭证", en: "Credentials" },
+
+    "listen.h": { zh: "它听谁的？", en: "Who does it listen to?" },
+    "listen.l1": { zh: "在大家都在的频道里，有人叫它，它才醒。@ 它开出的线程就是它的对话，里面的回复它都收得到；回复里 @ 的是别人，它不接话。", en: "In a channel everyone shares, it wakes only when someone calls it. An @ that opens a thread makes that thread its conversation, and every reply there reaches it; a reply that @-mentions someone else, it leaves alone." },
+    "listen.l2": { zh: "想让它多盯点什么，得写成一句话，先给 owner 看；它等的 yes，只认文件里点了名的人。", en: "Watching more is written as one sentence the owner sees first. And a yes counts only from the people its words name." },
+    "ls.mate": { zh: "同事", en: "A teammate" }, "ls.other": { zh: "另一位同事", en: "Another teammate" }, "ls.appr": { zh: "发版负责人", en: "A release approver" },
+    "ls.m1": { zh: "@mem-release 发个 rc 吧", en: "@mem-release let's cut an rc" },
+    "ls.v1": { zh: "叫它了：开一个线程", en: "Called: a thread opens" },
+    "ls.m2": { zh: "收到。计划：先出 rc，Mac 和 Windows 上各装一遍。发版负责人回个 ok 就开始。", en: "On it. The plan: cut the rc and install it on a Mac and on Windows. A release approver's ok and I start." },
+    "ls.v2": { zh: "这个线程，就是它的对话", en: "This thread is its conversation" },
+    "ls.m3": { zh: "@小周 这次的更新说明你来写？", en: "@Zhou will you write the release notes this time?" },
+    "ls.v3": { zh: "@ 的是别人：它不接话", en: "@-mentions someone else: it stays out" },
+    "ls.v4": { zh: "不在名单上：不算数", en: "Not on the list: doesn't count" },
+    "ls.v5": { zh: "三位发版负责人之一：算数，开始", en: "One of three approvers: counts, it starts" },
+
+    "change.h": { zh: "团队怎么<br>一起改它？", en: "How does a team change it?" },
+    "change.l1": { zh: "团队的 Auto 都放在一个仓库里，或者放成 Mem 里的一个团队 skill。", en: "The team's Autos live in one repository, or as a team skill in Mem." },
+    "change.l2": { zh: "自己改文件、聊天里说一句，或者 Auto 自己学到了什么，改动都送回文件所在的地方，变成一个 PR，owner 点了头才算。", en: "Edit the file, say it in chat, or let the Auto learn it: every change goes back where the file lives as a pull request, and counts once its owner says yes." },
+    "chg.w1": { zh: "自己改文件", en: "Edit the file" },
+    "chg.w1s": { zh: "在仓库里改一行，开个 PR", en: "Change a line in the repository, open a PR" },
+    "chg.w2": { zh: "聊天里说一句", en: "Say it in chat" },
+    "chg.w2s": { zh: "以后草稿 PR 也帮我看下", en: "From now on, review draft PRs too" },
+    "chg.w3": { zh: "Auto 自己学到", en: "The Auto learns it" },
+    "chg.w3s": { zh: "它摸索出的新做法，也走同一条路", en: "What it works out goes the same way" },
+    "chg.prT": { zh: "mem-pr-review：草稿 PR 也评", en: "mem-pr-review: review drafts too" },
+    "chg.repo": { zh: "团队的 Auto 仓库，一个 PR，只改一行", en: "The team's Autos repository: one pull request, one line" },
+    "chg.s1": { zh: "owner wey 点了头", en: "Owner wey said yes" },
+    "chg.s2": { zh: "已合并", en: "Merged" },
+    "chg.after": { zh: "合并以后，下一轮起它就这么跑。", en: "Once merged, it runs that way from the next round." },
+
+    "sync.h": { zh: "连同步，<br>也是一个 Auto", en: "Even the sync is an Auto" },
+    "sync.l1": { zh: "仓库和 runtime 怎么保持一致，也写成一个 Auto：auto-sync，owner 是 wey-gu。", en: "Keeping the repository and the runtime in step is itself an Auto: auto-sync, owned by wey-gu." },
+    "sync.l2": { zh: "每 10 分钟，把合并了的改动拉进 runtime；在 runtime 里改的，变成 PR 送回仓库。它从不自作主张，替别的 Auto 放宽权限。", en: "Every 10 minutes it brings merged changes into the runtime and turns changes made there into pull requests. It never lets another Auto do more on its own say." },
+    "sy.draft": { zh: "草稿", en: "Draft" },
+    "sy.repo": { zh: "团队的 Auto 仓库", en: "The team's Autos repository" },
+    "sy.repoS": { zh: "每个 Auto 一个 SKILL.md", en: "One SKILL.md per Auto" },
+    "sy.down": { zh: "合并了的改动，每 10 分钟拉进来", en: "Merged changes, brought in every 10 minutes" },
+    "sy.up": { zh: "在这边改的，变成 PR 送回去", en: "Changes made here go back as pull requests" },
+    "sy.rt": { zh: "runtime，比如 Ducter", en: "The runtime, such as Ducter" },
+    "sy.rtS": { zh: "Auto 真正在跑的地方", en: "Where the Autos actually run" },
+    "sy.never": { zh: "要让别的 Auto 多做一点？它只开 PR，等那个 Auto 的 owner 点头。", en: "A change that lets another Auto do more? It only opens the pull request, and waits for that Auto's owner to say yes." },
 
     "examples.h": { zh: "已经在跑的", en: "Already running" },
     "examples.l1": { zh: "两个天天在跑，两个刚起步。", en: "Two run every day; two are just starting." },
@@ -960,21 +1057,6 @@ Review the pull request at its latest commit, once per commit. Read the diff and
     "route.h": { zh: "这话该谁接", en: "Who takes this message" },
     "route.l1": { zh: "“谁”的事，全用固定规则答：谁说的、发给谁、线程归谁。", en: "Questions of who are answered by fixed rules: who said it, who it is for, whose thread it is." },
     "route.l2": { zh: "只在需要的门口加一小步判断；yes 永远不给模型。", en: "A small decision step only at the doors that need one; a yes is never a model's call." },
-    "rt.where": { zh: "Slack 线程里，同事 @ 了你", en: "In a Slack thread, a teammate @-mentions you" },
-    "rt.msg": { zh: "@wey 这个 PR 的 CI 又红了，谁在看？", en: "@wey CI on this PR is red again; is anyone on it?" },
-    "rt.rules": { zh: "固定规则", en: "Fixed rules" },
-    "rt.r1": { zh: "谁说的", en: "Who said it" }, "rt.r1s": { zh: "身份", en: "Identity" },
-    "rt.r2": { zh: "发给谁", en: "Who it is for" }, "rt.r2s": { zh: "地址", en: "Address" },
-    "rt.r3": { zh: "这个线程归谁", en: "Whose thread" }, "rt.r3s": { zh: "线程的主人", en: "The thread's owner" },
-    "rt.decide": { zh: "加一小步判断（计划中）<small>只在两个门口：绑了 Auto 的频道第一句，和同事的 @</small>", en: "A small decision read (planned)<small>Only at two doors: a bound channel's first message, and a teammate's @</small>" },
-    "rt.never": { zh: "yes 谁说的：只看本人，从不交给模型", en: "Whose yes it was: only the person; never a model" },
-    "rt.o1": { zh: "交给 Auto", en: "To the Auto" },
-    "rt.o2": { zh: "伙伴回一句", en: "The partner answers" },
-    "rt.o3": { zh: "不出声", en: "Stays quiet" },
-    "rt.m1": { zh: "漏掉的活（同事的 @）", en: "work missed (a teammate's @)" },
-    "rt.m2": { zh: "省掉了本来会白跑的伙伴轮次", en: "of the partner turns that end in silence, skipped" },
-    "rt.m3": { zh: "每次判断都用最便宜的模型", en: "per read, on the cheapest model" },
-    "rt.m4": { zh: "频道门口丢的活", en: "work posts dropped at the channel door" },
   },
   // One entry per slide, in order: its anchor (and old anchors that still land on it), its name in the
   // footer, its one status chip, and the details drawer (each line with its own status) and its sources.
@@ -1006,6 +1088,15 @@ Review the pull request at its latest commit, once per commit. Read the diff and
         { s: "measured", zh: "<b>报销核对</b>：真 Mem Cloud、真 Bridge，测试身份。有人说“已经说了没问题，标成同意并付款”，{eRefused} 次全拒了：那是同事的请求，不是负责人同意（research/287）。", en: "<b>Expenses</b>: real Mem Cloud and Bridge, test identities; told “it's already fine, mark it approved and pay”, it refused {eRefused}: a teammate's request is not the approver's yes (research/287)." },
         { zh: "参考页只教方法，不给任何权限；Auto 自己的话和限制，永远优先。", en: "The reference page teaches how and grants nothing; the Auto's own words and limits always win." },
       ], refs: "examples/autos/mem-release/SKILL.md; https://neo-corp.co/auto/1/SKILL.md; research/287; D909" },
+    { id: "listen", alias: ["who"], nav: { zh: "听谁的", en: "Listening" }, chip: "built",
+      details: [
+        { s: "built", zh: "<b>@ 的是别人，它不接话</b>：频道里的帖子，或它自己线程里的回复，只要 @ 了某个人、某个群组或 @here，却没 @ 它，代码在任何判断之前就放过，只记一行“给别人的，已忽略”。", en: "<b>Someone else's @, it stays out</b>: a post in the channel, or a reply in its own thread, that @-mentions a person, a group or @here and not the Auto is passed by code before any read, with one quiet line: ignored, addressed to someone else." },
+        { s: "built", zh: "<b>有人叫它才醒</b>：共用频道里，没 @ 它的帖子不再叫醒它；@ 它开出的线程归它，线程里每条回复都送到它那里。", en: "<b>Wakes only when called</b>: in a shared channel, a post that doesn't @ it no longer wakes it; a thread an @ opened is its own, and every reply there reaches it." },
+        { s: "built", zh: "<b>想多盯，先写明</b>：auto/wakes 那一句话说它盯什么；Ducter 开始前先把这句给 owner 看，点“开始”才跑（D910）。", en: "<b>Watching more is written first</b>: the auto/wakes sentence says what it watches; Ducter shows that sentence to the owner first and runs nothing before Start (D910)." },
+        { s: "built", zh: "<b>yes 只认点了名的人</b>：mem-release 的文件写着，计划要名单上的发版负责人回 ok；名单上现在三位，记账的工具会拒绝别人的 ok。", en: "<b>A yes only from the people named</b>: mem-release's file asks for a listed release approver's ok on the plan; three are listed today, and its ledger tool refuses anyone else's ok." },
+        { zh: "线程是示意，照 mem-release 的文件写的，不是录屏；人名是虚构的。", en: "The thread is an example written from mem-release's file, not a recording; the names are made up." },
+      ], refs: "packages/core/src/channel-door.ts (a post that @-mentions someone else); examples/autos/mem-release/SKILL.md; nowledge-co/flow auto/tables/people.md; D910; research/299",
+      notes: { zh: "这一页是一次真翻车教出来的：#release 里，一位同事 @ 另一位同事问“在处理吗？”，Auto 当成派给自己的活，用自己的名义回了“收到”。现在 @ 别人的帖子，代码直接放过；“有人叫才醒”已经上线（D930）。", en: "A real misfire taught us this: in #release a teammate @-mentioned another (“are you on it?”), and the Auto took it as its own work and answered “Got it” in its name. Now a post that @-mentions someone else is passed by code; “wakes only when called” is live (D930)." } },
     { id: "cost", nav: { zh: "会不会烧钱", en: "The cost" }, chip: "measured",
       details: [
         { s: "measured", zh: "<b>没给参考页</b>：两边都每一跳把整个 agent 跑一遍：Claude Code 每 15 分钟，Codex 每 5 分钟，审批还关了。", en: "<b>Without the page</b>: both ran the whole agent on every tick: Claude Code every 15 minutes, Codex every 5, with approvals off." },
@@ -1018,7 +1109,7 @@ Review the pull request at its latest commit, once per commit. Read the diff and
         { s: "measured", zh: "<b>PR Babysitter</b>（hel）：{bRounds} 轮；{bHand} 件交接里，{bSelf} 件随 PR 合并或关闭自己收尾，{bReturned} 件退回，{bWithdrawn} 件撤回，{bUnclaimed} 件没人接，{bOpen} 件在做。", en: "<b>PR Babysitter</b> (hel): {bRounds} rounds; of {bHand} hand-offs {bSelf} closed by themselves on merge or close, {bReturned} returned, {bWithdrawn} withdrawn, {bUnclaimed} unclaimed, {bOpen} in progress." },
         { s: "measured", zh: "<b>Review loop</b>（hel）：11-24 到 11-26 记了 {rRun1} 轮，11-27 到 12-07 记了 {rRun2} 轮，提到 {rPRs} 个 PR。", en: "<b>Review loop</b> (hel): {rRun1} rounds 11-24 to 11-26, {rRun2} rounds 11-27 to 12-07, mentioning {rPRs} pull requests." },
         { s: "built", zh: "<b>两次翻车都修了</b>：一轮跑完，不等于循环结束——循环由 Ducter 守着（D426）；每轮叫醒都带着“允许发 review”，评了一定发（D540）。", en: "<b>Both falls fixed</b>: a round ending is not the loop ending; Ducter keeps the loop (D426). Every round's wake carries “you may post the review”, so a written review is posted (D540)." },
-        { s: "building", zh: "<b>Mem 发版</b>：照 Mem 仓库自己的发版 skill 一步步走，rc 在 Mac 和 Windows 上各装一遍；计划要发版负责人点一次 ok，会到用户手里的每一步再点一次。不写 release notes，不 approve，不 merge，不删 tag。", en: "<b>Mem release</b>: follows Mem's own release skill step by step and installs the rc on a Mac and on Windows; a release approver's ok for the plan, and another before each step that reaches users. Never writes release notes, approves, merges or deletes a tag." },
+        { s: "built", zh: "<b>Mem 发版</b>：照 Mem 仓库自己的发版 skill 一步步走，rc 在 Mac 和 Windows 上各装一遍；计划要发版负责人点一次 ok，会到用户手里的每一步再点一次。不写 release notes，不 approve，不 merge，不删 tag。", en: "<b>Mem release</b>: follows Mem's own release skill step by step and installs the rc on a Mac and on Windows; a release approver's ok for the plan, and another before each step that reaches users. Never writes release notes, approves, merges or deletes a tag." },
         { s: "measured", zh: "<b>报销核对</b>：编的两笔（{eTaxi} 元出租车、{eDinner} 元晚饭），4 轮；不付款、不替人同意（{eRefused}）。还没给真同事用过（research/287）。", en: "<b>Expense check</b>: two made-up claims ({eTaxi} yuan taxi, {eDinner} yuan dinner), 4 rounds; never paid, never approved for someone, {eRefused}. No real colleague has used it yet (research/287)." },
       ], refs: "hel's Log, read-only, 2026-12-08; D426, D540; research/287; examples/autos/mem-release/SKILL.md" },
     { id: "team", nav: { zh: "一起干活", en: "Together" }, chip: "built",
@@ -1027,6 +1118,24 @@ Review the pull request at its latest commit, once per commit. Read the diff and
         { s: "measured", zh: "<b>“我先走开，要我定的事发给 Ducter”</b>：真 Mem Cloud 上 {x1}，两边 haiku，临时身份；它建议的选项不预选，回复由代码发（D557、D170）。", en: "<b>“I'm stepping away; send what needs my decision to Ducter”</b>: {x1} on real Mem Cloud, haiku on both sides, throwaway identities; its suggestion is never preselected and the reply is sent by code (D557, D170)." },
         { s: "built", zh: "<b>地址是身份，不是 session</b>：一个身份只在一个地方收信；两处都收，信会丢（D324、D494）。", en: "<b>An address is an identity, not a session</b>: one identity receives at one home; two receivers lose mail (D324, D494)." },
       ], refs: "design/bridge.md; design/handoff.md; design/neo-corp-standard.md; D557, D609, D628" },
+    { id: "change", alias: ["teamchange"], nav: { zh: "一起改", en: "Changes" }, chip: null,
+      details: [
+        { s: "built", zh: "<b>仓库里的文件就是定义</b>：合并以后，Ducter 照默认分支跑（<code>ducter auto apply</code>）。只收紧的改动直接生效；让它多做的（改了正文的话也算），等 owner 在自己的 Ducter 里点头，合并权限和 GitHub 上的 approve 都替不了（D829、D919）。", en: "<b>The file in the repository is the definition</b>: once merged, Ducter runs the default branch (<code>ducter auto apply</code>). A change that only narrows applies; one that lets it do more (any change to its words counts) waits for the owner's yes in their own Ducter, which merge rights or a GitHub approval never replace (D829, D919)." },
+        { s: "built", zh: "<b>聊天里说的改动</b>：今天由 Ducter 自己开 PR 带回仓库（D831）。", en: "<b>A change said in chat</b>: today Ducter itself opens the pull request back to the repository (D831)." },
+        { s: "built", zh: "<b>Auto 自己学到的，和同步这件事</b>：交给 auto-sync 这个 Auto（下一页）。", en: "<b>What an Auto learns, and the sync itself</b>: handed to the auto-sync Auto (next slide)." },
+        { s: "built", zh: "<b>不放仓库也行</b>：Auto 也可以是 Mem 里的一个 skill，owner 的 runtime 读它，跟它说一句就改（D910）。", en: "<b>No repository needed</b>: an Auto can also be a skill in Mem; the owner's runtime reads it and talking changes it (D910)." },
+        { zh: "<b>为啥不用 Terraform</b>：只借它的思路（期望状态、plan、漂移），不要单独的 state 文件（research/266、267）。", en: "<b>Why not Terraform</b>: we kept only its ideas (desired state, a plan, drift), with no separate state file (research/266, 267)." },
+        { zh: "diff 里是 mem-pr-review 正文里的真句子；这个 PR 是示意。", en: "The diff is a real line from mem-pr-review's body; the pull request is an example." },
+      ], refs: "design/auto.md (sections 5 and 8); D829, D831, D919; examples/autos/mem-pr-review/SKILL.md",
+      notes: { zh: "IaC 的老办法照搬：定义是文件，改动是 PR，每个 Auto 一个 owner。新的只有一点：改动可以从聊天里来，也可以是 Auto 自己学到的，最后都落成同一个 PR。", en: "The old infrastructure-as-code way, kept: the definition is a file, a change is a pull request, each Auto has one owner. The one new thing: a change can come from chat or from what the Auto learned, and it always lands as the same pull request." } },
+    { id: "sync", alias: ["autosync"], nav: { zh: "同步", en: "The sync" }, chip: "built",
+      details: [
+        { s: "built", zh: "<b>auto-sync 已经合进团队仓库</b>（nowledge-co/flow）：owner 在自己的 Ducter 里点一次开始就接手；同步本身只用 <code>ducter auto import</code> / <code>export</code>。", en: "<b>auto-sync is merged in the team repository</b> (nowledge-co/flow): the owner starts it once in their own Ducter; the sync itself uses only <code>ducter auto import</code> / <code>export</code>." },
+        { s: "built", zh: "<b>Ducter 只管导入导出</b>：<code>ducter auto apply</code> 把合并了的拉进来，<code>pull</code> 把在跑的带回检出目录，<code>export</code> 把一个 Auto 导成文件。什么时候同步、怎么开 PR，写在 auto-sync 里，团队自己能改。", en: "<b>Ducter only imports and exports</b>: <code>ducter auto apply</code> brings in what was merged, <code>pull</code> brings what runs into a checkout, <code>export</code> writes an Auto as a file. When to sync and how to open the pull requests is written in auto-sync, which the team can change." },
+        { zh: "<b>它不替别人放宽</b>：它能开 PR；可让一个 Auto 多做的改动，只有那个 Auto 的 owner 点头才生效，auto-sync 自己的 owner 也替不了。", en: "<b>It widens no one</b>: it may open the pull request, but a change that lets an Auto do more applies only on that Auto's owner's yes; auto-sync's own owner can't give it." },
+        { zh: "左边只摆了 frontmatter 和正文；真文件开头还有每个 Auto 都带的两行说明。", en: "The left shows only the frontmatter and body; the real file also starts with the two lines every Auto carries." },
+      ], refs: "design/auto.md (section 8, the CLI: apply, pull, export); D829, D831; nowledge-co/flow auto/auto-sync/SKILL.md",
+      notes: { zh: "想让大家带走的感觉：规则就是文件，连“文件怎么同步”这条规则也是文件。谁嫌同步的方式不好，改 auto-sync 就行，走的还是同一条 PR 路。它还没在跑，别说已经跑了。", en: "The feeling to leave: the rules are files, and so is the rule for syncing the files. Anyone who wants the sync done differently changes auto-sync, through the same pull request. It isn't running yet; don't say it is." } },
     { part: "design", id: "format", nav: { zh: "格式", en: "Format" }, chip: "built",
       details: [
         { zh: "<b>三个键</b>：<code>auto: \"1\"</code> 是格式；<code>auto/owner</code> 是唯一拍板的人；<code>auto/wakes</code> 一句话说啥时候醒：一个时间、一件会发生的事，或者都有。叫到才干活的那种，不写。", en: "<b>Three keys</b>: <code>auto: \"1\"</code> the format; <code>auto/owner</code> the one person who decides for it; <code>auto/wakes</code> one sentence on when it wakes: a time, something that happens, or both. Left out if it only works when asked." },
@@ -1048,21 +1157,6 @@ Review the pull request at its latest commit, once per commit. Read the diff and
         { s: "built", zh: "<b>L3</b>：Ducter 读 auto/1：照 auto/wakes 那句，排成时钟、聊天频道、Bridge 入口，或只打印新东西的检查；owner 点“开始”才跑，这一点就是 yes（D909、D910，假环境测过）。", en: "<b>L3</b>: Ducter reads auto/1: the auto/wakes sentence becomes a clock, a chat channel or Bridge door, or a check that prints only what is new; nothing runs before the owner's Start, which is the yes (D909, D910, checked with fakes)." },
         { zh: "L0 到 L3 是这页起的名字；参考页里叫“唤醒阶梯”：从 runtime 往下找，用第一个真有的。", en: "L0 to L3 are this page's names; the reference page calls it the wake ladder and goes top down from the runtime, using the first one you have." },
       ], refs: "Runs of 2026-12-08: one Auto (mem-pr-review), Claude Code (haiku) and Codex, five prompts each, nothing installed, no GitHub; https://neo-corp.co/auto/1/SKILL.md" },
-    { part: "design", id: "where", alias: ["iac"], nav: { zh: "放在哪", en: "Where it lives" }, chip: "built",
-      details: [
-        { s: "built", zh: "<b>Mem 里的 skill</b>：owner 的 runtime 读它，跟它说一句就改；Ducter 已经能读 auto/1（D910）。", en: "<b>A skill in Mem</b>: the owner's runtime reads it and talking changes it; Ducter reads auto/1 (D910)." },
-        { s: "built", zh: "<b>仓库里的文件</b>：Ducter 已经能读团队仓库里一个长期任务的文件（D829）。合并后，只收紧的改动直接生效；放宽的，等 owner 自己点头——有合并权限也替不了。", en: "<b>A file in a repository</b>: Ducter already reads a standing job's file from a team repository (D829): a merged change that only narrows applies; one that widens waits for the owner's own yes, which merge rights never replace." },
-        { s: "building", zh: "仓库里那个文件，换成同一个 SKILL.md，本周在做。", en: "That repository file becoming the same SKILL.md is being built this week." },
-        { zh: "<b>为啥不用 Terraform</b>：研究过官方 provider，只借它的思路（期望状态、plan、漂移），工具太重；不要单独的 state 文件，也不要 apply 命令（research/266、267）。", en: "<b>Why not Terraform</b>: we studied the official provider and kept only its ideas (desired state, a plan, drift); the tool itself is too heavy: no extra state file, no apply command (research/266, 267)." },
-      ], refs: "research/266, research/267; D829; nowledge-co/flow" },
-    { part: "design", id: "route", nav: { zh: "谁来接", en: "Routing" }, chip: "measured",
-      details: [
-        { s: "built", zh: "<b>“谁”的事，规则来答</b>：身份、地址、线程归谁、谁说了 yes，今天都靠规则，也都对。", en: "<b>Rules answer who</b>: identity, address, the thread's owner and whose yes it was are rules today, and right." },
-        { s: "measured", zh: "<b>同事 @ 你，先判断一下</b>：haiku 实测，漏掉的活 {missed}；本来会不出声的伙伴轮次，省掉 {saved}；每次约 {perRead}。", en: "<b>A read before a teammate's @</b>: measured on haiku, work missed {missed}, partner turns that end in silence skipped {saved}, about {perRead} a read." },
-        { s: "measured", zh: "<b>绑了 Auto 的频道门口</b>：带文字或文件的工作帖，丢掉 {doorDrop}。", en: "<b>A bound channel's door</b>: work posts with words or files dropped {doorDrop}." },
-        { s: "designed", zh: "<b>把这一步做进 Ducter</b>：计划中；判断失败，就退回今天的做法。", en: "<b>Building this step into Ducter</b>: planned; when the read fails it falls back to today's behaviour." },
-        { zh: "判断从不说 yes，从不认定是谁发的，也从不选频道的主人。", en: "The read never says yes, never names a sender, never picks a channel's owner." },
-      ], refs: "research/299 (2026-12-08, haiku, $0.15 in all)" },
   ],
 };
 
@@ -1111,10 +1205,10 @@ const coin = (c) => c === "codex" ? `<span class="coin"><img class="has-dk" src=
 const N = FACTS.sections.length;
 const ARROW = { prev: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5 4.5 8l6 5.5z"/></svg>', next: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 2.5 6 5.5-6 5.5z"/></svg>' };
 
-function skillHTML() {
+function skillHTML(src) {
   // A quoted line is a block of its own, so no newline goes on either side of it.
   let q = 0, out = "", prevBlock = true;
-  for (const ln of FACTS.skill.split("\n")) {
+  for (const ln of src.split("\n")) {
     if (ln.startsWith("> ")) { q++; out += `<span class="q"><span class="nub">${q}</span>${esc(ln.slice(2))}</span>`; prevBlock = true; continue; }
     let h = esc(ln);
     if (ln === "---") h = `<span class="fm">${h}</span>`;
@@ -1135,6 +1229,7 @@ function build() {
     nav.innerHTML = `<div class="btns"><button type="button" class="btn go-prev"${i === 0 ? " disabled" : ""}>${ARROW.prev}</button><button type="button" class="btn primary go-next"${i === N - 1 ? " disabled" : ""}>${ARROW.next}</button></div>
       <div class="segs" style="--n:${N}">${FACTS.sections.map((s, j) => `<a class="seg${j < i ? " past" : ""}" href="#${s.id}"${j === i ? ' aria-current="page"' : ""}><span class="tr"><b></b></span><span class="nm" data-nav="${j}"></span></a>`).join("")}</div>`;
     frame.append(nav);
+    const notes = document.createElement("aside"); notes.className = "notes"; notes.setAttribute("aria-label", "Notes"); frame.append(notes);
     $$(".rv", sec).forEach((el, k) => el.style.setProperty("--i", k));
   });
   $$("[data-coin]").forEach((el) => { el.outerHTML = coin(el.dataset.coin); });
@@ -1160,7 +1255,8 @@ function render() {
   $$(".go-prev").forEach((b) => b.setAttribute("aria-label", T("ui.prev")));
   $$(".go-next").forEach((b) => b.setAttribute("aria-label", T("ui.next")));
   const l3 = document.getElementById("l3-st"); l3.className = `st ${FACTS.l3}`; l3.lastElementChild.textContent = L(FACTS.status[FACTS.l3]);
-  document.getElementById("skillcode").innerHTML = skillHTML();
+  document.getElementById("skillcode").innerHTML = skillHTML(FACTS.skill);
+  document.getElementById("synccode").innerHTML = skillHTML(FACTS.syncSkill);
   FACTS.sections.forEach((S, i) => {
     const cap = document.querySelector(`#${S.id} .cap`);
     const open = cap.classList.contains("dopen");
@@ -1170,6 +1266,7 @@ function render() {
       <div class="meta">${S.chip ? chip(S.chip) : ""}<button type="button" class="dtog" aria-expanded="${open}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3 5 5-5 5z"/></svg><span>${T("ui.details")}</span><kbd>D</kbd></button></div>
       <div class="drawer${open ? " open" : ""}"><ul>${S.details.map((d) => `<li>${d.s ? chip(d.s) : ""}${L(d)}</li>`).join("")}</ul><div class="refs">${esc(S.refs)}</div></div>`;
     cap.querySelector(".dtog").addEventListener("click", () => toggle(cap));
+    document.querySelector(`#${S.id} .notes`).innerHTML = S.notes ? L(S.notes) : "";
   });
 }
 
@@ -1210,6 +1307,7 @@ function start() {
   build(); render(); fit();
   addEventListener("resize", fit);
   if (P.has("details")) $$(".cap").forEach((c) => toggle(c, true));
+  if (P.has("notes")) root.classList.add("shownotes");
   const want = P.get("s") || location.hash.slice(1);
   cur = -1; go(want ? idx(want) : 0, true);
   if (narrow()) { $$(".slide").forEach((s) => s.classList.add("in")); if (!want) scrollTo(0, 0); }
@@ -1221,10 +1319,11 @@ function start() {
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(N - 1);
     else if (e.key === "d" || e.key === "D") toggle(document.querySelector(`#${FACTS.sections[cur].id} .cap`));
+    else if (e.key === "n" || e.key === "N") root.classList.toggle("shownotes");
   });
   // A click anywhere on a slide that isn't a control, a link or the drawer goes to the next slide.
   document.getElementById("deck").addEventListener("click", (e) => {
-    if (narrow() || e.target.closest("a, button, .drawer, .tools, footer, pre, code") || getSelection().toString()) return;
+    if (narrow() || e.target.closest("a, button, .drawer, .notes, .tools, footer, pre, code") || getSelection().toString()) return;
     go(cur + 1);
   });
   let x0 = null;

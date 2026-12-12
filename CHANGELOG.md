@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.216 - 2026-12-12
+
+<!-- whats-new
+zh: 绑定到 Auto 的频道里的请求，现在一定能送到它手上
+en: A request in a channel bound to an Auto now always reaches it
+-->
+
+**Autos**
+- A post in a channel bound to an Auto brought in from your team's repository now reaches that Auto. Before, when its name and its address differed, the post could wait unseen; one already waiting goes to it after the update.
+
 ## 0.1.215 - 2026-12-12
 
 <!-- whats-new

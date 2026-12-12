@@ -853,6 +853,18 @@ export function createChannelBind(d: ChannelBindDeps): ChannelBind {
         for (const x of c.held.splice(0)) await tellReopened(x.taskId, x.body);
         dirty = true;
       }
+      // D1017: one queued as mail whose Auto this home runs after all (it was missed by its
+      // name) goes into it here, as it would have at once; it was already read as work.
+      for (const x of [...st.queue]) {
+        const helper = d.local(x.inbox)?.helper;
+        const c = st.convs[x.conv];
+        const row = c && live().find((r) => r.inbox === x.inbox && (r.channelId === c.chat || st.chats[r.id] === c.chat));
+        if (!helper || !c || !row) continue;
+        st.queue.splice(st.queue.indexOf(x), 1);
+        await deliverLocal(c, row, helper, { messageId: x.messageId, text: x.text, kind: c.root === x.messageId ? "act" : "follow-up", who: "", whoId: "", addressed: true });
+        note(`delivered: a queued item to ${x.inbox}, which this home runs`);
+        dirty = true;
+      }
       if (mail && st.queue.length) {
         const q = st.queue.splice(0);
         for (const x of q) {

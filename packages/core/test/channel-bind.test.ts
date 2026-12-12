@@ -405,3 +405,22 @@ test("a run's @ of someone with a role is a real mention, once per person until 
   expect(await bind.reply(act.messageId, "<@U0TJ00001> 会后看下")).toBe(true);
   expect(text()).toBe("<@U0TJ00001> 会后看下");
 });
+
+test("D1017: an item queued as mail whose Auto this home runs after all goes into it on the next flush, once", async () => {
+  // hel 2026-12-12: an imported Auto's name was its title, so the binding missed it by its inbox
+  // and queued the post as mail to itself, with no mail to send it by: it waited unseen.
+  const o: { local?: boolean } = { local: false };
+  const { rig, bind } = setup(o);
+  await rig.linked("slack");
+  rig.sl.inChannel("UKAI00001", "报销：12 月 3 日打车 86 元", {}, CLAIM);
+  await new Promise((r) => setTimeout(r, 200));
+  expect(boundMsgs()).toEqual([]);
+  o.local = true;
+  await bind.flush();
+  const got = boundMsgs();
+  expect(got.length).toBe(1);
+  expect(got[0]!.helper).toBe(helper.id);
+  expect(envOf(got[0]!).text).toBe("报销：12 月 3 日打车 86 元");
+  await bind.flush();
+  expect(boundMsgs().length).toBe(1);
+});

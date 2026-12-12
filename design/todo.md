@@ -9,6 +9,13 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## A bound channel's post waiting for mail, after D1017
+
+- **Say it in the thread.** A post for an Auto on another runtime that can't be mailed yet waits in the
+  binding's queue with no word to the asker or the owner. Trigger: the first team whose bound Auto runs
+  on another runtime. Then: one line in the thread when it first waits, and the owner's card if it still
+  waits after an hour.
+
 ## Apps, after D990 (`apps.md` "The bar")
 - **A check that uses the app** (adds a thing, edits it, reopens): today the check opens the page and reads
   it; a flow walk would catch an add button that saves nothing. Trigger: an app reported broken after

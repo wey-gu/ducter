@@ -189,3 +189,14 @@ describe("D507: the partner's word when the address stands, and what a helper ke
     expect(got[3]).toMatchObject({ pr: "nowledge-co/mem#10851", said: { phase: "review", by: ["hawkingrei"] } });
   });
 });
+
+test("D1017: a helper is found by the inbox a channel feeds: its name, else its address", () => {
+  // hel 2026-12-12: an imported Auto is named by its title while its address is its inbox.
+  const h = home();
+  const made = h.helpers.make({ name: "Access requests", about: "", brief: "" });
+  expect(made.ok && made.helper.agentId).toBe("ducter-helper-access-requests");
+  expect(h.helpers.byName("access-requests")).toBeUndefined();
+  expect(h.helpers.byInbox("access-requests")?.name).toBe("Access requests");
+  expect(h.helpers.byInbox("Access requests")?.name).toBe("Access requests");
+  expect(h.helpers.byInbox("expenses")).toBeUndefined();
+});

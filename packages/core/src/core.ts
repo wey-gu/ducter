@@ -2154,7 +2154,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     lang: () => langNow(),
     handoffs,
     local: (inbox) => {
-      const h = helpers.byName(inbox);
+      // D1017: by its name, else by its address: one missed here went out as mail to itself.
+      const h = helpers.byInbox(inbox);
       if (!h) return undefined;
       const k = keepsRef?.all().find((x) => x.from.kind === "helper" && x.from.helperId === h.id && x.life !== "stopped");
       const owner = k?.spec?.keeper?.split("/")[0] || undefined;

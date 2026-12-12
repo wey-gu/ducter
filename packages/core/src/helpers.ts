@@ -103,6 +103,9 @@ export interface Helpers {
   list(): Helper[];
   get(id: string): Helper | undefined;
   byName(name: string): Helper | undefined;
+  /** D1017: the helper a Bridge inbox names: by its name, else by its address (an imported Auto's
+   *  name is its title, "Access requests", while its address stays access-requests). */
+  byInbox(inbox: string): Helper | undefined;
   /** The person asked for one: kept at once; its address is made in the background. */
   /** `inbox`: the name the person gave its address (a slug); it is then its name in Bridge, the one other
    *  agents and a bound channel hand work to, while the Keep keeps their title. `channel`: a chat channel
@@ -205,6 +208,7 @@ export function createHelpers(o: {
       const n = cleanHelperName(name);
       return read().find((h) => same(h.name, n));
     },
+    byInbox: (inbox) => api.byName(inbox) ?? read().find((h) => same(h.agentId, `ducter-helper-${inbox.trim()}`)),
     make(a) {
       // D887: the address the person said is its name in Bridge, never dropped.
       const inbox = a.inbox?.trim() ? helperInbox(a.inbox) : "";

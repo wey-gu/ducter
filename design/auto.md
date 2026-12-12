@@ -918,7 +918,9 @@ Channel id | Feeds inbox | Auto |`), The keeper's `ducter
 auto apply` reads it, and their Ducter's own Slack app carries the channel: a thread's first message
 is an `act` to the inbox, its replies and reactions follow-ups on the same conversation, the Auto's reply
 goes back into the thread. To an Auto this Ducter runs it is the same inbox path as Bridge mail; to one on
-another runtime it is real Bridge mail. It widens nothing: what arrives is work, bounded by the Auto's
+another runtime it is real Bridge mail. An Auto this Ducter runs is found by its name or by its address
+(D1017: an imported Auto is named by its title while its address is its inbox), and a post queued as mail
+to an inbox this Ducter turns out to run goes into it on the next flush. It widens nothing: what arrives is work, bounded by the Auto's
 own file. Details: `channels.md` §18. The sender is the chat app's own id and name (D909
 retired the people table).
 Since D883 the binding is the owner's go for work arriving there: each new post is read

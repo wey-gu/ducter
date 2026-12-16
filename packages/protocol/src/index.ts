@@ -2430,6 +2430,8 @@ export type ClientFrame =
   | { t: "shadow_label"; findingId: string; verdict: "yes" | "no" | "stop" }
   // D473: `ducter repairs`: the last `weeks` (1–12) of failures and self-repairs counted from the Log; answered with repairs_week_result.
   | { t: "repairs_week"; weeks?: number }
+  // D1053: `ducter profile [seconds]`: the home samples its own CPU for 5–120 s; answered with profile_result.
+  | { t: "profile"; seconds?: number }
   // D588: `ducter usage`: the tokens tasks used over the last `days` (1–31) in the person's days (`tz`: minutes east of UTC), counted from the Log; answered with usage_days_result.
   | { t: "usage_days"; days?: number; tz?: number; top?: number }
   // D627: freeze this home for a move (new tasks refused, routines/Keeps held, chat apps stopped),
@@ -2905,6 +2907,8 @@ export type ServerFrame =
   | { t: "proactive_cross_result"; run?: import("./proactive.ts").ShadowRun; error?: string }
   | { t: "shadow_review_result"; review?: import("./proactive.ts").ShadowReview; error?: string }
   | { t: "repairs_week_result"; report?: import("./mend.ts").RepairReport; error?: string }
+  // D1053: where the home's CPU went over the asked seconds (function names and files only).
+  | { t: "profile_result"; report?: ProfileReport; error?: string }
   // D588: `ducter usage`: what the tasks used, answered on the asking socket only.
   | { t: "usage_days_result"; report?: import("./usage.ts").UsageReport; error?: string }
   // D627: `ducter move --to` / `--unfreeze`, answered on the asking socket only.
@@ -4790,3 +4794,19 @@ export * from "./names.ts";
 export * from "./pr-state.ts";
 export * from "./truth.ts";
 export * from "./backstory.ts";
+
+/** D1053: where a home's CPU went over a window: shares of samples by function, the heaviest stacks. */
+export interface ProfileReport {
+  seconds: number;
+  samples: number;
+  /** Share of the wall time JavaScript was running, 0–100. */
+  busy: number;
+  /** The longest the event loop was held, and how often it was held over 1 s. */
+  maxLagMs: number;
+  lagsOver1s: number;
+  /** `file:line name`, self and inclusive shares of all samples (0–100). */
+  top: { fn: string; self: number; incl: number }[];
+  stacks: { stack: string; share: number }[];
+  /** Where the folded stacks were written on the home, when they were. */
+  file?: string;
+}

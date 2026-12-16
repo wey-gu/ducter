@@ -2407,6 +2407,15 @@ export function createWsHandler(deps: WsDeps) {
         }
         return;
       }
+      case "profile": {
+        // D1053: the home's own CPU over the asked seconds; answered on this socket only, one at a time.
+        const seconds = typeof f.seconds === "number" && Number.isFinite(f.seconds) ? f.seconds : 30;
+        void import("./sampler.ts")
+          .then((m) => m.profileFor(seconds, deps.keys?.dataDir))
+          .then((report) => send(ws, { t: "profile_result", report }))
+          .catch((err: Error) => send(ws, { t: "profile_result", error: err.message.slice(0, 200) }));
+        return;
+      }
       case "usage_days": {
         // D588: read-only, from the Log; answered on this socket only.
         if (!deps.usage) throw new Error("not available");

@@ -1,4 +1,5 @@
 // `bun run up`: boots core, then runner and partner (stubs if they're missing or fail).
+import { watchStart } from "./sampler.ts";
 import type { CoreApi, Partner, Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "./core.ts";
 import { DEFAULT_IDENTITY, loadPersona, readBundle } from "./persona.ts";
@@ -118,6 +119,9 @@ const BANNER_WAIT_MS = 300;
 const IDENTITY_WAIT_MS = 8_000;
 
 export async function main(mods: BootModules = {}) {
+  // D1053: a start that holds the loop says where its time went (sampled only until it is up).
+  let dataDirNow: string | undefined;
+  const startWatch = watchStart({ dataDir: () => dataDirNow });
   // Clients can connect at once; identity from Mem (slow: several seconds) is folded in when it
   // lands (below). Triggers that arrive before the partner is wired are held by core and replayed.
   const persona = { id: "default", name: process.env.DUCTER_PERSONA_NAME || "Ducter", identity: DEFAULT_IDENTITY };
@@ -136,6 +140,8 @@ export async function main(mods: BootModules = {}) {
   const boundMem = process.env.DUCTER_MEMORY === "off" ? undefined : readMemIdentity(core.dataDir);
   if (boundMem) core.persona.mem = boundMem;
   const loaded = loadPersona({ timeoutMs: 10_000, ...(boundMem ? { mem: boundMem } : {}) });
+  startWatch.mark("core");
+  dataDirNow = core.dataDir;
   console.log(`[ducter] clients: ${core.url}`);
   console.log(`[ducter] tools:   http://127.0.0.1:${core.port}/mcp`);
 
@@ -172,6 +178,7 @@ export async function main(mods: BootModules = {}) {
   }
   runner ??= stubRunner(core);
   core.setRunner(runner);
+  startWatch.mark("runner");
 
   // Don't hold boot on Mem (`nmem context` takes ~6 s): fold the identity in when it lands.
   // The partner starts its session only after it lands or IDENTITY_WAIT_MS passes, so the
@@ -219,6 +226,7 @@ export async function main(mods: BootModules = {}) {
   }
   partner ??= stubPartner(core);
   core.setPartner(partner);
+  startWatch.mark("partner");
   // D312: another partner answers in its own session, made on its first message (preview).
   if (partnerMod && core.partners.on()) {
     const make = partnerMod;
@@ -243,6 +251,8 @@ export async function main(mods: BootModules = {}) {
 
   console.log(`[ducter] ${persona.name} is up at ${core.url} (identity: ${source}, data: ${core.dataDir})`);
   void identity.then((src) => src !== "default" && console.log(`[ducter] identity loaded from ${src}`));
+  // What the start queued runs now; the window closes once the loop has had a few seconds to itself.
+  setTimeout(() => void startWatch.done(), 3000).unref?.();
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
   const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches() });

@@ -20,6 +20,7 @@ import { fetchSnapshot, formatSnapshot, pickTask, taskAction, toMerge } from "./
 import { cmdAbility, cmdBrowser } from "./browser-cmd.ts";
 import { cmdProactive } from "./proactive-cmd.ts";
 import { cmdRepairs } from "./repairs-cmd.ts";
+import { cmdProfile } from "./profile-cmd.ts";
 import { cmdUsage } from "./usage-cmd.ts";
 import { cmdWorktrees } from "./worktrees-cmd.ts";
 import { cmdKeep } from "./keep-cmd.ts";
@@ -87,6 +88,7 @@ export function helpText(t: T): string {
     cmd("browser", t("help.browser")),
     cmd("proactive", t("help.proactive")),
     cmd("repairs", t("help.repairs")),
+    cmd("profile", t("help.profile")),
     cmd("usage", t("help.usageCmd")),
     cmd("worktrees", t("help.worktrees")),
     cmd("auto", t("help.auto")),
@@ -935,6 +937,9 @@ export async function run(argv: string[]): Promise<number | "running"> {
     case "repairs":
       // D473: how self-repair did, week by week, counted from the home's Log.
       return cmdRepairs({ t, target: ctx.target, json: args.json, ...(args.weeks ? { weeks: args.weeks } : {}) });
+    case "profile":
+      // D1053: where the home's CPU goes, sampled on the home for a few seconds.
+      return cmdProfile({ t, target: ctx.target, json: args.json, rest: args.rest ?? [] });
     case "usage":
       // D588: what tasks used, counted from the home's Log.
       return cmdUsage({ t, target: ctx.target, json: args.json, ...(args.days ? { days: args.days } : {}) });

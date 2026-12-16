@@ -7334,6 +7334,13 @@ The text these replaced in `design/on-hand.md`, kept here as written:
 |---|---|---|---|
 | D1051 | **Found by the author (2026-12-16):** 换谁来做 / Switch who does it sat on 在看谁能做… / Seeing who can do it… for seconds each time, because the home's reading of its agents (installed, signed in, accounts) lasted a minute and then every ask waited for each agent's CLI again. A reading past its minute now answers at once and Ducter reads again behind it, telling the views when anything changed; a refresh (a sign-in, an install, cua set up) still drops it and waits for a fresh one, so a change the person just made is never answered from before it. | U | `packages/core/src/devices.ts` (`local`), `packages/core/test/devices-stale.test.ts` |
 
+
+## 2026-12-16: your own agent's hand-off is your own work (D1052; amends D780)
+
+| # | Decision | Source | Propagated to |
+|---|---|---|---|
+| D1052 | **Found live (hel, 2026-12-15):** a PR Babysitter task handed over by the person's own agent through Bridge (`mine`, to their helper) was marked `agent` because the turn that took it had another trigger too, so `trustedRequest` found nothing and every bridge message counted. The task did its review, had the author's yes to turn the website PR ready, and could only wait for it to stop being a draft. (1) A bridge message from the person's own agent to one of their helpers never counts toward the mark, whatever else woke the turn (making the helper was the go, D494); a teammate's agent and a message to the partner itself still count. (2) Owed: a gated `pr_ready` step with its own Go card, so a marked task's ready-for-review is one tap, never a wait. (3) Owed: a hand-off whose taking task failed and was never continued (community #1221, 12-14, Codex couldn't start on the M3) is given again or said once, never left `taken` with nobody on it. | U, L | `packages/partner/src/partner.ts` (`untrustedOfTurn`), `packages/partner/test/untrusted-mark.test.ts`; todo.md |
+
 ## Superseded
 - **research/79 §6 / channels.md §4: "Not reversible (merges, sends as you) → one sentence and Open in Ducter" in every case.** Superseded by D1033 (2): in the person's own turn, with nothing only Ducter shows, it is answered in the chat.
 - **channels.md §4's implicit rule that a card always goes to the linked chat (the DM).** Superseded by D1033 (1): it goes where the turn started.

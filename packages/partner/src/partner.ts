@@ -729,7 +729,13 @@ export function untrustedOfTurn(t: Pick<TurnState, "triggers" | "outside"> | nul
       if (b.forwarded) from.add("forwarded");
       if (b.shared) from.add("shared");
       if (b.thread) from.add("chat");
-    } else if (e.kind === "bridge_msg") from.add("agent");
+    } else if (e.kind === "bridge_msg") {
+      // D1052: work one of the person's own agents handed to one of their helpers is their own
+      // (making the helper was the go, D494), whatever else woke the same turn; a teammate's agent,
+      // or a message to the partner itself, still counts.
+      const b = e.body as Bodies["bridge_msg"];
+      if (!(b.mine && b.helper && b.direction === "in")) from.add("agent");
+    }
   }
   if (o.forAgent) from.add("agent");
   if (o.trustedAgent) from.delete("agent");

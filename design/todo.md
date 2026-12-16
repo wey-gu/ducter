@@ -5385,3 +5385,6 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 
 - **D1048: an Auto's tools travel with it (trigger: the next Auto run that moves computers).** hel 2026-12-15: the 0.10.139 run moved to haswell but `neo-corp-gate` and its pins lived only on the M3, offline for four hours. Tools an Auto file names come from its repository or are fetched by the Ready check (D890) on each computer, and a computer that can't build (hel: 7.6 GiB, no swap) fails the Ready check before the run picks it.
 - **D1046 phase 2: an approver's yes in the thread lets a teammate-asked item's push go (release/policy.md §2.3); a task's push card is asked in the Auto's thread, not only in Ducter (trigger: the first teammate-asked release that needs a push outside the list).**
+
+- **D1052 (2): a `pr_ready` gated step.** A marked task asks with step `pr_ready`; the person's Go (or an approver's yes in the thread, D1046 phase 2) has Ducter mark the PR ready. Trigger: next marked task that waits on a draft.
+- **D1052 (3): a hand-off whose taker failed.** A `taken` hand-off whose task is failed and not continued for an hour is given again to the helper (once), else said once to the person. Trigger: now (community #1221 sat 38 h).

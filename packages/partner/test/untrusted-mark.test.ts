@@ -37,6 +37,14 @@ test("untrustedOfTurn: the person's own words carry nothing; outside content nam
   // Another partner passing on the person's own message is still their words.
   expect(untrustedOfTurn({ triggers: [ev("user_msg", "user", { text: "x", passed: { from: "p2" } })] })).toBeUndefined();
   expect(untrustedOfTurn(null)).toBeUndefined();
+  // D1052: work the person's own agent handed to their helper is theirs, even in a turn something
+  // else woke too (hel 2026-12-14: a babysitter run marked "agent" could never turn its PR ready);
+  // a teammate's agent, or one writing to the partner itself, still counts.
+  const tick = ev("timer", "system", { id: "t" });
+  expect(untrustedOfTurn({ triggers: [tick, ev("bridge_msg", "system", { direction: "in", mine: true, helper: "pr-babysitter" })] })).toBeUndefined();
+  expect(untrustedOfTurn({ triggers: [tick, ev("bridge_msg", "system", { direction: "in", helper: "pr-babysitter" })] })).toEqual({ from: ["agent"] });
+  expect(untrustedOfTurn({ triggers: [tick, ev("bridge_msg", "system", { direction: "in", mine: true })] })).toEqual({ from: ["agent"] });
+  expect(untrustedOfTurn({ triggers: [ev("bridge_msg", "system", { direction: "in", mine: true, helper: "pr-babysitter" })], outside: new Set(["web"]) })).toEqual({ from: ["web"] });
 });
 
 async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession) => Promise<void>) {

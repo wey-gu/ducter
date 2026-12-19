@@ -449,7 +449,7 @@ export interface CoreOptions {
   webLook?: import("@ducter/protocol/src/internal.ts").WebLookPort;
   /** D218: seams for the own-number phone (tests and demos: a fake phone, a loopback cable, a fake voice engine). */
   ownNumber?: Partial<import("./phone-own/index.ts").OwnPhoneDeps>;
-  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
+  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; platform?: string; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
   /** D156 test seams: the channels' feed, the agents' updaters, this machine's copies. */
   /** D224 test seams: how often a running plan looks again, and the night's look. */
   updateAll?: { tickMs?: number; nightEveryMs?: number; tz?: string };
@@ -3881,14 +3881,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   const testing = process.env.NODE_ENV === "test" && !u.fetch;
   const release = createReleaseWatch({ dataDir, fetch: u.fetch, timer: !testing, env: testing ? { ...process.env, DUCTER_UPDATE_CHECK: "off" } : process.env });
   const compiled = import.meta.url.includes("$bunfs") || import.meta.path.includes("$bunfs");
-  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath });
+  const selfHow = u.how ?? updateHow({ compiled, platform: u.platform ?? process.platform, execPath: u.execPath ?? process.execPath });
   const version = u.version ?? DUCTER_VERSION;
   const updates = createUpdates({
     dataDir,
     log,
     release,
     sys: u.sys ?? realSys,
-    self: { execPath: u.execPath ?? process.execPath, how: selfHow, arch: process.arch, port: opts.port ?? Number(process.env.DUCTER_PORT || 7777), env: process.env },
+    self: { execPath: u.execPath ?? process.execPath, how: selfHow, arch: process.arch, platform: u.platform ?? process.platform, port: opts.port ?? Number(process.env.DUCTER_PORT || 7777), env: process.env },
     name: () => thisComputer(u.homeName),
     version,
     workers: () => ({

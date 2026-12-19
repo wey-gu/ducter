@@ -7,9 +7,9 @@ import type { Bodies, DeviceUpdate, Settings, UpdateHow, UpdatePhase, UpdateReas
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { compareVersions, DUCTER_VERSION, isVersion } from "@ducter/protocol/src/version.ts";
 import { FRESH_MS, hasNotes, type Release, type ReleaseWatch } from "./release.ts";
-import { judgeResult, readResult, resultFile, runUpdate, writeResult, type Fail, type RunInput, type UpdateResult, type UpdateSys } from "./update.ts";
+import { isMacHeadless, judgeResult, readResult, resultFile, runUpdate, writeResult, type Fail, type RunInput, type UpdateResult, type UpdateSys } from "./update.ts";
 import { inQuiet } from "./push.ts";
-import { askApp } from "./app-update.ts";
+import { appAwake, askApp } from "./app-update.ts";
 import { createUpdatedLine, type UpdatedLine } from "./updated-line.ts";
 
 /** How long 回来了 / Back stays on a card, and how long a failure does. */
@@ -56,7 +56,7 @@ export interface UpdatesDeps {
   release: ReleaseWatch;
   sys: UpdateSys;
   /** This process: what it is and how it updates. */
-  self: { execPath: string; how: UpdateHow; arch: string; port: number; env?: Record<string, string | undefined> };
+  self: { execPath: string; how: UpdateHow; arch: string; platform?: string; port: number; env?: Record<string, string | undefined> };
   name: () => string; // the home's name
   workers?: () => WorkerSide | undefined;
   /** The runner's critical sections (merge, undo, keep, archive) and its hold (D148 (4)). */
@@ -285,8 +285,15 @@ export function createUpdates(d: UpdatesDeps): Updates {
   }
 
   async function startHome(to: string, explicit: boolean): Promise<{ ok: true } | Fail> {
-    if (d.self.how === "app") return startViaApp(to);
-    if (d.self.how !== "self") return { ok: false, reason: d.self.how };
+    if (d.self.how === "app") {
+      // D187: prefer the desktop app when it is open for this data folder; only fall back to
+      // headless DMG self-update when running headless/launchd without the GUI app open.
+      if (appAwake(d.dataDir, now()) || !isMacHeadless({ platform: d.self.platform, execPath: d.self.execPath, env: d.self.env })) {
+        return startViaApp(to);
+      }
+    } else if (d.self.how !== "self") {
+      return { ok: false, reason: d.self.how };
+    }
     const name = d.name();
     const run = d.run ?? ((i: RunInput) => runUpdate(d.sys, i));
     set("local", name, { phase: "downloading", progress: 0, from: version, to });
@@ -297,6 +304,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
         to,
         explicit,
         arch: d.self.arch,
+        ...(d.self.platform ? { platform: d.self.platform } : {}),
         execPath: d.self.execPath,
         role: "home",
         port: d.self.port,

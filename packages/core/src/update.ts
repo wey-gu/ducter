@@ -19,7 +19,8 @@
 // or Run-key worker (design/windows-worker.md).
 import { accessSync, chmodSync, constants, copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, posix } from "node:path";
 import type { UpdateHow, UpdatePhase, UpdateReason } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 import { REPO, type Fetch } from "./release.ts";
@@ -135,12 +136,52 @@ export function updateHow(o: { compiled: boolean; platform: string; execPath: st
 }
 
 export const linuxArch = (arch: string) => (arch === "arm64" || arch === "aarch64" ? "arm64" : "x64");
+export const macArch = (arch: string) => (arch === "arm64" || arch === "aarch64" ? "arm64" : "x64");
 /**
  * The release's file for this machine. Must match .github/workflows/release.yml (install-sh.test.ts).
  * D690: Windows is the zip release.yml packs (x64 only: Ducter ships no Windows arm64 build).
+ * macOS headless self-update uses the signed & notarized DMG (arm64 or x64).
  */
 export const assetName = (version: string, arch: string, platform = "linux") =>
-  platform === "win32" ? `ducter-${version}-windows-x64.zip` : `ducter-${version}-linux-${linuxArch(arch)}.tar.gz`;
+  platform === "win32"
+    ? `ducter-${version}-windows-x64.zip`
+    : platform === "darwin"
+      ? `Ducter-${version}-${macArch(arch)}.dmg`
+      : `ducter-${version}-linux-${linuxArch(arch)}.tar.gz`;
+
+/**
+ * Whether this macOS process runs from inside Ducter.app in headless / launchd mode (no desktop
+ * GUI app expected, e.g. a Mac mini running `ducter up --headless` under launchd).
+ */
+export function isMacHeadless(o: { platform?: string; execPath: string; env?: Record<string, string | undefined>; fs?: Pick<SwapFs, "realpathSync"> }): boolean {
+  const platform = o.platform ?? process.platform;
+  if (platform !== "darwin") return false;
+  if (!macAppBundle(o.execPath, o.fs)) return false;
+  return o.env?.DUCTER_SUPERVISOR === "launchd" || o.env?.DUCTER_HEADLESS === "1";
+}
+
+/** The enclosing X.app bundle path when execPath runs inside X.app/Contents/... */
+export function macAppBundle(execPath: string, fs: Pick<SwapFs, "realpathSync"> = realSwapFs): string | undefined {
+  let p = execPath;
+  try {
+    p = fs.realpathSync(execPath);
+  } catch {}
+  const norm = p.replace(/\\/g, "/");
+  const m = /^(.*?\.app)\/Contents\//i.exec(norm);
+  return m?.[1];
+}
+
+/** Rejects disk images, App Translocation, and updates/ backup copies (#324). */
+export function settledMacApp(appPath: string, dataDir?: string): boolean {
+  const norm = appPath.replace(/\\/g, "/");
+  if (!norm.endsWith(".app")) return false;
+  if (norm.startsWith("/Volumes/") || norm.includes("/AppTranslocation/")) return false;
+  if (dataDir) {
+    const upd = updatesDir(dataDir).replace(/\\/g, "/").replace(/\/+$/, "");
+    if (norm === upd || norm.startsWith(`${upd}/`)) return false;
+  }
+  return true;
+}
 export const downloadBase = (version: string) => `https://github.com/${REPO}/releases/download/v${version}`;
 
 /**
@@ -217,7 +258,7 @@ async function getChecked(sys: UpdateSys, url: string, base: string | undefined)
  * Downloads, checks and unpacks a release, and self-checks the new binary. Nothing outside
  * <dataDir>/updates/<v>/ is touched; on any failure that folder is removed.
  */
-export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; binary: string; dir: string } | Fail> {
+export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; binary: string; bundle?: string; dir: string } | Fail> {
   const pre = precheck(i);
   if (pre) return pre;
   const dir = join(i.dataDir, "updates", i.to);
@@ -308,14 +349,41 @@ export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; 
 
   const unpacked = join(dir, "unpacked");
   mkdirSync(unpacked, { recursive: true });
-  // D690 (#280): Windows' release is a zip; PowerShell 5.1 ships with it (Expand-Archive), and a
-  // path is single-quoted so `$` and spaces in a data folder stay literal.
-  const tar =
-    platform === "win32"
-      ? await sys.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath '${psQuote(tarball)}' -DestinationPath '${psQuote(unpacked)}' -Force`], { timeoutMs: 120_000 })
-      : await sys.run(["tar", "-xzf", tarball, "-C", unpacked], { timeoutMs: 120_000 });
-  if (tar.code !== 0) return bail(fail("selfcheck", `${platform === "win32" ? "Expand-Archive" : "tar"}: ${tar.out.split("\n")[0]}`));
-  const binary = findBinary(unpacked, platform);
+  let binary: string | undefined;
+  let bundle: string | undefined;
+  if (platform === "darwin") {
+    // Official macOS releases ship a signed & notarized DMG holding Ducter.app.
+    const mnt = join(dir, "mnt");
+    mkdirSync(mnt, { recursive: true });
+    const att = await sys.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", mnt, tarball], { timeoutMs: 120_000 });
+    if (att.code !== 0) return bail(fail("selfcheck", `hdiutil attach: ${att.out.split("\n")[0] || `exit ${att.code}`}`));
+    try {
+      const mntApp = join(mnt, "Ducter.app");
+      if (!existsSync(mntApp)) return bail(fail("selfcheck", `${name} has no Ducter.app`));
+      if (!local && process.env.DUCTER_UPDATE_SKIP_GATEKEEPER !== "1") {
+        const sp = await sys.run(["spctl", "-a", "-vv", mntApp], { timeoutMs: 60_000 });
+        if (sp.code !== 0 || !sp.out.includes("Notarized Developer ID")) {
+          return bail(fail("checksum", `Ducter.app isn't signed and notarized: ${sp.out.split("\n")[0] || `exit ${sp.code}`}`));
+        }
+      }
+      bundle = join(unpacked, "Ducter.app");
+      const cp = await sys.run(["ditto", mntApp, bundle], { timeoutMs: 120_000 });
+      if (cp.code !== 0) return bail(fail("selfcheck", `ditto: ${cp.out.split("\n")[0] || `exit ${cp.code}`}`));
+    } finally {
+      await sys.run(["hdiutil", "detach", "-quiet", mnt], { timeoutMs: 30_000 });
+    }
+    const helper = join(bundle, "Contents", "Helpers", "ducter");
+    if (existsSync(helper)) binary = helper;
+  } else {
+    // D690 (#280): Windows' release is a zip; PowerShell 5.1 ships with it (Expand-Archive), and a
+    // path is single-quoted so `$` and spaces in a data folder stay literal.
+    const tar =
+      platform === "win32"
+        ? await sys.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", `Expand-Archive -LiteralPath '${psQuote(tarball)}' -DestinationPath '${psQuote(unpacked)}' -Force`], { timeoutMs: 120_000 })
+        : await sys.run(["tar", "-xzf", tarball, "-C", unpacked], { timeoutMs: 120_000 });
+    if (tar.code !== 0) return bail(fail("selfcheck", `${platform === "win32" ? "Expand-Archive" : "tar"}: ${tar.out.split("\n")[0]}`));
+    binary = findBinary(unpacked, platform);
+  }
   if (!binary) return bail(fail("selfcheck", "the download has no ducter in it"));
   try {
     chmodSync(binary, 0o755);
@@ -333,7 +401,7 @@ export async function stage(sys: UpdateSys, i: StageInput): Promise<{ ok: true; 
     return bail(fail("selfcheck", `doctor --json: ${d.out.split("\n")[0] || `exit ${d.code}`}`));
   }
   rmSync(tarball, { force: true });
-  return { ok: true, binary, dir };
+  return { ok: true, binary, ...(bundle ? { bundle } : {}), dir };
 }
 
 /** A path inside a PowerShell single-quoted string: only `'` needs doubling. */
@@ -370,6 +438,8 @@ export const realSwapFs: SwapFs = { realpathSync, accessSync, copyFileSync, chmo
 export interface SwapOptions {
   /** win32: the running .exe is renamed aside instead of hard-linked and replaced. */
   platform?: string;
+  /** darwin: swap or roll back an entire .app bundle (prev kept as .Ducter.prev, no .app suffix per #324). */
+  bundle?: boolean;
   /** Tests: a fake disk with Windows' lock rules. */
   fs?: SwapFs;
 }
@@ -449,15 +519,90 @@ export function swapIn(staged: string, execPath: string, o: SwapOptions = {}): {
   return { ok: true, target, prev };
 }
 
-/** Puts ducter.prev back as ducter; the one that failed is kept as ducter.failed for a report. */
-export function rollBack(target: string): boolean {
-  return rollBackWhy(target) === undefined;
+const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+const regexEsc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Atomically replaces a macOS .app bundle on disk for a headless Ducter running its bundled helper.
+ * The previous bundle is kept as `.Ducter.prev` beside it (no `.app` suffix, so Spotlight and
+ * LaunchServices never index it as a duplicate app per #324). Refuses if the desktop GUI process
+ * from the same bundle is running, or if the folder isn't writable without admin authorization.
+ */
+export async function swapAppBundle(
+  sys: Pick<UpdateSys, "run">,
+  stagedBundle: string,
+  execPath: string,
+  o: { dataDir?: string; fs?: SwapFs } = {},
+): Promise<{ ok: true; target: string; prev: string; prevBinary: string } | Fail> {
+  const fs = o.fs ?? realSwapFs;
+  const target = macAppBundle(execPath, fs);
+  if (!target || !settledMacApp(target, o.dataDir)) {
+    return fail("not_writable", `${execPath} isn't inside an installed Ducter.app`);
+  }
+  const parent = posix.dirname(target);
+  try {
+    fs.accessSync(parent, constants.W_OK);
+    fs.accessSync(target, constants.W_OK);
+  } catch {
+    return fail("not_writable", `${target} isn't writable by this user`);
+  }
+  // Never swap the bundle out from under a live GUI Ducter.app (e.g. one using a different dataDir).
+  const gui = await sys.run(["pgrep", "-f", regexEsc(`${target}/Contents/MacOS/`)], { timeoutMs: 5_000 });
+  if (gui.code === 0) {
+    return fail("busy", "Ducter.app is open on this Mac (using another data folder); close it or update from the app");
+  }
+  const next = posix.join(parent, ".Ducter.app.new");
+  const prev = posix.join(parent, ".Ducter.prev");
+  try {
+    fs.rmSync(next, { recursive: true, force: true });
+    const cp = await sys.run(["ditto", stagedBundle, next], { timeoutMs: 120_000 });
+    if (cp.code !== 0) {
+      fs.rmSync(next, { recursive: true, force: true });
+      return fail("failed", `ditto: ${cp.out.split("\n")[0] || `exit ${cp.code}`}`);
+    }
+    fs.rmSync(prev, { recursive: true, force: true });
+    fs.renameSync(target, prev);
+    try {
+      fs.renameSync(next, target);
+    } catch (err) {
+      try {
+        fs.renameSync(prev, target);
+      } catch {}
+      throw err;
+    }
+  } catch (err) {
+    fs.rmSync(next, { recursive: true, force: true });
+    return fail("failed", (err as Error).message);
+  }
+  await sys.run([LSREGISTER, "-u", prev], { timeoutMs: 10_000 }).catch(() => {});
+  await sys.run([LSREGISTER, "-f", target], { timeoutMs: 10_000 }).catch(() => {});
+  return { ok: true, target, prev, prevBinary: posix.join(prev, "Contents", "Helpers", "ducter") };
 }
 
-/** rollBack, saying why it couldn't (undefined: the previous binary is back). */
+/** Puts ducter.prev (or .Ducter.prev for a macOS .app bundle) back; keeps the failed copy for inspection. */
+export function rollBack(target: string, o: SwapOptions = {}): boolean {
+  return rollBackWhy(target, o) === undefined;
+}
+
+/** rollBack, saying why it couldn't (undefined: the previous binary or bundle is back). */
 export function rollBackWhy(target: string, o: SwapOptions = {}): string | undefined {
-  const platform = o.platform ?? (target.toLowerCase().endsWith(".exe") ? "win32" : process.platform);
   const fs = o.fs ?? realSwapFs;
+  if (o.bundle || /\.app$/i.test(target)) {
+    const norm = target.replace(/\\/g, "/");
+    const parent = posix.dirname(norm);
+    const prev = posix.join(parent, ".Ducter.prev");
+    const failed = posix.join(parent, ".Ducter.failed");
+    if (!fs.existsSync(prev)) return `no ${prev} to go back to`;
+    try {
+      fs.rmSync(failed, { recursive: true, force: true });
+      if (fs.existsSync(norm)) fs.renameSync(norm, failed);
+      fs.renameSync(prev, norm);
+      return undefined;
+    } catch (err) {
+      return `couldn't put ${prev} back: ${(err as Error).message}`;
+    }
+  }
+  const platform = o.platform ?? (target.toLowerCase().endsWith(".exe") ? "win32" : process.platform);
   const suffix = platform === "win32" ? ".exe" : "";
   const dir = dirname(target);
   const prev = join(dir, `ducter.prev${suffix}`);
@@ -488,10 +633,17 @@ export interface FinishPlan {
   unit: string;
   /**
    * systemd: restart the unit. windows-task: the Scheduled Task runs the new binary; windows-run:
-   * the Run key's --keep parent does (or the helper starts it). none: no service (the person
-   * restarts it). D690 (#280).
+   * the Run key's --keep parent does (or the helper starts it). launchd: kickstart the Mac's
+   * LaunchAgent (headless macOS home or worker). none: no service (the person restarts it).
    */
-  restart: "systemd" | "windows-task" | "windows-run" | "none";
+  restart: "systemd" | "windows-task" | "windows-run" | "launchd" | "none";
+  /** launchd: the LaunchAgent label and uid (`gui/<uid>/<label>`) to kickstart. */
+  label?: string;
+  uid?: number;
+  /** darwin: target is an .app bundle rolled back via `.Ducter.prev`. */
+  bundle?: boolean;
+  /** launchd: transient helper plist path removed once finish writes result.json. */
+  helperPlist?: string;
   /** windows-task: the task to run again (remote.ts's Ducter\Worker). */
   task?: string;
   /** windows-run: the Run-key command, started again when the update has to be forced. */
@@ -643,23 +795,40 @@ export async function finish(sys: UpdateSys, p: FinishPlan, healthMs = HEALTH_WA
         const r = await sys.run(["cmd", "/c", `start "" /b ${p.command}`], { timeoutMs: 30_000 });
         return r.code === 0 ? undefined : r.out.split("\n")[0] || `exit ${r.code}`;
       }
+      case "launchd": {
+        if (!p.label) return "no launchd label to restart";
+        const uid = p.uid ?? process.getuid?.() ?? 501;
+        const r = await sys.run(["/bin/launchctl", "kickstart", "-k", `gui/${uid}/${p.label}`], { timeoutMs: 60_000 });
+        return r.code === 0 ? undefined : r.out.split("\n")[0] || `exit ${r.code}`;
+      }
       case "none":
         return undefined;
     }
   };
   const at = () => new Date(sys.now()).toISOString();
+  const cleanupHelper = () => {
+    if (p.helperPlist) {
+      try {
+        rmSync(p.helperPlist, { force: true });
+      } catch {}
+    }
+  };
   const t0 = sys.now();
   const err = await restart();
   const first: HealthWait = err ? { ok: false } : await waitHealthy(sys, p, p.to, t0, healthMs, (s) => say(`waiting for ${p.to} to answer (${s} s)`));
   if (first.ok) {
     const r: UpdateResult = { from: p.from, to: p.to, ok: true, at: at() };
     writeResult(p.dataDir, r);
+    cleanupHelper();
     return r;
   }
-  const notBack = rollBackWhy(p.target);
+  const notBack = rollBackWhy(p.target, { bundle: p.bundle });
   const back = notBack === undefined;
   const t1 = sys.now();
-  if (back) await restart(true);
+  if (back) {
+    if (p.bundle) await sys.run([LSREGISTER, "-f", p.target], { timeoutMs: 10_000 }).catch(() => {});
+    await restart(true);
+  }
   const up = back && (await waitHealthy(sys, p, p.from, t1, healthMs)).ok;
   const secs = Math.round(healthMs / 1000);
   const why = err ? `restart failed: ${err}` : first.answered ? `${first.answered} answered instead of ${p.to} for ${secs} s` : `${p.to} didn't answer within ${secs} s`;
@@ -673,6 +842,7 @@ export async function finish(sys: UpdateSys, p: FinishPlan, healthMs = HEALTH_WA
     at: at(),
   };
   writeResult(p.dataDir, r);
+  cleanupHelper();
   return r;
 }
 
@@ -714,12 +884,117 @@ export async function windowsSupervisor(sys: UpdateSys, dataDir: string): Promis
   return undefined;
 }
 
+const xmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+/**
+ * Finds the active macOS LaunchAgent label for this Ducter instance (supports both official
+ * `co.nowledge.ducter.*` labels and custom headless labels like `com.example.ducter-home`).
+ */
+export async function launchdService(
+  sys: Pick<UpdateSys, "run">,
+  o: { env?: Record<string, string | undefined>; execPath: string; dataDir: string; agentsDir?: string; uid?: number },
+): Promise<{ label: string; uid: number } | undefined> {
+  const uid = o.uid ?? process.getuid?.() ?? 501;
+  const candidates: string[] = [];
+  const add = (label: string | undefined) => {
+    const s = label?.trim();
+    if (s && s !== "0" && !s.startsWith("application.") && !candidates.includes(s)) candidates.push(s);
+  };
+  add(o.env?.DUCTER_LAUNCHD_LABEL);
+  add(o.env?.XPC_SERVICE_NAME);
+
+  const agentsDir = o.agentsDir ?? join(o.env?.HOME || homedir(), "Library", "LaunchAgents");
+  const exactDataTag = o.dataDir ? `<string>${xmlEsc(o.dataDir)}</string>` : "";
+  const resolvedApp = macAppBundle(o.execPath);
+  try {
+    const exact: string[] = [];
+    const fallback: string[] = [];
+    for (const f of readdirSync(agentsDir)) {
+      if (!f.endsWith(".plist")) continue;
+      let text: string;
+      try {
+        text = readFileSync(join(agentsDir, f), "utf8");
+      } catch {
+        continue;
+      }
+      const m = /<key>Label<\/key>\s*<string>([^<]+)<\/string>/.exec(text);
+      if (!m) continue;
+      const label = m[1]!.trim();
+      const hasData = Boolean(exactDataTag) && text.includes(exactDataTag);
+      const hasExec =
+        Boolean(o.execPath) &&
+        (text.includes(`<string>${xmlEsc(o.execPath)}</string>`) ||
+          (resolvedApp ? text.includes(xmlEsc(`${resolvedApp}/Contents/Helpers/ducter`)) : false) ||
+          text.includes("Ducter.app/Contents/Helpers/ducter"));
+      if (hasData && hasExec) exact.push(label);
+      else if (hasData) fallback.push(label);
+    }
+    for (const l of exact) add(l);
+    for (const l of fallback) add(l);
+  } catch {}
+
+  for (const label of candidates) {
+    const r = await sys.run(["/bin/launchctl", "print", `gui/${uid}/${label}`], { timeoutMs: 10_000 });
+    if (r.code === 0) return { label, uid };
+  }
+  return undefined;
+}
+
+/** One-shot LaunchAgent plist that runs `ducter update --finish <plan>` outside the service's job. */
+export function launchdFinishPlist(o: { label: string; prev: string; planPath: string; dataDir: string }): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${xmlEsc(o.label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${xmlEsc(o.prev)}</string>
+    <string>update</string>
+    <string>--finish</string>
+    <string>${xmlEsc(o.planPath)}</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>DUCTER_DATA_DIR</key>
+    <string>${xmlEsc(o.dataDir)}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>LaunchOnlyOnce</key>
+  <true/>
+  <key>KeepAlive</key>
+  <false/>
+</dict>
+</plist>
+`;
+}
+
 /**
  * Starts the helper in its own transient unit, so `systemctl restart ducter` (which kills the
  * whole cgroup of the service) doesn't take it along. It runs the previous binary: known to work.
  * D690: on Windows, PowerShell's Start-Process starts the previous .exe detached and hidden.
+ * On macOS launchd, a transient one-shot job is bootstrapped into `gui/<uid>` so `kickstart -k`
+ * on the home/worker LaunchAgent cannot terminate the helper.
  */
 export async function launchFinish(sys: UpdateSys, p: FinishPlan, prev: string): Promise<Fail | undefined> {
+  if (p.restart === "launchd") {
+    const uid = p.uid ?? process.getuid?.() ?? 501;
+    const helperLabel = `ducter.update.finish.${p.to.replace(/[^0-9A-Za-z]/g, "-")}.${Math.floor(sys.now() / 1000)}`;
+    const helperPlist = join(updatesDir(p.dataDir), "finish-helper.plist");
+    const plan: FinishPlan = { ...p, uid, helperPlist };
+    writePlan(plan);
+    mkdirSync(dirname(helperPlist), { recursive: true });
+    writeFileSync(helperPlist, launchdFinishPlist({ label: helperLabel, prev, planPath: planFile(p.dataDir), dataDir: p.dataDir }));
+    await sys.run(["/bin/launchctl", "bootout", `gui/${uid}/${helperLabel}`], { timeoutMs: 10_000 });
+    const r = await sys.run(["/bin/launchctl", "bootstrap", `gui/${uid}`, helperPlist], { timeoutMs: 20_000 });
+    if (r.code !== 0) {
+      rmSync(helperPlist, { force: true });
+      return fail("failed", `launchctl bootstrap: ${r.out.split("\n")[0] || `exit ${r.code}`}`);
+    }
+    return;
+  }
   writePlan(p);
   if (p.restart === "windows-task" || p.restart === "windows-run") {
     const ps = `Start-Process -FilePath '${psQuote(prev)}' -ArgumentList 'update','--finish','${psQuote(planFile(p.dataDir))}' -WindowStyle Hidden`;
@@ -758,6 +1033,41 @@ export async function runUpdate(sys: UpdateSys, i: RunInput): Promise<RunOutcome
     if (f) return rmSync(staged.dir, { recursive: true, force: true }), f;
   }
   const platform = i.platform ?? process.platform;
+  if (platform === "darwin") {
+    if (!staged.bundle) {
+      rmSync(staged.dir, { recursive: true, force: true });
+      return fail("selfcheck", "staged macOS release has no Ducter.app");
+    }
+    const swapped = await swapAppBundle(sys, staged.bundle, i.execPath, { dataDir: i.dataDir });
+    rmSync(staged.dir, { recursive: true, force: true });
+    if (!swapped.ok) return swapped;
+    const svc = await launchdService(sys, { env: i.env, execPath: i.execPath, dataDir: i.dataDir });
+    if (!svc) {
+      writeResult(i.dataDir, { from: i.current, to: i.to, ok: true, at: new Date(sys.now()).toISOString(), detail: "swapped; restart Ducter to run it" });
+      return { ok: true, restarting: false, target: swapped.target };
+    }
+    i.onPhase?.("restarting");
+    const plan: FinishPlan = {
+      dataDir: i.dataDir,
+      target: swapped.target,
+      from: i.current,
+      to: i.to,
+      role: i.role,
+      port: i.port,
+      unit: svc.label,
+      restart: "launchd",
+      label: svc.label,
+      uid: svc.uid,
+      bundle: true,
+      startedAt: new Date(sys.now()).toISOString(),
+    };
+    const f = await launchFinish(sys, plan, swapped.prevBinary);
+    if (f) {
+      rollBack(swapped.target, { bundle: true });
+      return f;
+    }
+    return { ok: true, restarting: true };
+  }
   const swapped = swapIn(staged.binary, i.execPath, { platform });
   rmSync(staged.dir, { recursive: true, force: true });
   if (!swapped.ok) return swapped;

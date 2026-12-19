@@ -19,8 +19,8 @@ import type { DeviceUpdate, DeviceView, ServerFrame, UpdateAllItem, UpdateAllVie
 import { compareVersions } from "@ducter/protocol/src/version.ts";
 import { harnessName } from "@ducter/protocol";
 import { fetchLatest, hasNotes, type Release } from "@ducter/core/src/release.ts";
-import { askApp } from "@ducter/core/src/app-update.ts";
-import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
+import { appAwake, askApp } from "@ducter/core/src/app-update.ts";
+import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, isMacHeadless, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
 import { rmSync } from "node:fs";
 import type { WorkerUpdateFrame } from "@ducter/core/src/updates.ts";
 import { CRITICAL_WAIT_MS, TURN_GRACE_MS } from "@ducter/core/src/updates.ts";
@@ -127,7 +127,8 @@ export function createWorkerUpdater(o: {
         const grace = sys.now() + TURN_GRACE_MS;
         while (host.turning() > 0 && sys.now() < grace) await sys.sleep(1000);
       };
-      if (o.how === "app") {
+      const headlessMac = o.how === "app" && !appAwake(o.dataDir, sys.now()) && isMacHeadless({ platform: o.platform ?? osPlatform(), execPath: o.execPath ?? process.execPath, env: process.env });
+      if (o.how === "app" && !headlessMac) {
         // D187: this Mac's app does the update; this worker asks it, relays its steps, and holds
         // the restart for the safe point. Refused at once when the app isn't open.
         busy = true;
@@ -545,7 +546,8 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
   }
   const to = args.to ?? latest;
   if (!to || (!args.to && !available)) return say(t("update.nothing", { v: latest ?? current })), 0;
-  if (how !== "self") return say(t(`update.how.${how}` as any)), 1;
+  const headlessMac = how === "app" && isMacHeadless({ platform: osPlatform(), execPath: process.execPath, env: process.env });
+  if (how !== "self" && !headlessMac) return say(t(`update.how.${how}` as any)), 1;
   if (!args.yes) {
     if (!process.stdin.isTTY || args.json) return console.error(t("update.needsYes")), 2;
     if (!(await (c.ask ?? askYes)(t("update.confirm", { names: name, v: to })))) return say(t("update.cancelled")), 1;
@@ -555,7 +557,7 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
   // helper stops the running worker and starts the new one (stopWorker), as `ducter service`
   // install does.
   const platform = osPlatform();
-  const active = platform === "win32" ? false : (await sys.run(["systemctl", "--user", "is-active", "ducter.service"], { timeoutMs: 5000 })).out.trim() === "active";
+  const active = platform === "linux" ? (await sys.run(["systemctl", "--user", "is-active", "ducter.service"], { timeoutMs: 5000 })).out.trim() === "active" : false;
   const isWorker = existsSync(join(c.dataDir, "worker.json"));
   const started = sys.now();
   const r = await runUpdate(sys, {
@@ -568,7 +570,7 @@ async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): P
     execPath: process.execPath,
     role: isWorker ? "worker" : "home",
     port: c.port,
-    env: active ? { INVOCATION_ID: "ducter-update" } : {},
+    env: platform === "darwin" ? process.env : active ? { INVOCATION_ID: "ducter-update" } : {},
     ...(platform === "win32" ? { stopWorker: true } : {}),
     onPhase: (p) => !args.json && say(`  ${t(`update.phase.${p}` as any, { v: to })}`),
   });

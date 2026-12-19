@@ -541,6 +541,7 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   await nameOnFirstRun(ctx, firstReport);
 
   // A server's logs belong in its journal; in front of a person they go to ducter.log.
+  if (ctx.args.headless) process.env.DUCTER_HEADLESS = "1";
   if (!ctx.args.headless) quietCoreLogs(ctx.dataDir);
   console.log(style.dim(t("up.starting", { name: process.env.DUCTER_PERSONA_NAME || "Ducter" })));
   // String-literal imports so `bun build --compile` bundles them; core's own path-based loader

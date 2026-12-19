@@ -869,9 +869,14 @@ func (a *App) pinnedCallQuestion(id string) bool {
 // callQuestionsAboveComposer puts an open question from the line on top of
 // the conversation: someone is waiting on the phone.
 func (a *App) callQuestionsAboveComposer(c *ui.Context) {
-	for _, d := range a.openCallQuestions() {
+	open := a.openCallQuestions()
+	if len(open) == 0 {
+		return
+	}
+	maxH := a.dockedAskMaxH(0) / float32(len(open))
+	for _, d := range open {
 		d := d
-		a.aboveComposer(c, func() { a.decisionCard(c.Key("callq-pin:"+d.DecisionID), d, "") })
+		a.aboveComposer(c, func() { a.decisionCardBox(c.Key("callq-pin:"+d.DecisionID), d, "", maxH) })
 	}
 }
 

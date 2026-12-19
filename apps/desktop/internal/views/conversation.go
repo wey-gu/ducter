@@ -1026,6 +1026,29 @@ func (a *App) timeLineBefore(prev, e *store.Entry) bool {
 // own task, where the title already heads the page: D493), the question,
 // its default, and Go / Hold / Reply… / Details.
 func (a *App) decisionCard(c *ui.Context, d *store.DecisionState, taskID string) {
+	a.decisionCardBox(c, d, taskID, 0)
+}
+
+// dockedAskMaxH caps a decision card pinned above a composer (outside the page's
+// scroller), matching the web's .ask-dock (max-height: 55vh) while keeping the
+// header, some transcript, and the composer in view on short or split windows.
+func (a *App) dockedAskMaxH(extraReserve float32) float32 {
+	h := a.winH
+	if h <= 0 {
+		h = 760
+	}
+	reserve := float32(ChromeH) + 190 + extraReserve
+	if a.columnsOn {
+		reserve += 80
+	}
+	avail := h - reserve
+	if avail < 120 {
+		avail = max(80, h*0.4)
+	}
+	return min(h*0.55, avail)
+}
+
+func (a *App) decisionCardBox(c *ui.Context, d *store.DecisionState, taskID string, maxH float32) {
 	t := a.T
 	id := firstNonEmpty(taskID, d.TaskID)
 	// research/244 rule 7: a decision answered before it was drawn reads as what was done, never
@@ -1036,8 +1059,7 @@ func (a *App) decisionCard(c *ui.Context, d *store.DecisionState, taskID string)
 		})
 		return
 	}
-	ui.Column(c).Padding(t.S5).Gap(t.S2+2).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).
-		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Children(func() {
+	content := func() {
 		// D650: a Keep's own ask names the Keep and links to its page (a question stands alone).
 		a.keepAsker(c, d, true)
 		if d.Asker != nil {
@@ -1047,7 +1069,18 @@ func (a *App) decisionCard(c *ui.Context, d *store.DecisionState, taskID string)
 		}
 		a.backstory(c, d, taskTitle(a.S.Task(id)), 0, a.Route == RouteConversation)
 		a.decisionBody(c, d, taskID)
-	})
+	}
+	card := ui.Column(c).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).
+		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge)
+	if maxH > 0 {
+		card.Children(func() {
+			ui.Scroll(c.Key("ask-scroll:" + id + ":" + d.DecisionID)).MaxHeight(maxH).Radius(t.RadiusLG).Children(func() {
+				ui.Column(c).Padding(t.S5).Gap(t.S2 + 2).MinWidth(0).Children(content)
+			})
+		})
+		return
+	}
+	card.Padding(t.S5).Gap(t.S2 + 2).Children(content)
 }
 
 // resettle plays the living message's re-settle as a revision replaces it:

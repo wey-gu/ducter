@@ -838,7 +838,11 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 		a.aboveComposerAt(c, readMeasure, func() { a.heldLine(c) })
 	}
 	if d := a.S.PendingDecision(task.ID); d != nil && d.Resolved == nil && d.Pending == "" {
-		a.aboveComposerAt(c, readMeasure, func() { a.decisionCard(c, d, task.ID) })
+		var extra float32
+		if task.Card != nil && task.Card.Background != nil && len(task.Card.Background.Jobs) > 0 {
+			extra = 120
+		}
+		a.aboveComposerAt(c, readMeasure, func() { a.decisionCardBox(c, d, task.ID, a.dockedAskMaxH(extra)) })
 	}
 	draft := a.taskDrafts[task.ID]
 	tray := "task:" + task.ID

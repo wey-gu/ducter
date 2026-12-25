@@ -2,12 +2,13 @@
 // through a link whose every request and answer is JSON text. The operations are read from the
 // interfaces themselves: a new one without a case here fails, and so does one that answers differently.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ts from "typescript";
 import type { Place } from "@ducter/protocol";
-import { heardError, NotNowError, UnansweredError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { isInside } from "@ducter/protocol/src/os-env.ts";
 import { ducterFolder } from "@ducter/protocol/src/ducter-folder.ts";
 import { folderInfo } from "@ducter/protocol/src/folder-info.ts";
 import { answerClones } from "@ducter/protocol/src/clones.ts";
@@ -107,6 +108,10 @@ interface Side {
   /** Every op that went over the link. */
   asked: Set<string>;
   origin?: string;
+  /** GitHub's own state of the PR, for the ops that merge one; without it, gh isn't signed in. */
+  pr?: Record<string, unknown>;
+  /** What gh was asked about it, reads left out. */
+  prAsked: string[];
 }
 
 function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>; gh?: string } = {}): Side {
@@ -116,7 +121,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
   mkdirSync(data, { recursive: true });
   const heard: unknown[] = [];
   const gh = over.gh ?? join(dir, "gh");
-  if (!existsSync(gh)) put(dir, "gh", `#!/bin/sh\nif [ "$1" = auth ]; then exit 0; fi\nif [ "$1" = api ]; then printf 'Wey\\twey\\t42\\n'; exit 0; fi\necho https://github.com/me/repo/pull/7\n`), chmodSync(gh, 0o755);
+  if (!existsSync(gh)) put(dir, "gh", `#!/bin/sh\necho "$*" >> "$0.log"\nif [ "$1" = auth ]; then exit 0; fi\nif [ "$1" = api ]; then printf 'Wey\\twey\\t42\\n'; exit 0; fi\necho https://github.com/me/repo/pull/7\n`), chmodSync(gh, 0o755);
   const env = { HOME: dir, DUCTER_FOLDER: undefined };
   const harness: HarnessPort = {
     start: async (spec) => {
@@ -126,9 +131,23 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
     available: async () => [],
     models: async (h) => (h === "codex" ? [{ id: "gpt-6.2-sol", label: "GPT-6.2 Sol", efforts: ["low", "high"], default: true }] : undefined),
     inventory: async (h, kind, cwd) => (h === "codex" ? [{ name: kind, description: cwd.replace(dir, "$") }] : undefined),
+    accountUsage: async (h) => (h === "codex" ? { usage: { harness: h, plan: "plus", windows: [], at: "2026-11-16T10:00:00.000Z" } } : { why: "unsupported" }),
     ...over.harness,
   };
-  const ghRun = async (args: string[]) => ({ code: 1, out: "", err: `gh ${args[0]}: not signed in` });
+  const prAsked: string[] = [];
+  let it!: Side;
+  const ghRun = async (args: string[]) => {
+    if (!it.pr) return { code: 1, out: "", err: `gh ${args[0]}: not signed in` };
+    const yes = (out: string) => ({ code: 0, out, err: "" });
+    const all = args.join(" ");
+    if (all.includes("query=query(")) return yes(JSON.stringify({ data: { repository: { mergeCommitAllowed: true, viewerDefaultMergeMethod: "MERGE", viewerPermission: "WRITE", pullRequest: { id: "PR_1", url: "https://github.com/me/repo/pull/7", state: "OPEN", headRefOid: "h1", baseRefName: "main", mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", ...it.pr } } } }));
+    prAsked.push(all);
+    if (all.includes("/commits/")) return yes("h1 m1");
+    if (all.includes("/compare/")) return yes("behind");
+    if (args[1] === "ready") it.pr.isDraft = false;
+    if (args[1] === "merge") Object.assign(it.pr, { state: "MERGED", mergeCommit: { oid: "c1" } });
+    return yes("{}");
+  };
   const browser = { env: { ...env, DUCTER_BROWSER: "0" }, which: () => null };
   const mine = async (remote: string) => (await answerClones({ remote }, { home: dir, ducterProjects: join(folder().path, "projects") })).clones[0];
   const folder = () => ducterFolder({ home: dir, dataDir: data, env });
@@ -145,6 +164,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
       moveFolder: (a) => moveDucterFolder({ from: folder().path, to: a.path, home: dir, dataDir: data }),
       gitLogin: () => login.status(),
       check: (a) => runCheck(a.spec, a.outputMax ? { outputMax: a.outputMax } : {}),
+      accountUsage: (a) => harness.accountUsage!(a.harness),
       gate_pin: (a) => writeGatePin(a.line, { env, home: dir }),
       files_look: (a) => bringOps.files_look(a),
       files_pack: (a) => bringOps.files_pack(a),
@@ -153,7 +173,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
       prMergeStop: async (a) => (await dequeuePr(a.pr, { run: ghRun })) ?? null,
     };
     const folders = createFolderStore({ root: join(data, "snapshots") });
-    return { dir, data, heard, asked, own: async (op, a) => here[op]!(a), ops: createPlaceHost({ dataDir: data, harness, folders, gh, browser, ownCopy: mine, agents: { env, home: dir } }) };
+    return it = { dir, data, heard, asked, prAsked, own: async (op, a) => here[op]!(a), ops: createPlaceHost({ dataDir: data, harness, folders, gh, browser, ownCopy: mine, agents: { env, home: dir } }) };
   }
   const wire = <T>(x: T): T => JSON.parse(JSON.stringify(x));
   const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
@@ -173,7 +193,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
     onSession: (key: string, fn: (f: WorkerSessionFrame) => void) => (listeners.set(key, fn), () => listeners.delete(key)),
     call: (op: string, args: object) => new Promise((ok, no) => (asked.add(op), waiting.set(++n, { ok, no }), void host.handle(wire({ t: "req", id: n, op, args })))),
   } as unknown as WorkerLink;
-  return { dir, data, heard, asked, own: (op, a) => link.call(op, a), ops: remoteOps(link) };
+  return it = { dir, data, heard, asked, prAsked, own: (op, a) => link.call(op, a), ops: remoteOps(link) };
 }
 
 /** A repository with an origin and a task's copy of it, one commit ahead. */
@@ -198,6 +218,15 @@ async function work(s: Side, over: Partial<Repo> = {}): Promise<Repo & { worktre
   return p;
 }
 
+/** What gh was asked to do. */
+const ghAsked = (s: Side) => readFileSync(join(s.dir, "gh.log"), "utf8").split("\n").filter((l) => l.startsWith("pr create"));
+/** Nothing under it was touched for this long. */
+function age(at: string, hours: number) {
+  const then = new Date(Date.now() - hours * 3600_000);
+  if (lstatSync(at).isDirectory()) for (const n of readdirSync(at)) age(join(at, n), hours);
+  if (!lstatSync(at).isSymbolicLink()) utimesSync(at, then, then);
+}
+
 /** What it answered, or what it refused with: all a caller can read of an error. */
 const tried = async (p: Promise<unknown>) =>
   p.then((v) => ({ answer: v }), (e: Error & { code?: unknown }) => ({ no: e.message, code: e.code, move: moveProblem(e), start: startProblem(e.message).why }));
@@ -210,6 +239,16 @@ const until = async (ok: () => boolean) => {
 // ---------- the cases ----------
 
 type Case = (s: Side) => Promise<unknown>;
+/** A session put on a computer is among its agent's own there, or, with an agent that keeps none a home can carry, nowhere. */
+const sessionPut = (kept: boolean): Case => async (s) => {
+  mkdirSync(join(s.dir, ".claude"), { recursive: true });
+  const id = "11111111-2222-3333-4444-555555555555";
+  const line = JSON.stringify({ uuid: "1", parentUuid: null, type: "user", cwd: "/x/one", message: { role: "user", content: "hello" } });
+  const r = await s.ops.carry("session_put", { harness: "claude-code", sessionId: id, cwd: s.dir, lines: [line] });
+  const taken = (await s.ops.carry("session_take", { harness: "claude-code", sessionId: id })) as object;
+  expect([(r as { ok: boolean }).ok, "gz" in taken, existsSync(join(s.dir, ".claude", "projects"))]).toEqual([kept, kept, kept]);
+  return [r, Object.keys(taken)];
+};
 /** Each case says what must hold on both; then the two answers are compared whole. */
 const CASES: Record<string, Case> = {
   async plan(s) {
@@ -249,6 +288,7 @@ const CASES: Record<string, Case> = {
     const done = await s.ops.merge(p, { commit: "Fix the thing", without: true });
     expect(done).toMatchObject({ ok: true });
     expect(sh(p.repoPath, "show", "main:c.txt")).toBe("c");
+    expect(sh(p.repoPath, "log", "main", "--format=%s")).toContain("Fix the thing");
     return [keys, busy, done, await s.ops.merge({ kind: "none" })];
   },
   async openPr(s) {
@@ -256,9 +296,17 @@ const CASES: Record<string, Case> = {
     const r = await s.ops.openPr(p, { title: "Fix", body: "It does." });
     expect(r).toMatchObject({ ok: true, ref: "https://github.com/me/repo/pull/7" });
     put(p.worktree, ".env", "A=1\n");
+    put(p.worktree, "c.txt", "c\n");
     const keys = await s.ops.openPr(p, { commit: "Fix" });
     expect(keys).toMatchObject({ ok: false, refusal: { code: "key_files" } });
-    return [r, keys, await s.ops.openPr({ kind: "none" })];
+    const ready = await s.ops.openPr(p, { commit: "Fix it all", without: true, title: "Fix", body: "It does.", ready: true });
+    expect(ready).toMatchObject({ ok: true });
+    expect(sh(p.worktree, "log", "-1", "--format=%s")).toBe("Fix it all");
+    expect(sh(p.worktree, "ls-files", "c.txt", ".env")).toBe("c.txt");
+    const plain = await s.ops.openPr(p);
+    const asked = ghAsked(s);
+    expect(asked.map((l) => [l.includes("--draft"), l.includes("--title Fix --body It does."), l.includes("--fill")])).toEqual([[true, true, false], [false, true, false], [true, false, true]]);
+    return [r, keys, ready, plain, asked, await s.ops.openPr({ kind: "none" })];
   },
   async push(s) {
     const p = await work(s);
@@ -267,6 +315,7 @@ const CASES: Record<string, Case> = {
     expect(no).toMatchObject({ ok: false, branch: { uncommitted: true } });
     const r = await s.ops.push(p, { open: true });
     expect(r).toMatchObject({ ok: true, ref: p.branch });
+    expect(sh(s.origin!, "rev-parse", p.branch)).toBe(sh(p.worktree, "rev-parse", "HEAD"));
     return [no, r, await s.ops.push({ kind: "none" })];
   },
   async clonePush(s) {
@@ -276,7 +325,26 @@ const CASES: Record<string, Case> = {
     const out = await s.ops.clonePush("t1", { dir: s.dir, branch: "x" }, true);
     const odd = await s.ops.clonePush("../t1", { dir: "plain", branch: "x" }, false);
     for (const r of [none, out, odd]) expect(r).toMatchObject({ ok: false });
-    return [none, out, odd];
+    expect(odd.message).toContain("isn't a task of this computer's");
+    // One that goes: GitHub's address is a folder here, by the person's own git settings.
+    await work(s);
+    put(s.dir, "gitconfig", `[url "${s.origin}"]\n\tinsteadOf = https://github.com/me/clone.git\n[user]\n\tname = t\n\temail = t@t\n`);
+    const was = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = join(s.dir, "gitconfig");
+    try {
+      sh(scratch, "clone", "-q", "https://github.com/me/clone.git", "mine");
+      sh(join(scratch, "mine"), "switch", "-qc", "fix/it");
+      sh(join(scratch, "mine"), "commit", "-q", "--allow-empty", "-m", "mine");
+      const pushed = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, false);
+      expect(pushed).toMatchObject({ ok: true, ref: "fix/it", sha: sh(s.origin!, "rev-parse", "fix/it") });
+      expect(existsSync(join(s.dir, "gh.log"))).toBe(false); // no PR was asked for
+      const pr = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, true);
+      expect(pr).toMatchObject({ ok: true, ref: "https://github.com/me/repo/pull/7" });
+      expect(ghAsked(s)).toHaveLength(1);
+      return [none, out, odd, pushed, pr, ghAsked(s)];
+    } finally {
+      was === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = was);
+    }
   },
   async remoteBranch(s) {
     const p = await work(s);
@@ -306,7 +374,23 @@ const CASES: Record<string, Case> = {
     await s.ops.push(p);
     const gone = await s.ops.archive(p);
     expect(gone).toMatchObject({ ok: true, removed: true });
-    return [kept, gone, await s.ops.archive(p), await s.ops.archive({ kind: "none" }, { unstarted: true })];
+    const branches = () => sh(p.repoPath, "branch", "--format=%(refname:short)").split("\n");
+    expect([existsSync(p.worktree), branches()]).toEqual([false, [p.branch, "main"]]);
+    // One that never began, with no commit of its own: asked so, its branch goes too, and only then.
+    const never: unknown[] = [];
+    for (const [id, how] of [["t6", undefined], ["t7", { unstarted: false }], ["t8", { unstarted: true }]] as const) {
+      const r = await s.ops.plan({ kind: "repo", repoPath: p.repoPath }, id, `Never ${id}`);
+      await s.ops.provision(r);
+      never.push(await s.ops.archive(r.place, how));
+      expect([existsSync((r.place as Repo).worktree!), branches().includes((r.place as Repo).branch!)]).toEqual([false, id !== "t8"]);
+    }
+    // One in this Ducter's data folder is its own too; one anywhere else is the person's and stays.
+    const at = [join(s.data, "worktrees", "repo", "old"), join(s.dir, "mine")];
+    for (const [i, wt] of at.entries()) sh(p.repoPath, "worktree", "add", "-q", "-b", `ducter/o${i}`, wt, "main");
+    const where = [];
+    for (const [i, wt] of at.entries()) where.push(await s.ops.archive({ ...p, worktree: wt, branch: `ducter/o${i}` }));
+    expect(at.map((wt) => existsSync(wt))).toEqual([false, true]);
+    return [kept, gone, never, where, await s.ops.archive(p), await s.ops.archive({ kind: "none" }, { unstarted: true })];
   },
   async copyFacts(s) {
     const p = await work(s);
@@ -318,14 +402,27 @@ const CASES: Record<string, Case> = {
     return [r, none];
   },
   async copiesTidy(s) {
-    const p = await work(s);
+    await work(s);
     const wt = join(s.data, "scratch", "t9", "copy");
     mkdirSync(join(wt, ".."), { recursive: true });
-    sh(p.repoPath, "worktree", "add", "-q", "--detach", wt, "main");
-    const r = await s.ops.copiesTidy({ busy: [], plan: true });
-    expect(r).toBeDefined();
+    sh(s.dir, "clone", "-q", s.origin!, wt);
+    sh(wt, "remote", "set-url", "origin", "https://example.com/acme/site.git");
+    // A clean copy a day old goes: never while it is only asked what would, nor while its task is at work.
+    age(wt, 30);
+    const plan = await s.ops.copiesTidy({ busy: [], plan: true });
+    expect(plan!.gone.map((c) => c.path)).toEqual([wt]);
     expect(existsSync(wt)).toBe(true);
-    return r;
+    const busy = await s.ops.copiesTidy({ busy: ["t9"], plan: false });
+    expect([busy!.gone, existsSync(wt)]).toEqual([[], true]);
+    const done = await s.ops.copiesTidy({ busy: [], plan: false });
+    expect(done!.gone.map((c) => c.path)).toEqual([wt]);
+    expect(existsSync(wt)).toBe(false);
+    const facts = (x: typeof plan) => ({ ...x, bytes: 0, gone: x!.gone.map((c) => ({ ...c, bytes: 0, idleMs: 0 })) });
+    // Its task goes on: that one has its copy back, and no other.
+    const other = await s.ops.copiesBack("t1");
+    const back = await s.ops.copiesBack("t9");
+    expect([other, back?.clean.length]).toEqual([undefined, 1]);
+    return [facts(plan), facts(busy), facts(done), back];
   },
   async copiesBack(s) {
     const r = await s.ops.copiesBack("t1");
@@ -336,12 +433,21 @@ const CASES: Record<string, Case> = {
     const t = join(s.data, "scratch", "t1", "app");
     put(t, "package.json", "{}");
     put(t, "node_modules/x/index.js", "x");
+    const built = () => existsSync(join(t, "node_modules"));
+    age(t, 3); // past the hour, not past the longer wait
     const long = await s.ops.scratchTidy("t1", undefined, 6 * 3600_000);
-    const old = new Date(Date.now() - 48 * 3600_000);
-    for (const f of ["node_modules/x/index.js", "node_modules/x", "node_modules", "package.json", ""]) utimesSync(join(t, f), old, old);
+    expect([long!.removed, built()]).toEqual([[], true]);
+    put(join(s.data, "scratch"), "t2/app/node_modules/x/index.js", "x");
     const r = await s.ops.scratchTidy("t1");
-    expect(r!.removed.length).toBe(1);
-    return [long, r!.removed.length, await s.ops.scratchTidy("nobody")];
+    expect([r!.removed.length, built(), existsSync(join(s.data, "scratch", "t2", "app", "node_modules"))]).toEqual([1, false, true]);
+    // Tidied once: looked at again only for a task that changed since.
+    put(t, "node_modules/x/index.js", "x");
+    age(t, 3);
+    const same = await s.ops.scratchTidy("t1", new Date(Date.now() - 3600_000).toISOString());
+    expect([same!.removed, built()]).toEqual([[], true]);
+    const again = await s.ops.scratchTidy("t1", new Date(Date.now() + 60_000).toISOString(), 3600_000);
+    expect([again!.removed.length, built()]).toEqual([1, false]);
+    return [long, r!.removed.length, same, again!.removed.length, await s.ops.scratchTidy("nobody")];
   },
   async branchRules(s) {
     const p = await work(s);
@@ -390,7 +496,11 @@ const CASES: Record<string, Case> = {
     put(s.dir, "f/a.txt", "a");
     await s.ops.folder.prepare("t1", join(s.dir, "f"));
     put(s.dir, "f/a.txt", "b");
-    return [await s.ops.folder.finish("t1"), await s.ops.folder.finish("nobody"), (await s.ops.folder.changes("t1", { files: true }))?.files];
+    const r = [await s.ops.folder.finish("t1"), await s.ops.folder.finish("nobody"), (await s.ops.folder.changes("t1", { files: true }))?.files];
+    put(s.dir, "f/a.txt", "the person's, after it"); // known as theirs only since the task's end was marked
+    const asks = await s.ops.folder.undo("t1");
+    expect(asks).toMatchObject({ ok: false, confirm: expect.anything() });
+    return [...r, asks];
   },
   async "folder.changes"(s) {
     put(s.dir, "f/a.txt", "a");
@@ -415,12 +525,23 @@ const CASES: Record<string, Case> = {
   async "folder.keep"(s) {
     put(s.dir, "f/a.txt", "a");
     await s.ops.folder.prepare("t1", join(s.dir, "f"));
-    return [await s.ops.folder.keep("t1"), await s.ops.folder.keep("t1"), await s.ops.folder.keep("nobody")];
+    put(s.dir, "g/a.txt", "a");
+    await s.ops.folder.prepare("t2", join(s.dir, "g"));
+    put(s.dir, "g/a.txt", "changed");
+    const kept = await s.ops.folder.keep("t2");
+    const undone = [await s.ops.folder.undo("t2"), await s.ops.folder.undo("t1", { force: true })];
+    expect(undone).toMatchObject([{ ok: false }, { ok: true }]); // that one can't be undone now; the other still can
+    expect(readFileSync(join(s.dir, "g/a.txt"), "utf8")).toBe("changed");
+    return [kept, undone, await s.ops.folder.keep("t2"), await s.ops.folder.keep("nobody")];
   },
   // ---- a task that leaves or comes
-  "carry.can": async (s) => s.ops.carry("can", {}),
+  async "carry.can"(s) {
+    const r = await s.ops.carry("can", {});
+    expect(r).toEqual({ ok: true, sessions: false });
+    return r;
+  },
   "carry.session_take": async (s) => s.ops.carry("session_take", { harness: "claude-code", sessionId: "none" }),
-  "carry.session_put": async (s) => s.ops.carry("session_put", { harness: "claude-code", sessionId: "none", cwd: s.dir, lines: ["{}"] }),
+  "carry.session_put": sessionPut(false),
   async "carry.work_look"(s) {
     const p = await work(s);
     put(p.worktree, "new.txt", "n");
@@ -512,6 +633,9 @@ const SESSION: Record<string, (h: HarnessSession, s: Side) => unknown> = {
   tune: async (h, s) => (await h.tune?.({ model: "m", effort: "high" }), expect(s.heard).toEqual([["tune", { model: "m", effort: "high" }]])),
   stopBackground: async (h, s) => [await h.stopBackground?.("j1"), s.heard, await tried(h.stopBackground!("none"))],
   openSteps: (h) => h.openSteps,
+  compact: async (h, s) => [await h.compact?.(), s.heard],
+  commands: (h) => h.commands?.(),
+  announced: (h) => h.announced?.(),
 };
 
 /** What is on one side only, and why that is right. Anything else is a difference to fix. */
@@ -520,16 +644,16 @@ const ONE_SIDE: Record<string, string> = {
   "HarnessPort.available": "each computer says its agents in its own hello and frames",
   "HarnessPort.nativeSessions": "asked through carry.can",
   "HarnessPort.attach": "a link's: words-arrive.test.ts and session-link.test.ts",
-  "HarnessPort.accountUsage": "read for the home's own accounts only (todo.md)",
+  "HarnessPort.accountUsage": "asked by core, by name: below",
   "HarnessPort.logout": "agent_setup, on the computer itself",
   "HarnessPort.login": "agent_setup, on the computer itself",
   "HarnessSession.shut": "a link's: words-arrive.test.ts",
   "HarnessSession.onLink": "a link's: words-arrive.test.ts",
   "HarnessSession.linkKey": "a link's: session-link.test.ts",
   "HarnessSession.took": "a link's: session-link.test.ts",
+  "HarnessSession.older": "a link's: below",
+  "HarnessSession.look": "a link's: below",
 };
-/** Known to be missing on a session reached through a link (a worker's, and the home's own in a holder): todo.md. */
-const OWED = ["compact", "commands", "announced"] as const;
 
 /** The computer's own ops, that core calls by name (New task, projects, checks, merging a PR). */
 const OWN: Record<string, Case> = {
@@ -548,12 +672,44 @@ const OWN: Record<string, Case> = {
   },
   browse: async (s) => (mkdirSync(join(s.dir, "Code", "x"), { recursive: true }), [await s.own("browse", { path: "~/Code" }), await s.own("browse", { path: "/" }), await s.own("browse", { path: "~/none" })]),
   clones: async (s) => (await work(s), s.own("clones", { remote: "https://github.com/me/other" })),
-  clone: async (s) => [await s.own("clone", { address: "-x" }), await s.own("clone", { address: "" })],
-  newFolder: async (s) => [await s.own("newFolder", { name: "notes" }), await s.own("newFolder", { name: "../x" })],
-  moveFolder: async (s) => s.own("moveFolder", { path: s.data }),
+  async clone(s) {
+    // The one asked for is there already: that one, never a second.
+    const { path } = (await s.own("newFolder", { name: "repo" })) as { path: string };
+    sh(path, "init", "-q", "-b", "main");
+    sh(path, "remote", "add", "origin", "https://github.com/me/repo.git");
+    const have = await s.own("clone", { address: "https://github.com/me/repo" });
+    expect(have).toMatchObject({ ok: true, path, existed: true });
+    return [have, await s.own("clone", { address: "-x" }), await s.own("clone", { address: "" })];
+  },
+  async newFolder(s) {
+    const r = (await s.own("newFolder", { name: "notes" })) as { ok: boolean; path: string };
+    expect([r.ok, existsSync(r.path)]).toEqual([true, true]);
+    return [r, await s.own("newFolder", { name: "../x" })];
+  },
+  async moveFolder(s) {
+    const { path } = (await s.own("newFolder", { name: "notes" })) as { path: string };
+    const inside = await s.own("moveFolder", { path: s.data });
+    expect(inside).toMatchObject({ ok: false, reason: "data" });
+    expect(existsSync(path)).toBe(true);
+    const r = await s.own("moveFolder", { path: join(s.dir, "Work") });
+    expect(r).toMatchObject({ ok: true, moved: true });
+    expect([existsSync(path), existsSync(join(s.dir, "Work", "projects", "notes"))]).toEqual([false, true]);
+    return [inside, r];
+  },
   gitLogin: async (s) => s.own("gitLogin", { action: "status" }),
   check: async (s) => [await s.own("check", { spec: { argv: ["git", "--no-such"], succeedWhen: { exitCode: 0 } } }), await s.own("check", { spec: { argv: ["rm", "-rf", "x"] } })],
-  gate_pin: async (s) => s.own("gate_pin", { line: "nonsense" }),
+  async accountUsage(s) {
+    const r = await s.own("accountUsage", { harness: "codex" });
+    expect(r).toMatchObject({ usage: { plan: "plus" } });
+    return [r, await s.own("accountUsage", { harness: "pi" })];
+  },
+  async gate_pin(s) {
+    const line = `auto/x.md owner=me commit=${"a".repeat(40)} surface=${"b".repeat(40)}`;
+    const r = (await s.own("gate_pin", { line })) as { path: string };
+    expect(r).toMatchObject({ ok: true });
+    expect(isInside(r.path, s.dir)).toBe(true);
+    return [r, readFileSync(r.path, "utf8"), await s.own("gate_pin", { line: "nonsense" })];
+  },
   files_look: async (s) => (put(s.dir, "n.txt", "n"), s.own("files_look", { paths: [join(s.dir, "n.txt"), join(s.dir, "none.txt")] })),
   files_pack: async (s) => (put(s.dir, "n.txt", "n"), Object.keys((await s.own("files_pack", { path: join(s.dir, "n.txt") })) as object).sort()),
   async skills_put(s) {
@@ -561,8 +717,45 @@ const OWN: Record<string, Case> = {
     const { paths } = (await s.own("skills_put", { items: [packSkill(join(s.dir, "skill", "SKILL.md"))] })) as { paths: Record<string, string> };
     return Object.entries(paths).map(([from, to]) => [from, readFileSync(to.endsWith("SKILL.md") ? to : join(to, "SKILL.md"), "utf8")]);
   },
-  prMerge: async (s) => s.own("prMerge", { pr: "me/repo#7", how: "merge" }),
-  prMergeStop: async (s) => s.own("prMergeStop", { pr: "me/repo#7", queued: true }),
+  async prMerge(s) {
+    const no = await s.own("prMerge", { pr: "me/repo#7", how: "merge" });
+    expect(no).toMatchObject({ ok: false });
+    // Each fact the home sends decides something of its own: GitHub's state, the ask, what must come of it.
+    const seen = { head: "h1", base: "main" };
+    const past = { state: "MERGED", mergeCommit: { oid: "c1" }, baseRefName: "next" };
+    const asks: [Record<string, unknown>, object, object, number][] = [
+      [{}, seen, { ok: true, ref: "c1" }, 1],
+      [{}, { base: "main" }, { refusal: { code: "pr_unseen" } }, 0],
+      [{}, { head: "h1" }, { refusal: { code: "pr_unseen" } }, 0],
+      [{}, { ...seen, head: "h0" }, { refusal: { code: "pr_moved" } }, 0],
+      [{}, { ...seen, base: "next" }, { refusal: { code: "pr_moved" } }, 0],
+      [{ isDraft: true }, seen, { refusal: { code: "pr_draft" } }, 0],
+      [{ isDraft: true }, { ...seen, how: "ready" }, { ok: true, ref: "c1" }, 2],
+      [past, seen, { ok: true, elsewhere: true }, 0],
+      [past, { ...seen, queued: true }, { refusal: { code: "pr_merged_elsewhere" } }, 0],
+      [past, { ...seen, asked: true }, { refusal: { code: "pr_merged_elsewhere" } }, 0],
+      [{ isInMergeQueue: true, isMergeQueueEnabled: true }, { ...seen, queued: true, ours: true }, { waiting: { queued: true, ours: true } }, 0],
+      [{ headRefOid: "h2" }, { ...seen, updating: true }, { waiting: { head: "h2" } }, 2],
+    ];
+    const all: unknown[] = [];
+    for (const [pr, ask, want, calls] of asks) {
+      s.pr = { ...pr };
+      s.prAsked.length = 0;
+      const r = await s.own("prMerge", { pr: "me/repo#7", ...ask });
+      expect(r).toMatchObject(want);
+      expect(s.prAsked).toHaveLength(calls);
+      all.push(r, [...s.prAsked]);
+    }
+    return [no, all];
+  },
+  async prMergeStop(s) {
+    const no = await s.own("prMergeStop", { pr: "me/repo#7", queued: true });
+    expect(no).toMatchObject({ ok: false });
+    s.pr = { isInMergeQueue: true, isMergeQueueEnabled: true };
+    const out = await s.own("prMergeStop", { pr: "me/repo#7", queued: true });
+    expect([out, s.prAsked.length]).toEqual([null, 1]); // out of GitHub's queue
+    return [no, out, s.prAsked];
+  },
 };
 /** Ops of a worker with no home function beside them: what they serve is asked above by another name. */
 const WIRE: Record<string, string> = {
@@ -587,10 +780,10 @@ function plain(x: unknown, s: Side): unknown {
 }
 
 const asked = new Set<string>();
-async function both(run: Case) {
+async function both(run: Case, over: Parameters<typeof side>[1] = {}) {
   const got: unknown[] = [];
   for (const on of SIDES) {
-    const s = side(on);
+    const s = side(on, over);
     got.push(plain(await run(s), s));
     for (const op of s.asked) asked.add(op);
   }
@@ -626,12 +819,14 @@ function names(file: string, find: (n: ts.Node) => ts.NodeArray<ts.Node> | undef
 const members = (file: string, name: string) => names(file, (n) => (ts.isInterfaceDeclaration(n) && n.name.text === name ? n.members : undefined));
 const INTERNAL = "../../protocol/src/internal.ts";
 
+test("an agent that keeps its own sessions: one put on a computer is kept there, on both", () => both(sessionPut(true), { harness: { nativeSessions: true } }));
+
 test("everything a place, its agents and a session can be asked has a case here", () => {
   const has = (what: string, name: string) => what in ONE_SIDE || name in CASES;
   const place = members("../src/remote.ts", "PlaceOps").flatMap((n) => (n === "folder" ? members("../src/remote.ts", "FolderOps").map((f) => `folder.${f}`) : n === "carry" ? members("../src/carry-host.ts", "Acts").map((a) => `carry.${a}`) : n === "harness" ? [] : [n]));
   expect(place.filter((n) => !has(`PlaceOps.${n}`, n))).toEqual([]);
   expect(members(INTERNAL, "HarnessPort").filter((n) => !has(`HarnessPort.${n}`, `harness.${n}`))).toEqual([]);
-  expect(members(INTERNAL, "HarnessSession").filter((n) => !(n in SESSION) && !(`HarnessSession.${n}` in ONE_SIDE) && !(OWED as readonly string[]).includes(n))).toEqual([]);
+  expect(members(INTERNAL, "HarnessSession").filter((n) => !(n in SESSION) && !(`HarnessSession.${n}` in ONE_SIDE))).toEqual([]);
 });
 
 test("everything a worker answers is asked here", () => {
@@ -642,10 +837,35 @@ test("everything a worker answers is asked here", () => {
   if (asked.size) expect([...ops, ...sessions].filter((op) => !asked.has(op) && !(op in WIRE) && !(op in OWN))).toEqual([]);
 });
 
-test("what a session through a link can't do yet is only what is written down", async () => {
-  const h = await side("worker").ops.harness.start(spec());
-  expect(OWED.filter((n) => h[n])).toEqual([]); // one that can now: move it into SESSION
+test("what an agent announces later reaches the home with its next event, or when the home looks", async () => {
+  let said: { name: string }[] | undefined;
+  const heard: unknown[] = [];
+  const s = side("worker", { harness: { start: async () => fakeSession(heard, { commands: () => said, announced: undefined, compact: undefined }) } });
+  const h = await s.ops.harness.start(spec());
+  const got: HarnessEvent[] = [];
+  void (async () => { for await (const e of h.events()) got.push(e); })().catch(() => {});
+  expect([h.commands?.(), h.announced?.(), h.compact, h.older]).toEqual([undefined, undefined, undefined, undefined]); // its agent has none, and that is said
+  said = [{ name: "review" }];
+  await h.send("go", "turn");
+  await until(() => got.length === 1);
+  expect(h.commands?.()).toEqual([{ name: "review" }]);
+  said = [{ name: "review" }, { name: "ship" }];
+  await h.look?.();
+  expect(h.commands?.()).toEqual([{ name: "review" }, { name: "ship" }]);
   await h.close();
+});
+
+/** A session opened by a Ducter from before D1165, on a computer that answers `compact` this way now. */
+const before = (compact: () => Error) =>
+  remoteOps({ id: "w1", name: "vps-2", online: () => true, onOnline: () => () => {}, onSession: () => () => {}, call: async (op: string) => (op === "start" ? { sessionId: "s", canSteer: true } : op === "compact" ? Promise.reject(compact()) : null) } as unknown as WorkerLink).harness.start(spec());
+
+test("a session from before compact: its computer needs updating, or only its own process is older", async () => {
+  const old = await before(() => new Error("unknown op compact"));
+  expect(old.compact).toBeUndefined();
+  expect(await old.older?.()).toEqual({ code: "device_old", facts: { device: "vps-2" }, ways: [{ do: "update", device: "w1" }] });
+  expect(await (await before(() => new SessionGoneError("no session there"))).older?.()).toBe("reopen");
+  expect(await (await before(() => Object.assign(new Error("gone"), { offline: true }))).older?.().catch((e) => e.offline)).toBe(true);
+  await expect((await before(() => new UnansweredError("no answer"))).older!()).rejects.toThrow("no answer");
 });
 
 // ---------- when that computer can't, or doesn't answer ----------
@@ -673,6 +893,18 @@ for (const [name, run] of Object.entries(ACTS))
     expect(await away.catch((e) => [e.offline, e.message])).toEqual([true, "vps-2 is not connected"]); // never asked
     await expect(run(failing(() => new Error("no space left on device")))).rejects.toThrow("no space left");
   });
+
+test("a session a restarted home can't take up is gone only once its computer said it closed (D1100, D1161)", async () => {
+  let closes: () => Promise<unknown> = async () => ({});
+  const attach = () => remoteOps({ id: "w1", name: "vps-2", online: () => true, numbered: () => true, onOnline: () => () => {}, onSession: () => () => {}, call: async (op: string) => (op === "close" ? closes() : Promise.reject(new UnansweredError("no answer"))) } as unknown as WorkerLink).harness.attach!("k", 0);
+  expect(await attach()).toBeUndefined();
+  closes = () => Promise.reject(new UnansweredError("no answer"));
+  const err = (await attach().catch((e) => e)) as UnclosedError;
+  expect(err).toBeInstanceOf(UnclosedError);
+  expect(await err.shut()).toBe(false);
+  closes = async () => ({});
+  expect(await err.shut()).toBe(true);
+});
 
 test("a look at an older or silent computer says it can't tell; a browser there says to update it", async () => {
   for (const err of [new Error("unknown op x"), new UnansweredError("no answer")]) {

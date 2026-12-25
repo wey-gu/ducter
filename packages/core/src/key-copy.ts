@@ -14,7 +14,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "@ducter/protocol";
-import type { LogStore, SessionSpec, WorkerLinks } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type SessionSpec, type WorkerLinks } from "@ducter/protocol/src/internal.ts";
 import { COPY_KEY_WORDS, computersWords, type CopyKeyAsk, type KeptKeysAnswer, type KeptKeyView, type KeyComputer, type KeySource } from "@ducter/protocol/src/key-copy.ts";
 import type { SealedKey } from "@ducter/protocol/src/key-seal.ts";
 import { channelOf } from "@ducter/protocol/src/partners.ts";
@@ -66,7 +66,6 @@ interface Grants {
   tasks: Record<string, string[]>;
 }
 
-const oldOp = (err: unknown) => /unknown op/i.test(String((err as Error)?.message ?? err));
 const offline = (err: unknown) => !!(err as { offline?: boolean })?.offline || /not connected|offline/i.test(String((err as Error)?.message ?? err));
 const newCopyId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 const clip = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
@@ -152,7 +151,7 @@ export function createKeyCopy(o: {
       const r = (await call(device, "keys_has", { env }, timeoutMs)) as { has?: boolean; source?: KeySource | "kept" };
       return r?.has ? { source: r.source ?? "shell" } : undefined;
     } catch (err) {
-      if (oldOp(err)) return "old";
+      if (isOldOp(err)) return "old";
       if (offline(err)) return "offline";
       return undefined;
     }
@@ -198,7 +197,7 @@ export function createKeyCopy(o: {
         await call(t.device, "keys_take", { env: a.env, name: a.name, from: a.from.name, copy: id, sealed });
         done.push(t);
       } catch (err) {
-        failed.push({ name: t.name, why: oldOp(err) ? "old" : offline(err) ? "offline" : (err as Error).message?.includes("isn't on this computer") ? "gone" : "failed" });
+        failed.push({ name: t.name, why: isOldOp(err) ? "old" : offline(err) ? "offline" : (err as Error).message?.includes("isn't on this computer") ? "gone" : "failed" });
       }
     }
     return { to: done, failed };
@@ -351,7 +350,7 @@ export function createKeyCopy(o: {
         const r = (await call(device, "keys_list", {})) as { keys?: KeptKeyView[] };
         return { ok: true, keys: (r?.keys ?? []).map((k) => ({ env: k.env, name: k.name, at: k.at, ...(k.from ? { from: k.from } : {}), ...(k.usedAt ? { usedAt: k.usedAt } : {}) })) };
       } catch (err) {
-        return { ok: false, why: oldOp(err) ? "unsupported" : offline(err) ? "offline" : "failed" };
+        return { ok: false, why: isOldOp(err) ? "unsupported" : offline(err) ? "offline" : "failed" };
       }
     },
     async remove(device, env) {
@@ -369,7 +368,7 @@ export function createKeyCopy(o: {
         }
         return { ok: true, removed: !!r?.removed };
       } catch (err) {
-        return { ok: false, why: oldOp(err) ? "unsupported" : offline(err) ? "offline" : "failed" };
+        return { ok: false, why: isOldOp(err) ? "unsupported" : offline(err) ? "offline" : "failed" };
       }
     },
     stop() {

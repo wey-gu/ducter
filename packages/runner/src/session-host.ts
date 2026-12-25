@@ -1,7 +1,7 @@
 // The agents' sessions on one computer: opened, spoken to, stopped and closed by key, their events
 // sent out as frames. Split from worker-host.ts (D1100 phase 2, design/link.md "The holder") so the
 // process that holds sessions needs nothing else a computer does for the home.
-import { isNotNow, NO_SESSION, SessionGoneError, spanText, stepsText, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { isNotNow, NO_SESSION, SessionGoneError, spanText, stepsText, type HarnessEvent, type HarnessPort, type HarnessSession, type OwnCommands, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import type { AcpSession } from "./acp.ts";
 import { startBefore, startDeadlineMs } from "./open-wait.ts";
 import { basename, join } from "node:path";
@@ -34,8 +34,8 @@ export interface SessionHostOptions {
 }
 
 export interface SessionHost {
-  /** start · attach · send · interrupt · stopBackground · close, by a session's key. */
-  ops: Record<"start" | "attach" | "send" | "interrupt" | "stopBackground" | "tune" | "close", (a: any) => Promise<unknown>>;
+  /** start · attach · send · interrupt · stopBackground · tune · compact · close, by a session's key. */
+  ops: Record<"start" | "attach" | "send" | "interrupt" | "stopBackground" | "tune" | "compact" | "close", (a: any) => Promise<unknown>>;
   closeAll(): Promise<void>;
   closeIdle(): Promise<number>;
   closeOne(key: string): Promise<void>;
@@ -183,11 +183,41 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
     for (const w of words) o.send({ t: "ev", key, ev: hideKept({ role: "system", text: `delivery failed: ${String(err instanceof Error ? err.message : err).slice(0, 300)}. It didn't hear: ${w.text.slice(0, 500)}` }), busy: busyOf(s), sessionId: idOf(s) });
   };
 
+  /**
+   * D1165: what the session can do and what it says of itself, the same for a start and an attach.
+   * `canCompact` is always said, so a home knows a computer from before it by its absence.
+   */
+  const facts = (s: HarnessSession) => {
+    const own = ownOf(s);
+    return {
+      sessionId: idOf(s),
+      canSteer: s.canSteer,
+      canCompact: typeof s.compact === "function",
+      ...(typeof s.stopBackground === "function" ? { canStop: true } : {}),
+      ...(typeof s.tune === "function" ? { canTune: true } : {}),
+      ...("onPermission" in s ? { asks: true } : {}),
+      ...(own ? { own } : {}),
+    };
+  };
+  /** The commands the agent itself announced (D769, D782), or nothing yet. */
+  const ownOf = (s: HarnessSession): OwnCommands | undefined => {
+    const commands = s.commands?.();
+    const announced = s.announced?.();
+    return commands || announced ? { ...(commands ? { commands } : {}), ...(announced ? { announced } : {}) } : undefined;
+  };
+
   async function pump(key: string, s: HarnessSession) {
     let error: string | undefined;
+    let said = "";
+    /** With the first event after they changed. */
+    const news = () => {
+      const own = ownOf(s);
+      const now = own ? JSON.stringify(own) : said;
+      return now === said ? {} : ((said = now), { own });
+    };
     try {
       for await (const ev of s.events()) {
-        o.send({ t: "ev", key, ev: hideKept(wireEvent(ev)), busy: busyOf(s) || goesNext(s), sessionId: idOf(s) });
+        o.send({ t: "ev", key, ev: hideKept(wireEvent(ev)), busy: busyOf(s) || goesNext(s), sessionId: idOf(s), ...news() });
         if (ev.turnEnd) void sayKept(key, s);
       }
     } catch (err) {
@@ -251,7 +281,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       if (asks) (s as AcpSession).onPermission((p) => o.send({ t: "perm", key: a.key, p }));
       // Answer first, then stream: the main registers its listener when the answer lands.
       setTimeout(() => void pump(a.key, s), 0);
-      return { sessionId: idOf(s), canSteer: s.canSteer, ...(typeof s.stopBackground === "function" ? { canStop: true } : {}), ...(typeof s.tune === "function" ? { canTune: true } : {}), ...(asks ? { asks: true } : {}), ...(steps.length ? { steps } : {}) };
+      return { ...facts(s), ...(steps.length ? { steps } : {}) };
     },
     // D1100: a session the home knows from before it restarted: what it is now, or null when it is gone.
     // One that ended while nobody listened still has its last words in the journal.
@@ -260,9 +290,8 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       await closing.get(key); // the home before this one was closing it: gone, once it has
       const s = sessions.get(key);
       const last = o.journalLast?.(key);
-      if (!s) return last ? { canSteer: false, busy: false, last } : null;
-      const asks = "onPermission" in s;
-      return { sessionId: idOf(s), canSteer: s.canSteer, busy: busyOf(s), last: last ?? 0, ...((await s.gone?.().catch(() => false)) ? { gone: true } : {}), ...(typeof s.stopBackground === "function" ? { canStop: true } : {}), ...(typeof s.tune === "function" ? { canTune: true } : {}), ...(asks ? { asks: true } : {}) };
+      if (!s) return last ? { canSteer: false, canCompact: false, busy: false, last } : null;
+      return { ...facts(s), busy: busyOf(s), last: last ?? 0, ...((await s.gone?.().catch(() => false)) ? { gone: true } : {}) };
     },
     async send(a) {
       const s = need(a.key);
@@ -318,6 +347,13 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       if (!s.tune) throw new Error("this agent can't change it in a running session");
       await s.tune({ ...(typeof a.model === "string" ? { model: a.model } : {}), ...(typeof a.effort === "string" ? { effort: a.effort } : {}) });
       return {};
+    },
+    // D282, D1165: the agent's own compaction, asked between two turns.
+    async compact(a) {
+      const s = need(a.key);
+      if (!s.compact) throw new Error("this agent can't be asked to compact here");
+      await s.compact();
+      return { busy: busyOf(s) };
     },
     // D521: one background job of a session here, stopped by its agent's own stop.
     async stopBackground(a) {

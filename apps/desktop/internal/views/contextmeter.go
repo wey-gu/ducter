@@ -407,7 +407,7 @@ func (a *App) contextRing(c *ui.Context, task *store.Task) {
 		open = ctxUI.open
 		if open {
 			ctxUI.asked = ""
-			a.askAccountUsage(task.Harness(), false)
+			a.askAccountUsage(task.Harness(), task.Place().Device, false)
 		}
 	}
 	if !open {
@@ -426,15 +426,18 @@ func (a *App) contextRing(c *ui.Context, task *store.Task) {
 }
 
 // askAccountUsage asks the home for the agent's limits, once a minute at most.
-func (a *App) askAccountUsage(harness string, fresh bool) {
+func (a *App) askAccountUsage(harness, device string, fresh bool) {
 	if harness == "" {
 		return
 	}
-	if at, ok := ctxUI.askedU[harness]; ok && !fresh && a.Now().Sub(at) < time.Minute {
+	if at, ok := ctxUI.askedU[store.UsageKey(harness, device)]; ok && !fresh && a.Now().Sub(at) < time.Minute {
 		return
 	}
-	ctxUI.askedU[harness] = a.Now()
-	a.send(protocol.AccountUsageReq{T: "account_usage", Harness: harness, Fresh: fresh})
+	ctxUI.askedU[store.UsageKey(harness, device)] = a.Now()
+	if device == "local" {
+		device = ""
+	}
+	a.send(protocol.AccountUsageReq{T: "account_usage", Harness: harness, Device: device, Fresh: fresh})
 }
 
 func (a *App) contextCard(c *ui.Context, task *store.Task, m ContextMeter) {
@@ -545,15 +548,15 @@ func (a *App) contextCard(c *ui.Context, task *store.Task, m ContextMeter) {
 		if h := task.Harness(); h != "" {
 			ui.Column(c.Key("ctx-acct")).Gap(t.S1+2).Padding(t.S2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
 				uiText(c, a.L.T("ctx.account", harnessName(h))).FontSize(t.XS).FontWeight(700).TextColor(t.InkMuted)
-				a.accountLimits(c, h)
+				a.accountLimits(c, h, task.Place().Device)
 			})
 		}
 	})
 }
 
-func (a *App) accountLimits(c *ui.Context, harness string) {
+func (a *App) accountLimits(c *ui.Context, harness, device string) {
 	t := a.T
-	ans, ok := a.S.AccountUsage[harness]
+	ans, ok := a.S.AccountUsage[store.UsageKey(harness, device)]
 	if !ok || ans.Usage == nil {
 		words := a.L.T("ctx.loading")
 		if ok && ans.Why != "" {

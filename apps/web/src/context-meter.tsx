@@ -6,7 +6,7 @@
 // scrolls inside when it is taller than the room. Read from the task's own Log (protocol/context-meter.ts).
 import { contextMeter, limitSpan, tightest, tokensShort, type AccountUsage, type ContextMeter, type UsageWindow } from "@ducter/protocol";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { A } from "./app.ts";
+import { A, usageKey } from "./app.ts";
 import { Btn, Facts } from "./controls.tsx";
 import { harnessName, when } from "./format.ts";
 import { usePlaced } from "./pop-place.ts";
@@ -118,8 +118,8 @@ export function limitName(w: UsageWindow): string {
   return (s.span === "hours" || s.span === "days") && s.model ? t("ctx.limit.model", base, s.model) : base;
 }
 
-function Limits({ harness }: { harness: string }) {
-  const a = A.accountUsage.get(harness);
+function Limits({ harness, device }: { harness: string; device?: string }) {
+  const a = A.accountUsage.get(usageKey(harness, device));
   const who = harnessName(harness);
   const u: AccountUsage | undefined = a?.usage;
   if (!u) {
@@ -158,7 +158,7 @@ export function ContextCard({ task, m, anchor, onClose }: { task: Task; m: Conte
   const harness = harnessOf(task);
   usePlaced(true, anchor, box, { align: "end", width: 340, gap: 10 });
   useEffect(() => {
-    if (harness) A.askAccountUsage(harness);
+    if (harness) A.askAccountUsage(harness, placeOf(task).device);
     const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), onClose());
     const down = (e: PointerEvent) => {
       const el = box.current;
@@ -234,7 +234,7 @@ export function ContextCard({ task, m, anchor, onClose }: { task: Task; m: Conte
       {harness && (
         <section class="ctx-acct-sec">
           <h3>{t("ctx.account", harnessName(harness))}</h3>
-          <Limits harness={harness} />
+          <Limits harness={harness} device={placeOf(task).device} />
         </section>
       )}
     </div>

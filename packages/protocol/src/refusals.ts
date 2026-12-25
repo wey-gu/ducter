@@ -316,6 +316,13 @@ export function refuse(code: RefusalCode, facts?: Refusal["facts"], ways?: Refus
   return { ok: false, message: refusalSaid(refusal, "en")!, refusal };
 }
 
+/** A no that has to be thrown: its sentence is the message, and whoever catches it still has the record. */
+export class RefusedError extends Error {
+  constructor(readonly refusal: Refusal) {
+    super(refusalSaid(refusal, "en")!);
+  }
+}
+
 /** A no from another of the person's computers, with its name and its own sign-in in the ways on. */
 export function saidThere(r: Refusal, on: { id: string; name: string } | undefined): Refusal {
   if (!on || !r.code.endsWith("_here")) return r;

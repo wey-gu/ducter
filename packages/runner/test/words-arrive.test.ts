@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
-import { heardError, NotNowError, SessionGoneError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionLinks, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionLinks, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import { createRunner, createWorkerHost, registerTaskTools } from "../src/index.ts";
 import { MAYBE_HAD, owedFrom } from "../src/owed.ts";
 import { DeviceOfflineError } from "../src/remote.ts";
@@ -1415,6 +1415,52 @@ test("a process from before D1155 says an ended session only in OAR's words: kno
   expect(heardError({ error: "prompt rejected: runtime exited" })).toBeInstanceOf(SessionGoneError);
   expect(heardError({ error: "steer rejected: images are not accepted mid-turn" })).not.toBeInstanceOf(SessionGoneError);
 });
+
+for (const where of ["here", "a worker"] as const)
+  for (const words of [true, false])
+    test(`a restarted home whose question about its last session nobody answers opens nothing beside it, and goes on once that has ended (${where}, ${words ? "words waiting" : "in its turn"})`, async () => {
+      const a = new Agent();
+      const quick = { closeWaitMs: 30, closeAskMs: 10 };
+      let mute = false;
+      let attaches = 0;
+      const unclosed = (shut: () => Promise<boolean>) => Promise.reject(new UnclosedError(shut));
+      // Here: the sessions' own process, as remoteHarness says it. There: its computer hears, and its answers never come.
+      if (where === "here") Object.assign(a, { attach: () => (attaches++, unclosed(async () => !mute)) });
+      const start = a.start.bind(a);
+      if (where === "here") a.start = async (spec) => Object.assign(await start(spec), { linkKey: `k${a.specs.length}` });
+      const w = where === "here" ? undefined : await there(a, quick);
+      if (w) {
+        const link = core.workers!.link;
+        core.workers!.link = (d) => {
+          const l = link(d) as WorkerLink & { mutes?: true };
+          if (l && !l.mutes) {
+            const call = l.call.bind(l) as (...x: unknown[]) => Promise<unknown>;
+            Object.assign(l, { mutes: true, call: (op: string, ...x: unknown[]) => (op === "attach" && attaches++, mute && (op === "attach" || op === "close") ? Promise.reject(new UnansweredError(`no answer to ${op}`)) : call(op, ...x)) });
+          }
+          return l;
+        };
+      }
+      const r = w ? w.runner() : await open(a, quick);
+      if (words) await rest(a);
+      const s = a.last;
+      mute = true;
+      const again = w ? w.restart().then(() => w.runner()) : restart(r, a, quick);
+      const r2 = await again;
+      if (words) void r2.send(ID, "W1", undefined, "user").catch(() => {});
+      await Bun.sleep(120); // past the wait, more than once
+      expect([a.specs.length, s.state]).toEqual([1, "live"]);
+      expect((core.log as { sessionLinks?: SessionLinks }).sessionLinks!.get(ID)?.key).toBeDefined(); // the home after this one asks too
+      expect(core.tasks.get(ID)?.attention).not.toBe("failed");
+      expect(await r2.letGo!(ID)).toEqual({ ok: false, why: "away" });
+      expect(attaches).toBe(1); // one being closed is never taken up again
+      s.exit();
+      mute = false;
+      await waitFor(() => a.specs.length === 2, "opened once that has ended");
+      expect(a.specs[1]!.resumeSessionId).toBe(s.id);
+      await waitFor(() => (words ? heard(a, "W1").length === 1 : a.last.turn), "goes on");
+      expect(failures()).toEqual([]);
+      await (w ? w.close() : r2.dispose());
+    });
 
 describe("on another computer", () => {
   test("a computer from before D1155 answers without saying which words it had: only the first is sure", async () => {

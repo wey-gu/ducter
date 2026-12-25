@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { RefusedError, refuse } from "@ducter/protocol/src/refusals.ts";
 import { Normalizer } from "../src/normalize.ts";
 import { codexLimits, nativeUsage } from "../src/native-usage.ts";
 import { accountUsageOf } from "../src/oar.ts";
@@ -153,9 +154,11 @@ class FakeSession implements HarnessSession {
 
 class FakePort implements HarnessPort {
   sessions: FakeSession[] = [];
+  specs: SessionSpec[] = [];
   async start(spec: SessionSpec) {
     const s = new FakeSession(`${spec.harness}-${this.sessions.length + 1}`, spec.harness !== "claude-code");
     this.sessions.push(s);
+    this.specs.push(spec);
     return s;
   }
   async available() {
@@ -250,6 +253,34 @@ describe("the runner", () => {
     await cc.runner.send(cc.id, "/compact", undefined, "user");
     expect(cc.s.sent.at(-1)).toBe("/compact");
     await cc.runner.dispose();
+  });
+
+  test("Compact now in a session an older Ducter opened: refused before it is taken, or opened again and compacted (D1165)", async () => {
+    const { runner, fake, id, s } = await open("pi");
+    const no = refuse("device_old", { device: "vps-2" }, [{ do: "update", device: "w1" }]).refusal;
+    const older = (x: Awaited<ReturnType<NonNullable<HarnessSession["older"]>>>) => Object.assign(s, { compact: undefined, older: async () => x });
+    older(no);
+    const was = events(id).length;
+    const err = await runner.send(id, "/compact", undefined, "user", "c1").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(RefusedError);
+    expect((err as RefusedError).refusal).toEqual(no);
+    expect((err as RefusedError).message).toBe("vps-2 runs an older Ducter. Update it there first.");
+    expect(events(id).length).toBe(was);
+    // Only the process it is in is older. Mid-turn it waits, and then is opened again by its id.
+    older("reopen");
+    s.busyFlag = true;
+    await runner.send(id, "/compact", undefined, "user", "c2");
+    expect(fake.sessions.length).toBe(1);
+    s.busyFlag = false;
+    s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+    const again = await waitFor(() => fake.sessions[1], "opened again");
+    await waitFor(() => again.compacted === 1, "compacted there");
+    expect(fake.specs[1]!.resumeSessionId).toBe("pi-1");
+    expect(again.sent).toEqual([]);
+    await runner.send(id, "go on", undefined, "user", "c3");
+    expect(again.sent.map((x) => x.split("\n")[0])).toEqual(["go on"]);
+    expect(events(id).filter((b) => (b.raw as { slash?: string } | undefined)?.slash === "compact")).toEqual([]);
+    await runner.dispose();
   });
 
   test("Compact now on a finished Claude Code task: no nudge, it stays done, the brief again waits for the next words (research/108)", async () => {

@@ -650,19 +650,39 @@ test("a computer that goes away as its finished task's copy is tidied: the next 
   sh(repo, "commit", "-q", "--allow-empty", "-m", "init");
   const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
   const host = createWorkerHost({ dataDir: join(dir, "worker"), harness: idlePort(), mainBase: "https://home.example.com", deviceToken: "t", send: (f: any) => void (f.t === "res" && (f.ok ? waiting.get(f.id)?.ok(f.result) : waiting.get(f.id)?.no(new Error(f.error)))) });
+  const breaks = new Set<string>();
   const drops = new Set<string>();
   let n = 0;
   const link = {
     id: "w1", name: "vps-2", online: () => true, onSession: () => () => {}, onOnline: () => () => {},
-    call: (op: string, args: object) => (drops.delete(op) ? Promise.reject(Object.assign(new Error("vps-2 is not connected"), { offline: true })) : new Promise((ok, no) => (waiting.set(++n, { ok, no }), void host.handle({ t: "req", id: n, op, args: JSON.parse(JSON.stringify(args)) })))),
+    call: (op: string, args: object) => (breaks.delete(op) ? Promise.reject(new Error("no space left on device")) : drops.delete(op) ? Promise.reject(Object.assign(new Error("vps-2 is not connected"), { offline: true })) : new Promise((ok, no) => (waiting.set(++n, { ok, no }), void host.handle({ t: "req", id: n, op, args: JSON.parse(JSON.stringify(args)) })))),
   } as unknown as WorkerLink;
   let clock = Date.now();
   const { core, runner, taskId } = await bootWithTask({ kind: "repo", device: "w1", repoPath: repo }, { now: () => new Date(clock), link });
   const wt = (core.tasks.get(taskId)!.place as Extract<Place, { kind: "repo" }>).worktree!;
+  // A push or a PR that broke on its computer is said on the task too, once, not only in a toast.
+  const failed = () => core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"] }).flatMap((e) => (e.body as { raw?: { failed?: string } }).raw?.failed ?? []);
+  const at = { dir: "mine", branch: "fix/it" };
+  for (const [op, go] of [
+    ["push", () => runner.pushBranch(taskId)],
+    ["clonePush", () => runner.pushBranch(taskId, { at, fromClone: true })],
+    ["clonePush", () => runner.pushBranch(taskId, { at, fromClone: true, pr: true })],
+    ["openPr", () => runner.openPr(taskId)],
+  ] as const) {
+    breaks.add(op);
+    expect(await go().catch((err: Error) => err.message)).toBe("no space left on device");
+    expect(breaks.size).toBe(0);
+  }
+  expect(failed()).toEqual(["push", "push", "draft_pr", "draft_pr"]);
   await core.mcp.call({ role: "task", taskId }, "report_to_main", { state: "done", summary: "Done." });
   await Bun.sleep(5);
   core.tasks.setState(taskId, core.tasks.get(taskId)!.attention, "parked");
   clock += 15 * 24 * 3600_000;
+  // An update under way keeps it for now; one that failed leaves it to the next sweep.
+  runner.holdCritical!("Ducter is updating.");
+  expect(await runner.sweepArchive()).toEqual([]);
+  expect(existsSync(wt)).toBe(true);
+  runner.holdCritical!(undefined);
   for (const op of ["copyFacts", "archive"]) {
     drops.add(op);
     expect(await runner.sweepArchive()).toEqual([]);

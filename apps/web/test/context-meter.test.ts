@@ -33,17 +33,22 @@ test("the ring: empty until a reading, butter once close, the compaction point a
 });
 
 test("the account's limits: asked once a minute at most, answered into the card", async () => {
-  const { A } = await import("../src/app.ts");
+  const { A, usageKey } = await import("../src/app.ts");
   const sent: any[] = [];
   A.send = (f) => void sent.push(f);
   A.accountUsage.clear();
   A.askAccountUsage("codex");
   A.askAccountUsage("codex");
   expect(sent).toEqual([{ t: "account_usage", harness: "codex" }]);
-  A.askAccountUsage("codex", true);
+  A.askAccountUsage("codex", "local", true);
   expect(sent.at(-1)).toEqual({ t: "account_usage", harness: "codex", fresh: true });
   A.receive({ t: "account_usage", harness: "codex", usage: { harness: "codex", plan: "plus", windows: [{ id: "codex:secondary", label: "Codex", used: 0.4 }], at: "2026-11-16T10:00:00.000Z" } });
   expect(A.accountUsage.get("codex")?.usage?.plan).toBe("plus");
+  // D1165: a task on another computer: that computer's account, beside the home's.
+  A.askAccountUsage("codex", "w1");
+  expect(sent.at(-1)).toEqual({ t: "account_usage", harness: "codex", device: "w1" });
+  A.receive({ t: "account_usage", harness: "codex", device: "w1", why: "signed_out" });
+  expect([A.accountUsage.get(usageKey("codex", "w1"))?.why, A.accountUsage.get("codex")?.usage?.plan]).toEqual(["signed_out", "plus"]);
   A.receive({ t: "account_usage", harness: "pi", why: "unsupported" });
   expect(A.accountUsage.get("pi")?.why).toBe("unsupported");
 });

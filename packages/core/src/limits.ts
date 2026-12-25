@@ -113,7 +113,7 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
       if (c.current || c.blocked || c.waits || c.harness === limited || c.billing === "usage") continue;
       if (c.device && cur?.device && c.device !== cur.device) continue;
       if (c.left !== undefined && c.left <= 0) continue;
-      const u = o.usage ? await o.usage.get(c.harness).catch(() => undefined) : undefined;
+      const u = o.usage ? await o.usage.get(c.harness, false, c.device ?? cur?.device ?? o.tasks.get(taskId)?.place.device).catch(() => undefined) : undefined;
       if (u?.usage?.limited) continue;
       return c;
     }
@@ -199,7 +199,7 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
     let at = Date.parse(hit.resetsAt ?? "");
     let known = Number.isFinite(at) && at > now;
     if (!known && o.usage && hit.failure === "quota") {
-      const u = await o.usage.get(accountKey(hit.harness, hit.account)).catch(() => undefined);
+      const u = await o.usage.get(accountKey(hit.harness, hit.account), false, card.place.device).catch(() => undefined);
       const r = usageReset(u?.usage?.windows, now);
       if (r) (at = r), (known = true);
     }

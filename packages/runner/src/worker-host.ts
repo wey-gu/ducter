@@ -235,6 +235,8 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // D203: a folder's subfolders here (never its files), for 找一个文件夹… / Find a folder…;
     // confined to this computer's home folder, links resolved first. Read-only.
     browse: async (a: { path?: unknown }) => listFolders(typeof a.path === "string" ? a.path : undefined, o.home ?? homedir(), o.fs ?? realFs, BROWSE_MAX, roots.roots),
+    // D1165: how much its accounts have left, for a task that runs here.
+    accountUsage: async (a: { harness?: unknown }) => (await o.harness.accountUsage?.(String(a.harness ?? "")).catch(() => undefined)) ?? null,
     // D202: the models an AI agent's account offers here, with their effort levels, for the home's
     // New task card (token-free; null when it can't say). Read-only.
     models: async (a: { harness?: unknown }) => (await o.harness.models?.(String(a.harness ?? "")).catch(() => undefined)) ?? null,

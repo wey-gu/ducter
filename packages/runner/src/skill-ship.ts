@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { SKILL_CARRY_MAX, shippedSkills, unshipSkills, type SkillCarry } from "@ducter/protocol/src/mentions.ts";
-import type { WorkerLink } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type WorkerLink } from "@ducter/protocol/src/internal.ts";
 import { bringLook, bringPack } from "./bring-files.ts";
 
 /** What a skill folder may weigh to go with a message by itself (larger: its text only, D798). */
@@ -131,7 +131,6 @@ export function unpackSkills(dataDir: string, items: unknown): Record<string, st
   return out;
 }
 
-const oldOp = (err: unknown) => /unknown op/i.test(String((err as Error)?.message ?? err));
 
 /** D798's carried text for a folder that could not go whole. */
 const asText = (path: string, from: string): SkillCarry => {
@@ -161,7 +160,7 @@ export async function shipSkills(link: Pick<WorkerLink, "call">, text: string): 
       const r = await link.call<{ paths?: Record<string, string> }>("skills_put", { items: packed }, 120_000);
       paths = r?.paths ?? {};
     } catch (err) {
-      if (!oldOp(err)) console.warn(`[ducter] skill folders not brought: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
+      if (!isOldOp(err)) console.warn(`[ducter] skill folders not brought: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
     }
   }
   const out = unshipSkills(text, (path, from) => {

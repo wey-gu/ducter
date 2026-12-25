@@ -48,7 +48,7 @@ function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?
       return { ok: true };
     },
   };
-  const usage: AccountUsageBook = { get: async (h) => o.usage?.[h] ?? { why: "unsupported" }, seen: () => {} };
+  const usage: AccountUsageBook = { get: async (h, _fresh, device) => o.usage?.[device && device !== "local" ? `${device}:${h}` : h] ?? { why: "unsupported" }, seen: () => {} };
   const limits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings: { get: () => settings as Settings }, usage, runner: () => runner, clock });
   tasks.setDecorator((x) => ({ ...work.decorate(x), waiters: work.decorate(x).waiters.map((w) => limits.decorate(w)) }));
   const prev = cleanup;
@@ -129,6 +129,17 @@ test("Codex says no time in its failure: the reset comes from the account's own 
   const w = s.limitWaits().at(-1)!.body as Bodies["waiter"];
   expect(w.limit).toMatchObject({ harness: "codex", resetKnown: true });
   expect(Date.parse(w.at!)).toBe(Date.parse(resets) + RESET_GRACE_MS);
+});
+
+test("a task on another computer waits for that computer's account, never the home's (D1165)", async () => {
+  const spent = (hours: number): UsageAnswer => ({ usage: { harness: "codex", limited: true, windows: [{ id: "codex:primary", label: "Codex", used: 1, resetsAt: new Date(START + hours * 3_600_000).toISOString() }], at: new Date(START).toISOString() } });
+  const s = setup({ usage: { codex: spent(5), "w1:codex": spent(2) } });
+  s.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "跑完 WAL 基准测试", project: "foo", place: { kind: "none", device: "w1" }, harness: "codex", brief: "b" } });
+  s.tasks.setState("t1", "working", "hot");
+  s.hit("t1", { harness: "codex" });
+  await flush();
+  const w = s.limitWaits().at(-1)!.body as Bodies["waiter"];
+  expect(Date.parse(w.at!)).toBe(START + 2 * 3_600_000 + RESET_GRACE_MS);
 });
 
 test("several tasks on one account share one reset: a task with no time takes another's, and a later time moves the rest", async () => {

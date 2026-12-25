@@ -1093,11 +1093,11 @@ One function for the home and a worker, unless the last column says otherwise. A
 | a task that moves: session, unfinished work, files | `carry-host.ts` | same |
 | show a file, the workbench, a page's requests | `shown.ts`, `workbench.ts` | same; the home reaches its own pages directly |
 | a browser place | `browser.ts` | same; a worker keeps the browser and the home holds a handle |
-| a session: start, send, stop, close, change model, stop one job | `session-host.ts` | same on a worker and in a home's holder; `compact`, `commands`, `announced` are missing through a link (`todo.md`) |
+| a session: start, send, stop, close, change model, stop one job, compact, its own commands | `session-host.ts` | same on a worker and in a home's holder |
 | an agent's models, commands and skills in a folder | the harness port | same |
-| an agent's usage limits | the harness port | home only (`todo.md`) |
+| an agent's usage limits | the harness port | same; kept by agent and computer (D1165) |
 | merge a task's PR on GitHub | `protocol/pr-merge.ts` | same; the home's sign-in first, then the task's computer (D1159) |
-| checks, projects, folders, clones, new folder, move folder, GitHub sign-in, bring files, a pin | `protocol/src/*`, `bring-files.ts` | same function, called by core for the home |
+| checks, projects, folders, clones, new folder, move folder, GitHub sign-in, bring files, a pin | `protocol/src/*`, `bring-files.ts` | same function, called by core for the home; a worker through `core/src/ask-computer.ts` |
 
 Away: the call is thrown as offline. Older: a look answers "can't tell", a change is refused with
 `device_old` and Update. Asked and never answered: a change is `device_silent`, never "not done".

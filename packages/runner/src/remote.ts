@@ -12,8 +12,8 @@ import { shipSkills, shipSpec } from "./skill-ship.ts";
 import { shownOf, type ShownAsk, type ShownFile } from "./shown.ts";
 import type { BranchChanges, CopyFacts, EvidenceRef, FolderChanges, Place } from "@ducter/protocol";
 import type { FolderStore } from "./folder.ts";
-import { isUnanswered, type HarnessEvent, type HarnessPort, type HarnessSession, type ListedModel, type NativeEntry, type OpenStep, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
-import { refuse } from "@ducter/protocol/src/refusals.ts";
+import { UnclosedError, isOldOp, isUnanswered, type OwnCommands, type HarnessEvent, type HarnessPort, type HarnessSession, type ListedModel, type NativeEntry, type OpenStep, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { refuse, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import type { ActionResult, MergeOptions, PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
 import { WbFail, type WbCall, type WbFetch, type WbFetched } from "./workbench.ts";
@@ -112,7 +112,26 @@ interface RemoteInit {
   asks?: boolean;
   steps?: unknown;
   busy?: boolean;
+  /** D1165: absent from a computer before it. */
+  canCompact?: boolean;
+  own?: OwnCommands;
 }
+
+/**
+ * D1165: a session that never said whether it can compact is older than that. Its computer may not be: an
+ * update leaves the sessions it finds in the process that holds them, and one opened again is in the new
+ * one. Asked with no session named: a Ducter that has the op looks for one, an older one doesn't know it.
+ */
+async function olderThere(link: WorkerLink): Promise<Refusal | "reopen"> {
+  const err = await link.call("compact", { key: "" }, 20_000).then(() => undefined, (e) => e);
+  if (isOldOp(err)) return refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]).refusal;
+  if (isOffline(err)) throw new DeviceOfflineError(link.name);
+  if (isUnanswered(err)) throw err;
+  return "reopen";
+}
+
+/** A compaction is the agent's own turn of the model: how long its answer may take. */
+const COMPACT_MS = 10 * 60_000;
 
 /** A HarnessSession whose process runs on a worker. Events arrive as WorkerSessionFrames. */
 function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0): HarnessSession {
@@ -122,6 +141,7 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
   let pending: AcpPermission | undefined;
   let onPerm: ((p: AcpPermission) => void) | undefined;
   let busy = init.busy === true;
+  let own = init.own;
   let busyHeard = false; // the computer said since the last send
   const queue: HarnessEvent[] = [];
   let reading = 0;
@@ -148,13 +168,14 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
       busy = f.busy;
       busyHeard = true;
       if (f.sessionId) id = f.sessionId;
+      if (f.own) own = f.own;
       queue.push(f.n === undefined ? f.ev : { ...f.ev, at: f.n });
     } else if (f.t === "end") done = { ...(f.error ? { error: f.error } : {}), ...(f.offline ? { offline: true } : {}), ...(f.n === undefined ? {} : { at: f.n }) };
     else return;
     wake?.();
   }, from);
-  const call = (op: string, args: object) =>
-    link.call<{ busy?: boolean }>(op, { key, ...args }).then((r) => {
+  const call = (op: string, args: object, ms?: number) =>
+    link.call<{ busy?: boolean }>(op, { key, ...args }, ms).then((r) => {
       if (typeof r?.busy === "boolean") busy = r.busy;
     });
   const asks = init.asks
@@ -213,6 +234,11 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
     gone: () => link.call<{ gone?: boolean } | null>("attach", { key }, 20_000).then((r) => r === null || r?.gone === true, () => false),
     // D521: a worker from D521 on says its session can stop one background job.
     ...(init.canTune ? { tune: (to: { model?: string; effort?: string }) => call("tune", to) } : {}),
+    ...(init.canCompact ? { compact: () => call("compact", {}, COMPACT_MS) } : {}),
+    ...(init.canCompact === undefined ? { older: () => olderThere(link) } : {}),
+    commands: () => own?.commands,
+    announced: () => (done ? undefined : own?.announced),
+    look: () => link.call<RemoteInit | null>("attach", { key }, 5_000).then((r) => void (r?.own && (own = r.own)), () => {}),
     ...(init.canStop ? { stopBackground: (id: string) => call("stopBackground", { id }) } : {}),
     close() {
       off();
@@ -292,7 +318,7 @@ export function remoteHarness(link: WorkerLink): Required<Pick<HarnessPort, "sta
       spec = await shipSpec(link, spec);
       // The worker answers start before it sends the session's first frame, on one ordered
       // socket; the answer resolves in a microtask, so the listener is in place in time.
-      const r = await guard(link.call<{ sessionId?: string; canSteer: boolean; canStop?: boolean; canTune?: boolean; asks?: boolean; steps?: unknown }>("start", { key, spec }, remoteStartMs(spec.openWaitMs)));
+      const r = await guard(link.call<RemoteInit>("start", { key, spec }, remoteStartMs(spec.openWaitMs)));
       return remoteSession(link, key, r);
     },
     // D1100: the session is still there: from the number the Log got to, with no new process and no new turn.
@@ -303,17 +329,16 @@ export function remoteHarness(link: WorkerLink): Required<Pick<HarnessPort, "sta
         r = await guard(link.call<(RemoteInit & { last: number }) | null>("attach", { key }, 20_000));
       } catch (err) {
         if (isOffline(err)) throw err;
-        // It can't be taken up: closed there before the task resumes by id, never two of one session.
-        await link.call("close", { key }, 20_000).catch(() => {});
+        // It can't be taken up: closed there before the task resumes by id, never two of one session. A close
+        // nobody answered may still be going on: not gone, and asked again.
+        const shut = () => link.call("close", { key }, 20_000).then(() => true, () => false);
+        if (!(await shut())) throw new UnclosedError(shut);
         return undefined;
       }
       return r ? { session: remoteSession(link, key, r, n), more: r.last > n } : undefined;
     },
   };
 }
-
-/** A computer whose Ducter is from before an op says so with these words (worker-host.ts). */
-export const isOldOp = (err: unknown): boolean => /^unknown op\b/i.test(String((err as Error | undefined)?.message ?? err));
 
 export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = {}): PlaceOps {
   const guard = <T>(p: Promise<T>) => p.catch((err) => Promise.reject(isOffline(err) ? new DeviceOfflineError(link.name) : err));

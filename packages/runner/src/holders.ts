@@ -9,7 +9,7 @@ import type { WorkerHost } from "./worker-host.ts";
 import { readHolderCard, type HeldSession, type HolderCard } from "./holder.ts";
 
 /** What a holder does for the home: the harness, by a session's key. Everything else is the worker's. */
-export const SESSION_OPS: ReadonlySet<string> = new Set(["start", "attach", "send", "interrupt", "stopBackground", "tune", "close"]);
+export const SESSION_OPS: ReadonlySet<string> = new Set(["start", "attach", "send", "interrupt", "stopBackground", "tune", "compact", "close"]);
 
 /**
  * D1110: macOS allows these folders to a program by its path. A holder keeps running from the app an

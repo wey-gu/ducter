@@ -137,9 +137,6 @@ export function createFoundRepos(o: { computers?: NewTaskComputers; home?: () =>
   };
 }
 
-/** D204: what a worker says when it doesn't know an op: its Ducter is older than this home's. */
-export const isOldOp = (err: unknown) => /unknown op/.test(String((err as Error)?.message ?? err));
-
 /** D203: a folder's subfolders on a computer of this home: the home's own, or a worker's (read there). */
 export async function browseFolders(
   d: Pick<NewTaskDeps, "computers" | "browseHome">,

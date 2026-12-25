@@ -11,14 +11,17 @@ line.
 
 ## Home and worker, after D1163
 
-- [ ] **A session reached through a link can't compact, and doesn't say its own commands.** `compact`,
-  `commands` and `announced` of `HarnessSession` are not carried by `session-host.ts`. So on a worker, and on a
-  home whose sessions are in a holder (every Linux home), 现在压缩 / Compact now fails with "can't be asked to
-  compact here", and an ACP agent's own commands are not in the / list. Each needs an op or a field in the
-  start answer, and an older computer goes on as now. `place-host.test.ts` `OWED` names them. Trigger: the
-  author's go, since a person sees it.
-- [ ] **Usage limits are read for the home's accounts only** (`accountUsage`). Trigger: a task on a worker stops at
-  a limit nobody was told of.
+- [ ] **The partner's line on usage limits and the ranking of computers read the home's accounts only**
+  (`agent-limits.ts` `now()`, the device rows' `allowance`). A task's own card and its wait for a reset read the
+  account of the computer it runs on (D1165). Trigger: a task is offered a computer whose account has nothing left,
+  or the partner tells the person a limit that isn't that computer's.
+- [ ] **One reset is shared by agent, whatever the computer** (`limits.ts`, "one account, one reset"). Trigger: two
+  computers signed in to different accounts of one agent, and a task waits for the wrong one.
+- [ ] **Core's questions have two tables:** a worker answers in `worker-host.ts`, and for the home `newtask.ts` picks
+  the same shared functions one by one. Making it one table touches New task, projects, clones and sign-in at once.
+  Trigger: the next operation added there, or a second difference found between the two.
+- [ ] **A clone, a new folder or a folder move cut midway reads as "offline"**, though it may have been done.
+  Trigger: a person ends up with a second clone, or is told a folder didn't move when it did.
 
 ## Refusals still a sentence, after D1159
 

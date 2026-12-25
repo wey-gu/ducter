@@ -232,8 +232,9 @@ A `line: [seqs]` says their order where it isn't the Log's.
 - **Moving to another agent, account or computer** (`moving`, over the whole move): what is on its way ends
   first, what comes meanwhile waits, and it is said there. Two moves at once run one after the other.
 - **Home restarts:** what is accepted and not in a session is said then, once a session the last home was
-  still closing has ended (its link row goes only when its computer says so, and asking for it waits there). A worker or holder that
-  keeps count (D1100) is asked again under the same id and answers instead of doing it twice. One from
+  still closing has ended (its link row goes only when its computer says so, and
+  asking for it waits there; a question or a close nobody answered is asked again, and nothing opens for the
+  task meanwhile, D1165). A worker or holder that keeps count (D1100) is asked again under the same id and answers instead of doing it twice. One from
   before D1155 answers without naming the words it had: the first is sure, the others carry the note.
 - **A home that stops** opens no session and says nothing failed; what it had under way is the next home's.
   A start that fails after another took its place (its process ended, a move) says nothing either.

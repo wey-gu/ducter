@@ -9,6 +9,17 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Home and worker, after D1163
+
+- [ ] **A session reached through a link can't compact, and doesn't say its own commands.** `compact`,
+  `commands` and `announced` of `HarnessSession` are not carried by `session-host.ts`. So on a worker, and on a
+  home whose sessions are in a holder (every Linux home), 现在压缩 / Compact now fails with "can't be asked to
+  compact here", and an ACP agent's own commands are not in the / list. Each needs an op or a field in the
+  start answer, and an older computer goes on as now. `place-host.test.ts` `OWED` names them. Trigger: the
+  author's go, since a person sees it.
+- [ ] **Usage limits are read for the home's accounts only** (`accountUsage`). Trigger: a task on a worker stops at
+  a limit nobody was told of.
+
 ## Refusals still a sentence, after D1159
 
 - [ ] **The other refusals.** About 1,200 that can reach a client are still a sentence only (an upper bound:

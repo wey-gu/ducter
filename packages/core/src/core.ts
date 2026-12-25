@@ -189,7 +189,7 @@ import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
 import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, isOldOp, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
-import { BROWSE_MAX, folderRoots, insideRoots, listFolders, projectRepos, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
+import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { folderInfo, projectShortName, realGit as realGitInfo, type FolderInfo } from "@ducter/protocol/src/folder-info.ts";
@@ -2762,7 +2762,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // folder of its own) and the projects in it; clones go there with this computer's own git.
   const homeFolderNow = () => ducterFolder({ dataDir });
   const homeFolder = () => homeFolderNow().path;
-  const found = createFoundRepos({ computers, home: opts.homeRepos ?? (() => ({ folder: homeFolder(), why: homeFolderNow().why, repos: projectRepos(realFs.real(join(homeFolder(), "projects"))) })) });
+  const found = createFoundRepos({ computers, home: opts.homeRepos ?? (() => ducterRepos(homeFolderNow())) });
   const cloneHome = opts.cloneHome ?? ((address: string) => cloneRepo(address, { dataDir }));
   // D272: a new folder in the home's own Ducter folder, and the home's own GitHub sign-in.
   const newFolderHome = opts.newFolderHome ?? ((name: string) => newProjectFolder(name, { dataDir }));

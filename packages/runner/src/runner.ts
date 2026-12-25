@@ -9,33 +9,31 @@ import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@duct
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
-import { autoFreshClone, cwdOf, expandHome, moveProblem, planMove, planPlace, provisionPlace, startProblem, withOwnCopy, type Provisioned, type ResolvedPlace } from "./places.ts";
+import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
 import { warmWords } from "./warm-copy.ts";
 import { keepAwake } from "./awake.ts";
 import { RESUME_OPEN_MS, slowOpen } from "./open-wait.ts";
 import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyFacts, type TaskTidyFacts, type TidyPlan, type TidyRow, type TidyVerdict, type TidyWhy, type TidyWindows } from "@ducter/protocol/src/tidy.ts";
-import { browserSidecar, codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
-import { checkEvidence } from "./evidence.ts";
+import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
-import { copiesBack, tidyHere, copiesNote, type CopiesBack } from "./copy-tidy.ts";
-import { tidyScratch } from "./scratch-tidy.ts";
+import { copiesNote, type CopiesBack } from "./copy-tidy.ts";
 import { refuse } from "@ducter/protocol/src/refusals.ts";
-import { archiveWorktree, copyFacts, branchChanges, mergeTaskBranch, markPrReady, readPrNow, type PrNow, openDraftPr, pushForMove, remoteBranchAt, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
-import { pushFromClone, type CloneAt } from "./clone-push.ts";
-import { branchRules, nameBranch } from "./branch-name.ts";
-import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, localFolderOps, remoteOps, type PlaceOps } from "./remote.ts";
+import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
+import type { CloneAt } from "./clone-push.ts";
+import { nameBranch } from "./branch-name.ts";
+import { createPlaceHost } from "./place-host.ts";
+import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, remoteOps, type PlaceOps } from "./remote.ts";
 import { createFolderStore, type CantKeep } from "./folder.ts";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
-import { readShown, shownCode } from "./shown.ts";
+import { shownCode } from "./shown.ts";
 import { limitHit, mergeLimits, type FailedOutcome } from "./limit-hit.ts";
 import { carrySession } from "./account-carry.ts";
 import { CARRIES, CARRY_TEXT_TOKENS, fit, recordHead, recordText, stepsOf, writeSession } from "./carry.ts";
-import { carryHost } from "./carry-host.ts";
 import { asksIt, inLineOrder, owedFrom, OWED_KEYS, SAID_MAX, wordsOf, type Owed } from "./owed.ts";
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
-import { wbHost, WbFail } from "./workbench.ts";
+import { WbFail } from "./workbench.ts";
 import { userEditsNote } from "./brief.ts";
 import { ducterDenyRules } from "./ducter-boundary.ts";
 import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
@@ -717,7 +715,6 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   sweepFolders();
   // D214: the workbench for the tasks on this machine; what the user changed in each task's files
   // since its last turn, said to it with the next one.
-  const bench = wbHost({ dataDir: core.dataDir, folders: { changes: (id, o) => folders.changes(id, o), undo: (id, o) => folders.undo(id, o) } });
   // D813: the sessions a task's agent ran in (its live one, the ones before a switch), newest
   // first; for a task the runner holds no state of, from its Log's "session started" lines.
   const agentSessions = (taskId: string, t: TaskRt | undefined): { harness: string; id: string }[] => {
@@ -755,32 +752,18 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const harnessFor = (t: TaskRt): HarnessPort => (home && !t.ops.device && t.card.place?.kind !== "browser" ? home.harness : t.ops.harness);
   /** The computer whose numbered journal keeps this task's session: a worker, or this one. */
   const keptOn = (t: TaskRt): string | undefined => t.ops.device?.id ?? (harnessFor(t).attach ? HOME : undefined);
-  const localOps: PlaceOps = {
-    plan: async (at, id, title, move) => {
-      const place = await withOwnCopy(at, async (address) => core.places?.ownCopy?.(address));
-      return move ? planMove(place!, id, title, core.dataDir, move) : planPlace(place, id, title, core.dataDir);
-    },
-    provision: (r) => provisionPlace({ ...r, dataDir: r.dataDir ?? core.dataDir }),
+  const here = createPlaceHost({
+    dataDir: core.dataDir,
     harness,
-    merge: (place, how) => opts.integrate?.("merge") ?? mergeTaskBranch(place, { gh: opts.gh, ...how }),
-    push: (place, o) => pushForMove(place, o),
-    carry: carryHost({ dataDir: core.dataDir, sessions: !!harness.nativeSessions, ...(opts.accountHome ? { homeOf: opts.accountHome } : {}) }),
-    remoteBranch: (place, branch) => remoteBranchAt(place, branch),
-    openPr: (place, pr) => opts.integrate?.("openPr") ?? openDraftPr(place, { gh: opts.gh, ...pr }),
-    changes: (place) => branchChanges(place),
-    archive: (place, o) => archiveWorktree(place, core.dataDir, o),
-    copyFacts: (place) => copyFacts(place, core.dataDir),
-    copiesTidy: (o) => tidyHere(core.dataDir, o),
-    copiesBack: (taskId) => copiesBack(core.dataDir, taskId),
-    scratchTidy: async (taskId, since, idleMs) => tidyScratch(core.dataDir, taskId, since, undefined, idleMs),
-    branchRules: async (place) => (place.kind === "repo" ? branchRules(expandHome(place.repoPath)) : undefined),
-    folder: localFolderOps(folders),
-    shown: async (a) => readShown(a, { dataDir: core.dataDir }),
-    wb: (a) => bench.op(a),
-  };
-  /** D157: a browser place's browser, on the computer the place is on (a worker builds its own). */
-  const sidecarFor = async (ops: PlaceOps, input: SidecarInput): Promise<BrowserSidecar | undefined> =>
-    input.place.kind !== "browser" ? undefined : ops.device && ops.browser ? ops.browser(input) : browserSidecar(input, browserOpts);
+    folders,
+    ...(opts.gh ? { gh: opts.gh } : {}),
+    ownCopy: async (address) => core.places?.ownCopy?.(address),
+    browser: browserOpts,
+    ...(opts.accountHome ? { agents: { homeOf: opts.accountHome } } : {}),
+  });
+  const localOps: PlaceOps = opts.integrate ? { ...here, merge: (place, how) => opts.integrate?.("merge") ?? here.merge(place, how), openPr: (place, pr) => opts.integrate?.("openPr") ?? here.openPr(place, pr) } : here;
+  /** D157: a browser place's browser, on the computer the place is on. */
+  const sidecarFor = async (ops: PlaceOps, input: SidecarInput): Promise<BrowserSidecar | undefined> => (input.place.kind === "browser" ? ops.browser(input) : undefined);
 
   /** A paired worker's ops when the place names one; any other name (e.g. "mac") is this machine. */
   /** The computer a task's place is on, as #386's carry names it (undefined: the home). */
@@ -2612,9 +2595,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** D1146: the agent's own session file, from the computer the task leaves to the one it goes to. */
   async function bringSession(o: { harness: string; sessionId: string; account?: number; old: PlaceOps; ops: PlaceOps; cwd: string }): Promise<{ ok: true } | { ok: false; why: string }> {
     try {
-      const taken = await o.old.carry!("session_take", { harness: o.harness, sessionId: o.sessionId, ...(o.account ? { account: o.account } : {}) });
+      const taken = await o.old.carry("session_take", { harness: o.harness, sessionId: o.sessionId, ...(o.account ? { account: o.account } : {}) });
       if ("why" in taken) return { ok: false, why: taken.why === "big" ? "it is too large" : "it isn't on that computer" };
-      const put = await o.ops.carry!("session_put", { harness: o.harness, sessionId: o.sessionId, cwd: o.cwd, taken });
+      const put = await o.ops.carry("session_put", { harness: o.harness, sessionId: o.sessionId, cwd: o.cwd, taken });
       return put.ok ? { ok: true } : put;
     } catch (err) {
       return { ok: false, why: preview((err as Error).message, 200) ?? "it couldn't be read" };
@@ -3640,7 +3623,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
             await s?.close().catch(() => {});
             setState(t, card.attention, "parked");
           }
-          t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+          // Its computer couldn't tell this time (it went away, it is busy): asked again at the next sweep.
+          if (c.keep !== "cant_tell") t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
           continue;
         }
       }
@@ -3687,7 +3671,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   const scratchIdleAt = new Map<string, string>();
   /** D1000: past its horizon, the rebuildable folders in the task's scratch go, on its computer (an older worker: nothing). */
   async function scratchTidied(t: TaskRt, since?: string, idleMs?: number): Promise<number> {
-    const r = await t.ops.scratchTidy?.(t.id, since, idleMs).catch(() => undefined);
+    const r = await t.ops.scratchTidy(t.id, since, idleMs).catch(() => undefined);
     // Something in it is too new to go, or no answer came (its computer was updating, D1111): looked at again.
     if (!r || r.live) scratchIdleAt.delete(t.id), scratchSeen.delete(t.id);
     if (r?.removed.length) console.warn(`[tidy] ${t.id}: ${r.removed.length} build folders in its scratch went (${Math.round(r.bytes / 1048576)} MB)`);
@@ -3737,7 +3721,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     for (const [id, { ops, busy }] of at) {
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy?.({ busy, plan: on !== "on" }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
       if (!r || !r.looked) continue;
       const kept = Object.entries(r.kept).map(([k, n]) => `${k} ${n}`).join(", ");
       console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}`);
@@ -3750,7 +3734,6 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   /** D1140: what was saved out of a task's own copies goes back before it goes on, and it hears where each stands. */
   async function copiesReturned(t: TaskRt) {
-    if (!t.ops.copiesBack) return;
     const r = await t.ops.copiesBack(t.id).catch((err): CopiesBack => (isOffline(err) ? Promise.reject(err) : { back: [], failed: [], clean: [] }) as CopiesBack);
     if (!r) return;
     const note = copiesNote(r);
@@ -4273,7 +4256,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    */
   async function nameFor(place: Place | undefined, ops: PlaceOps, taskId: string, title: string, todo?: string): Promise<{ branch: string; how: "model" | "fallback"; why?: string } | undefined> {
     if (place?.kind !== "repo" || place.branch || place.worktree) return undefined;
-    const rules = ops.device && !ops.device.online() ? undefined : await ops.branchRules?.(place).catch(() => undefined);
+    const rules = ops.device && !ops.device.online() ? undefined : await ops.branchRules(place).catch(() => undefined);
     const ask = core.branchAsk ? (prompt: string) => core.branchAsk!(prompt) : undefined;
     const n = await nameBranch({ title, taskId, ...(todo ? { number: todo } : {}), ...(rules ? { rules } : {}), ...(ask ? { ask } : {}) });
     if (n.how === "fallback" && ask) console.warn(`[runner] ${taskId}: branch ${n.branch} (fallback: ${n.why})`);
@@ -4963,11 +4946,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (clone && (clone.fromClone || card.place.kind !== "repo" || !card.place.branch)) {
       // On a worker the clone is checked and pushed there; a branch already on GitHub at the
       // clone's commit (the task pushed an allowed ref itself) is only given its PR (clone-push.ts).
-      const r: ActionResult = t.ops.device
-        ? t.ops.clonePush
-          ? await t.ops.clonePush(taskId, clone.at, !!clone.pr)
-          : { ok: false, message: `The Ducter on ${t.ops.device.name} can't push from a task's own clone: nothing was pushed.` }
-        : await pushFromClone(clone.at, { scratch: join(t.dataDir ?? core.dataDir, "scratch", taskId), ...(clone.pr ? { pr: {} } : {}), ...(opts.gh ? { gh: opts.gh } : {}) });
+      const r = await t.ops.clonePush(taskId, clone.at, !!clone.pr);
       return outside(t, r, clone.pr ? "draft_pr" : "push");
     }
     if (card.place.kind !== "repo" || !card.place.branch) return { ok: false, message: "This task has no branch of its own to push. If you work in a clone in your scratch folder, ask again with its repo_dir and branch." };
@@ -5119,8 +5098,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const t = tasks.get(taskId);
       if (!t) return evidence;
       // D1150: a worker looks at its own copy; one from before can't, and the refs stay the task's word.
-      if (t.ops.device) return (await t.ops.evidence?.(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd ?? "", evidence).catch(() => undefined)) ?? evidence;
-      return checkEvidence(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd, evidence);
+      return (await t.ops.evidence(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd ?? "", evidence)) ?? evidence;
     },
 
     openTask: (input) => open(input, input.brief),
@@ -5372,8 +5350,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         let pushed: ActionResult | undefined;
         // D1146: what isn't committed goes along by itself when both computers can carry it; when
         // either can't, the push refuses as it did before.
-        const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry?.("can", {}).catch(() => undefined)));
-        const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry!("work_look", { place }).catch(() => undefined) : undefined;
+        const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry("can", {}).catch(() => undefined)));
+        const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry("work_look", { place }).catch(() => undefined) : undefined;
         if (place.kind === "repo") {
           pushed = await t.ops.push(place, loose?.files ? { open: true } : undefined).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
           if (!pushed.ok && !place.branch) return { ok: false, message: pushed.message };
@@ -5392,7 +5370,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (place.kind === "repo" && !resolved.fetch) return notMoved(`${to.name} runs an older Ducter that can't take a moved task safely; update it there, then move it`, "older");
         if (place.kind === "repo" && pushed && !pushed.ok) {
           const branch = place.branch!;
-          const onOrigin = await ops.remoteBranch?.(resolved.place, branch).catch(() => undefined);
+          const onOrigin = await ops.remoteBranch(resolved.place, branch).catch(() => undefined);
           if (!onOrigin || onOrigin.error) return { ok: false, message: `${sentence(pushed.message)} ${to.name} couldn't read ${branch} on origin either${onOrigin?.error ? ` (${onOrigin.error})` : ""}, so nothing moved.` };
           if (!onOrigin.sha) return { ok: false, message: `${sentence(pushed.message)} Origin has no ${branch}, so its work can't reach ${to.name}; nothing moved.` };
           const head = pushed.branch?.head;

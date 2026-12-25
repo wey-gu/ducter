@@ -1201,7 +1201,8 @@ export class NotNowError extends Error {
   readonly notNow = true;
 }
 export const isNotNow = (err: unknown): boolean => (err as { notNow?: unknown } | undefined)?.notNow === true;
-export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}) });
+/** D1163: `code`: why, as the error itself had it (a file that can't be shown); a computer from before says only its words. */
+export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true; code?: string } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}), ...(typeof (err as { code?: unknown } | undefined)?.code === "string" ? { code: (err as { code: string }).code } : {}) });
 /** What a session host answers for a key it doesn't hold. */
 export const NO_SESSION = "no such session on this worker (it may have restarted)";
 /** What OAR's rejections of an ended session read as, word for word, from a process older than D1155. */
@@ -1212,10 +1213,10 @@ export class UnansweredError extends Error {
 }
 export const isUnanswered = (err: unknown): boolean => (err as { unanswered?: unknown } | undefined)?.unanswered === true;
 /** A computer whose Ducter is older than D1155 says it only with those words. */
-export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown }): Error => {
+export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown; code?: unknown }): Error => {
   const words = String(f.error ?? "failed");
   if (f.notNow === true) return new NotNowError(words);
-  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : new Error(words);
+  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : typeof f.code === "string" ? Object.assign(new Error(words), { code: f.code }) : new Error(words);
 };
 
 /**

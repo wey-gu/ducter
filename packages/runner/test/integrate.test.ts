@@ -6,12 +6,13 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Place } from "@ducter/protocol";
-import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
+import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec, WorkerLink } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "../../core/src/core.ts";
 import { createRunner, mergeTaskBranch, openDraftPr, registerTaskTools } from "../src/index.ts";
 import { archiveWorktree, branchChanges, mergeRefusal } from "../src/integrate.ts";
 import { hasBranchChanges, type Bodies } from "@ducter/protocol";
 import { git, planPlace } from "../src/places.ts";
+import { createWorkerHost } from "../src/worker-host.ts";
 
 let dir: string;
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "ducter-integrate-"))));
@@ -508,7 +509,7 @@ test("a task with an open question cannot report done; undrop restores the card"
   await runner.dispose();
 });
 
-async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date; closes?: () => Promise<void> | undefined } = {}) {
+async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date; closes?: () => Promise<void> | undefined; link?: WorkerLink } = {}) {
   // A fake device with Claude Code signed in: who does the task never depends on which agents
   // are installed on the machine running the tests (a CI runner has none).
   const core: Core = startCore({
@@ -517,6 +518,7 @@ async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: bo
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, canBePartner: true }], kind: async () => "laptop" },
   });
   core.setPartner({ onTrigger: () => {} });
+  if (opts.link) Object.assign(core.workers!, { link: (d: string) => (d === opts.link!.id ? opts.link : undefined) });
   let late: ReturnType<typeof createRunner> | undefined;
   registerTaskTools(core, opts.branchChecks ? { branchChanges: (id) => late!.branchChanges(id), checkEvidence: (id, ev) => late!.checkEvidence(id, ev) } : {});
   const runner = createRunner(core, { harness: idlePort(opts.closes), gh: opts.gh, newId: () => "t1", archiveSweepMs: 0, ...(opts.now ? { now: opts.now } : {}) });
@@ -639,3 +641,34 @@ for (const how of ["lent", "asked for something"])
     expect([how, existsSync(place.worktree!), core.tasks.get(taskId)!.residency]).toEqual([how, true, "parked"]);
     await runner.dispose();
   });
+
+test("a computer that goes away as its finished task's copy is tidied: the next sweep tidies it (D1163)", async () => {
+  const repo = join(dir, "repo");
+  Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
+  sh(repo, "config", "user.name", "t");
+  sh(repo, "config", "user.email", "t@t");
+  sh(repo, "commit", "-q", "--allow-empty", "-m", "init");
+  const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>();
+  const host = createWorkerHost({ dataDir: join(dir, "worker"), harness: idlePort(), mainBase: "https://home.example.com", deviceToken: "t", send: (f: any) => void (f.t === "res" && (f.ok ? waiting.get(f.id)?.ok(f.result) : waiting.get(f.id)?.no(new Error(f.error)))) });
+  const drops = new Set<string>();
+  let n = 0;
+  const link = {
+    id: "w1", name: "vps-2", online: () => true, onSession: () => () => {}, onOnline: () => () => {},
+    call: (op: string, args: object) => (drops.delete(op) ? Promise.reject(Object.assign(new Error("vps-2 is not connected"), { offline: true })) : new Promise((ok, no) => (waiting.set(++n, { ok, no }), void host.handle({ t: "req", id: n, op, args: JSON.parse(JSON.stringify(args)) })))),
+  } as unknown as WorkerLink;
+  let clock = Date.now();
+  const { core, runner, taskId } = await bootWithTask({ kind: "repo", device: "w1", repoPath: repo }, { now: () => new Date(clock), link });
+  const wt = (core.tasks.get(taskId)!.place as Extract<Place, { kind: "repo" }>).worktree!;
+  await core.mcp.call({ role: "task", taskId }, "report_to_main", { state: "done", summary: "Done." });
+  await Bun.sleep(5);
+  core.tasks.setState(taskId, core.tasks.get(taskId)!.attention, "parked");
+  clock += 15 * 24 * 3600_000;
+  for (const op of ["copyFacts", "archive"]) {
+    drops.add(op);
+    expect(await runner.sweepArchive()).toEqual([]);
+    expect([drops.size, existsSync(wt)]).toEqual([0, true]);
+  }
+  expect(await runner.sweepArchive()).toEqual([taskId]);
+  expect(existsSync(wt)).toBe(false);
+  await runner.dispose();
+});

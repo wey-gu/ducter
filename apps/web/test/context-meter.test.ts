@@ -52,3 +52,37 @@ test("the account's limits: asked once a minute at most, answered into the card"
   A.receive({ t: "account_usage", harness: "pi", why: "unsupported" });
   expect(A.accountUsage.get("pi")?.why).toBe("unsupported");
 });
+
+test("Compact now that a computer refuses: said once with its way on, asked again it starts clean (D1165)", async () => {
+  const { A } = await import("../src/app.ts");
+  const { compactAsk, compactTask } = await import("../src/context-meter.tsx");
+  const sent: any[] = [];
+  A.send = (f) => void sent.push(f);
+  const task = A.S.task("t_compact");
+  const m = (compactions: number) => ({ compactions }) as any;
+  const refusal = { code: "device_old", facts: { device: "studio" }, ways: [{ do: "update", device: "w1" }] };
+  compactTask(task);
+  expect(sent.at(-1)).toMatchObject({ t: "task_send", taskId: "t_compact", text: "/compact" });
+  expect(compactAsk(task, m(0))).toMatchObject({ asked: true });
+  A.receive({ t: "error", message: "task_send: x", taskId: "t_compact", clientId: sent.at(-1).clientId, refusal } as any);
+  const no = compactAsk(task, m(0)).no!;
+  expect(no.why).toEqual(refusal as any);
+  // Refused twice is one line, not two; done, nothing is asked any more.
+  compactTask(task);
+  expect(task.sends.filter((s) => s.text === "/compact")).toHaveLength(1);
+  expect(compactAsk(task, m(0))).toMatchObject({ asked: true });
+  expect(compactAsk(task, m(1)).asked).toBeFalsy();
+  A.S.tasks.delete("t_compact");
+});
+
+test("why a task doesn't go on, and why it wasn't compacted, in the person's words (D1165)", async () => {
+  const { A } = await import("../src/app.ts");
+  const { computerName, deviceWait } = await import("../src/where.ts");
+  const { noteOf } = await import("@ducter/protocol/src/transcript.ts");
+  A.L = strings("zh");
+  expect(deviceWait("device:closing:studio")).toBe("上一次的会话在 studio 上还没关掉");
+  A.L = strings("en");
+  expect(deviceWait("device:closing:local")).toBe(`Its last session on ${computerName("local")} hasn't ended yet`);
+  expect(noteOf("x", { closing: { name: "studio" } })).toEqual({ say: "closing", name: "studio" });
+  expect(noteOf("x", { slash: "compact", failed: "x", refusal: { code: "job_running" } })).toEqual({ say: "compact_failed", refusal: { code: "job_running" } });
+});

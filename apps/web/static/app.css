@@ -3728,6 +3728,14 @@ textarea,
 .tx.you.waits {
   opacity: 0.72;
 }
+/* One that didn't go is read, not waited for: full ink, and what can be done under it. */
+.tx.you.failed small {
+  opacity: 1;
+}
+.tx.you.failed .ways {
+  display: flex;
+  margin: var(--s2) 0 var(--s1);
+}
 /* Where it stands, over the composer: working with its clock and latest step, or over to you. */
 .task-foot {
   display: flex;
@@ -13579,6 +13587,17 @@ button.chip-file {
 }
 .limit-group .limit-head .n {
   margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  /* Named by its computer it can be longer than the line: the second fact goes under it, whole. */
+  .limit-group .limit-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .limit-group .limit-head .n {
+    margin-left: 18px;
+  }
 }
 .tx-divider.limit span {
   color: var(--ink-soft);
@@ -14700,6 +14719,7 @@ button.chip-file {
 .ctx-tok { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .ctx-tok > span { white-space: nowrap; }
 .ctx-acts { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0 2px; border-top: 1px solid var(--line-soft); }
+.ctx-acts .refusal { margin-top: 0; }
 .ctx-acts p { margin: 0; line-height: 1.45; }
 .ctx-acts .btn { flex: none; }
 .ctx-acct-sec { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); }

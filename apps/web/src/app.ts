@@ -52,9 +52,9 @@ export type Wear = { figure?: PartnerFigureId; look?: PartnerLook; tint?: Partne
 /** D568: who a figure stands for (A.speakerFor). */
 export type Speaker = { id?: string; name: string; wear: Wear; brand?: true };
 /** D568: the product itself, for A.speakerFor. */
+export const SPEAK_BRAND = "brand";
 /** D1165: one account's limits: the agent, and its computer when that isn't the home. */
 export const usageKey = (harness: string, device?: string) => (device && device !== "local" ? `${harness} ${device}` : harness);
-export const SPEAK_BRAND = "brand";
 import { spokenPeers } from "./mem-view.ts";
 import { decideAfter } from "./decide-now.ts";
 import { bulkSaid } from "./bulk-said.ts";
@@ -563,8 +563,7 @@ class AppState {
   /** D347: 加一台做事的电脑 / Add a computer for tasks, open in 你的设备 while defined. */
   lend?: LendState;
   candidates = new Map<string, Candidate[]>();
-  /** D288: each agent's account usage limits, as the home last answered (asked: when we asked). */
-  /** By usageKey: the agent, and the computer when it isn't the home. */
+  /** D288: each agent's account usage limits by usageKey, as the home last answered (asked: when we asked). */
   accountUsage = new Map<string, { usage?: AccountUsage; why?: string; asked: number }>();
   /** New task (D128): what the sheet offers (places, who could), as last sent; the draft. */
   newTaskOptions?: { places: PlaceChoice[]; candidates: Candidate[]; models?: AgentModels[]; ducterFolders?: DucterFolderView[] };

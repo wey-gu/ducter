@@ -1714,6 +1714,7 @@ export function createWsHandler(deps: WsDeps) {
         } catch (err) {
           if (link && (err as { offline?: boolean }).offline && !(err as { interrupted?: boolean }).interrupted) return no(refuse("device_away", { device: link.name }));
           if (link && isOldOp(err)) return no(refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]));
+          if (err instanceof RefusedError) return no({ message: err.message, refusal: err.refusal }); // D1165
           return result(false, (err as Error).message);
         }
       }

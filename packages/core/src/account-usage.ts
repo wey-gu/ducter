@@ -17,13 +17,15 @@ export interface AccountUsageBook {
   peek(harness: string): UsageAnswer | undefined;
 }
 
-const away = (device: string | undefined) => (device && device !== "local" ? device : undefined);
-const keyOf = (harness: string, device?: string) => (away(device) ? `${device}\u0000${harness}` : harness);
-
 /** How long a read stands before the card reads again. */
 export const USAGE_FRESH_MS = 5 * 60_000;
 
-export function createAccountUsage(o: { read: (harness: string, device?: string) => Promise<UsageAnswer>; now?: () => number }): AccountUsageBook {
+export function createAccountUsage(o: { read: (harness: string, device?: string) => Promise<UsageAnswer>; now?: () => number; /** One computer, one key, however it was named ("local": the home). */ deviceKey?: (device: string) => string }): AccountUsageBook {
+  const away = (device: string | undefined) => {
+    const d = device && (o.deviceKey?.(device) ?? device);
+    return d && d !== "local" ? d : undefined;
+  };
+  const keyOf = (harness: string, device?: string) => (away(device) ? `${away(device)}\u0000${harness}` : harness);
   const now = o.now ?? Date.now;
   const book = new Map<string, { answer: UsageAnswer; at: number }>();
   const reading = new Map<string, Promise<UsageAnswer>>();

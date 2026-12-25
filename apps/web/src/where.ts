@@ -133,6 +133,8 @@ export function deviceWait(reason: string): string | undefined {
   if (away) return t("device.unreachable", away[1]);
   const room = /^device:room:(.+)$/.exec(reason); // D538
   if (room) return t("where.waiting.room", room[1]);
+  const closing = /^device:closing:(.+)$/.exec(reason); // D1165
+  if (closing) return t("wait.closing", closing[1] === "local" ? computerName("local") : closing[1]);
   if (reason === "browser:native_missing") return t("wait.native_missing"); // D207
   return undefined;
 }

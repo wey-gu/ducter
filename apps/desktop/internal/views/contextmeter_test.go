@@ -139,3 +139,39 @@ func TestCompactionHairlineSizes(t *testing.T) {
 	}
 	_ = fmt.Sprint
 }
+
+// D1165: a Compact now its computer refuses is said in the card with its way
+// on, is one line however often it is asked, and a compaction ends the ask.
+func TestCompactRefused(t *testing.T) {
+	app, _, _ := newTaskApp(t, i18n.EN)
+	task := app.S.Task("t_newtask")
+	defer func() { ctxUI.asked, ctxUI.sent = "", nil }()
+	app.compactTask(task)
+	if !compactAsked(task, ContextMeter{}) || compactRefused(task) != nil {
+		t.Fatal("asked")
+	}
+	ctxUI.sent.Failed, ctxUI.sent.Why = "x", &protocol.Refusal{Code: "device_old"}
+	if compactAsked(task, ContextMeter{}) || compactRefused(task) == nil {
+		t.Fatal("refused")
+	}
+	app.compactTask(task)
+	if n := len(task.Sends); n != 1 {
+		t.Fatalf("one line for it, not %d", n)
+	}
+	if compactAsked(task, ContextMeter{Compactions: 1}) {
+		t.Fatal("done")
+	}
+}
+
+// Why a task doesn't go on, and why it wasn't compacted, in the person's words.
+func TestClosingWords(t *testing.T) {
+	app, _, _ := newTaskApp(t, i18n.ZH)
+	b, _ := noteOf("x", json.RawMessage(`{"closing":{"name":"studio"}}`))
+	if s := app.noteLine(&b); s != "上一次的会话在 studio 上还没关掉，关掉了就接着做" {
+		t.Fatal(s)
+	}
+	b, _ = noteOf("x", json.RawMessage(`{"slash":"compact","failed":"x","refusal":{"code":"job_running"}}`))
+	if s := app.noteLine(&b); s != "没压缩：它还有后台的活在跑，现在压缩会打断它。等那个做完再压缩。" {
+		t.Fatal(s)
+	}
+}

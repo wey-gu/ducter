@@ -24,7 +24,7 @@ const flush = async () => {
 
 const START = Date.parse("2026-11-17T17:40:00Z"); // 01:40 in Shanghai
 
-function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?: Candidate[]; usage?: Record<string, UsageAnswer> } = {}) {
+function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?: Candidate[]; usage?: Record<string, UsageAnswer>; deviceKey?: (d: string) => string } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = new FakeClock(o.start ?? START);
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
@@ -49,7 +49,7 @@ function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?
     },
   };
   const usage: AccountUsageBook = { get: async (h, _fresh, device) => o.usage?.[device && device !== "local" ? `${device}:${h}` : h] ?? { why: "unsupported" }, seen: () => {} };
-  const limits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings: { get: () => settings as Settings }, usage, runner: () => runner, clock });
+  const limits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings: { get: () => settings as Settings }, usage, runner: () => runner, clock, ...(o.deviceKey ? { deviceKey: o.deviceKey } : {}) });
   tasks.setDecorator((x) => ({ ...work.decorate(x), waiters: work.decorate(x).waiters.map((w) => limits.decorate(w)) }));
   const prev = cleanup;
   cleanup = () => {
@@ -164,6 +164,23 @@ test("several tasks on one account share one reset: a task with no time takes an
   await flush();
   expect(s.sent.map((x) => x.taskId).sort()).toEqual(["t1", "t2", "t3"]);
   expect(s.sent.find((x) => x.taskId === "t3")!.text).toBe("Claude Code's usage limit has reset. Carry on where you left off.");
+});
+
+test("a reset is shared on its own computer only, however a place names that computer (D1165)", async () => {
+  const s = setup({ deviceKey: (d) => (d === "mini" ? "w1" : d) });
+  const at = (device: string, ...ids: string[]) => ids.forEach((id) => {
+    s.log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title: "t", place: { kind: "none", device }, harness: "claude-code", brief: "b" } } as never);
+    s.tasks.setState(id, "working", "hot");
+  });
+  const hit = async (id: string, minutes?: number) => (s.hit(id, { harness: "claude-code", ...(minutes ? { resetsAt: new Date(START + minutes * 60_000).toISOString() } : {}) }), await flush());
+  const armed = () => Object.fromEntries(s.tasks.onHand().waiters.filter((w) => w.limit && w.state === "armed").map((w) => [w.taskId, w.limit!.resetKnown && (Date.parse(w.at!) - START - RESET_GRACE_MS) / 60_000]));
+  at("local", "h1"), at("w1", "m1", "m2"), at("mini", "m3");
+  await hit("m1");
+  await hit("h1", 92); // the home's time moves nobody on mini
+  await hit("m2"); // nor does one there take it
+  expect(armed()).toEqual({ h1: 92, m1: false, m2: false });
+  await hit("m3", 25);
+  expect(armed()).toEqual({ h1: 92, m1: 25, m2: 25, m3: 25 });
 });
 
 test("no reset said and nobody else to take it: it tries again in an hour, and the partner says it once", async () => {

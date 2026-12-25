@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -269,7 +270,9 @@ type meterMemo struct {
 var ctxUI = struct {
 	open   bool
 	task   string
-	asked  string
+	asked  string // the task the person asked to compact, their message, and how often it had compacted before
+	sent   *store.Send
+	before int
 	memo   map[*store.Task]meterMemo
 	askedU map[string]time.Time
 }{memo: map[*store.Task]meterMemo{}, askedU: map[string]time.Time{}}
@@ -372,7 +375,7 @@ func (a *App) contextRing(c *ui.Context, task *store.Task) {
 	}
 	f, at := meterFracs(m)
 	narrow := a.composerNarrow()
-	offer := m.Warm && reaches && ctxUI.asked != task.ID
+	offer := m.Warm && reaches && !compactAsked(task, m)
 	// D530: under the composer, the ring with its share in words beside it,
 	// so it reads as a meter and never as something loading. In a narrow
 	// column (composerNarrow, < 640), drop the word and keep the ring +
@@ -406,6 +409,7 @@ func (a *App) contextRing(c *ui.Context, task *store.Task) {
 		ctxUI.open, ctxUI.task = !open, task.ID
 		open = ctxUI.open
 		if open {
+			dropRefusedCompact(task)
 			ctxUI.asked = ""
 			a.askAccountUsage(task.Harness(), task.Place().Device, false)
 		}
@@ -477,7 +481,11 @@ func (a *App) contextCard(c *ui.Context, task *store.Task, m ContextMeter) {
 			}
 			uiText(c, sub).FontSize(t.XS).TextColor(t.InkMuted).Wrap()
 		}
-		ui.Column(c.Key("ctx-rows")).Dividers(1, t.LineSoft).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
+		rule := float32(1) // over its rows only: the next part draws its own
+		if m.Turn == nil && m.Total == nil && m.Compactions == 0 {
+			rule = 0
+		}
+		ui.Column(c.Key("ctx-rows")).Dividers(1, t.LineSoft).BorderWidth(rule, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
 			row := func(key, label string, body func()) {
 				ui.Row(c.Key("ctx:"+key)).Gap(t.S3).Padding(t.S2, 0).AlignItems(ui.Start).Children(func() {
 					uiText(c, label).Width(96).Shrink(0).FontSize(t.XS).FontWeight(700).TextColor(t.InkMuted)
@@ -518,8 +526,15 @@ func (a *App) contextCard(c *ui.Context, task *store.Task, m ContextMeter) {
 		})
 		att := task.Attention()
 		working := att == protocol.Working
-		if !finished(task) && att != protocol.Dropped && att != protocol.Superseded && protocol.CompactReaches[task.Harness()] {
-			asked := ctxUI.asked == task.ID
+		no := compactRefused(task)
+		compacts := !finished(task) && att != protocol.Dropped && att != protocol.Superseded && protocol.CompactReaches[task.Harness()]
+		if compacts && no != nil {
+			ui.Column(c.Key("ctx-no")).Gap(t.S2).Padding(t.S2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
+				a.refusal(c, "ctx", task.ID, no.Why, no.Failed)
+			})
+		}
+		if compacts && no == nil {
+			asked := compactAsked(task, m)
 			ui.Row(c.Key("ctx-acts")).Gap(t.S3).AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
 				what := a.L.T("ctx.compact.what")
 				if asked {
@@ -547,7 +562,12 @@ func (a *App) contextCard(c *ui.Context, task *store.Task, m ContextMeter) {
 		}
 		if h := task.Harness(); h != "" {
 			ui.Column(c.Key("ctx-acct")).Gap(t.S1+2).Padding(t.S2, 0, 0, 0).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
-				uiText(c, a.L.T("ctx.account", harnessName(h))).FontSize(t.XS).FontWeight(700).TextColor(t.InkMuted)
+				// D1165: each computer's accounts are its own, so one that isn't the home's says where.
+				head := a.L.T("ctx.account", harnessName(h))
+				if d := task.Place().Device; store.UsageKey(h, d) != h {
+					head = a.L.T("ctx.account.on", harnessName(h), a.computerName(d))
+				}
+				uiText(c, head).FontSize(t.XS).FontWeight(700).TextColor(t.InkMuted)
 				a.accountLimits(c, h, task.Place().Device)
 			})
 		}
@@ -560,7 +580,9 @@ func (a *App) accountLimits(c *ui.Context, harness, device string) {
 	if !ok || ans.Usage == nil {
 		words := a.L.T("ctx.loading")
 		if ok && ans.Why != "" {
-			words = a.L.T("ctx.why."+ans.Why, harnessName(harness))
+			if words = a.L.T("ctx.why.unavailable"); ans.Why != "unavailable" { // that one names nobody
+				words = a.L.T("ctx.why."+ans.Why, harnessName(harness))
+			}
 		}
 		uiText(c, words).FontSize(t.XS).TextColor(t.InkMuted).Wrap()
 		return
@@ -624,8 +646,33 @@ func (a *App) compactTask(task *store.Task) {
 	if task.Attention() == protocol.Working {
 		mode = "queue"
 	}
-	a.send(protocol.TaskSend{T: "task_send", TaskID: task.ID, Text: "/compact", ClientID: fmt.Sprintf("c%d", a.Now().UnixNano()), Mode: mode})
-	ctxUI.asked = task.ID
+	dropRefusedCompact(task)
+	sd := a.S.AddSend(task.ID, "/compact", fmt.Sprintf("c%d", a.Now().UnixNano()))
+	sd.At = a.Now()
+	a.send(protocol.TaskSend{T: "task_send", TaskID: task.ID, Text: sd.Text, ClientID: sd.ClientID, Mode: mode})
+	ctxUI.asked, ctxUI.sent, ctxUI.before = task.ID, sd, meterOfTask(task).Compactions
+}
+
+// dropRefusedCompact lets a refused ask leave with the next one: one line
+// for it, never a pile.
+func dropRefusedCompact(task *store.Task) {
+	if no := compactRefused(task); no != nil {
+		task.Sends = slices.DeleteFunc(task.Sends, func(s *store.Send) bool { return s == no })
+	}
+}
+
+// compactAsked is that ask still under way: not refused, not done.
+func compactAsked(task *store.Task, m ContextMeter) bool {
+	return ctxUI.asked == task.ID && (ctxUI.sent == nil || ctxUI.sent.Failed == "" && m.Compactions <= ctxUI.before)
+}
+
+// compactRefused is the ask its computer couldn't pass on (D1165), until
+// the card is opened again.
+func compactRefused(task *store.Task) *store.Send {
+	if ctxUI.asked == task.ID && ctxUI.sent != nil && ctxUI.sent.Failed != "" {
+		return ctxUI.sent
+	}
+	return nil
 }
 
 // carryOn (D677) is 开新任务接着做 / New task that carries on: New task where

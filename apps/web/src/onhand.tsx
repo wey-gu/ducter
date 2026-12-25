@@ -16,7 +16,7 @@ import { wideNow } from "./fold.ts";
 import { autosOnDuty, bgRunning, callEnded, cutAtWord, helperGlance, isLent, looseMatch, type Bodies, type HelperWork, type LogEvent, type PartnerAsk, type Place, type ProjectChange, type TruthAttr, type TruthItem } from "@ducter/protocol";
 import { blocksOf, type Block } from "@ducter/protocol/src/transcript.ts";
 import { sayable, proofLabel } from "@ducter/protocol/src/say.ts";
-import { A } from "./app.ts";
+import { A, usageKey } from "./app.ts";
 import { isGoing } from "./going.tsx";
 import { FoundPast, foundPast } from "./find-past.tsx";
 import type { TableLang } from "./i18n.ts";
@@ -229,7 +229,7 @@ export function stoppedWait(task: Task, now = Date.now()): boolean {
   if (A.S.pendingDecision(task.id)?.later || A.S.waiterFor(task.id)) return false;
   // D467 round 4: a computer that said it was going to sleep comes back by itself; one that went
   // away without a word needs someone to turn it on, once it has been away a while.
-  if (reasonOf(task).startsWith("device:asleep:")) return false;
+  if (/^device:(asleep|closing):/.test(reasonOf(task))) return false; // D1165: a session still ending ends by itself
   // D656: a task that asked another agent and waits for its answer has something that will
   // bring it back (the answer arrives into the task): not a stop, even after half an hour.
   if (A.S.bridgeWaitFor(task.id)) return false;
@@ -669,17 +669,18 @@ export function taskNext(task: Task, now = Date.now()): string {
   return !A.L.style.cased || !s ? s : s[0]!.toUpperCase() + s.slice(1);
 }
 
-/** D297: waiting tasks on the same agent's limit, two or more, as one group (the earliest wait first). */
-export function groupLimits(tasks: Task[]): { harness: string; tasks: Task[]; w: NonNullable<ReturnType<typeof A.S.waiterFor>> }[] {
-  const by = new Map<string, { harness: string; tasks: Task[]; w: NonNullable<ReturnType<typeof A.S.waiterFor>> }>();
+/** D297: waiting tasks on the same account's limit (the agent, on its computer, D1165), two or more, as one group (the earliest wait first). */
+export function groupLimits(tasks: Task[]): { key: string; harness: string; tasks: Task[]; w: NonNullable<ReturnType<typeof A.S.waiterFor>> }[] {
+  const by = new Map<string, { key: string; harness: string; tasks: Task[]; w: NonNullable<ReturnType<typeof A.S.waiterFor>> }>();
   for (const x of tasks) {
     const w = A.S.waiterFor(x.id);
     if (!w?.limit) continue;
-    const g = by.get(w.limit.harness) ?? { harness: w.limit.harness, tasks: [], w };
+    const key = usageKey(w.limit.harness, x.card?.place.device);
+    const g = by.get(key) ?? { key, harness: w.limit.harness, tasks: [], w };
     g.tasks.push(x);
     // The group says the account's reset: a known one over a next try.
     if (w.limit.resetKnown && !g.w.limit?.resetKnown) g.w = w;
-    by.set(w.limit.harness, g);
+    by.set(key, g);
   }
   return [...by.values()].filter((g) => g.tasks.length >= 2);
 }
@@ -690,11 +691,15 @@ function LimitGroup({ g, room }: { g: ReturnType<typeof groupLimits>[number]; ro
   const next = waitNext(g.w);
   const at = limitAt(g.w);
   const name = harnessName(g.harness);
+  const on = g.tasks[0]!.card?.place.device;
+  const there = on && usageKey(g.harness, on) !== g.harness ? computerName(on) : undefined;
+  const known = g.w.limit?.resetKnown && at;
+  const words = there ? (known ? t("limit.group.on", name, there, soon(at)) : t("limit.group.unknown.on", name, there)) : known ? t("limit.group", name, soon(at)) : t("limit.group.unknown", name);
   return (
-    <div class="limit-group" role="group" aria-label={g.w.limit?.resetKnown && at ? t("limit.group", name, soon(at)) : t("limit.group.unknown", name)}>
+    <div class="limit-group" role="group" aria-label={words}>
       <p class="limit-head">
         <Ring frac={next.frac} />
-        <span class="w">{g.w.limit?.resetKnown && at ? t("limit.group", name, soon(at)) : t("limit.group.unknown", name)}</span>
+        <span class="w">{words}</span>
         <span class="n">{t("limit.group.n", g.tasks.length)}</span>
       </p>
       <Rows tasks={g.tasks} room={room} />
@@ -2051,7 +2056,7 @@ export function OnHandList({ room }: { room: Room }) {
             );
           })}
           {wayFolds && (L.wayOn || wayShown.length < wayRows.length) && <FoldLine words={L.wayOn ? t("onhand.fold.close") : t("sidebar.way.more", wayRows.length - wayShown.length)} open={L.wayOn} onToggle={() => ((L.wayOn = !L.wayOn), A.changed())} />}
-          {show(3) && limitGroups.map((g) => <LimitGroup key={g.harness} g={g} room={room} />)}
+          {show(3) && limitGroups.map((g) => <LimitGroup key={g.key} g={g} room={room} />)}
           {show(3) && !filtered && looseWs.map((w) => <LooseWait key={w.waiterId} w={w} />)}
           {show(3) && quietFolds && f !== 3 && !q && <FoldLine words={t("onhand.wait.quiet", quiet.length)} open={quietOpen} onToggle={() => ((L.quietOn = !L.quietOn), A.changed())} />}
           {show(3) && quietFolds && quietOpen && <Rows tasks={quiet} room={room} />}

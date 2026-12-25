@@ -17,7 +17,7 @@ import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyF
 import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
 import { copiesNote, type CopiesBack } from "./copy-tidy.ts";
-import { RefusedError, refuse, refusalSaid } from "@ducter/protocol/src/refusals.ts";
+import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
 import { nameBranch } from "./branch-name.ts";
@@ -74,6 +74,8 @@ function dataDirFromCwd(cwd: string, taskId: string): string | undefined {
 export const asleepReason = (device: string) => `device:asleep:${device}`;
 /** D538: heavy work waits for room on that computer (its memory free, its heavy tasks under its share). */
 export const roomReason = (device: string) => `device:room:${device}`;
+/** D1165: its last session is still open on that computer ("local": the home), and nothing opens beside it. */
+export const closingReason = (device: string) => `device:closing:${device}`;
 /** D538: how often a task waiting for room looks again. */
 export const ROOM_LOOK_MS = 15_000;
 
@@ -126,6 +128,8 @@ export interface RunnerOptions {
   closeWaitMs?: number;
   /** Between two questions to a computer that didn't say whether a session there has ended (tests). */
   closeAskMs?: number;
+  /** The same for a cancelled task (tests). */
+  closeAskSeldomMs?: number;
   /**
    * The archive horizon: a finished task idle this long is archived (focus-window-states,
    * default 3 days, D514; env DUCTER_ARCHIVE_IDLE_MS). 0 = never. Checked at start and every
@@ -253,16 +257,20 @@ class LentError extends Error {
 const CLOSE_WAITS_MS = 60_000;
 /** Between two questions to a computer that didn't say whether a session there has ended. */
 const CLOSE_ASK_MS = 5_000;
+/** For a cancelled task, which nothing waits for. */
+const CLOSE_ASK_SELDOM_MS = 5 * 60_000;
+/** Known to be still closing: how long whoever asks again waits for the answer. */
+const CLOSE_AGAIN_MS = 10_000;
 /** codex-cli 0.180: "thread … already has an active writer". */
 const WRITTEN_ELSEWHERE = /already has an active writer/i;
 const HELD_TRIES = 5;
 const HELD_WAIT_MS = 1_000;
 const isLentError = (err: unknown): boolean => (err as { lent?: unknown } | undefined)?.lent === true;
 /** D1161: its last session is still closing after CLOSE_WAITS_MS: nothing opens, and what waits goes once it has (closedAtLast). */
-class ClosingError extends Error {
+class ClosingError extends RefusedError {
   readonly closing = true;
-  constructor() {
-    super("its last session is still closing");
+  constructor(device: string | undefined) {
+    super(refuse(device ? "session_open" : "session_open_here", device ? { device } : undefined).refusal);
   }
 }
 const isClosing = (err: unknown): boolean => (err as { closing?: unknown } | undefined)?.closing === true;
@@ -280,9 +288,11 @@ interface TaskRt {
   /** D1161: session starts asked for and not answered; sessions on their way out; those whose computer hasn't said they ended. */
   starting?: number;
   shutting?: Set<Promise<void>>;
-  unshut?: Set<HarnessSession>;
+  unshut?: Set<Pick<HarnessSession, "shut" | "linkKey">>;
+  /** Asks now, rather than at the next look, whether its last session has ended. */
+  askNow?: Set<() => void>;
   /** Its close is watched past CLOSE_WAITS_MS; goesOn: what it says to go on with then, when work of its own was to. */
-  closeWatched?: boolean;
+  closeWatched?: Promise<void>;
   goesOn?: string;
   lettingGo?: ReturnType<NonNullable<Runner["letGo"]>>;
   /** D1040: a Ducter tool call this turn failed in the harness's own MCP link (its client gave the
@@ -968,18 +978,50 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /** No session of a task opens beside its last one, which takes its agent up to ten seconds to close. */
   async function lastClosed(t: TaskRt) {
     if (!besides(t, t.shutting).length && !besides(t, t.unshut).length) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = opts.closeWaitMs ?? CLOSE_WAITS_MS;
     const closed = allShut(t);
-    const shut = await Promise.race([closed, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), opts.closeWaitMs ?? CLOSE_WAITS_MS)))]);
-    clearTimeout(timer);
+    askNow(t);
+    const shut = await within(closed, t.closeWatched ? Math.min(wait, CLOSE_AGAIN_MS) : wait);
     if (shut === undefined) {
-      if (!t.closeWatched) {
-        t.closeWatched = true;
-        void closed.finally(() => void setTimeout(() => void closedAtLast(t), 0)).catch(() => {});
-      }
-      throw new ClosingError();
+      if (!disposed && !t.dropped) saysClosing(t);
+      t.closeWatched ??= closed.then(() => {}, () => {}).then(() => Bun.sleep(0)).then(() => closedAtLast(t)).catch((err) => console.error(`[runner] ${t.id}: after its last session closed:`, err));
+      throw new ClosingError(t.ops.device?.name);
     }
     if (!shut) throw t.ops.device ? new DeviceOfflineError(t.ops.device.name) : new UnshutError();
+  }
+  /** What it says within `ms`; undefined: nothing yet. */
+  async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)))]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const askNow = (t: TaskRt) => [...(t.askNow ?? [])].forEach((ask) => ask());
+  /** Until the next look at whether its last session has ended, or somebody asks now (`askNow`). */
+  function nextAsk(t: TaskRt): Promise<void> {
+    return new Promise((r) => {
+      const ask = () => (clearTimeout(timer), t.askNow!.delete(ask), r());
+      const timer = setTimeout(ask, t.dropped ? (opts.closeAskSeldomMs ?? CLOSE_ASK_SELDOM_MS) : (opts.closeAskMs ?? CLOSE_ASK_MS));
+      (t.askNow ??= new Set()).add(ask);
+    });
+  }
+  /** D1165: nothing works on it while its last session won't end: its card says so, and its steps once. */
+  function saysClosing(t: TaskRt) {
+    const name = t.ops.device?.name;
+    if (!t.closeWatched) logEvent(t, { role: "system", from: "runner", text: `its last session on ${name ?? "this computer"} hasn't ended yet; it goes on once that has`, raw: { closing: name ? { name } : {} } });
+    const att = currentAttention(t);
+    if (att === "working" || att === "queued" || att === "blocked" || (t.owed.length && att !== "needs_you")) setState(t, "blocked", "parked", closingReason(name ?? "local"));
+  }
+  /** Try again meanwhile: asked now. It goes on (closedAtLast), or it hasn't ended, which is said, and it goes on by itself then. */
+  async function askedAgain(t: TaskRt): Promise<void> {
+    askedToRun(t);
+    t.goesOn ??= "";
+    askNow(t);
+    if (await within(t.closeWatched!.then(() => true), Math.min(opts.closeWaitMs ?? CLOSE_WAITS_MS, CLOSE_AGAIN_MS)) || !t.closeWatched) return;
+    saysClosing(t);
+    throw new ClosingError(t.ops.device?.name);
   }
   /** It has closed: what was kept back meanwhile goes on, the words that waited and the work it was in. */
   async function closedAtLast(t: TaskRt) {
@@ -2075,7 +2117,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    */
   async function sayCompact(t: TaskRt, text: string, clientId?: string): Promise<void> {
     logInput(t, text, "user", "turn", clientId);
-    const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why } });
+    const fail = (why: string, refusal?: Refusal) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why, ...(refusal ? { refusal } : {}) } });
     if (t.integrating && !(await workFree(t))) return void fail("it was stopped, or started on something else, before this could run");
     for (let again = false; ; again = true) {
       if (!t.session && (t.ops.device?.online() ?? !!home) && stillThere(t)) await attach(t).catch(() => false);
@@ -2097,7 +2139,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       } catch (err) {
         t.compactTurn = false;
         if (isGone(err) && !again) continue;
-        fail(preview(String((err as Error)?.message ?? err), 300) ?? "no reason given");
+        fail(preview(String((err as Error)?.message ?? err), 300) ?? "no reason given", err instanceof RefusedError ? err.refusal : undefined);
         setState(t, currentAttention(t), t.session ? "warm" : "parked");
         throw err;
       }
@@ -2366,11 +2408,18 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // Not known to be gone: it is one of its sessions on their way out, so whatever opens next waits for it
       // (lastClosed). Its row stays until its computer says so, for the home after this one.
       closing.add(row.key);
+      const on = standsOn(t);
       const asks = async () => {
-        while (!disposed && !(await err.shut())) await Bun.sleep(opts.closeAskMs ?? CLOSE_ASK_MS);
+        const its = () => links!.get(t.id)?.key === row.key;
+        let open = true;
+        while (!disposed && its() && (open = !(await err.shut()))) await nextAsk(t);
         if (disposed) return;
         closing.delete(row.key);
-        links!.drop(t.id, row.key);
+        if (!open) return links!.drop(t.id, row.key);
+        // It works in another session now, on another computer. Back on this one, it is asked first (allShut).
+        const left = { shut: err.shut, linkKey: row.key };
+        onWhich.set(left, on);
+        (t.unshut ??= new Set()).add(left);
       };
       shutting(t, asks());
       return "closing" as const;
@@ -2747,15 +2796,21 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * The compaction itself logs as any other (its hairline, and the brief again after it).
    */
   async function compactNow(t: TaskRt) {
-    const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why } });
+    const fail = (why: string, refusal?: Refusal) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why, ...(refusal ? { refusal } : {}) } });
+    const no = (r: Refusal) => void fail(refusalSaid(r, "en")!, r);
     let s = t.session;
     if (!s) return void fail("its agent isn't running now");
     // D1165: it is in the process an update left it in. Opened again it is in this Ducter's.
     if (s.older && !isBusy(t)) {
       const there = await s.older().catch((err: unknown) => err as Error);
       if (there instanceof Error) return void fail(preview(there.message, 300) ?? "no answer");
-      if (there !== "reopen") return void fail(refusalSaid(there, "en")!);
+      if (there !== "reopen") return no(there);
+      // D1159: a commit of its work is over first.
+      if (t.integrating && !(await workFree(t)) && !isBusy(t)) return void fail("it was stopped, or started on something else, before this could run");
       if (t.session === s && !isBusy(t)) {
+        // Looked at last, with nothing awaited after it: a job in that process would end with it, unsaid.
+        const job = jobInIt(t);
+        if (job) return no(job);
         // Words that arrive meanwhile wait for it, as for another model.
         const again = reopenForRetune(t).then(() => resumeOrSeed(t));
         t.started = again.then(() => {}, () => {}); // not opened: the next words open it, and say why if they can't
@@ -2779,10 +2834,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     await s.compact().catch((err) => fail(preview(String(err), 300) ?? "compaction failed"));
   }
 
+  /** D1165: a background job runs in its session's process, or has ended and the agent hasn't heard. */
+  function jobInIt(t: TaskRt): Refusal | undefined {
+    return bgLive(t) > 0 || t.bgSettle ? refuse("job_running").refusal : undefined;
+  }
+
   async function runSlash(t: TaskRt, slash: Slash, text: string, clientId?: string): Promise<{ delivered: Delivery }> {
     // D1165: a computer whose Ducter can't pass it on says so before it is taken, with the way on (D1159).
     const there = slash.cmd === "compact" ? await t.session?.older?.().catch(() => undefined) : undefined;
     if (there && there !== "reopen") throw new RefusedError(there);
+    const job = there && !isBusy(t) ? jobInIt(t) : undefined;
+    if (job) throw new RefusedError(job);
     logInput(t, text, "user", "turn", clientId);
     const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not switch: ${why}`, raw: { slash: slash.cmd, failed: why } });
     if (slash.cmd === "compact") {
@@ -5275,6 +5337,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (setAside(t) === "lent") throw new Error(LENT);
       // D472: 再试一次 tapped twice (or by two clients) while it starts again is one start.
       if (t.restarting) return { delivered: "prompted" as const };
+      if (t.closeWatched && !t.dropped && !t.session) return askedAgain(t).then(() => ({ delivered: "prompted" as const }));
       await t.started.catch(() => {});
       t.dropped = false;
       askedToRun(t);
@@ -5879,6 +5942,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         clearTimeout(t.parkTimer);
         clearTimeout(t.bgSettle);
         t.offlineOff?.();
+        askNow(t); // the look for it is over
       }
       // D1100: a session on a computer that keeps it runs on; the next home takes it up.
       await Promise.all([...tasks.values()].map((t) => (t.session && !t.session.linkKey ? t.session.close().catch(() => {}) : undefined)));

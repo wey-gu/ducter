@@ -15,8 +15,8 @@ line.
   (`agent-limits.ts` `now()`, the device rows' `allowance`). A task's own card and its wait for a reset read the
   account of the computer it runs on (D1165). Trigger: a task is offered a computer whose account has nothing left,
   or the partner tells the person a limit that isn't that computer's.
-- [ ] **One reset is shared by agent, whatever the computer** (`limits.ts`, "one account, one reset"). Trigger: two
-  computers signed in to different accounts of one agent, and a task waits for the wrong one.
+- [ ] **Another model on a session that can't change it in place** opens it again (`applyRetune`), and a background job
+  still running in it ends unsaid, as Compact now's did before D1165. Trigger: a job lost to a model change.
 - [ ] **Core's questions have two tables:** a worker answers in `worker-host.ts`, and for the home `newtask.ts` picks
   the same shared functions one by one. Making it one table touches New task, projects, clones and sign-in at once.
   Trigger: the next operation added there, or a second difference found between the two.

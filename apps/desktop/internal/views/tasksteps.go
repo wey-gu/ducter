@@ -106,8 +106,15 @@ func (a *App) noteLine(b *Block) string {
 	if b.Cant != nil {
 		return a.cantLine(b.Cant)
 	}
+	if why := a.L.Refusal(b.Refusal); why != "" {
+		return a.L.T("note.compact_failed.why", why)
+	}
 	name := b.Name
 	switch b.Say {
+	case "closing": // D1165: no name is the home's
+		if name == "" {
+			name = a.computerName("local")
+		}
 	case "compacted":
 		// D288: with its size before and after when known.
 		if b.From > 0 && b.To > 0 {

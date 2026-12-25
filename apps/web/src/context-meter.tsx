@@ -10,7 +10,9 @@ import { A, usageKey } from "./app.ts";
 import { Btn, Facts } from "./controls.tsx";
 import { harnessName, when } from "./format.ts";
 import { usePlaced } from "./pop-place.ts";
-import { attention, finished, harnessOf, placeOf, title, type Task } from "./store.ts";
+import { RefusalLine } from "./refusal.tsx";
+import { attention, finished, harnessOf, placeOf, title, type Send, type Task } from "./store.ts";
+import { computerName } from "./where.ts";
 import { compactReaches } from "@ducter/protocol";
 import { syncBack } from "./wide.ts";
 
@@ -55,15 +57,33 @@ const going = (task: Task) => !finished(task) && !["dropped", "superseded"].incl
 /** Warm: 70% or more of the window used while the task can still go on. */
 export const warmOf = (task: Task, m: ContextMeter) => going(task) && (m.percent ?? 0) >= WARM_AT;
 
-/** Per task, that the person asked it to compact (the row's 压缩 and the card's 现在压缩 are one ask). */
-const askedCompact = new Set<string>();
+/** Per task, the person's last ask to compact (the row's 压缩 and the card's 现在压缩 are one ask): its
+ *  message, and how often the task had compacted before. */
+const askedCompact = new Map<string, { sent: Send; before: number }>();
+
+/** Where that ask stands: under way, refused (D1165: its computer can't pass it on), or none or done. */
+export function compactAsk(task: Task, m: ContextMeter): { asked?: true; no?: Send } {
+  const a = askedCompact.get(task.id);
+  if (!a || m.compactions > a.before) return {};
+  return a.sent.failed ? { no: a.sent } : { asked: true };
+}
+
+/** An ask its computer refused leaves with the next one: one line for it, never a pile. */
+function dropRefused(task: Task) {
+  const had = askedCompact.get(task.id)?.sent;
+  if (had?.failed) task.sends = task.sends.filter((s) => s !== had);
+}
 
 /** The person's /compact, as if typed (never with the composer's pictures): Claude Code runs its own;
  *  the others get OAR's manual compaction (COMPACTS). Mid-turn it waits for the turn. */
 export function compactTask(task: Task) {
   const working = attention(task) === "working";
-  A.send({ t: "task_send", taskId: task.id, text: "/compact", clientId: `c${Date.now()}`, ...(working ? { mode: "queue" as const } : {}) });
-  askedCompact.add(task.id);
+  dropRefused(task);
+  const sent = A.S.addSend(task.id, "/compact", Date.now(), A.cid("c"));
+  if (working) sent.mode = "queue";
+  askedCompact.set(task.id, { sent, before: meterOf(task).compactions });
+  // Never kept on this device: said again at a later opening it would compact out of nowhere.
+  A.send({ t: "task_send", taskId: task.id, text: sent.text, clientId: sent.clientId!, ...(working ? { mode: "queue" as const } : {}) });
   A.changed();
 }
 
@@ -95,7 +115,7 @@ export function ContextButton({ task }: { task: Task }) {
         <span class="w" aria-hidden="true">{full ? t("ctx.full") : t("ctx.title")}</span>
         {m.percent !== undefined && <span class="pct" aria-hidden="true">{`${m.percent}%`}</span>}
       </button>
-      {warm && reaches && !askedCompact.has(task.id) && <Btn kind="text" size="sm" class="ctx-warm-act" label={t("ctx.warm.compact")} about={label} onClick={() => compactTask(task)} />}
+      {warm && reaches && !compactAsk(task, m).asked && <Btn kind="text" size="sm" class="ctx-warm-act" label={t("ctx.warm.compact")} about={label} onClick={() => compactTask(task)} />}
       {open && <ContextCard task={task} m={m} anchor={btn} onClose={() => (setOpen(false), btn.current?.focus())} />}
     </span>
   );
@@ -154,11 +174,13 @@ const planWord = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
 
 export function ContextCard({ task, m, anchor, onClose }: { task: Task; m: ContextMeter; anchor: { current: Element | null }; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const asked = askedCompact.has(task.id);
+  const { asked, no } = compactAsk(task, m);
+  const device = placeOf(task).device;
   const harness = harnessOf(task);
   usePlaced(true, anchor, box, { align: "end", width: 340, gap: 10 });
   useEffect(() => {
-    if (harness) A.askAccountUsage(harness, placeOf(task).device);
+    if (harness) A.askAccountUsage(harness, device);
+    if (no) dropRefused(task), askedCompact.delete(task.id), A.changed(); // said before: opened again, it can be asked again
     const key = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), onClose());
     const down = (e: PointerEvent) => {
       const el = box.current;
@@ -218,7 +240,12 @@ export function ContextCard({ task, m, anchor, onClose }: { task: Task; m: Conte
           </div>
         )}
       </dl>
-      {canCompact && (
+      {canCompact && no && (
+        <div class="ctx-acts">
+          <RefusalLine taskId={task.id} r={no.why} message={no.failed} />
+        </div>
+      )}
+      {canCompact && !no && (
         <div class="ctx-acts">
           <p class="sub">{asked ? (working ? t("ctx.compact.later") : t("ctx.compact.asked")) : t("ctx.compact.what")}</p>
           <Btn kind="secondary" size="sm" label={t("ctx.compact")} disabled={asked} onClick={() => compactTask(task)} />
@@ -233,8 +260,9 @@ export function ContextCard({ task, m, anchor, onClose }: { task: Task; m: Conte
       )}
       {harness && (
         <section class="ctx-acct-sec">
-          <h3>{t("ctx.account", harnessName(harness))}</h3>
-          <Limits harness={harness} device={placeOf(task).device} />
+          {/* D1165: each computer's accounts are its own, so one that isn't the home's says where. */}
+          <h3>{device && usageKey(harness, device) !== harness ? t("ctx.account.on", harnessName(harness), computerName(device)) : t("ctx.account", harnessName(harness))}</h3>
+          <Limits harness={harness} device={device} />
         </section>
       )}
     </div>

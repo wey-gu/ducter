@@ -283,6 +283,39 @@ describe("the runner", () => {
     await runner.dispose();
   });
 
+  test("Compact now never ends a background job with the process it runs in (D1165)", async () => {
+    const { runner, fake, id, s } = await open("codex");
+    const job = (act: "started" | "ended") => s.emit({ role: "system", text: `a background job ${act}`, raw: { kind: "background", background: { id: "b1", act, type: "shell", what: "Run the WAL bench" } } });
+    let asked = async (): Promise<"reopen"> => "reopen";
+    Object.assign(s, { compact: undefined, older: () => asked() });
+    s.busyFlag = false;
+    s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+    await Bun.sleep(30);
+    s.busyFlag = false;
+    s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+    await Bun.sleep(30);
+    // It began while the process was being asked about: looked at last.
+    asked = async () => (job("started"), await Bun.sleep(10), "reopen");
+    const err = await runner.send(id, "/compact", undefined, "user", "c1").catch((e: unknown) => e);
+    expect((err as RefusedError).refusal).toEqual({ code: "job_running" });
+    asked = async () => "reopen";
+    expect(await runner.send(id, "/compact", undefined, "user", "c2").catch((e: unknown) => (e as RefusedError).refusal?.code)).toBe("job_running");
+    expect(events(id).some((b) => b.text === "/compact")).toBe(false);
+    // Asked in a turn, it is looked at when that ends: said in the task, with its reason.
+    s.busyFlag = true;
+    await runner.send(id, "/compact", undefined, "user", "c3");
+    s.busyFlag = false;
+    s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+    const no = await waitFor(() => events(id).find((b) => (b.raw as { slash?: string } | undefined)?.slash === "compact"), "said");
+    expect((no.raw as { refusal?: unknown }).refusal).toEqual({ code: "job_running" });
+    // Ended, and the agent hasn't heard of it yet.
+    job("ended");
+    await Bun.sleep(10);
+    expect(await runner.send(id, "/compact", undefined, "user", "c4").catch((e: unknown) => (e as RefusedError).refusal?.code)).toBe("job_running");
+    expect(fake.sessions.length).toBe(1);
+    await runner.dispose();
+  });
+
   test("Compact now on a finished Claude Code task: no nudge, it stays done, the brief again waits for the next words (research/108)", async () => {
     const { runner, id, s } = await open("claude-code");
     await core.call("report_to_main", { state: "done", summary: "fixed", evidence: [{ kind: "test", label: "t", ref: "1 pass" }] }, id);

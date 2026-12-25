@@ -67,6 +67,8 @@ export interface LimitDeps {
    */
   homeAgents?: () => { harness: string; slot?: number; who?: string; installed?: boolean; loggedIn: boolean; billing?: "plan" | "usage" }[] | undefined;
   runner: () => Runner | undefined;
+  /** One computer, one key, however a place names it ("local": the home). */
+  deviceKey?: (device: string) => string;
   clock?: Clock;
 }
 
@@ -100,6 +102,11 @@ function usageReset(windows: { used: number; resetsAt?: string }[] | undefined, 
 export function createLimitWaits(o: LimitDeps): LimitWaits {
   const clock = o.clock ?? realClock;
   const armedLimits = () => o.waiters.views().filter((w) => w.state === "armed" && w.limit);
+  /** One account, one reset: the same agent and account on the same computer (D1165). */
+  const sameAccount = (w: ReturnType<typeof armedLimits>[number], hit: LimitSeen & { taskId: string }) => {
+    const at = (taskId: string | undefined) => ((d) => o.deviceKey?.(d) ?? d)(o.tasks.get(taskId ?? "")?.place.device || "local");
+    return w.limit!.harness === hit.harness && (w.limit!.account ?? 1) === (hit.account ?? 1) && at(w.taskId) === at(hit.taskId);
+  };
   /** When the last limit wait on each task ended, and how many tries it had (tries go up while it keeps hitting). */
   const lastEnded = new Map<string, { at: number; tries: number; harness: string }>();
   let stopped = false;
@@ -204,7 +211,7 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
       if (r) (at = r), (known = true);
     }
     if (!known) {
-      const shared = armedLimits().find((w) => w.limit!.harness === hit.harness && (w.limit!.account ?? 1) === (hit.account ?? 1) && w.limit!.resetKnown && Date.parse(w.at ?? "") > now);
+      const shared = armedLimits().find((w) => sameAccount(w, hit) && w.limit!.resetKnown && Date.parse(w.at ?? "") > now);
       if (shared) (at = Date.parse(shared.at!) - RESET_GRACE_MS), (known = true);
     }
     // D594: an agent that works only when the person asks is never woken at the reset by itself:
@@ -223,7 +230,7 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
     // A newer reset for the account moves every task waiting on it with no time of its own.
     if (known)
       for (const w of armedLimits())
-        if (w.limit!.harness === hit.harness && (w.limit!.account ?? 1) === (hit.account ?? 1) && !w.limit!.resetKnown && w.taskId !== hit.taskId) {
+        if (sameAccount(w, hit) && !w.limit!.resetKnown && w.taskId !== hit.taskId) {
           o.waiters.cancel(w.waiterId, { by: "system" });
           arm(w.taskId!, { ...w.limit!, resetKnown: true }, wakeAt, w.reason);
         }

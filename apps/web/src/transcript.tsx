@@ -39,7 +39,7 @@ import { MediaBlock } from "./media.tsx";
 import { DocLine } from "./doc-line.tsx";
 import { attention, effortOf, endable, finished, harnessOf, modelOf, placeOf, title, yourTurn, type Task } from "./store.ts";
 import { openAgentTask } from "./agent-view.tsx";
-import { manyComputers, taskWhere } from "./where.ts";
+import { computerName, manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
 import { Menu, MenuItem, MenuSep } from "./menu.tsx";
 import { benchable, toggleBench } from "./workbench.tsx";
@@ -826,6 +826,7 @@ export function earlierLine(b: Extract<Block, { k: "note" }>): string {
 function noteName(b: Extract<Block, { k: "note" }>): string {
   if (b.say === "effort_dropped") return b.name ? effortWord(A.L, b.name) : "";
   if (b.say === "offline" || b.say === "reconnecting" || b.say === "back" || b.say === "waiting_device") return b.name || t("note.computer");
+  if (b.say === "closing") return b.name || computerName("local");
   return b.name ?? "";
 }
 
@@ -1043,7 +1044,9 @@ function BlockView({ task, b, live, took, times, last }: { task: Task; b: Block;
               : t("note.tries.bare", b.tries)
             : b.cant
               ? cantLine(b.cant)
-              : t(`note.${b.say}`, noteName(b));
+              : b.refusal && refusalLine(b.refusal)
+                ? t("note.compact_failed.why", refusalLine(b.refusal))
+                : t(`note.${b.say}`, noteName(b));
       return (
         <div class={`step note${b.bad ? " bad" : ""}`}>
           {b.bad ? GLYPHS.error!() : GLYPHS.other!()}
@@ -1379,7 +1382,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
     const queued = sd.delivered === "queued";
     const receipt = sd.failed ? t("delivery.failed", refusalLine(sd.why, sd.failed)) : sd.delivered ? "" : t("delivery.sending");
     items.push(
-      <div key={`s${sd.at}`} class={`tx you${queued ? " queued" : !sd.delivered ? " waits" : ""}`} dir="auto">
+      <div key={`s${sd.at}`} class={`tx you${queued ? " queued" : sd.failed ? " failed" : !sd.delivered ? " waits" : ""}`} dir="auto">
         {sd.pics?.length ? <MediaBlock pics={sd.pics} side="task" ctx={{ kind: "task", taskId: task.id }} /> : null}
         {queued && <small class="qtag">{t("delivery.queued.tag")}</small>}
         {sd.text}

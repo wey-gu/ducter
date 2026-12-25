@@ -2496,6 +2496,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const waysFrame = () => ({ t: "ways" as const, ways: reachRef?.ways() ?? [], key: identity.key, fp: identity.fp });
   // D288: each agent's account usage limits on the home, read by the agent itself and kept current by its sessions.
   const accountUsage = createAccountUsage({
+    deviceKey: canonicalDevice,
     async read(h, device) {
       if (!device) return (await runner?.harness.accountUsage?.(h)) ?? { why: "unsupported" };
       const r = await askComputer<UsageAnswer | null>(workersRef?.link(device), "accountUsage", { harness: h }, 40_000);
@@ -2504,7 +2505,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   // D297: a task whose agent hits its usage limit waits for the reset (or is handed on) and carries on.
   // D503: first the same agent and model another way (another account on another computer), from every agent's limits as last known.
-  const limitWaits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings, usage: accountUsage, runner: () => runner, clock, limitsNow: () => agentLimits.now(), homeAgents: () => devicesView?.harnessesNow() as ReturnType<NonNullable<Parameters<typeof createLimitWaits>[0]["homeAgents"]>> });
+  const limitWaits = createLimitWaits({ deviceKey: canonicalDevice, log, tasks, waiters: work.waiters, loadout, settings, usage: accountUsage, runner: () => runner, clock, limitsNow: () => agentLimits.now(), homeAgents: () => devicesView?.harnessesNow() as ReturnType<NonNullable<Parameters<typeof createLimitWaits>[0]["homeAgents"]>> });
   limitsDecorate = (o) => ({ ...o, waiters: o.waiters.map((w) => limitWaits.decorate(w)) });
   // D478: each agent's limit per computer, a fact in the partner's world line (agent-limits.ts).
   const agentLimits = createAgentLimits({ log, tasks, waiters: () => work.waiters.views(), usage: accountUsage, home: () => devicesView?.harnessesNow(), clock });

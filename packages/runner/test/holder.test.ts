@@ -256,3 +256,22 @@ test("a commit is refused in a folder where a holder's session opens or is in a 
   expect([await commit("merge", dir), host.turningOn("claude-code")]).toEqual([{ ok: true }, 0]);
   expect(done).toEqual(["openPr", "merge", "merge"]);
 });
+
+test("a home that starts while the one before it closes a session there hears of it once it has ended", async () => {
+  const one = await ducter("1.0.0");
+  one.holders.request(start("s", "h:1"));
+  await answer(one.got, "h:1");
+  let end!: () => void;
+  const a = agents[0]!;
+  const close = a.close;
+  a.close = async () => (await new Promise<void>((r) => (end = r)), close());
+  one.holders.request({ t: "req", id: "h:2", op: "close", args: { key: "s" } });
+  await until(() => end);
+  one.holders.close();
+  const two = await ducter("1.0.0");
+  two.holders.request({ t: "req", id: "h:3", op: "attach", args: { key: "s" } });
+  await Bun.sleep(50);
+  expect(two.got.filter((f) => f.id === "h:3")).toEqual([]);
+  end();
+  expect(await answer(two.got, "h:3")).toMatchObject({ ok: true });
+});

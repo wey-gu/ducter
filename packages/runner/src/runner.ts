@@ -949,6 +949,13 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const onWhich = new WeakMap<object, string>();
   const standsOn = (t: TaskRt) => t.ops.device?.id ?? "local";
   const besides = <T extends object>(t: TaskRt, xs: Set<T> | undefined): T[] => [...(xs ?? [])].filter((x) => (onWhich.get(x) ?? standsOn(t)) === standsOn(t));
+  /** The sessions this home is closing: by their key, or here with none. */
+  const closing = new Set<string | Promise<unknown>>();
+  /** The session its computer keeps for it, unless this home is closing that one. */
+  function stillThere(t: TaskRt) {
+    const row = links?.get(t.id);
+    return row && !closing.has(row.key) ? row : undefined;
+  }
   /** Its close, watched to its end. */
   function shutting(t: TaskRt, closed: Promise<unknown>, then?: () => Promise<void>) {
     const p: Promise<void> = closed.catch(() => {}).then(then).catch(() => {}).finally(() => t.shutting!.delete(p));
@@ -1021,7 +1028,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const waits = (why: "turn" | "background" | "away") => ({ ok: false as const, why });
     // A commit, a merge or a push of its work too, or another task's on the same copy (D1159): its session and its folder are the person's only once that is over.
     if (t.integrating || t.pushing || t.starting || t.moving || t.restarting || t.launching || underWay(t.started) || underWay(t.line) || inCritical.has(t.id)) return waits("turn");
-    if (!t.session && links?.get(t.id)) {
+    if (!t.session && stillThere(t)) {
       // Its session outlived this home's restart (D1100), or its close was never answered: taken up, to be closed.
       try {
         await attach(t);
@@ -1750,7 +1757,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (!t.session && neverStarted(t) && core.places && currentAttention(t) === "failed") return startWith(t);
       const d = t.ops.device;
       // D1100: its session may still run on its computer from before this home restarted.
-      if (!t.session && (d?.online() ?? !!home) && links?.get(t.id)) await attach(t).catch(() => false);
+      if (!t.session && (d?.online() ?? !!home) && stillThere(t)) await attach(t).catch(() => false);
       if (d && !d.online()) {
         // #363: they wait for its computer, as work in flight does (D293's grace, then 等 {computer}).
         notSent(t, t.owed, new DeviceOfflineError(d.name));
@@ -2084,7 +2091,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why } });
     if (t.integrating && !(await workFree(t))) return void fail("it was stopped, or started on something else, before this could run");
     for (let again = false; ; again = true) {
-      if (!t.session && (t.ops.device?.online() ?? !!home) && links?.get(t.id)) await attach(t).catch(() => false);
+      if (!t.session && (t.ops.device?.online() ?? !!home) && stillThere(t)) await attach(t).catch(() => false);
       try {
         if (t.ops.device && !t.ops.device.online()) throw new DeviceOfflineError(t.ops.device.name);
         const { seed } = t.session ? { seed: "" } : await wake(t, true);
@@ -2363,7 +2370,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function attachNow(t: TaskRt): Promise<boolean> {
     const d = t.ops.device;
-    const row = links?.get(t.id);
+    const row = stillThere(t);
     if (!row || t.session) return !!t.session;
     const port = harnessFor(t);
     if (row.device !== keptOn(t) || !port.attach) return links!.drop(t.id, row.key), false;
@@ -2403,12 +2410,18 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const close = session.close.bind(session);
     onWhich.set(session, standsOn(t));
     session.close = () => {
+      // Its row goes once its computer says it has closed: a home that starts meanwhile waits for that
+      // there (session-host attach), never opening the same one beside it.
       const row = key ? links?.get(t.id) : undefined;
-      if (key) links?.drop(t.id, key);
       const closed = close();
+      const mine = key ?? closed;
+      closing.add(mine);
       shutting(t, closed, async () => {
-        if (await isShut(t, session)) return;
-        if (row?.key === key && !links?.get(t.id)) links?.put(row!); // the next home's to close
+        const shut = await isShut(t, session);
+        closing.delete(mine);
+        if (!key || disposed) return;
+        if (shut) links?.drop(t.id, key);
+        else if (row?.key === key && !links?.get(t.id)) links?.put(row!); // the next home's to close
       });
       return closed;
     };
@@ -3633,17 +3646,27 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       // Reading the copy took time: anything that happened to the task meanwhile (a message, a
       // new turn, a wait) cancels the removal; the next sweep looks again.
-      const now2 = core.tasks.get(t.id);
-      if (!now2 || now2.updatedAt !== card.updatedAt || !taskVerdict(tidyFacts(t, now2), now().getTime(), windows).tidy) continue;
+      const untouched = () => {
+        const c = core.tasks.get(t.id);
+        return !!c && c.updatedAt === card.updatedAt && taskVerdict(tidyFacts(t, c), now().getTime(), windows).tidy && !lent(t) && !sharing(t).some((x) => atWork(x) || lent(x) || x.owed.length);
+      };
+      if (!untouched()) continue;
       clearTimeout(t.parkTimer);
       const s = t.session;
       t.session = undefined;
       t.running = false;
       await s?.close().catch(() => {});
+      // That took up to ten seconds: given to the person's terminal, or asked for something, meanwhile, it stays.
+      if (disposed) break;
+      if (!untouched()) {
+        if (!t.session && !atWork(t) && core.tasks.get(t.id)?.residency === "warm") setState(t, currentAttention(t), "parked");
+        continue;
+      }
       let a: ActionResult & { removed: boolean; bytes?: number; gone?: boolean };
       try {
         // Checked again where the copy is, right before it goes: uncommitted files, commits nowhere else.
-        a = await t.ops.archive(card.place);
+        // It isn't lent from here until this is over (letGoNow).
+        a = await critical(t.id, { ok: false, removed: false, message: criticalHold ?? "" }, () => t.ops.archive(card.place));
       } catch {
         if (card.residency !== "parked") setState(t, card.attention, "parked");
         continue; // e.g. the worker dropped: try again on the next sweep
@@ -5832,6 +5855,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       // D1100: a session on a computer that keeps it runs on; the next home takes it up.
       await Promise.all([...tasks.values()].map((t) => (t.session && !t.session.linkKey ? t.session.close().catch(() => {}) : undefined)));
+      await Promise.all([...closing].map((x) => typeof x !== "string" && x.catch(() => {}))); // nor may one closing here outlast it
       home?.close();
     },
   };

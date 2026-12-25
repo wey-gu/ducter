@@ -508,7 +508,7 @@ test("a task with an open question cannot report done; undrop restores the card"
   await runner.dispose();
 });
 
-async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date } = {}) {
+async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date; closes?: () => Promise<void> | undefined } = {}) {
   // A fake device with Claude Code signed in: who does the task never depends on which agents
   // are installed on the machine running the tests (a CI runner has none).
   const core: Core = startCore({
@@ -519,7 +519,7 @@ async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: bo
   core.setPartner({ onTrigger: () => {} });
   let late: ReturnType<typeof createRunner> | undefined;
   registerTaskTools(core, opts.branchChecks ? { branchChanges: (id) => late!.branchChanges(id), checkEvidence: (id, ev) => late!.checkEvidence(id, ev) } : {});
-  const runner = createRunner(core, { harness: idlePort(), gh: opts.gh, newId: () => "t1", archiveSweepMs: 0, ...(opts.now ? { now: opts.now } : {}) });
+  const runner = createRunner(core, { harness: idlePort(opts.closes), gh: opts.gh, newId: () => "t1", archiveSweepMs: 0, ...(opts.now ? { now: opts.now } : {}) });
   late = runner;
   core.setRunner(runner);
   const card = await runner.openTask({ persona: "default", title: "fix", brief: "b", place });
@@ -528,7 +528,7 @@ async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: bo
   return { core, runner, taskId: card.taskId };
 }
 
-function idlePort(): HarnessPort {
+function idlePort(closes?: () => Promise<void> | undefined): HarnessPort {
   return {
     async start(spec: SessionSpec): Promise<HarnessSession> {
       let wake: (() => void) | undefined;
@@ -539,7 +539,7 @@ function idlePort(): HarnessPort {
         busy: () => false,
         send: async () => {},
         interrupt: async () => {},
-        close: async () => void ((done = true), wake?.()),
+        close: async () => (await closes?.(), void ((done = true), wake?.())),
         events: () => ({
           async *[Symbol.asyncIterator](): AsyncGenerator<HarnessEvent> {
             while (!done) await new Promise<void>((r) => (wake = r));
@@ -608,3 +608,34 @@ test("D157 (E3): moving a repo task pushes its branch first; uncommitted work st
   await provisionPlace({ place: { kind: "repo", device: "MacBook", repoPath: other, worktree: wt, branch: "ducter/fix", baseBranch: "main" }, cwd: wt, fetch: true });
   expect(existsSync(join(wt, "c.txt"))).toBe(true);
 });
+
+for (const how of ["lent", "asked for something"])
+  test(`${how} as the sweep closes its idle session: its folder stays (D1161)`, async () => {
+    const repo = join(dir, "repo");
+    Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
+    sh(repo, "config", "user.name", "t");
+    sh(repo, "config", "user.email", "t@t");
+    sh(repo, "commit", "-q", "--allow-empty", "-m", "init");
+    let clock = Date.now();
+    const { core, runner, taskId } = await bootWithTask({ kind: "repo", device: "local", repoPath: repo }, { now: () => new Date(clock), closes: () => gate?.() });
+    let gate: (() => Promise<void>) | undefined;
+    const place = core.tasks.get(taskId)!.place as Extract<Place, { kind: "repo" }>;
+    await core.mcp.call({ role: "task", taskId }, "report_to_main", { state: "done", summary: "Done." });
+    await Bun.sleep(5);
+    core.tasks.setState(taskId, core.tasks.get(taskId)!.attention, "warm");
+    clock += 15 * 24 * 3600_000;
+    let end!: () => void;
+    let begun!: () => void;
+    const closing = new Promise<void>((r) => (begun = r));
+    gate = () => (begun(), new Promise<void>((r) => (end = r)));
+    const swept = runner.sweepArchive();
+    await closing;
+    if (how === "lent") core.lent = () => true;
+    else core.tasks.setState(taskId, "needs_you", "warm");
+    const lent = how === "lent" ? runner.letGo!(taskId) : undefined;
+    end();
+    expect(await swept).toEqual([]);
+    if (lent) expect(await lent).toEqual({ ok: true });
+    expect([how, existsSync(place.worktree!), core.tasks.get(taskId)!.residency]).toEqual([how, true, "parked"]);
+    await runner.dispose();
+  });

@@ -2988,6 +2988,31 @@ describe("a task's session lent to the person's terminal", () => {
     }
   });
 
+  for (const where of ["here", "a worker"] as const)
+    test(`the home restarts while its session still closes, words waiting: the next one opens it once that has ended (${where})`, async () => {
+      const a = new Agent();
+      const w = where === "here" ? undefined : await there(a);
+      const r = w ? w.runner() : await open(a);
+      await rest(a);
+      const s = a.last;
+      let end!: () => void;
+      a.closing = new Promise<void>((x) => (end = x));
+      lend();
+      void r.letGo!(ID).catch(() => {});
+      await Bun.sleep(5);
+      back(r);
+      void r.send(ID, "W1", undefined, "user").catch(() => {});
+      await Bun.sleep(5);
+      const again = w ? w.restart().then(() => w.runner()) : restart(r, a);
+      await Bun.sleep(80);
+      expect([a.specs.length, s.state]).toEqual([1, "live"]);
+      end();
+      const r2 = await again;
+      await waitFor(() => heard(a, "W1").length === 1, "said");
+      expect([a.specs.length, a.last.id, s.state]).toEqual([2, s.id, "ended"]);
+      await (w ? w.close() : r2.dispose());
+    });
+
   test("a close that takes longer than a start waits: nothing new opens, no failed card, and it goes on when it has closed", async () => {
     for (const how of ["words", "work"]) {
       core = fake(dir);

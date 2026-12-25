@@ -257,6 +257,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
     // One that ended while nobody listened still has its last words in the journal.
     async attach(a) {
       const key = String(a.key ?? "");
+      await closing.get(key); // the home before this one was closing it: gone, once it has
       const s = sessions.get(key);
       const last = o.journalLast?.(key);
       if (!s) return last ? { canSteer: false, busy: false, last } : null;
@@ -350,7 +351,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       await sessions.get(key)?.close().catch(() => {});
     },
     count: () => sessions.size,
-    held: () => [...sessions.keys()],
+    held: () => [...new Set([...sessions.keys(), ...closing.keys()])], // one still closing is here until its process has ended
     turning: () => [...sessions.values()].filter(busyOf).length,
     turningOn: (h) => [...sessions.entries()].filter(([k, s]) => harnessOf.get(k) === h && busyOf(s)).length,
     async workingIn(cwd) {

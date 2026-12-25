@@ -201,6 +201,8 @@ export function createLoops(o: {
   /** D711: a task that is one round of a Keep Ducter already keeps on its own clock (a
    *  routine's run task): it is never a loop of its own. One owner of the cadence — the Keep's. */
   roundOf?: (taskId: string) => boolean;
+  /** D1164: the person asked for a round, or for its rounds again. */
+  asked?: (taskId: string) => void;
 }): Loops {
   const { log, tasks, waiters } = o;
   const clock = o.clock ?? realClock;
@@ -580,6 +582,7 @@ export function createLoops(o: {
     if (!c || GONE.has(c.attention)) return false;
     if (c.residency === "hot" && c.attention === "working") return true; // a round is going now
     if (s.b.state === "paused") return false;
+    o.asked?.(taskId);
     const before = ownWaits(taskId);
     rest(taskId, s.b.reason);
     s.wakeFail = undefined;
@@ -810,6 +813,7 @@ export function createLoops(o: {
     resume(taskId) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "paused") return false;
+      o.asked?.(taskId);
       write(s, { state: "on" });
       clock.setTimeout(() => ensure(s), SETTLE_MS);
       return true;

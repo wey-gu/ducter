@@ -112,8 +112,6 @@ const W = {
     writesQ: "让「{title}」以后每一轮直接改代码？推分支、开 PR 仍按你说过的「不用问我」来，别的往外发的事照旧先问你。",
     writesGo: "让它改",
     writesHold: "先不",
-    stallChange: "改结束条件",
-    stallNote: "结束以后不再有下一轮；也可以先再看 6 轮，或者改一下做到什么时候。",
     pauseWhy: { budget: "这个月的用量到了上限（{n}），等你决定要不要放宽", failures: "连着几次没做成，等你决定", unread: "结果还没看，等你决定", review: "到期了，等你决定", asked: "停了，等你决定", rest: "报告发了，等你说继续" },
     // D892: a round of an inbox Auto on its own clock: its own words, in the Auto's context.
     clockBrief: "这是「{title}」按自己的时间醒来的一轮（{when}）。这一轮要做：{does}",
@@ -164,8 +162,6 @@ const W = {
     writesQ: "Let “{title}” change code in each round from now on? Pushing branches and opening PRs still follow what you said may go without asking; anything else outward still asks you first.",
     writesGo: "Let it",
     writesHold: "Not now",
-    stallChange: "Change the end",
-    stallNote: "Ending stops every next round; you can also give it six more rounds, or change when it ends.",
     pauseWhy: { budget: "This month's usage is used up ({n}); waiting for you to decide", failures: "It didn't work several times; waiting for you", unread: "Its results haven't been read; waiting for you", review: "It is due for a review; waiting for you", asked: "It is paused; waiting for you", rest: "It reported; waiting for you to say go on" },
     clockBrief: "This is a round of “{title}” on its own clock ({when}). This round: {does}",
     clockDoesSaid: "Do what the words below say is done at this time.",

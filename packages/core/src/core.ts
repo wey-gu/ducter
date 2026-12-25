@@ -237,6 +237,7 @@ import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/
 import { createAgentLimits } from "./agent-limits.ts";
 import { retireOnOpen } from "./replaces.ts";
 import { createLimitWaits } from "./limits.ts";
+import { createStalls, type Stalls } from "./stalls.ts";
 import { workerProfile } from "./browser/remote.ts";
 import { createExit } from "./browser/exit.ts";
 import { exitProxyKey } from "@ducter/protocol/src/browser-exit.ts";
@@ -940,6 +941,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   let handoversRef: import("./handovers.ts").Handovers | undefined;
   /** D292: the conversation's language now (the setting, else what the person writes in, else English). */
   const langNow = (): LangTag => talkLang(settings, log) ?? "en";
+  let stallsRef: Stalls | undefined; // D1164: set below, once its deciders are
   let workRef: Work | undefined; // set below: until loops hold their tries' done reports (D113)
   let channelDoorRef: ChannelDoor | undefined; // D883: set once the door is made (below); decisions asks it (D939 H)
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
@@ -1205,6 +1207,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D982: a task waits on a person while a card of it is open, or while an Auto's
     // run has asked someone in its thread and no word there answered: its own timer is held.
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
+    stalls: { paused: (id) => !!stallsRef?.paused(id), asked: (id) => stallsRef?.asked(id) },
     runner: () => runner,
     workers: () => workersRef,
     connections,
@@ -2119,7 +2122,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const closing = createClosing({ log, tasks, loadout, runner: () => runner });
   registerClosingTool(mcp, closing, langNow);
   // D352: the partner's 换成 … / "use … for this": a task's model, effort or agent, as the person said it.
-  registerSwitchTool(mcp, { loadout, tasks, models: modelCatalog, runner: () => runner, ...taskAgentCheck });
+  registerSwitchTool(mcp, { paused: (id) => !!stallsRef?.paused(id), loadout, tasks, models: modelCatalog, runner: () => runner, ...taskAgentCheck });
   // D390: 用 astra 跟我聊 / "switch yourself to Opus": what the partner itself thinks with.
   registerBrainSwitchTool(mcp, { settings, models: modelCatalog, home: () => devicesView?.harnessesNow(), partners });
   // D372: an errand on a fast tier that fails or stalls carries on on the smartest, once.
@@ -2127,7 +2130,23 @@ export function startCore(opts: CoreOptions = {}): Core {
   log.subscribe((e) => kindRetryRef?.onEvent(e));
   // D473: a task that couldn't start, or stopped without a report, is mended by Ducter first:
   // retried or its place repaired within budgets, then handed to the partner to rethink.
-  const mender = createMender({ log, tasks, places: () => { try { return api.places; } catch { return undefined; } }, runner: () => runner, clock, taken: (e) => !!kindRetryRef?.took(e) });
+  // D1164: a task that keeps stopping without a report pauses at the third in a row and asks once.
+  const stalls = createStalls({
+    log,
+    tasks,
+    decisions,
+    lang: () => langNow(),
+    clock,
+    other: async (id) => limitWaits.handTo(id, tasks.get(id)?.harness ?? ""),
+    hand: async (id, to) => (await loadout.switchTask(id, to.harness, to.model, runner)).ok,
+    tell: async (id, text) => runner?.send(id, text, undefined, "ducter", undefined, undefined, { answer: true }),
+    goOn: (id) => runner?.goOn?.(id),
+    // Its own rounds rest; an Auto whose one round this was goes on (its next round is another task).
+    rest: (id) => void ((k) => k?.from.kind === "loop" && keepsRef!.act(k.keepId, { action: "pause" }))(((k) => k && keepsRef?.get(k.id))(keepsRef?.ofTask(id))),
+  });
+  log.subscribe((e) => stalls.onEvent(e));
+  stallsRef = stalls;
+  const mender = createMender({ log, tasks, stalls, places: () => { try { return api.places; } catch { return undefined; } }, runner: () => runner, clock, taken: (e) => !!kindRetryRef?.took(e) });
   log.subscribe((e) => mender.onEvent(e));
   // D293: the home's own key pair (made before the Bridge link: D324 names its connection with it).
   const identity = homeIdentity(dataDir);
@@ -2671,6 +2690,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   work.routines.setProjectOf?.((place) => api.projectKeyFor!(place).then((p) => (p.key ? { key: p.key, name: p.name } : undefined)));
   // #371: the partner's task_send mode end goes through the one end every door uses (D633).
+  api.stalls = stalls;
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {
     const r = projects.change(change);

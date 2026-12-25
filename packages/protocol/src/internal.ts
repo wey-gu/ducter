@@ -478,6 +478,8 @@ export interface CoreApi {
    * the words go as written (tests and stubs).
    */
   skillCarry?(text: string, device?: { id: string; name: string }): string;
+  /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and the person's word about it. */
+  stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;

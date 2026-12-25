@@ -208,6 +208,9 @@ export function truthOf(i: TruthInput): TaskTruth {
   // 2b. D1161: the person has it in their own terminal: not done, not stopped, and it asks nothing.
   if (card.terminal) return { state: "waiting", wait: { name: w.terminal }, since: card.terminal.at };
 
+  // 2c. D1164: it kept stopping and the person left it stopped: a rest, never asked about again by itself.
+  if (card.left && card.attention === "blocked" && !card.rounds?.paused) return { state: "stopped", since };
+
   // 3. D508: a finished task whose PR is open is not done. Ready is the person's; anything else is
   //    a named thing that comes back by itself (CI, a reviewer).
   if (card.attention === "done" || card.attention === "done_claimed") {

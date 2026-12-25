@@ -87,7 +87,9 @@ ended card out like a finished one and can remove it if a surface ever draws it.
 **Stall rule (D473):** a turn that ends with no report gets one nudge; a second miss sets the
 window to `needs-you` and C hands it to M with a typed `mend` (rethink). M climbs the read ladder
 (8), then steers (one clear next step), switches its agent, or tells the user in one line; it never
-asks the window to redo anything outward. Ducter never retries a window that ran.
+asks the window to redo anything outward. Ducter never retries a window that ran. The second in a row says so
+in the hand-over; the third pauses the window (`needs-you`, with one card) until U's word, a tap, or a report
+(D1164, `self-repair.md`).
 
 **`done?` as built** (`done_claimed`, shown as Done). When a done report lands, the runner
 checks each ref where that is cheap and reliable and sets its `check`: a commit sha (`diff` /

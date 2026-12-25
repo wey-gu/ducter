@@ -1691,9 +1691,10 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
    * Why what waits for a task isn't said yet; undefined: it may go. The one place that decides it. Nothing
    * is accepted, marked or moved while one of these stands, and whoever ends it calls `drain`.
    */
-  function notYet(t: TaskRt): "lent" | "commits" | "starts" | "moves" | "stopped" | "stuck" | "stopping" | "asked" | "folder" | undefined {
+  function notYet(t: TaskRt): "lent" | "commits" | "starts" | "moves" | "stopped" | "stuck" | "stopping" | "asked" | "folder" | "paused" | undefined {
     const not = setAside(t);
     if (not) return not;
+    if (core.stalls?.paused(t.id)) return "paused"; // D1164: until the person's word, which ends it as it is logged
     if (t.waiting) return "starts"; // for its computer, or for room
     if (t.moving) return "moves";
     const next = t.owed.length ? t.owed : t.steers;
@@ -2982,6 +2983,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * for it (D1155), unless a Stop or a move came meanwhile, or somebody else opened it already.
    */
   async function ownTurn(t: TaskRt, text: string): Promise<void> {
+    if (core.stalls?.paused(t.id)) return void (text !== NUDGE && sayBeforeNextInput(t, text)); // D1164
     // D1159: after a commit it is asked again whether it is wanted: words that waited too go first, with it before
     // them (a nudge isn't needed then), and a turn that has begun hears it at its next step.
     if (setAside(t) && (!(await workFree(t)) || sayable(t))) {
@@ -5147,7 +5149,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       const held = !!asked.stopped || !!t.stands; // it waits with what the person stopped
       // A sender of Ducter's with another way to go takes it (a round starts as a task of its own).
-      if (t.stands && !keep && !asksIt({ from, ...opts })) throw new Error(`task ${taskId} was stopped by the user, and nobody has asked anything of it since`);
+      if (!keep && !asksIt({ from, ...opts }) && (t.stands || core.stalls?.paused(taskId))) throw new Error(`task ${taskId} was stopped ${t.stands ? "by the user" : "after several turns without a report"}, and nobody has asked anything of it since`);
       // D325: a resend of words already held (the socket came back): held once.
       if (from === "user" && clientId && t.held.some((h) => h.id === clientId)) return { delivered: "queued" };
       // D282: the person's own /model and /effort in the task's composer: Ducter's switch, the same

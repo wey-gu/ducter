@@ -74,6 +74,8 @@ export interface MendBody {
   error?: string;
   /** rethink: the second time this task came back to the partner (it asks the person now). */
   again?: boolean;
+  /** D1164: a stall that isn't the first in a row: how many turns ended so, and when the first did. */
+  inRow?: { n: number; since?: string };
   /** rethink: no more automatic tries this hour on this home (the loop guard spoke, not the ladder). */
   budget?: boolean;
   /**

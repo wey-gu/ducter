@@ -70,6 +70,7 @@ Cheapest first; each rung is one `mend` event on the task's stream, logged befor
    task to redo anything outward. The same facts go for a routine's run that runs long
    (D947): past its look budget it is handed to the partner once, then every six
    hours, and the partner judges; code never interrupts it by time.
+   A stall that isn't the first in a row says so (D1164, below).
 4. **Ask the person, once** (the partner): the second time a task comes back, or when no other
    way can work: one short line in their language, the one real fix as the choice. No error
    text, no list of what failed.
@@ -126,6 +127,26 @@ steps say the person put it down through the partner.
 when git finished, so a reconnect or another task never starts in half of one: it waits for the
 clone being made and starts from that.
 
+**A task that keeps stopping pauses at the third (D1164, `core/src/stalls.ts`).** Code counts the turns in
+a row that ended with no report after their nudge, from the Log. The person's word (typed there, answered
+on a card, or carried by the partner in a turn their message opened), a report, and the end of a pause start
+the row over; the partner's own words, a task's own timer and another agent the partner chose don't, and
+work opened again with `replaces` counts on. The first goes to the partner as before. The second says it is
+the second, since when, and that being told to go on didn't change it, so the partner picks something else:
+another agent, a narrower ask, one short question. At the third the task pauses and the person gets one
+card:
+
+- **Paused**: words Ducter keeps for it wait with it (`notYet` says `paused`), a round with another way to go
+  starts as a task of its own, its own timers wait without the D982 safety wakes, and the partner's
+  `task_send` and `task_switch` are turned back unless the person's message opened the turn.
+- **The card** says how many times, its last words, and offers **换 {agent} 接着做 / Hand it to {agent}** (the
+  agent D297 would choose there now, moved over with D1146's whole record; with no other, **再试一次 / Try
+  again**), **先停着 / Leave it stopped** and Reply. It never goes by itself, and neither a stand-in nor a
+  standing go answers it.
+- **It ends** at any word of the person's, a tap on a way, Run now or Resume of its rounds, another agent
+  chosen, or a report. What waited is said then. Leave it stopped keeps the pause without the card, rests a
+  task's rounds, and is a rest on the board (`stopped`), never asked about again.
+
 **A download that broke off is its own cause (D1127).** Git losing its connection, or nothing arriving
 for five minutes, is `clone_failed` with `cant.download`: the card and the partner hear that this
 computer's connection to the Git host broke off, never that the agent failed. One more try there, on
@@ -142,7 +163,7 @@ root (research/225) read as a TypeError before, and was reopened on Claude Code 
 
 **Budgets and loop guards** (code, `mend.ts`): two automatic tries per task a day, never the same
 one twice; six on the whole home an hour, past which a failure goes straight to the partner
-(`budget`); two hand-overs a day for the work, counted across the tasks that replace one another
+(`budget`); two hand-overs a day for work that couldn't start, counted across the tasks that replace one another
 (`replaces`, D549), then the card and the partner's one question stand;
 nothing at all while the person is on that task (they wrote to it or tapped a fix in the last 10
 minutes); nothing for a task opened more than a day ago (a restart failing an old task again is left to its card). An errand D372 retries on the smartest is left to D372.

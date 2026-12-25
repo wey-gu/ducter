@@ -377,6 +377,7 @@ export function goLabel(d: DecisionState): string {
   if (d.handover) return d.goLabel; // D809: 等你在那边退出就接上 / Pick it up when you close it there, whole
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
+  if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   return shortGo(d.goLabel);
 }
@@ -540,9 +541,10 @@ export function answeredWords(d: DecisionState, named?: string): string {
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
   // The answer alone, for a line that names its question.
-  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? t("decision.hold") : goLabel(d);
+  const holds = d.stalled && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (named && !d.where) return t("decision.resolved.named", named, answer);
-  if (opt === "reply") return t("decision.resolved.reply", answer);
+  if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
   const went = t("decision.resolved.go", answer);
   // D950: what the person's own Go also did, in one short sentence after it (an Auto file's yes, recorded for the gate).

@@ -376,6 +376,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         // into working may not write while parked): the answer is still being carried out, so the
         // task keeps acting until its report or a real stop.
         if (b.attention !== was && b.attention !== "working" && b.attention !== "queued") delete c.acting;
+        if (b.attention !== was && b.attention !== "blocked") delete c.left;
         break;
       }
       case "body_selected": {
@@ -408,6 +409,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         }
         // D712: the task spoke: its report is the truth now, never a stale "acting on the old answer".
         delete c.acting;
+        delete c.left;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
         reportSeqOf.set(b.taskId, e.seq);
@@ -464,6 +466,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           const acting = b.by !== "ended" && !b.inTask && !!d && !d.relay && (!(b.write ?? d.write) || !!d.taskId) && (b.option !== "hold" || !!(d.key || d.copyKey || d.bring || d.write || d.checkout));
           if (acting) c.acting = true;
           else delete c.acting;
+          if (d?.stalled && b.option === "hold" && b.by === "user") c.left = true; // D1164
           c.updatedAt = e.ts;
         }
         break;

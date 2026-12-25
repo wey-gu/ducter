@@ -2311,8 +2311,9 @@ const SEEDS = ((s) => (s ? Array.from({ length: (s[1] ?? s[0]!) - s[0]! + 1 }, (
   2767, // accepted as the home takes its session up again: never asked before (there)
   2032, // a worker that can't say which words it had: the ones beside the first may be there (there, older)
 ]))(process.env.DUCTER_WORDS_SEEDS?.split("-").map(Number));
-for (const [kind, taps, lends] of [["here"], ["there"], ["there, older"], ["here", true], ["there", true], ["there, older", true], ["here", true, true], ["there", true, true], ["there, older", true, true]] as const)
-  test(`any order of words, deaths, restarts${kind === "here" ? "" : ", link drops"}: nothing lost, doubled or out of order (${kind}${taps ? ", with the person's taps to commit" : ""}${lends ? ", its session lent and taken back" : ""})`, async () => {
+for (const [kind, taps, lends, pauses] of [["here"], ["there"], ["there, older"], ["here", true], ["there", true], ["there, older", true], ["here", true, true], ["there", true, true], ["there, older", true, true], ["here", false, false, true], ["there", false, false, true]] as const)
+  test(`any order of words, deaths, restarts${kind === "here" ? "" : ", link drops"}: nothing lost, doubled or out of order (${kind}${taps ? ", with the person's taps to commit" : ""}${lends ? ", its session lent and taken back" : ""}${pauses ? ", paused after stopping without a report" : ""})`, async () => {
+    let pausesSeen = 0;
     for (const seed of SEEDS) {
       rmSync(dir, { recursive: true, force: true });
       dir = mkdtempSync(join(tmpdir(), "ducter-words-"));
@@ -2324,6 +2325,16 @@ for (const [kind, taps, lends] of [["here"], ["there"], ["there, older"], ["here
       a.echo = ([true, "words", false] as const)[roll(3)]!;
       a.drops = roll(2) === 0;
       core.places = places();
+      // D1164: paused after stopping again and again: only the person's word ends it, as core's stalls.ts does.
+      let paused = false;
+      const pausing = dice(seed + 29947);
+      core.stalls = { paused: (id) => paused && id === ID, asked: () => {} };
+      core.log.subscribe((e) => {
+        const b = e.body as Bodies["task_event"];
+        if (!paused || e.kind !== "task_event" || b.role !== "user" || (b.from ?? "user") !== "user") return;
+        paused = false;
+        r.goOn!(ID);
+      });
       const hangs = roll(3) === 0; // some agents don't answer a send
       const o = hangs ? { sendAnswerMs: 60 } : {};
       a.outcomes = roll(3) !== 0; // an ACP agent from before D1155 didn't say how a turn ended
@@ -2417,7 +2428,7 @@ for (const [kind, taps, lends] of [["here"], ["there"], ["there, older"], ["here
           wrong = {
             idle: c.attention === "working" && !a.last.turn && !a.last.waiting.length ? "its card says working and nothing runs" : "",
             unseen: left.filter((x) => !seen.includes(x)),
-            stuck: ["failed", "done", "dropped"].includes(c.attention) ? [] : left.filter((x) => !stopped.has(x) && !(byItself.has(x) && standing())),
+            stuck: paused || ["failed", "done", "dropped"].includes(c.attention) ? [] : left.filter((x) => !stopped.has(x) && !(byItself.has(x) && standing())),
           };
           ok = Object.values(wrong).every((v) => !v.length) ? ok + 1 : 0;
           if (a.last.state === "mute") return;
@@ -2450,6 +2461,19 @@ for (const [kind, taps, lends] of [["here"], ["there"], ["there, older"], ["here
           if (!row) log.push("lent"), deaths++, (row = {});
           else if (lending(2)) takeBack();
           if (row) await Promise.race([letGo(), Bun.sleep(lending(4))]);
+        }
+        if (pauses && !paused && a.live.length && !a.last.turn && !a.last.waiting.length && !unheard().length && core.tasks.get(ID)?.attention !== "working" && pausing(2) === 0) {
+          log.push("paused"), pausesSeen++;
+          paused = true;
+          // Nothing Ducter or the partner says goes to it: a kept word waits, the rest go back to whoever asked.
+          const [reads, name] = [a.read.length, `<W${seed}.${i}p>`];
+          accepted.push(name), byItself.add(name);
+          await r.send(ID, name, undefined, "ducter", name, undefined, { keep: true });
+          expect(await r.send(ID, "a round", undefined, "ducter", undefined, undefined, { keep: false }).then(() => "sent", () => "back")).toBe("back");
+          if (pausing(2)) await settles().catch(fails);
+          else await Bun.sleep(5);
+          expect({ why: `${kind} seed ${seed}: ${log.join(", ")}`, said: a.read.slice(reads).filter((x) => x.includes(name) || x.includes("a round")) }).toEqual({ why: `${kind} seed ${seed}: ${log.join(", ")}`, said: [] });
+          budget += 2;
         }
         const op = roll(24);
         if (!a.live.length && (op === 6 || op === 7 || op === 8 || op === 9 || op === 11 || op === 18)) continue; // it hasn't opened
@@ -2595,6 +2619,7 @@ for (const [kind, taps, lends] of [["here"], ["there"], ["there, older"], ["here
       }
       w ? await w.close() : await r.dispose();
     }
+    if (pauses) expect(pausesSeen).toBeGreaterThan(0);
   }, 60_000 + SEEDS.length * 3000);
 
 test("the note that it may have had them is said only when it may: never after a start that failed, again once a session opened (D1155)", () => {

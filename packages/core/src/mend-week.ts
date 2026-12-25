@@ -10,7 +10,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 const DAY = 86_400_000;
 export const REPAIR_WEEKS_DEFAULT = 2;
 export const REPAIR_WEEKS_MAX = 12;
-const KINDS = ["task_state", "mend", "task_event", "task_open", "job_status"] as const;
+const KINDS = ["task_state", "mend", "task_event", "task_open", "job_status", "decision"] as const;
 const HOWS: MendHow[] = ["reopen", "clone_here", "start_at", "clear_lock"];
 
 const mondayUtc = (ms: number) => {
@@ -130,6 +130,9 @@ export function repairReport(events: LogEvent[], o: { now: number; weeks: number
         else ep.sentByUs = true;
         break;
       }
+      case "decision":
+        if (ep && (e.body as Bodies["decision"]).stalled) ep.person = true; // D1164: it paused and asked them
+        break;
       case "job_status":
         if (ep && e.origin === "user") ep.person = true;
         break;

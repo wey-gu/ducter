@@ -479,6 +479,9 @@ type Decision struct {
 	// the person's Autos. With no rule nothing is handed: this card asks the person
 	// (Take it / Not now, and Always take from {name} keeps the rule); answered by code.
 	HandFrom *HandFromAsk `json:"handFrom,omitempty"`
+	// Stalled (D1164): the task stopped N turns in a row without a report and is paused; Go hands it
+	// to another agent (or lets it try once more), Hold leaves it stopped. Core carries both out.
+	Stalled *StalledAsk `json:"stalled,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a
 	// tunnel (D228), an Auto's file (D909), its stop with 改这条规则 (D946) and that rule's PR.
@@ -489,6 +492,11 @@ type Decision struct {
 	Auto        json.RawMessage `json:"auto,omitempty"`
 	Stop        json.RawMessage `json:"stop,omitempty"`
 	RulePR      json.RawMessage `json:"rulePr,omitempty"`
+}
+
+// StalledAsk (D1164): how many turns in a row ended with no report.
+type StalledAsk struct {
+	N int `json:"n"`
 }
 
 // HandFromAsk (D837): who asked, and what they asked to hand: the chat app and the

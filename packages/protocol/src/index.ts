@@ -628,6 +628,9 @@ export interface Bodies {
     stop?: import("./auto-stop.ts").AutoStop;
     // D946: a rule change Ducter opened as a pull request on the Auto's repository: the card shows the
     // edit; Go (在 GitHub 上合并 / Merge on GitHub) opens it there, Hold (关掉这个 PR / Close it) closes it.
+    // D1164: the task stopped `n` turns in a row without a report and is paused: Go hands it to `to` (none:
+    // it tries once more), Hold leaves it stopped. Core carries both out (core/src/stalls.ts).
+    stalled?: { n: number; to?: { harness: string; model?: string } };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -1628,6 +1631,8 @@ export interface TaskCard {
   going?: true;
   /** D1161: the person has its session open in their own terminal (or is about to, or is giving it back). */
   terminal?: import("./in-terminal.ts").TaskTerminal;
+  /** D1164: it kept stopping without a report and the person left it stopped: it asks nothing until they speak. */
+  left?: true;
   /** D1099: sent only because it (or its group) is pinned: its row and desk need it; the board doesn't list it. */
   aside?: true;
   original?: string;

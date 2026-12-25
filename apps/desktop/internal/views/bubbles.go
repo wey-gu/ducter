@@ -189,6 +189,9 @@ func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
+		if d.Stalled != nil && d.HoldLabel != "" {
+			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
+		}
 	}
 	switch {
 	case by == "default":
@@ -214,6 +217,8 @@ func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
 		return a.L.T("decision.resolved.reply", text)
 	case opt == "hold" && d.Where != nil:
 		return a.L.T("where.ask.waited", d.Where.Device)
+	case opt == "hold" && d.Stalled != nil:
+		return a.L.T("decision.resolved.reply", answer)
 	case opt == "hold":
 		return a.L.T("decision.resolved.hold")
 	}

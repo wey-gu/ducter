@@ -1329,6 +1329,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	if d.Handset != nil {
 		return a.L.T("handset.ask.go") // D238: 借给它 / Lend it
 	}
+	if d.Stalled != nil && d.GoLabel != "" {
+		return d.GoLabel // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
+	}
 	if d.HandFrom != nil && d.GoLabel != "" {
 		return d.GoLabel // D837: 接下 / Take it, whole
 	}

@@ -924,6 +924,13 @@ export interface MendFacts {
   lastWords?: string;
 }
 
+/** D1164: the second stop in a row: the fact, since when, and that more of the same words haven't helped. */
+const rowLine = (r: Bodies["mend"]["inRow"]) => {
+  if (!r || r.n < 2) return "";
+  const min = r.since ? Math.round((Date.now() - Date.parse(r.since)) / 60_000) : 0;
+  return ` This is turn ${r.n} in a row that ended with no report and nothing from the user in between${min > 0 ? ` (the first ended ${mins(min)} ago)` : ""}: being told to go on didn't change it. Choose something else than more words: another agent (task_switch), a narrower ask that one turn can finish, or one short question to the user. If it stops like this once more, Ducter pauses it and asks the user itself.`;
+};
+
 const factsLine = (f: MendFacts | undefined) => {
   if (!f) return "";
   const parts = [
@@ -947,7 +954,7 @@ export function renderMend(m: Bodies["mend"], title: string | undefined, cant?: 
   const again = ` To open the same work again: task_open with replaces "${m.taskId}" (it keeps the user's word on where), its repository as place.remote when it has one.`;
   if (m.cls === "stall")
     return (
-      `[task ${m.taskId} ${name} stopped without a report, even after Ducter's nudge]${factsLine(facts)} The user hasn't been told. Judge from the facts and its steps (task_read) what this was: it did the work and only didn't report; it stopped partway; or its agent never really started. Then carry it on: ` +
+      `[task ${m.taskId} ${name} stopped without a report, even after Ducter's nudge]${factsLine(facts)}${rowLine(m.inRow)} The user hasn't been told. Judge from the facts and its steps (task_read) what this was: it did the work and only didn't report; it stopped partway; or its agent never really started. Then carry it on: ` +
       `task_send it the one clear next step, task_switch it if its agent is the trouble, or open it again on another agent.${again} Never ask it to redo anything it already sent, posted or paid. Tell the user only if it truly needs them, in one short line; otherwise say nothing. Never say anything the facts don't show.`
     );
   const where = cant?.computer ? ` on ${cant.computer}` : "";

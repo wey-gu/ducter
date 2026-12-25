@@ -47,6 +47,8 @@ const AGAIN_MS = 30 * 60_000;
 export interface LimitWaits {
   /** A waiter_action on a limit wait (handoff, cancel); undefined when the wait isn't one. */
   act(waiterId: string, action: string): Promise<boolean> | undefined;
+  /** Another signed-in agent that can take this task now, on its computer: not `limited`, not paid per use. */
+  handTo(taskId: string, limited: string): Promise<Candidate | undefined>;
   /** The view a client gets: the person's hand-off choice on each limit wait. */
   decorate(w: WaiterView): WaiterView;
   stop(): void;
@@ -259,6 +261,7 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
   });
 
   return {
+    handTo,
     act(waiterId, action) {
       const w = o.waiters.views().find((x) => x.waiterId === waiterId);
       if (!w?.limit || !w.taskId || (action !== "handoff" && action !== "cancel")) return undefined;

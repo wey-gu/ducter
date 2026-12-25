@@ -29,6 +29,18 @@ test("a stall: carry it on, never redo anything outward", () => {
   expect(s).toContain("Never ask it to redo anything it already sent");
 });
 
+// D1164: the second in a row says so, since when, and what more of the same is worth.
+test("the second stop in a row: how many, how long, its last words, and something else than more words", () => {
+  const m: Bodies["mend"] = { taskId: "rel01", cls: "stall", rung: "rethink", attempt: 2, tried: [], why: "stall", state: "ok" };
+  const f = { agent: "Codex", computer: "hel", ranMs: 9_000, toolCalls: 3, lastWords: "Still looking." };
+  const s = renderMend({ ...m, inRow: { n: 2, since: new Date(Date.now() - 12 * 60_000).toISOString() } }, "Release 0.10.137", undefined, f);
+  expect(s).toContain("turn 2 in a row that ended with no report and nothing from the user in between (the first ended 12 min ago)");
+  expect(s).toContain("Still looking.");
+  expect(s).toContain("another agent (task_switch), a narrower ask that one turn can finish, or one short question to the user");
+  expect(s).toContain("Ducter pauses it and asks the user itself");
+  expect(renderMend(m, "Release 0.10.137", undefined, f)).not.toContain("in a row");
+});
+
 // D477: a hand-over carries facts for the partner to judge, never a verdict code made.
 test("a stall's facts and the person's recorded word go to the partner as facts", () => {
   const s = renderMend({ taskId: "lint01", cls: "stall", rung: "rethink", attempt: 1, tried: [], why: "stall", state: "ok" }, "Fix the lint warnings in foo", undefined, { agent: "Antigravity", computer: "MacBook", ranMs: 9_000, toolCalls: 0, lastWords: "You have exhausted your capacity on this model.", where: "only on hel" });

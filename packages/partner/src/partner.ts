@@ -3899,6 +3899,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           };
         }
       }
+      // D1164: paused after stopping three times without a report: only what the user says goes to it.
+      const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
+      if (core.stalls?.paused(args.taskId) && !theirs)
+        return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack
       // A turn woken only by a task's question: the user answers it on its card (eval: the
@@ -3920,12 +3924,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
+        if (theirs) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const r = await runner.send(args.taskId, redactSecrets(args.text, t?.userTexts ?? []) + asksBrief(sendWords), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { conversation: true });
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
-        if (t?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user") && !core.log.read({ stream: `task:${args.taskId}`, kinds: ["task_owner"], limit: 1 }).length)
+        if (theirs && !core.log.read({ stream: `task:${args.taskId}`, kinds: ["task_owner"], limit: 1 }).length)
           core.log.append({ stream: `task:${args.taskId}`, origin: "partner", kind: "task_owner", body: { taskId: args.taskId, owner: "person" } } as never);
         // D939 (D), D934: an Auto's run taken up again: its next outcome goes into its thread again.
         if (was && FINISHED.has(was)) core.channelDoor?.reopened?.(args.taskId);

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.293 - 2026-12-26
+
+<!-- whats-new
+zh: 鼠标指到哪一行，亮起来的都是圆角，不再是尖角的方块
+en: Point at any row and it lights up with round corners, never a hard box
+-->
+
+**Rows light up round**
+- Pointing at a row in Settings, Tasks, Auto, Past tasks or a menu warms it as one soft rounded shape. Several used to
+  light up as a hard-edged box, or in grey.
+- The flash that shows you a found setting, or the task that needs you, has the same shape.
+
 ## 0.1.292 - 2026-12-26
 
 <!-- whats-new

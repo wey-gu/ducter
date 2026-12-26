@@ -738,12 +738,7 @@ func (a *App) exRow(c *ui.Context, x exItem) {
 	a.sep(c)
 	b := ui.Row(c.Key("ex:"+itoa(x.Seq))).Gap(t.S3).Padding(t.S3, t.S5, t.S3, t.S5+40+t.S3).MinHeight(64).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(x.Words + ", " + line).Focusable()
-	switch {
-	case b.Pressed():
-		b.Background(t.Ink.Alpha(0.06))
-	case b.Hovered():
-		b.Background(t.Ink.Alpha(0.03))
-	}
+	a.rowHover(c, b, groundNeutral().in(t.S3, t.S5), false)
 	b.Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).AccessHidden(true).Children(func() {
 			uiText(c, keepWords(autospace(x.Words))).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4)).MaxLines(2)

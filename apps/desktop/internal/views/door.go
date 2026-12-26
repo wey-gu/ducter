@@ -180,7 +180,7 @@ func (a *App) doorFound(c *ui.Context, e ui.Element, key string) float32 {
 // the conversation's find).
 func (a *App) doorRow(c *ui.Context, e ui.Element, key string) {
 	if k := a.doorFound(c, e, key); k > 0 {
-		e.Background(a.T.NeedsYou.Surface.Alpha(k))
+		a.rowSlab(e, 4, rowPad-slabOut, a.T.NeedsYou.Surface.Alpha(k)) // D1166: the hover's own shape
 	}
 }
 

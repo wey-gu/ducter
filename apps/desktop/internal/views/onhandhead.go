@@ -321,7 +321,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	if a.oh.needsSheet {
 		ground = groundLedge(&t.NeedsYou)
 	}
-	hover := a.rowHover(c, card, ground, false)
+	hover := a.rowHover(c, card, ground.in(padY, rowPad), false)
 	a.doorRow(c, card, "t:"+task.ID) // D535: found by a needs-you count's door (over the hover's ground)
 	still := c.Preferences().ReduceMotion
 	if focus {

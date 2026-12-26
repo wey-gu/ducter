@@ -1219,9 +1219,7 @@ func (a *App) fileRow(c *ui.Context, task *store.Task, f *diffFile) {
 	ui.Column(c).Children(func() {
 		row := ui.Row(c).Gap(t.S3).Padding(t.S3, t.S4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).
 			Label(f.name).Focusable()
-		if open || row.Hovered() {
-			row.Background(t.SurfaceSunken.Mix(t.Surface, 0.5))
-		}
+		a.rowHover(c, row, groundNeutral().in(t.S3, t.S4), open)
 		row.Children(func() {
 			a.glyph(c, 12, drawChevron(t.InkMuted, open))
 			uiText(c, f.name).Font(t.Mono).FontSize(t.MonoSM).Grow(1).MinWidth(0).SingleLine().AccessHidden(true)

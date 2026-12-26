@@ -455,12 +455,7 @@ func (a *App) afRowTone(c *ui.Context, key string, tile func(), title string, fa
 	t := a.T
 	a.sep(c)
 	r := ui.Row(c.Key("af-row:"+key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Focusable()
-	switch {
-	case r.Pressed():
-		r.Background(t.Ink.Alpha(0.06))
-	case r.Hovered():
-		r.Background(t.Ink.Alpha(0.03))
-	}
+	a.rowHover(c, r, groundNeutral().in(t.S4, t.S5), false)
 	r.Children(func() {
 		a.tileCol(c, tile)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {

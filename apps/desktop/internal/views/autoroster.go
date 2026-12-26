@@ -257,7 +257,7 @@ func (a *App) autoRow(c *ui.Context, e protocol.AutoEntry, first bool) {
 	lineH := float32(24)
 	r := ui.Row(c.Key("auto:"+k.ID)).Gap(rowGap).Padding(13, rowPad).AlignItems(ui.Start).
 		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(spoken(a.L, k.Title, back, fact, said, came)).Focusable()
-	shown := a.rowHover(c, r, groundNeutral(), false)
+	shown := a.rowHover(c, r, groundNeutral().in(13, rowPad), false)
 	if r.Hovered() {
 		a.prefetchKeep(k.ID)
 	}
@@ -392,7 +392,7 @@ func (a *App) autoExample(c *ui.Context, key string, first bool) {
 	words := a.L.T(key)
 	r := ui.Row(c.Key(key)).Gap(rowGap).Padding(t.S3, rowPad).MinHeight(52).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(words).Focusable()
-	a.rowHover(c, r, groundNeutral(), false)
+	a.rowHover(c, r, groundNeutral().in(t.S3, rowPad), false)
 	if !first {
 		r.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
 	}

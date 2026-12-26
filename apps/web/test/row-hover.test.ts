@@ -12,7 +12,7 @@ const ROWS = /\.(ocard|trow|pcard|tcard|tcompact|bcard)\b/;
 const PAINT = new Set([
   "background", "background-color", "box-shadow", "color", "opacity", "visibility", "text-decoration", "text-decoration-color",
   "text-decoration-thickness", "text-underline-offset", "outline", "outline-color", "outline-offset", "border-color", "filter",
-  "cursor", "transition", "transition-delay", "fill", "stroke", "z-index", "pointer-events",
+  "--slab", "cursor", "transition", "transition-delay", "fill", "stroke", "z-index", "pointer-events",
 ]);
 
 /** Every rule (selector list, declarations), media blocks flattened. */
@@ -51,5 +51,40 @@ describe("what a row reveals is there for Tab too (D529)", () => {
   test("the motion is the hover token, none under reduced motion", () => {
     expect(css).toMatch(/--t-hover:\s*140ms/);
     expect(css).toMatch(/transition: opacity var\(--t-hover\)/);
+  });
+});
+
+// D1166: whatever a pointer lights up has round corners. A row that runs edge to edge in its card has
+// none of its own, so it sets --slab (the one rounded slab under it) and never its background.
+describe("a hover is never a square (D1166)", () => {
+  const all = rules();
+  // Round by a class the rule doesn't name.
+  const NAMED = [".pr-chip:hover" /* .info-btn */, "button.dev-name:hover .pen" /* the pen, not a row */, ".dmenu .danger:hover", ".dmenu .danger-text:hover" /* a menu item */];
+  const parts = (sel: string) => sel.split(/,(?![^()]*\))/).map((s) => s.trim());
+  const last = (sel: string) => sel.split(/[ >+~]+(?![^()]*\))/).at(-1)!;
+  const bare = (sel: string) => sel.replace(/:not\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "").replace(/:(hover|focus-visible|active|focus-within)/g, "");
+  const round = all.filter((r) => /border-radius\s*:\s*(?!0\s*[;}]|0$)/.test(r.body)).flatMap((r) => parts(r.sel).map(bare));
+  const roundClass = new Set(round.flatMap((s) => last(s).match(/\.[\w-]+/g) ?? []));
+  const slab = all.find((r) => /::after/.test(r.sel) && /background:\s*var\(--slab\)/.test(r.body))!;
+  const hosts = new Set(slab.sel.match(/\.[\w-]+/g));
+
+  test("the slab is there, round, and in from the row's sides", () => {
+    expect(slab.body).toMatch(/border-radius:\s*var\(--r-md\)/);
+    expect(slab.body).toMatch(/inset:\s*4px 8px/);
+  });
+  test("every hover fill stands on an element with a radius, or is the slab", () => {
+    const square: string[] = [];
+    let seen = 0;
+    for (const r of all) {
+      if (!/:hover/.test(r.sel) || !/(^|[;\s])background(-color)?\s*:\s*(?!none|transparent|inherit)/.test(r.body)) continue;
+      for (const s of parts(r.sel).filter((x) => /:hover/.test(x) && !NAMED.includes(x))) {
+        seen++;
+        const classes = last(bare(s)).match(/\.[\w-]+/g) ?? [];
+        const host = classes.some((c) => c === ".task-row" || c === ".lrow" || c === ".ocard" || (hosts.has(c) && !roundClass.has(c)));
+        if (host || (!classes.some((c) => roundClass.has(c)) && !round.includes(bare(s)))) square.push(s);
+      }
+    }
+    expect(seen).toBeGreaterThan(80);
+    expect(square).toEqual([]);
   });
 });

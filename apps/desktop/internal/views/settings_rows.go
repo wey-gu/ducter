@@ -30,7 +30,7 @@ func (a *App) sectionHead(c *ui.Context, title, note string) {
 	ui.Column(c).Gap(2).Padding(0, t.S5).Children(func() {
 		if title != "" {
 			h := uiText(c, keepClauses(title)).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft).LineHeight(a.leading(1.4)).Role(ui.RoleHeading)
-			a.sfMark(c, h, title) // D663: a group's heading, when its row isn't drawn
+			a.sfMarkIn(c, h, title, -3, -slabOut) // D663: a group's heading, when its row isn't drawn
 		}
 		if note != "" {
 			uiText(c, keepClauses(note)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
@@ -478,8 +478,8 @@ func (a *App) addRowEdge(c *ui.Context, key, title, line string) bool {
 	a.sep(c)
 	b := ui.Row(c.Key("add:"+key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(60).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Focusable()
-	a.rowHover(c, b, groundNeutral(), false) // D529
-	if a.sfMark(c, b, title) {               // D663
+	a.rowHover(c, b, groundNeutral().in(t.S4, t.S5), false) // D529
+	if a.sfMark(c, b, title) {                              // D663
 		b.Focus()
 	}
 	b.Children(func() {
@@ -510,8 +510,8 @@ func (a *App) addRowIn(c *ui.Context, key, title, line string, padX, col float32
 	a.sep(c)
 	b := ui.Row(c.Key("add:"+key)).Gap(t.S3).Padding(t.S4, padX).MinHeight(60).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Focusable()
-	a.rowHover(c, b, groundNeutral(), false) // D529
-	if a.sfMark(c, b, title) {               // D663
+	a.rowHover(c, b, groundNeutral().in(t.S4, padX), false) // D529
+	if a.sfMark(c, b, title) {                              // D663
 		b.Focus()
 	}
 	b.Children(func() {
@@ -614,15 +614,19 @@ func (a *App) openRowAt(c *ui.Context, key string, tile func(), bare bool, title
 	return clicked
 }
 
+// actRowPadY is actRow's own room above and below its words.
+const actRowPadY = 4
+
 // actRow is a row whose whole body is the act (Batch B: 伙伴们's rows open
 // that partner's edit in place; the tail holds 正在聊 and the chevron at the
 // trailing edge). Drawn inside a group's row column; the tile column, the
 // words and the tail are the caller's (a partner's stone, its line with the
 // agent's coin, and what stands at its end). open is the row's opened state,
-// for a reader. The web's RowAct (controls.tsx).
+// for a reader. It pads itself, S2 on each side (D1166): its caller's inset is S2 less, so the
+// words keep the text edge and the hover is openRow's rounded slab. The web's RowAct (controls.tsx).
 func (a *App) actRow(c *ui.Context, key, label string, tile func(), words func(), tail func(), open bool) bool {
 	t := a.T
-	b := ui.Row(c.Key("arow:" + key)).Grow(1).Basis(0).MinWidth(0).Gap(t.S3).AlignItems(ui.Center).
+	b := ui.Row(c.Key("arow:"+key)).Grow(1).Basis(0).MinWidth(0).Gap(t.S3).Padding(actRowPadY, t.S2).Radius(t.RadiusMD).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Expanded(open).Focusable()
 	a.rowHover(c, b, groundNeutral(), false) // D529
 	b.Children(func() {
@@ -678,8 +682,8 @@ func (a *App) tileLinkRow(c *ui.Context, key string, tile func(), title, line st
 	a.sep(c)
 	b := ui.Row(c.Key("tlink:"+key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(title).Focusable()
-	a.rowHover(c, b, groundNeutral(), false) // D529
-	if a.sfMark(c, b, title) {               // D663
+	a.rowHover(c, b, groundNeutral().in(t.S4, t.S5), false) // D529
+	if a.sfMark(c, b, title) {                              // D663
 		b.Focus()
 	}
 	b.Children(func() {
@@ -877,9 +881,7 @@ func (a *App) findHitRow(c *ui.Context, key string, tile func(), title, pane, va
 	a.sep(c)
 	b := ui.Row(c.Key("hit:"+key)).Gap(t.S3).Padding(t.S3, t.S5).MinHeight(64).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).AccessSelected(at).Focusable()
-	if at || b.Hovered() {
-		b.Background(t.Sunken)
-	}
+	a.rowHover(c, b, groundNeutral().in(t.S3, t.S5), at)
 	b.Children(func() {
 		a.tileCol(c, tile)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).AccessHidden(true).Children(func() {

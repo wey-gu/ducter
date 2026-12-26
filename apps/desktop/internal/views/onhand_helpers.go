@@ -91,7 +91,7 @@ func (a *App) helperHead(c *ui.Context, h protocol.HelperWork, you int, w float3
 	if a.oh.needsSheet {
 		ground = groundLedge(&t.NeedsYou)
 	}
-	a.rowHover(c, row, ground, false) // D529
+	a.rowHover(c, row, ground.in(padY, rowPad), false) // D529
 	row.Children(func() {
 		r, _ := utf8.DecodeRuneInString(h.Name)
 		ui.Row(c.Key("mark")).Size(markCol, markCol).Radius(markCol/2).Margin((t.MD*1.4-markCol)/2, 0, 0, 0).Shrink(0).Background(t.SurfaceSunken).

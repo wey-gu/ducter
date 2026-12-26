@@ -620,7 +620,7 @@ func (a *App) partnersGroup(c *ui.Context, top bool) {
 						})
 						return
 					}
-					ui.Row(c.Key("partner-rest:"+id)).Padding(t.S2, t.S5).MinHeight(64).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key("partner-rest:"+id)).Padding(t.S1+2, t.S5-t.S2).MinHeight(64).AlignItems(ui.Center).Children(func() {
 						// The whole row opens its edit (the shared actRow): its label says 修改.
 						opened := a.actRow(c, "partner-act:"+id, spoken(a.L, a.L.T("partners.change"), p.Name), func() {
 							a.stoneOf(c, "row-"+id, a.speakerFor(id), 40)

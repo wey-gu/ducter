@@ -39,6 +39,9 @@ test("the second stop in a row: how many, how long, its last words, and somethin
   expect(s).toContain("another agent (task_switch), a narrower ask that one turn can finish, or one short question to the user");
   expect(s).toContain("Ducter pauses it and asks the user itself");
   expect(renderMend(m, "Release 0.10.137", undefined, f)).not.toContain("in a row");
+  // Waiting for CI isn't a fault: the wait is the partner's to set, at the first stop already.
+  for (const inRow of [undefined, { n: 2 }]) expect(renderMend({ ...m, ...(inRow ? { inRow } : {}) }, "Release 0.10.137", undefined, f)).toContain('set that wait for it yourself now, wait_for with taskId "rel01"');
+  expect(s).toContain("If it waits for something outside, only wait_for ends this.");
 });
 
 // D477: a hand-over carries facts for the partner to judge, never a verdict code made.

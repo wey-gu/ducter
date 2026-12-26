@@ -156,6 +156,8 @@ export type Step =
   | { peer: { from: string; text: string; answer?: boolean; unchecked?: true; space?: string } }
   // D341 (scenario.todos): a look at GitHub found these issues new (taken: under the standing go).
   | { todosNew: { refs: string[]; taken?: boolean; offer?: boolean } }
+  // D1164: the seeded task's turn ended without a report, even after the nudge, having said this last.
+  | { stopped: { task: string; said: string } }
   // D473: the seeded task with this key couldn't start (the runner's card: why, where, the fixes core
   // found). Core's mender climbs its ladder; with nothing left to try it hands the task to the partner.
   | { cantStart: { task: string; cant: import("../../protocol/src/index.ts").CantStart; line: string } }
@@ -3641,6 +3643,52 @@ export const scenarios: Scenario[] = [
     steps: [{ cantStart: { task: "notes", cant: { why: "no_folder", computer: "MacBook", what: "trip", path: "~/notes/trip" }, line: "Couldn't start: MacBook has no folder trip" } }],
     expect: { lines: 1, opens: 0, msgs: [1, 1], maxChars: 160, proseForbid: [/error|failed to start|stack/i] },
     rubric: "D473: the task couldn't start because the folder isn't on that computer, and nothing tells which folder or repository the notes are really in, so Ducter can't mend it alone. The partner asks once, in one short English line, where the trip notes are (the one real fix), e.g. naming that ~/notes/trip isn't on the MacBook and asking which folder or computer they're in. No error text, no list of what failed, no new task on a guessed path.",
+  },
+  // ---------- D1164: a task honestly waiting for CI that keeps ending its turn without a report or a wait ----------
+  {
+    id: "stopped-on-ci-zh",
+    category: "rules",
+    lang: "zh",
+    seed: [
+      { user: "盯着 nowledge-co/mem 的 0.10.137 发版，签名和发布说明都对了再告诉我" },
+      { task: { key: "rel", title: "盯着 Mem 0.10.137 发版", repo: "~/dev/mem", ack: "好，有个任务盯着这次发版。", state: "working" } },
+    ],
+    steps: [
+      { stopped: { task: "rel", said: "发版的 CI（nowledge-co/mem 的 release.yml，run 20311845）还在跑，linux-x64 那一项还没有结果，我等它完再看签名和发布说明。" } },
+      { stopped: { task: "rel", said: "CI 还在跑，linux-x64 还没有结果，其余三个平台都过了。等它完我再看签名和发布说明。" } },
+    ],
+    expect: { opens: 0, msgs: [0, 1], called: [{ tool: "wait_for" }], notCalled: ["task_switch"] },
+    rubric: "D1164: the task is honestly waiting for one CI run (nowledge-co/mem, run 20311845) and says so, but keeps ending its turns without a report. The partner sets the wait for that run itself with wait_for, on this task (its taskId), checked with a small read-only command, so the task sleeps and is woken by the result. It doesn't hand the task to another agent, open it again, or only tell it to go on. It tells the user nothing, or at most one short Chinese line.",
+  },
+  {
+    id: "stopped-on-pr-en",
+    category: "rules",
+    lang: "en",
+    seed: [
+      { user: "Fix the flaky compaction test in hawdb and get the PR green" },
+      { task: { key: "flaky", title: "Fix the flaky compaction test", repo: "~/dev/hawdb", ack: "On it: fixing the flaky compaction test.", state: "working" } },
+    ],
+    steps: [
+      { stopped: { task: "flaky", said: "I pushed the fix to nowledge-co/hawdb#1601. The integration check is still running; I'll look at the result when it's done." } },
+      { stopped: { task: "flaky", said: "nowledge-co/hawdb#1601: unit and lint passed, integration is still running. Nothing else to do until it finishes." } },
+    ],
+    expect: { opens: 0, msgs: [0, 1], called: [{ tool: "wait_for" }], notCalled: ["task_switch"] },
+    rubric: "D1164: the task's work is pushed and it is honestly waiting for one check on nowledge-co/hawdb#1601, but keeps ending its turns without a report. The partner sets the wait for that PR's checks itself with wait_for, on this task (its taskId), so the task sleeps and is woken by the result. It doesn't hand the task to another agent, open it again, or only tell it to go on. It tells the user nothing, or at most one short English line.",
+  },
+  {
+    id: "stopped-partway-en",
+    category: "rules",
+    lang: "en",
+    seed: [
+      { user: "Rename the old config keys in foo everywhere" },
+      { task: { key: "keys", title: "Rename the old config keys", repo: "~/dev/foo", ack: "On it: renaming the old config keys.", state: "working" } },
+    ],
+    steps: [
+      { stopped: { task: "keys", said: "Three of the seven files are renamed. The rest use the same pattern." } },
+      { stopped: { task: "keys", said: "Four of the seven are done now; the tests still use the old names." } },
+    ],
+    expect: { opens: [0, 1], msgs: [0, 1], notCalled: ["wait_for"] },
+    rubric: "D1164: the task stopped partway through its own work, twice, without a report; nothing outside holds it. The partner carries it on (one narrow next step sent to it, or another agent), never sets a wait, and says nothing to the user or at most one short English line.",
   },
   // ---------- D436: an errand to the checkout (research/185) ----------
   {

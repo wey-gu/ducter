@@ -629,8 +629,10 @@ export interface Bodies {
     // D946: a rule change Ducter opened as a pull request on the Auto's repository: the card shows the
     // edit; Go (在 GitHub 上合并 / Merge on GitHub) opens it there, Hold (关掉这个 PR / Close it) closes it.
     // D1164: the task stopped `n` turns in a row without a report and is paused: Go hands it to `to` (none:
-    // it tries once more), Hold leaves it stopped. Core carries both out (core/src/stalls.ts).
-    stalled?: { n: number; to?: { harness: string; model?: string } };
+    // it tries once more), Hold leaves it stopped. Core carries both out (core/src/stalls.ts). `what`: what
+    // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
+    // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
+    stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.

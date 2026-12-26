@@ -183,6 +183,9 @@ func (a *App) eventStory(task *store.Task, ev *protocol.LogEvent) (rowStory, boo
 
 func (a *App) storyOf(task *store.Task) rowStory {
 	att := task.Attention()
+	if task.LeftStopped() {
+		return rowStory{words: a.L.T("subject.left")} // D1164
+	}
 	if task.Lent() && att == protocol.Blocked {
 		return rowStory{words: a.L.T("term.state")} // D1161
 	}
@@ -198,6 +201,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 	case protocol.NeedsYou:
 		// D661 (private research, 2026-11-27 §3.3): the truth's one line of what it waits for is the row's
 		// words; a question is never wrapped in 它说.
+		if d := a.S.PendingDecision(task.ID); d != nil && d.Stalled != nil && d.Stalled.What != "" {
+			return rowStory{words: d.Stalled.What, tone: "needs"} // D1164: the title is beside it
+		}
 		if t := task.Truth(); t != nil && strings.TrimSpace(t.WaitsFor) != "" {
 			return rowStory{words: t.WaitsFor, tone: "needs"}
 		}
@@ -491,6 +497,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	going := withoutGroups(keep(sp.going), hidden)
 	today := withoutGroups(keep(sp.today), hidden)
 	earlier := withoutGroups(keep(sp.earlier), hidden)
+	left := withoutGroups(keep(sp.left), hidden)
 	// D498 (D427): a task in rounds, at work on a round or resting till the
 	// next, stands under 一直在跑的 (its rhythm), never under 在做 or 在等; one
 	// that asks or stopped stays in 等你. Beside an opened task, the lanes.
@@ -519,7 +526,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 		f = 0
 	}
 	show := func(i int) bool { return f == 0 || f == i }
-	if q != "" && len(needs)+len(stopped)+len(ready)+len(failed)+len(working)+len(going)+len(waiting)+len(ongoing)+len(today)+len(earlier)+len(inGroup) == 0 {
+	if q != "" && len(needs)+len(stopped)+len(ready)+len(failed)+len(working)+len(going)+len(waiting)+len(ongoing)+len(today)+len(earlier)+len(left)+len(inGroup) == 0 {
 		a.oh.order = a.oh.order[:0]
 		if len(a.foundPast(q)) == 0 {
 			uiText(c.Key("none"), a.L.T("onhand.find.none")).FontSize(t.MD).TextColor(t.InkMuted)
@@ -616,6 +623,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	add(show(3), inGroups)
 	add(show(3) && quietFolds && quietOpen, quiet)
 	add(show(2), helperIDs(hsRest), ongoing)
+	add(f == 0, left)
 	add(show(4), newer)
 	add(show(4) && doneOpen, seen)
 	add(show(4) && earlierOpen, earlier)
@@ -716,6 +724,12 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	if len(ongoing) > 0 && show(2) {
 		a.listSection(c, "ongoing", a.L.T("og.tab"), func() {
 			a.taskCards(c.Key("ongoing"), ongoing)
+		})
+	}
+	// D1164: what the person left stopped: nothing comes of it by itself, and nobody waits for it.
+	if len(left) > 0 && f == 0 {
+		a.listSection(c, "left", a.L.T("onhand.left"), func() {
+			a.taskCards(c.Key("left"), left)
 		})
 	}
 	if len(today)+len(missed)+nGroups(3) == 0 && len(earlier) > 0 && show(4) {

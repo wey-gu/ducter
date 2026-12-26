@@ -1950,6 +1950,14 @@ textarea,
   padding-inline-start: 20px;
   overflow-wrap: anywhere;
 }
+/* D1164: a task's own last words under the question: evidence, at the body's weight. */
+.decision .q-said {
+  margin: 0;
+  font-size: var(--md);
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
 .decision .dl {
   font-size: var(--sm);
   color: var(--needs-ink);

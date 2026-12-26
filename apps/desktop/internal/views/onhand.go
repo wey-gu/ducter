@@ -658,7 +658,12 @@ func (a *App) needsCard(c *ui.Context, task *store.Task) {
 			q = rep.Questions[0].Text
 		}
 		if q != "" {
+			var under []string
+			if d != nil && d.Stalled != nil {
+				q, under = stalledWords(d, false)
+			}
 			a.askQuestion(c, keepTail(autospace(q))).MaxLines(4).Tooltip(q)
+			a.stalledUnder(c, under)
 		}
 		if d != nil {
 			a.askFiles(c, d, "conv") // D640 (#254): what came with the question

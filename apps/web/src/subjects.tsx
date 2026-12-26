@@ -9,15 +9,18 @@ import { A } from "./app.ts";
 import { AskMark } from "./asks.tsx";
 import { duration } from "./format.ts";
 import { HoverReply, replyKey, replyOfCard } from "./reply.tsx";
+import { RowMark } from "./row.tsx";
 import { replacesReason } from "./where.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
 /** The state as the mark the rest of the app uses, and its one word. */
-function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed"; word: string } {
+function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed" | "left"; word: string } {
   switch (c.state) {
     case "waiting":
       return { mark: "needs_you", word: t("subject.waiting") };
+    case "left":
+      return { mark: "left", word: t("subject.left") }; // D1164
     case "done":
       return { mark: "done", word: t("subject.done") };
     case "failed":
@@ -43,7 +46,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
               aria-label={`${c.title}: ${s.word}`}
               onClick={() => c.taskId && A.openTaskPage(c.taskId)}
             >
-              <AskMark state={s.mark} />
+              {s.mark === "left" ? <RowMark k="stopped" /> : <AskMark state={s.mark} />}
               <span class="subject-text">
                 <span class="subject-head">
                   <span class="subject-title" dir="auto">

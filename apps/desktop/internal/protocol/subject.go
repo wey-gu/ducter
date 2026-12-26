@@ -10,6 +10,7 @@ package protocol
 const (
 	SubjectWorking = "working"
 	SubjectWaiting = "waiting"
+	SubjectLeft    = "left" // D1164: the person left it stopped
 	SubjectDone    = "done"
 	SubjectFailed  = "failed"
 )

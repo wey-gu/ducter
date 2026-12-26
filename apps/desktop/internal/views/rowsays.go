@@ -99,6 +99,8 @@ func (a *App) signOf(task *store.Task) rowSign {
 		return signFailed
 	case att == protocol.Working || att == protocol.Queued:
 		return signWorking
+	case task.LeftStopped():
+		return signStopped // D1164
 	case a.prTrouble(task) != "" && a.onTheWay(task):
 		return signFailed // D1122: red at a glance, never a calm ring
 	case prStandsAt(task) != "":
@@ -316,6 +318,9 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 	}
 	story := a.storyOf(task)
 	words, tone = story.words, story.tone
+	if task.LeftStopped() {
+		return words, "" // D1164
+	}
 	if story.code != "" {
 		words += "  " + story.code
 	}
@@ -334,7 +339,9 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 		if tr := task.Truth(); tr == nil || tr.Needs != "stopped" {
 			q := ""
 			if d := a.S.PendingDecision(task.ID); d != nil {
-				if d.CopyKey == nil {
+				if d.Stalled != nil && d.Stalled.What != "" {
+					q = d.Stalled.What // D1164
+				} else if d.CopyKey == nil {
 					q = a.questionOf(d)
 				}
 			} else if r := task.Report(); r != nil && len(r.Questions) > 0 {

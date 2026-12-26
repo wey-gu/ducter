@@ -39,6 +39,9 @@ func (a *App) stateWords(task *store.Task) string {
 	if task.Lent() {
 		return a.L.T("term.state") // D1161
 	}
+	if task.LeftStopped() {
+		return a.L.T("subject.left") // D1164
+	}
 	return a.boardStateWord(listState(task))
 }
 

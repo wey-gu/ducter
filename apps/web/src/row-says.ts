@@ -16,7 +16,7 @@ import { prFacts, prRowOf, prWords } from "./onhand-pr.tsx";
 import { openPrOf, refusalLine } from "./refusal.tsx";
 import { rhythm } from "./past.tsx";
 import { isNewResult } from "./seen.ts";
-import { attention, finished, harnessOf, placeOf, projectNameOf, reportOf, title, type Task } from "./store.ts";
+import { attention, finished, harnessOf, leftStopped, placeOf, projectNameOf, reportOf, title, type Task } from "./store.ts";
 import { computerName, manyComputers } from "./where.ts";
 import { stateLabel } from "./views.tsx";
 import { waitCaption } from "./work.tsx";
@@ -93,6 +93,7 @@ export function signOf(x: Task): RowSign {
   if (a === "failed") return "failed";
   if (a === "needs_you" || waitsForYou(x)) return "needs";
   if (a === "working" || a === "queued") return "working";
+  if (leftStopped(x)) return "stopped"; // D1164
   if (prTrouble(x) && onTheWay(x)) return "failed"; // D1122: red at a glance, never a calm ring
   if (prRowOf(x)) return "waiting";
   if (a === "blocked") return stoppedWait(x) ? "stopped" : x.card?.rounds ? "rounds" : "waiting";
@@ -174,13 +175,14 @@ function rowSentence(x: Task, mark: RowSign, room: RowRoom): Pick<RowSays, "sent
   const a = attention(x);
   if (isLent(x.card) && mark === "waiting") return says(t("term.state"));
   const story = storyOf(x);
+  if (leftStopped(x)) return says(story.words); // D1164
   // D661: the raw report is the task's own words: its first line, in the muted ink, never 它说.
   const words = story.tone === "said" ? firstLine(x) : [story.words, story.code].filter(Boolean).join(" ");
   const pr = prRowOf(x);
   if (a === "needs_you") {
     // The title says which task it is: the question alone, never the title said again in front of it.
     const d = A.S.pendingDecision(x.id);
-    const q = x.card?.truth?.needs === "stopped" || d?.copyKey ? "" : (d?.question ?? reportOf(x)?.questions?.[0]?.text);
+    const q = x.card?.truth?.needs === "stopped" || d?.copyKey ? "" : (d?.stalled?.what ?? d?.question ?? reportOf(x)?.questions?.[0]?.text);
     return says(q || (words === stateLabel(a) ? "" : words), "needs");
   }
   // D1159: a merge they asked for that stopped waiting: why, as it is theirs again.

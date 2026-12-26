@@ -22,7 +22,7 @@ const sbWayMax = 8
 // onTheWay: at work, waiting on a named thing (its PR's CI, a reviewer, a clock), mended by Ducter,
 // or its round done with the person still in it; never one that waits for the person.
 func (a *App) onTheWay(x *store.Task) bool {
-	if a.waitsForYou(x) {
+	if a.waitsForYou(x) || x.LeftStopped() {
 		return false
 	}
 	switch x.Attention() {

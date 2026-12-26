@@ -2,6 +2,7 @@
 // channel, rendered deterministically from task cards, reports and decisions. Revisions
 // supersede the open one; a read receipt freezes it and the next change starts a fresh one.
 import type { Bodies, LivingItem, LogEvent, TaskCard } from "@ducter/protocol";
+import { leftStopped } from "@ducter/protocol/src/truth.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { Decisions } from "./decisions.ts";
@@ -31,6 +32,7 @@ export function itemsFor(c: TaskCard, decisions: Decisions, pending: string[]): 
   // round found worth saying the partner says in its own words; a round that didn't work stays, and
   // so does every round of a routine the person asked to hear each time (a digest: reports "every").
   if (c.fromRoutine && c.fromRoutine.reports !== "every" && c.attention !== "failed" && c.attention !== "blocked") return [];
+  if (leftStopped(c)) return []; // D1164: the person left it stopped: nothing to say about it
   switch (c.attention) {
     case "blocked":
       return [{ ...base, kind: "blocked", text: r?.state === "blocked" ? r.summary : c.reason ?? "Waiting" }];

@@ -37,7 +37,7 @@ import { CopyButton } from "./copy-button.tsx";
 import { cantClause, cantLine } from "./cant.tsx";
 import { MediaBlock } from "./media.tsx";
 import { DocLine } from "./doc-line.tsx";
-import { attention, effortOf, endable, finished, harnessOf, modelOf, placeOf, title, yourTurn, type Task } from "./store.ts";
+import { attention, effortOf, endable, finished, harnessOf, leftStopped, modelOf, placeOf, title, yourTurn, type Task } from "./store.ts";
 import { openAgentTask } from "./agent-view.tsx";
 import { manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
@@ -2340,7 +2340,7 @@ export function TaskMeta({ task, stateLabel, placed }: { task: Task; stateLabel:
           screen, as before). */}
       <span class="st-line">
         {/* D542: the state in the shared Tag, on its state's tint. */}
-        <Tag text={stateLabel} tone={isLent(task.card) ? "waiting" : stateTone(a)} />
+        <Tag text={stateLabel} tone={isLent(task.card) ? "waiting" : leftStopped(task) ? "" : stateTone(a)} />
         {when && <span class="when">{when}</span>}
       </span>
       <span class="st-facts">

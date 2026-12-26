@@ -566,3 +566,16 @@ test("a task a Slack thread handed in never hangs under the person's latest mess
   log.append({ stream: "channel", origin: "system", kind: "handoff", body: { ...h, state: "done" } });
   expect(subjects.cardOf("rel1")?.msgSeq).toBe(m2.seq);
 });
+
+test("D1164: left stopped by the person, the card under their message says that, then follows it back to work", () => {
+  const { log, subjects } = setup();
+  openTask(log, "rel", "盯着发版");
+  log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_s", taskId: "rel", question: "接着做吗？", goLabel: "再试一次", defaultOption: "hold", reversible: true, stalled: { n: 3, what: "连着停了 3 次", ask: "接着做吗？" } } });
+  log.append({ stream: "task:rel", origin: "system", kind: "task_state", body: { taskId: "rel", attention: "needs_you", residency: "parked" } });
+  expect(subjects.cardOf("rel")!.state).toBe("waiting");
+  log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_s", option: "hold", by: "user" } });
+  log.append({ stream: "task:rel", origin: "system", kind: "task_state", body: { taskId: "rel", attention: "blocked", residency: "parked" } });
+  expect(subjects.cardOf("rel")).toMatchObject({ state: "left", line: "" });
+  log.append({ stream: "task:rel", origin: "system", kind: "task_state", body: { taskId: "rel", attention: "working", residency: "hot" } });
+  expect(subjects.cardOf("rel")!.state).toBe("working");
+});

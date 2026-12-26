@@ -3459,6 +3459,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       await park(t);
     }
     if (reported || rests) {
+      core.stalls?.asked(t.id); // D1164: a report held for a look, or a rest on its own wait, breaks the row too
       t.nudged = false;
       t.stallNoted = false;
       return;
@@ -5231,6 +5232,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       await t.started.catch(() => {});
       t.dropped = false;
       askedToRun(t);
+      core.stalls?.asked(taskId); // D1164: the person's tap, whichever button it was
       if (t.session || t.sessionId || t.handedFrom) return runner.send(taskId, REOPENED, undefined, "ducter", undefined, undefined, { keep: false });
       // D415: it never started: its place is asked again, fresh (a path that failed is never retried as is).
       if (neverStarted(t) && core.places) {

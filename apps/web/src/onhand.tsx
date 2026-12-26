@@ -31,7 +31,7 @@ import { seeDraft } from "./finds.tsx";
 import { openDid } from "./did.tsx";
 import { ago, clock, day, harnessName, spoken, when } from "./format.ts";
 import { CallRow } from "./phone.tsx";
-import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
+import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, leftStopped, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
 import { computerName, deviceWait, manyComputers, replacesReason } from "./where.ts";
 import { Avatar, DecideRow, stateLabel } from "./views.tsx";
@@ -112,6 +112,7 @@ export function settledLine(task: Task): string | undefined {
 export function storyOf(task: Task): { mark?: string; words: string; code?: string; tone?: "needs" | "failed" | "said" } {
   const a = attention(task);
   if (isLent(task.card) && a === "blocked") return { words: t("term.state") }; // D1161
+  if (leftStopped(task)) return { words: t("subject.left") }; // D1164
   const r = reportOf(task);
   // D661 (private research, 2026-11-27 §3.3 rule 4): core's one person-language line for the latest report;
   // the raw report is shown only behind 它说 / It said when no gist exists yet.
@@ -126,7 +127,7 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     // D539: a copy card says what it copies where, in the reader's words. D661 turn 2: the one
     // truth's line wins — a stopped task says its fact and its own choices, never a bare question;
     // a real question names its object.
-    const q = (d?.copyKey ? copyKeyTitle(d) : "") || task.card?.truth?.waitsFor || d?.question || r?.questions?.[0]?.text || gist || (r?.summary ? sayable(r.summary, A.readerLang(task)) : "");
+    const q = d?.stalled?.what || (d?.copyKey ? copyKeyTitle(d) : "") || task.card?.truth?.waitsFor || d?.question || r?.questions?.[0]?.text || gist || (r?.summary ? sayable(r.summary, A.readerLang(task)) : "");
     return { words: q || stateLabel(a), tone: "needs" };
   }
   if (a === "blocked") {
@@ -217,7 +218,7 @@ function lastChange(task: Task): number {
  *  later, not a computer that will wake): it stopped, and it is the person's to look at. It stands
  *  in 等你 with 接着做 and 放下, never under 在等. */
 export function stoppedWait(task: Task, now = Date.now()): boolean {
-  if (attention(task) !== "blocked" || isLent(task.card)) return false;
+  if (attention(task) !== "blocked" || isLent(task.card) || leftStopped(task)) return false;
   // D796 (issue #387): when core has said where the task stands (D661), that is the answer, and
   // the client never second-guesses it with a rule of its own. A wait core named (a PR on CI or a
   // reviewer, the next round, an answer put off, another agent, a computer, a blind read in its
@@ -254,7 +255,8 @@ export function doneToday(task: Task, now = Date.now()): boolean {
  *  等你; 在等 keeps the rest; 今天做完 is today only, what finished before folds under it. */
 export function boardParts(lanes: Task[][], now = Date.now()) {
   const waiting = lanes[LANE.waiting]!;
-  const done = lanes[LANE.done]!;
+  const left = lanes[LANE.done]!.filter(leftStopped); // D1164: the person left it stopped: a rest of its own
+  const done = lanes[LANE.done]!.filter((x) => !leftStopped(x));
   // D473, D471: what Ducter is mending right now is at work, never the person's yet.
   const mending = [...done, ...waiting].filter((x) => !!mendingOf(x));
   if (A.S.onHand?.truth) {
@@ -273,7 +275,7 @@ export function boardParts(lanes: Task[][], now = Date.now()) {
     const failed = rest.filter((x) => attention(x) === "failed");
     const today = [...rest.filter((x) => doneToday(x, now) && !prWait.includes(x)), ...failed.filter(onDay)];
     const earlier = [...rest.filter((x) => attention(x) !== "failed" && !doneToday(x, now) && !prWait.includes(x)), ...failed.filter((x) => !onDay(x))];
-    return { stopped, ready, failed: [] as Task[], mending, waiting: [...waiting.filter((x) => !stopped.includes(x) && !mending.includes(x)), ...prWait], today, earlier };
+    return { stopped, ready, failed: [] as Task[], mending, waiting: [...waiting.filter((x) => !stopped.includes(x) && !mending.includes(x)), ...prWait], today, earlier, left };
   }
   // D517: a stop, a failure or a PR to merge the person has opened since it last changed leaves 等你:
   // the stop waits with the rest, the failure stands with what finished on its day, the PR waits.
@@ -291,7 +293,7 @@ export function boardParts(lanes: Task[][], now = Date.now()) {
   const prWait = done.filter((x) => pr(x) === "waiting" || (pr(x) === "needs" && looked(x)));
   const today = [...done.filter((x) => doneToday(x, now) && !pr(x)), ...seenFailed.filter(onToday)];
   const earlier = [...done.filter((x) => attention(x) !== "failed" && !doneToday(x, now) && !pr(x)), ...seenFailed.filter((x) => !onToday(x))];
-  return { stopped, ready, failed, mending, waiting: [...waiting.filter((x) => !stopped.includes(x) && !mending.includes(x)), ...prWait], today, earlier };
+  return { stopped, ready, failed, mending, waiting: [...waiting.filter((x) => !stopped.includes(x) && !mending.includes(x)), ...prWait], today, earlier, left };
 }
 
 /** D517: a stop, a failure or a PR to merge the person opened on this device after it last changed. A
@@ -326,7 +328,7 @@ export function waitsForYou(x: Task, now = Date.now()): boolean {
  *  mended by Ducter, or its round done with the person still in it; never one that waits for the
  *  person. The Mac's `onTheWay`. */
 export function onTheWay(x: Task): boolean {
-  if (waitsForYou(x)) return false;
+  if (waitsForYou(x) || leftStopped(x)) return false;
   const a = attention(x);
   return a === "working" || a === "queued" || a === "blocked" || !!mendingOf(x) || !!prRowOf(x) || isGoing(x) || isLent(x.card);
 }
@@ -1475,6 +1477,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
   const stopped = !mendingOf(task) && stoppedWait(task);
   const failed = s.mark === "failed" && a === "failed";
   const quiet = s.mark === "waiting" && quietWait(task);
+  const hov = quiet || leftStopped(task); // D1164: a rest offers its two ways out on hover only
   const fresh = s.mark === "new" && !isGoing(task);
   const arrived = a !== "blocked" && A.S.justArrived(task.id);
   if (fresh && !cheered.has(task.id)) cheered.set(task.id, Date.now());
@@ -1502,7 +1505,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
     <AskActs d={d} about={s.title} onOpen={() => openRow(task.id, room)} />
   ) : stuck ? (
     <StuckActs n={stuck} onRetry={fin ? () => runFinished("retry", fin, full) : undefined} />
-  ) : stopped || quiet ? (
+  ) : stopped || quiet || leftStopped(task) ? (
     <>
       {go}
       {drop}
@@ -1519,7 +1522,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
   return (
     <div
       ref={ref}
-      class={`task-row k-${s.mark}${acts && !quiet ? " fixes" : ""}${fin ? " fin" : ""}${focus ? " kfocus" : ""}${sel ? " sel" : ""}${cheer ? " cheer" : ""}${arrived ? " arrived" : ""}`}
+      class={`task-row k-${s.mark}${acts && !hov ? " fixes" : ""}${fin ? " fin" : ""}${focus ? " kfocus" : ""}${sel ? " sel" : ""}${cheer ? " cheer" : ""}${arrived ? " arrived" : ""}`}
       data-row={task.id}
       data-look={A.lookOf(task.card?.persona)}
     >
@@ -1529,7 +1532,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
       {replying(d) ? (
         <AskReply d={d} about={s.title} />
       ) : acts ? (
-        <span class={`tr-acts${quiet ? " hov" : " fix"}`}>
+        <span class={`tr-acts${hov ? " hov" : " fix"}`}>
           {acts}
           {/* D529: its ⋯ is the last of the same group. */}
           {fin && full && <FinishedActs f={fin} full menuOnly />}
@@ -1975,6 +1978,7 @@ export function OnHandList({ room }: { room: Room }) {
   // D1099: a round is done and the person is still in it: with the open work, never under 今天做完.
   const goingTs = [...parts.today, ...parts.earlier].filter(isGoing);
   const earlier = parts.earlier.filter((x) => !isGoing(x));
+  const leftTs = f ? [] : parts.left; // D1164
   const earlierOpen = earlierShown || f === 4 || !!q;
   const loose = !q && looseIn(lens);
   const looseWs = loose ? A.S.armedWaiters().filter((w) => !w.taskId) : [];
@@ -2008,13 +2012,13 @@ export function OnHandList({ room }: { room: Room }) {
   const doneOpen = !seenFolds || doneOpenKept() || f === 4 || !!q;
   // The order the keys walk, as drawn.
   const gIds = (lane: number) => groupsIn(lane).flatMap((b) => b.rows.flatMap((r) => (r.kind === "task" && b.ids.has(r.taskId) ? [r.taskId] : [])));
-  L.order = [...hIds(hsYou), ...gIds(0), ...needs.map((x) => x.id), ...stoppedTs.map((x) => x.id), ...readyTs.map((x) => x.id), ...failedTs.map((x) => x.id), ...gIds(1), ...gIds(2), ...wayShown.map((r) => r.id), ...wayRest.map((x) => x.id), ...hIds(hsRest), ...ongoing.map((x) => x.id), ...gIds(3), ...newer.map((x) => x.id), ...(doneOpen ? seen : []).map((x) => x.id), ...(earlierOpen ? earlier : []).map((x) => x.id)].filter((id) => {
+  L.order = [...hIds(hsYou), ...gIds(0), ...needs.map((x) => x.id), ...stoppedTs.map((x) => x.id), ...readyTs.map((x) => x.id), ...failedTs.map((x) => x.id), ...gIds(1), ...gIds(2), ...wayShown.map((r) => r.id), ...wayRest.map((x) => x.id), ...hIds(hsRest), ...ongoing.map((x) => x.id), ...leftTs.map((x) => x.id), ...gIds(3), ...newer.map((x) => x.id), ...(doneOpen ? seen : []).map((x) => x.id), ...(earlierOpen ? earlier : []).map((x) => x.id)].filter((id) => {
     const lane = stoppedTs.some((x) => x.id === id) || readyTs.some((x) => x.id === id) || failedTs.some((x) => x.id === id) ? 0 : parts.waiting.some((x) => x.id === id) ? LANE.waiting : laneOf(id);
     return show(lane + 1) || inGroup.has(id) || kept.has(id);
   });
   const asks = [...needs, ...stoppedTs, ...readyTs, ...failedTs];
   const before = hsYou.length + groupsIn(0).length + looseN;
-  const shown = needs.length + stoppedTs.length + readyTs.length + failedTs.length + working.length + goingTs.length + waiting.length + ongoing.length + done.length + earlier.length + inGroup.size + kept.size;
+  const shown = needs.length + stoppedTs.length + readyTs.length + failedTs.length + working.length + goingTs.length + waiting.length + ongoing.length + leftTs.length + done.length + earlier.length + inGroup.size + kept.size;
   return (
     <div class={`onhand-list room-${room}${entering ? " entering" : ""}`}>
       {head(all)}
@@ -2070,6 +2074,12 @@ export function OnHandList({ room }: { room: Room }) {
       {ongoing.length > 0 && show(2) && (
         <Section name={t("og.tab")}>
           <Rows tasks={ongoing} room={room} />
+        </Section>
+      )}
+      {/* D1164: what the person left stopped: nothing comes of it by itself, and nobody waits for it. */}
+      {leftTs.length > 0 && (
+        <Section name={t("onhand.left")} n={leftTs.length}>
+          <Rows tasks={leftTs} room={room} headings={[t("onhand.left")]} />
         </Section>
       )}
       {/* D467 round 3: with nothing of today's left to draw, only yesterday's fold, no heading. */}
@@ -2292,7 +2302,7 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
               {hi > 0 && room !== "phone" && <Btn kind="text" size="sm" label={t("group.up")} about={r.kind === "held" ? r.title : ""} onClick={() => send("move", { member: (r as { key: string }).key, to: hi - 1 })} />}
               {d && (
                 <div class="gask">
-                  <p>{d.said || d.question}</p>
+                  <p>{d.stalled?.what || d.said || d.question}</p>
                   {replying(d) ? <AskReply d={d} about={title(task!)} /> : <span class="gacts"><AskActs d={d} about={title(task!)} onOpen={() => openRow(task!.id, room)} /></span>}
                 </div>
               )}

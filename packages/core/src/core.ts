@@ -1661,7 +1661,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         });
         return { ...c, truth: t };
       }
-      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.since ? { since: it.since } : {}) };
+      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: t };
     });
     return { ...o, tasks, truth, counts: countsOfTruth(truth) };
@@ -2141,6 +2141,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     hand: async (id, to) => (await loadout.switchTask(id, to.harness, to.model, runner)).ok,
     tell: async (id, text) => runner?.send(id, text, undefined, "ducter", undefined, undefined, { answer: true }),
     goOn: (id) => runner?.goOn?.(id),
+    leaves: (id) => workRef?.routines.leaves(id),
     // Its own rounds rest; an Auto whose one round this was goes on (its next round is another task).
     rest: (id) => void ((k) => k?.from.kind === "loop" && keepsRef!.act(k.keepId, { action: "pause" }))(((k) => k && keepsRef?.get(k.id))(keepsRef?.ofTask(id))),
   });
@@ -2311,6 +2312,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     where: (helperId) => api.autoWhere?.(helperId) ?? Promise.resolve(undefined),
     // D939 (2026-12-09): the push line the run's file would need, read from the clone's own git
     // config (never git itself: everything in that folder was written by the task), on this computer only.
+    paused: (id) => !!stallsRef?.paused(id), // D1164
     pushNeed: async (taskId, at) => {
       const p = tasks.get(taskId)?.place;
       if (p && "device" in p && p.device && p.device !== "local") return undefined;

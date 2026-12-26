@@ -494,9 +494,16 @@ type Decision struct {
 	RulePR      json.RawMessage `json:"rulePr,omitempty"`
 }
 
-// StalledAsk (D1164): how many turns in a row ended with no report.
+// StalledAsk (D1164): how many turns in a row ended with no report, and its words: What happened, for
+// a row that has the title; Ask, the question with no title, for its own page; Said, its last words
+// (the question's last paragraph).
 type StalledAsk struct {
-	N int `json:"n"`
+	N    int    `json:"n"`
+	What string `json:"what"`
+	Ask  string `json:"ask"`
+	// Leave: what leaving it stopped does to the Auto whose round it is.
+	Leave string `json:"leave,omitempty"`
+	Said  string `json:"said,omitempty"`
 }
 
 // HandFromAsk (D837): who asked, and what they asked to hand: the chat app and the
@@ -1620,7 +1627,10 @@ type TaskTruth struct {
 	Needs    string     `json:"needs,omitempty"`
 	WaitsFor string     `json:"waitsFor,omitempty"`
 	Wait     *TruthWait `json:"wait,omitempty"`
-	Since    string     `json:"since,omitempty"`
+	// Left (D1164), with stopped: the person left it stopped. A rest they chose, counted neither as
+	// waiting nor as needing them.
+	Left  bool   `json:"left,omitempty"`
+	Since string `json:"since,omitempty"`
 }
 
 // TruthAttr is another holder of the same outside thing, shown as an

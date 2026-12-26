@@ -3704,7 +3704,7 @@ export function createWsHandler(deps: WsDeps) {
           if (words) {
             const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`);
             send(ws, { t: "sent", taskId: f.taskId, delivered });
-          } else if (!active && !reopened) {
+          } else if ((!active || core.stalls?.paused(f.taskId)) && !reopened) {
             send(ws, { t: "sent", taskId: f.taskId, delivered: (await reopen(f.taskId)).delivered });
           }
           // The partner knows (it never wakes for this): the person took up an earlier task.

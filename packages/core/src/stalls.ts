@@ -8,13 +8,14 @@
 //   second   the partner hears it is the second, and since when;
 //   third    the task pauses: nothing Ducter says by itself reaches it, and the person gets one card.
 // In a row: with no report, no word of the person's (typed there, answered on a card, or carried by
-// the partner in a turn the person's message opened) and none of their taps in between. The partner's
-// own words don't break the row. Work the partner opened again counts on from the task it replaces.
+// the partner in a turn the person's message opened), none of their taps, and no turn that rested on a
+// wait of its own in between. The partner's own words don't break the row. Work the partner opened
+// again counts on from the task it replaces.
 //
 // The pause is its card: open, it stands. Leave it stopped keeps it without the card, until the
 // person's next word, their tap (Run now, Resume, another agent), or a report. Whatever ends it is one
 // `stalls: 0` line on the task, which is also where the next count starts.
-import { fill, harnessName, words, type Bodies, type LangTag, type LogEvent } from "@ducter/protocol";
+import { fill, harnessName, words, type Attention, type Bodies, type LangTag, type LogEvent, type Residency } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { computeBackstory } from "./backstory.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -30,22 +31,28 @@ const SAID = 120;
 
 const W = {
   zh: {
-    q: "「{title}」连着停了 {n} 次，都没说做完没有。",
+    q: "「{title}」{what}",
+    what: "连着停了 {n} 次，没说做完没有",
     said: "它最后说的是：「{said}」",
-    askTo: "换 {agent} 接着做吗？",
-    askAgain: "让它再试一次吗？",
+    askTo: "{what}。换 {agent} 接着做吗？",
+    askAgain: "{what}。让它再试一次吗？",
     goTo: "换 {agent} 接着做",
     goAgain: "再试一次",
     hold: "先停着",
+    next: "先停着只停这一轮，下一轮照常跑。",
+    pauses: "先停着的话，这个 Auto 也会停下来：它已经连着 3 轮没做成了。",
   },
   en: {
-    q: "“{title}” has stopped {n} times in a row without saying whether it's done.",
+    q: "“{title}” stopped {n} times and never said if it's done",
+    what: "Stopped {n} times, never said if it's done",
     said: "The last thing it said: “{said}”",
-    askTo: "Hand it to {agent}?",
-    askAgain: "Let it try once more?",
+    askTo: "{what}. Hand it to {agent}?",
+    askAgain: "{what}. Let it try once more?",
     goTo: "Hand it to {agent}",
     goAgain: "Try again",
     hold: "Leave it stopped",
+    next: "Leaving it stopped ends this round only; the next one runs as usual.",
+    pauses: "Leaving it stopped pauses this Auto too: that makes 3 rounds in a row that didn't work.",
   },
 };
 
@@ -66,10 +73,13 @@ export interface Stalls {
   paused(taskId: string): boolean;
   /** The third: it pauses, and the person is asked once. */
   pause(taskId: string, n: number): void;
-  /** The person's word about it, or their tap: the count starts over, and a pause is over. */
+  /** The person's word about it, or their tap; or a turn that ended as it should, with its report on its way or on a wait of its own: the count starts over, and a pause is over. */
   asked(taskId: string): void;
   onEvent(e: LogEvent): void;
 }
+
+/** Finished, cancelled or put away: nothing is asked about it. */
+const isOver = (c: { attention: Attention; residency: Residency }) => ["done_claimed", "done", "failed", "dropped", "superseded"].includes(c.attention) || c.residency === "archived";
 
 export function createStalls(o: {
   log: LogStore;
@@ -84,6 +94,8 @@ export function createStalls(o: {
   tell: (taskId: string, text: string) => Promise<unknown>;
   /** What waited for it goes now. */
   goOn: (taskId: string) => void;
+  /** What leaving it stopped does to the Auto whose round it is: the next round runs, or it was one too many and the Auto rests. */
+  leaves?: (taskId: string) => "next" | "pauses" | undefined;
   /** Its Keep rests with it. */
   rest?: (taskId: string) => void;
 }): Stalls {
@@ -106,7 +118,7 @@ export function createStalls(o: {
     const b = e.body as TaskEvent;
     return b.role === "user" && ((b.from ?? "user") === "user" || rawOf(e).answer === true);
   };
-  const stopsOf = (taskId: string, after: number) => log.read({ stream: taskStream(taskId), kinds: ["task_event"], has: ["stall"], limit: 50 }).filter((e) => rawOf(e).stall === true && e.seq > after);
+  const stopsOf = (taskId: string, after: number) => log.read({ stream: taskStream(taskId), kinds: ["task_event"], has: ["stall"], fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER }).filter((e) => rawOf(e).stall === true);
 
   const run = (taskId: string): StallRun => {
     let n = 0;
@@ -145,25 +157,29 @@ export function createStalls(o: {
     const to = await Promise.race([o.other(taskId).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 5_000))]);
     const card = tasks.get(taskId);
     // The person spoke to it meanwhile, or it is over.
-    if (!asking.has(taskId) || !card || card.attention === "dropped" || card.attention === "superseded") return void asking.delete(taskId);
+    if (!asking.has(taskId) || !card || isOver(card)) return void asking.delete(taskId);
     const w = words(W, o.lang());
     const last = stopsOf(taskId, 0).at(-1);
     const said = ((last && rawOf(last).facts?.lastWords) || "").replace(/\s+/g, " ").trim();
     const short = said.length > SAID ? `${said.slice(0, SAID - 1).trimEnd()}…` : said;
     const agent = to ? harnessName(to.harness) : "";
-    const head = [fill(w.q, { title: card.title, n: String(n) }), short ? fill(w.said, { said: short }) : ""].filter(Boolean).join("\n\n");
+    const what = fill(w.what, { n: String(n) });
+    const asks = (what: string) => fill(to ? w.askTo : w.askAgain, { what, agent });
+    const leaves = o.leaves?.(taskId);
+    const leave = leaves ? w[leaves] : "";
+    const lastWords = short ? fill(w.said, { said: short }) : "";
     const backstory = computeBackstory(log, taskId);
     const decisionId = `d_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
     const body: Bodies["decision"] = {
       decisionId,
       taskId,
-      question: `${head}\n\n${to ? fill(w.askTo, { agent }) : w.askAgain}`,
+      question: [asks(fill(w.q, { title: card.title, n: String(n), what })), leave, lastWords].filter(Boolean).join("\n\n"),
       goLabel: to ? fill(w.goTo, { agent }) : w.goAgain,
       holdLabel: w.hold,
       defaultOption: "hold",
       reversible: true,
       direct: true, // code's words: nobody relays it
-      stalled: { n, ...(to ? { to: { harness: to.harness, ...(to.model ? { model: to.model } : {}) } } : {}) },
+      stalled: { n, ...(to ? { to: { harness: to.harness, ...(to.model ? { model: to.model } : {}) } } : {}), what, ask: asks(what), ...(leave ? { leave } : {}), ...(lastWords ? { said: lastWords } : {}) },
       ...(backstory ? { backstory } : {}),
     };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(card.persona ? { persona: card.persona } : {}) } as never);
@@ -222,6 +238,8 @@ export function createStalls(o: {
       }
       const taskId = (e.body as { taskId?: string }).taskId;
       if (!taskId || (!cards.has(taskId) && !asking.has(taskId))) return;
+      // Cancelled, or put down as done: nothing is asked about it any more.
+      if (e.kind === "task_state") return void (isOver(e.body as Bodies["task_state"]) && over(taskId, true));
       if (e.kind === "report" || e.kind === "body_selected" || (e.kind === "task_event" && personal(e))) over(taskId);
     },
   };

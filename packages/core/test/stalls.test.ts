@@ -35,10 +35,10 @@ class Session implements HarnessSession {
   async send(text: string) {
     this.sent.push(text);
     this.port.heard.push(text);
-    setTimeout(() => {
+    setTimeout(async () => {
       if (this.port.quiet) return;
-      this.port.onTurn?.();
-      this.push({ role: "tool", tool: { name: "Bash", input: { command: "bun test" }, output: "ok", ok: true } });
+      await this.port.onTurn?.();
+      this.push({ role: "tool", tool: { name: this.port.tool, input: { command: "bun test" }, output: "ok", ok: true } });
       this.push({ role: "assistant", text: "Still looking at the release checks." });
       this.push({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
     }, 1);
@@ -71,7 +71,8 @@ class Port implements HarnessPort {
   heard: string[] = [];
   /** It hears and does nothing (its turn never ends). */
   quiet = false;
-  onTurn?: () => void;
+  onTurn?: () => unknown;
+  tool = "Bash";
   async start(spec: SessionSpec) {
     const s = new Session(`s${this.sessions.length + 1}`, this, spec);
     this.sessions.push(s);
@@ -101,7 +102,7 @@ async function boot(o: { dir?: string; clock?: FakeClock; brief?: string } = {})
   const woke: LogEvent[] = [];
   core.setPartner({ onTrigger: (e: LogEvent) => void woke.push(e) } as never);
   const port = new Port();
-  const runner = await createRunner(core, { harness: port, parkIdleMs: 60_000 } as never);
+  const runner = await createRunner(core, { harness: port, parkIdleMs: 60_000, backgroundSettleMs: 5 } as never);
   core.setRunner(runner);
   let up = true;
   const stop = async () => {
@@ -152,8 +153,8 @@ test("the partner answers each stop with more words: told at the second that it 
   expect(b.mends(id).map((m) => m.inRow?.n)).toEqual([undefined, 2]);
   expect(b.mends(id)[1]!.inRow!.since).toBeTruthy();
   const d = b.open(id)[0]!;
-  expect(d.question).toBe("「Release 0.10.137」连着停了 3 次，都没说做完没有。\n\n它最后说的是：「Still looking at the release checks.」\n\n让它再试一次吗？");
-  expect([d.goLabel, d.holdLabel, d.defaultAt, d.direct, d.stalled]).toEqual(["再试一次", "先停着", undefined, true, { n: 3 }]);
+  expect(d.question).toBe("「Release 0.10.137」连着停了 3 次，没说做完没有。让它再试一次吗？\n\n它最后说的是：「Still looking at the release checks.」");
+  expect([d.goLabel, d.holdLabel, d.defaultAt, d.direct, d.stalled]).toEqual(["再试一次", "先停着", undefined, true, { n: 3, what: "连着停了 3 次，没说做完没有", ask: "连着停了 3 次，没说做完没有。让它再试一次吗？", said: "它最后说的是：「Still looking at the release checks.」" }]);
   expect(b.core.tasks.get(id)!.attention).toBe("needs_you");
   const heard = b.port.heard.length;
   // Ducter's own words: kept ones wait, the rest go back to whoever has another way.
@@ -292,8 +293,8 @@ test("Go: the agent its card names takes it over; when it can't, the task itself
     await settle();
     expect(b.cards(id).length).toBe(1);
     const d = b.open(id)[0]!;
-    expect([d.goLabel, d.holdLabel, d.stalled]).toEqual(["Hand it to Codex", "Leave it stopped", { n: 3, to: { harness: "codex", model: "gpt-6" } }]);
-    expect(d.question.endsWith("Hand it to Codex?")).toBe(true);
+    expect([d.goLabel, d.holdLabel, d.stalled]).toEqual(["Hand it to Codex", "Leave it stopped", { n: 3, to: { harness: "codex", model: "gpt-6" }, what: "Stopped 3 times, never said if it's done", ask: "Stopped 3 times, never said if it's done. Hand it to Codex?" }]);
+    expect(d.question).toBe("“Release 0.10.137” stopped 3 times and never said if it's done. Hand it to Codex?");
     b.core.decisions.decide(d.decisionId, "go");
     await until("carried out", () => heard.length === 2);
     expect(heard[0]).toBe("hand codex gpt-6");
@@ -327,7 +328,7 @@ test("over a restart: the count, the pause, its one card and the words that wait
   // Hours on it is still a rest, never "stopped, waiting for you" again (truth.ts).
   d.clock.advance(12 * 60 * MIN);
   const said = () => d.core.tasks.onHand().tasks.find((c) => c.taskId === id);
-  expect([said()?.left, said()?.truth?.state]).toEqual([true, "stopped"]);
+  expect([said()?.left, said()?.truth?.state, said()?.truth?.left]).toEqual([true, "stopped", true]); // the words every row reads
   await d.runner.send(id, "only the tag", undefined, "user");
   await until("both heard", () => ["your app was taken away", "only the tag"].every((x) => d.port.heard.some((h) => h.includes(x))));
 });
@@ -342,7 +343,7 @@ test("the third stop with no card yet when the home went: asked at the next star
   log.close?.();
   const b = await boot({ dir: a.dir, clock: a.clock });
   await until("its card", () => b.open(id).length === 1);
-  expect(b.open(id)[0]!.question).toBe("「Release 0.10.137」连着停了 3 次，都没说做完没有。\n\n让它再试一次吗？");
+  expect(b.open(id)[0]!.question).toBe("「Release 0.10.137」连着停了 3 次，没说做完没有。让它再试一次吗？");
 });
 
 test("the work opened again elsewhere counts on, until the person speaks", async () => {
@@ -411,4 +412,180 @@ test("only the person answers its card: never their stand-in, a standing go, or 
   const id = await pausedTask(b);
   const d = b.open(id)[0]!;
   expect([plainShape(d), forwardText(d, { decisionId: d.decisionId, option: "hold", by: "user" }), forwardText(d, { decisionId: d.decisionId, option: "go", by: "user" })]).toEqual([false, "", ""]);
+});
+
+const news = (b: Boot, id: string, text: string) => b.runner.send(id, text, undefined, "partner", undefined, undefined, { keep: true });
+
+test("a turn that rests on its own wait, or whose report is on its way, breaks the row: a healthy watcher is never paused", async () => {
+  for (const how of ["rest", "held"] as const) {
+    const b = await boot();
+    let honest = false;
+    let id = "";
+    b.port.onTurn = () => {
+      id ||= b.core.tasks.list()[0]!.taskId;
+      if (!honest) return;
+      if (how === "rest") return b.core.mcp.call({ role: "task", taskId: id } as never, "wait_for", { reason: "CI", afterMinutes: 60 });
+      // D437: its report goes to another AI's look first, so none is in the Log yet.
+      else b.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", raw: { freshLook: { phase: "looking" } } } });
+    };
+    await b.start();
+    for (let n = 1; n <= 4; n++) {
+      await until(`stop ${n}`, () => b.stalls(id) === n);
+      await settle();
+      expect([how, n, b.core.stalls!.run(id).n, b.mends(id).at(-1)!.inRow?.n]).toEqual([how, n, 1, undefined]);
+      honest = true;
+      await news(b, id, `news ${n}`);
+      await until("heard", () => b.port.heard.at(-1)!.includes(`news ${n}`));
+      await settle();
+      expect(b.core.stalls!.run(id).n).toBe(0);
+      honest = false;
+      if (n < 4) await news(b, id, `odd ${n}`);
+    }
+    expect(b.cards(id).length).toBe(0);
+  }
+});
+
+test("a background job that ends while it is paused opens no turn: it hears of it with the person's next word", async () => {
+  const b = await boot();
+  const id = await pausedTask(b);
+  const heard = b.port.heard.length;
+  const job = (act: string) => b.port.sessions.at(-1)!.push({ role: "system", raw: { kind: "background", background: { id: "b1", act, type: "shell", what: "the WAL bench" } } });
+  job("started");
+  job("ended");
+  await Bun.sleep(80);
+  expect(b.port.heard.length).toBe(heard);
+  await b.runner.send(id, "only the tag", undefined, "user");
+  await until("both heard", () => ["the WAL bench", "only the tag"].every((x) => b.port.heard.slice(heard).some((h) => h.includes(x))));
+});
+
+const autoRound = async (b: Boot, hoursApart = 1) => {
+  await b.core.work.routines.make({ name: "晨报", trigger: { kind: "time", every: "hours", hours: hoursApart, time: "10:00", zone: "world", tz: "Asia/Shanghai" }, brief: "Morning brief.", reports: "on_change", effect: "local" } as never);
+  const hours = async (h: number) => {
+    for (let i = 0; i < h * 4; i++) {
+      b.clock.advance(15 * MIN);
+      await Bun.sleep(10);
+    }
+  };
+  const runs = (state: string) => b.core.log.read({ kinds: ["routine_run"], limit: 500 }).map((e) => e.body as Bodies["routine_run"]).filter((r) => r.state === state);
+  /** The newest round, stopped until its card is up. */
+  const stopped = async (n: number) => {
+    for (let i = 0; i < 12 && b.core.tasks.list().length < n; i++) await hours(1);
+    expect(b.core.tasks.list().length).toBe(n);
+    const id = runs("started").at(-1)!.taskId!;
+    const reply = answers(b, id);
+    for (let i = 0; i < 300 && !b.open(id).length; i++) {
+      await reply();
+      await Bun.sleep(10);
+    }
+    return b.open(id)[0]!;
+  };
+  const life = () => b.core.work.routines.ever()[0]!;
+  return { hours, runs, stopped, life };
+};
+
+test("an Auto's round left stopped is over: the next one runs, its card says so, and three in a row rest the Auto", async () => {
+  const b = await boot();
+  const a = await autoRound(b);
+  for (let n = 1; n <= 3; n++) {
+    const d = await a.stopped(n);
+    const leave = n < 3 ? "先停着只停这一轮，下一轮照常跑。" : "先停着的话，这个 Auto 也会停下来：它已经连着 3 轮没做成了。";
+    expect(d.stalled!.leave).toBe(leave);
+    expect(d.question.split("\n\n")[1]).toBe(leave);
+    b.core.decisions.decide(d.decisionId, "hold");
+    await settle();
+    expect([a.runs("failed").length, a.runs("failed").at(-1)!.retryAt, b.core.stalls!.paused(d.taskId!)]).toEqual([n, undefined, true]);
+  }
+  expect([a.life().state, a.life().pauseReason]).toEqual(["paused", "failures"]);
+  await a.hours(6);
+  expect(b.core.tasks.list().length).toBe(3);
+}, 30_000);
+
+test("an Auto's round: left stopped, it is never tried again by itself; after Go, one that runs long is looked at like any other", async () => {
+  const b = await boot();
+  const a = await autoRound(b, 12);
+  b.port.tool = "Read"; // nothing it did stands in the way of a second try
+  const d = await a.stopped(1);
+  b.core.decisions.decide(d.decisionId, "hold");
+  await settle();
+  expect(a.runs("failed").map((r) => r.retryAt)).toEqual([undefined]);
+  const c = await boot();
+  const e = await autoRound(c);
+  const asked = await e.stopped(1);
+  c.port.quiet = true;
+  c.core.decisions.decide(asked.decisionId, "go");
+  await e.hours(12);
+  expect(c.events(asked.taskId!, ["mend"]).filter((x) => (x.body as MendBody).cls === "round").length).toBeGreaterThan(0);
+}, 30_000);
+
+test("an Auto's round after Go and three more stops: left stopped then, the next round runs too; over a restart as well", async () => {
+  const b = await boot();
+  const a = await autoRound(b);
+  const first = await a.stopped(1);
+  b.core.decisions.decide(first.decisionId, "go");
+  await until("it goes on", () => b.stalls(first.taskId!) > 3 || b.port.heard.at(-1)!.includes("go on"));
+  const again = await a.stopped(1);
+  expect(again.decisionId).not.toBe(first.decisionId);
+  await b.stop();
+  const c = await boot({ dir: b.dir, clock: b.clock });
+  await settle();
+  c.core.decisions.decide(again.decisionId, "hold");
+  await settle();
+  for (let i = 0; i < 12 && c.core.tasks.list().length < 2; i++) {
+    c.clock.advance(15 * MIN);
+    await Bun.sleep(10);
+  }
+  expect(c.core.tasks.list().length).toBe(2);
+}, 30_000);
+
+test("Continue, one or many at once, is the person's word: a task left stopped goes on", async () => {
+  for (const how of ["open", "left"] as const)
+    for (const door of ["continue", "bulk", "past"] as const) {
+      const b = await boot();
+      const id = await pausedTask(b);
+      if (how === "left") b.core.decisions.decide(b.open(id)[0]!.decisionId, "hold");
+      await news(b, id, "WAITED");
+      b.port.quiet = true;
+      const heard = b.port.heard.length;
+      if (door === "continue") await b.runner.reopen!(id);
+      else if (door === "past") {
+        const ws = new WebSocket(`ws://127.0.0.1:${b.core.port}/ws`);
+        await new Promise((r) => (ws.onopen = r));
+        ws.send(JSON.stringify({ t: "hello", client: "web", protocol: 1, sinceSeq: 0 }));
+        ws.send(JSON.stringify({ t: "past_continue", taskId: id }));
+        stops.push(() => ws.close());
+      } else expect((await b.core.bulk!({ op: "continue", taskIds: [id] })).done).toBe(1);
+      await until("both are said", () => ["WAITED", "reopened"].every((x) => b.port.heard.slice(heard).some((h) => h.includes(x))));
+      expect([b.core.stalls!.paused(id), b.open(id).length, b.core.stalls!.run(id).n]).toEqual([false, 0, 0]);
+    }
+});
+
+test("cancelled or put down while its card is open: the card goes, and it is not paused any more", async () => {
+  for (const how of ["cancel", "done"] as const) {
+    const b = await boot();
+    const id = await pausedTask(b);
+    if (how === "cancel") await b.runner.drop(id);
+    else b.core.tasks.setState(id, "done", "parked");
+    await settle();
+    expect([how, b.open(id).length, b.core.stalls!.paused(id), b.core.tasks.get(id)!.attention]).toEqual([how, 0, false, how === "cancel" ? "dropped" : "done"]);
+  }
+});
+
+test("a home's start asks nothing about a task that is over, and says every stop of one that isn't", async () => {
+  for (const st of ["done", "done_claimed", "failed", "dropped", "blocked", "archived"] as const) {
+    const a = await boot();
+    a.port.quiet = true;
+    const id = await a.start();
+    await settle();
+    await a.stop();
+    const log = openLog({ path: join(a.dir, "data", "ducter.db"), persona: "default", clock: a.clock });
+    for (let i = 0; i < 60; i++) log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "system", raw: { stall: true } } });
+    log.append({ stream: `task:${id}`, origin: "system", kind: "task_state", body: { taskId: id, attention: st === "archived" ? "blocked" : st, residency: st === "archived" ? "archived" : "parked" } });
+    log.close?.();
+    const b = await boot({ dir: a.dir, clock: a.clock });
+    if (st === "blocked") await until("its card", () => b.open(id).length === 1);
+    else await Bun.sleep(100);
+    expect([st, b.cards(id).length]).toEqual([st, st === "blocked" ? 1 : 0]);
+    if (st === "blocked") expect(b.open(id)[0]!.stalled!.n).toBe(60);
+    await b.stop();
+  }
 });

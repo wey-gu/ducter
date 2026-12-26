@@ -478,7 +478,7 @@ export interface CoreApi {
    * the words go as written (tests and stubs).
    */
   skillCarry?(text: string, device?: { id: string; name: string }): string;
-  /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and the person's word about it. */
+  /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {

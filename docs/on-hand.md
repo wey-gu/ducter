@@ -68,7 +68,10 @@ others are quiet facts on that row (**By …**, **Review: …**, **Handed to …
 
 If a task stops three times in a row without saying whether it's done, your partner leaves it alone and
 asks you once, with the last thing it said: **Hand it to Codex** (or another AI agent you have on that
-computer, or **Try again**), **Leave it stopped**, or a reply.
+computer, or **Try again**), **Leave it stopped**, or a reply. Once you leave it stopped, it says **You left it
+stopped** and rests under **Left stopped**, at the end of **All tasks**, until you tap **Continue** or say
+something to it. When it is one round of an Auto, leaving it stopped ends that round and the next one runs as
+usual; after three rounds in a row that didn't work, the Auto pauses, and the card tells you so first.
 
 What needs you comes first, one row each. When a question has a suggested answer you could still take back, that answer
 is a button on its row, with **Reply…** beside it. A question about sending, paying, merging or deleting has only

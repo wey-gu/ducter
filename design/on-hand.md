@@ -335,7 +335,9 @@ row under the head line; the section heads are h2 under the page's h1.
    finished on today's date, a done still being checked too; D508: never one whose PR is open, which
    stands under its PR, ready in 待你处理 and the rest in 等结果): new results, then the seen ones;
    what finished before today folds under **还有 n 个是昨天做完的 / n more done yesterday**, closed by
-   default. Its count is D310's one number. One reading
+   default. Its count is D310's one number. Last, under **先停着的 / Left stopped** (D1164), what the person
+   left stopped: quiet, counted nowhere, with 接着做 / Continue and 放下 / Put down beside it (on
+   hover on a wide web page). One reading
    column (760; 840 beside the peek). D467 (rev.), D471: a section's name is a quiet label (12/700,
    muted, a little tracking), no count. D471's type scale, four sizes on the page: the lead 22/700, a
    title 15/600, every line and time 13, a label 12. 等结果

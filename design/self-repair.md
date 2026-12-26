@@ -133,7 +133,9 @@ on a card, or carried by the partner in a turn their message opened), a report, 
 the row over; the partner's own words, a task's own timer and another agent the partner chose don't, and
 work opened again with `replaces` counts on. The first goes to the partner as before. The second says it is
 the second, since when, and that being told to go on didn't change it, so the partner picks something else:
-another agent, a narrower ask, one short question. At the third the task pauses and the person gets one
+another agent, a narrower ask, one short question. It also says what to do when the task's last words show it
+waits for something outside (CI, a PR, a build, somebody's answer): set that wait with `wait_for`, so the task
+sleeps until the result wakes it. At the third the task pauses and the person gets one
 card:
 
 - **Paused**: words Ducter keeps for it wait with it (`notYet` says `paused`), a round with another way to go
@@ -144,8 +146,17 @@ card:
   again**), **先停着 / Leave it stopped** and Reply. It never goes by itself, and neither a stand-in nor a
   standing go answers it.
 - **It ends** at any word of the person's, a tap on a way, Run now or Resume of its rounds, another agent
-  chosen, or a report. What waited is said then. Leave it stopped keeps the pause without the card, rests a
-  task's rounds, and is a rest on the board (`stopped`), never asked about again.
+  chosen, or a report. What waited is said then. Continue, one task or many, is the person's word too. A turn
+  that ends resting on its own wait starts the row over like a report. A task that is over (done, put down,
+  replaced) closes its card.
+- **Leave it stopped** keeps the pause without the card, rests a task's rounds, and is one state everywhere
+  (`leftStopped` in `protocol/src/truth.ts`): 你让它先停着 / You left it stopped, quiet, not waiting, not the
+  person's to answer, in a last section of its own on All tasks.
+- **An Auto's round** left stopped is over: it counts as a round that didn't work, with no retry, and the next
+  one is a new task. The third such round pauses the Auto as any failure does (`routines.ts`). The card says
+  which of the two it would be.
+- **Somebody else's word** in its chat thread is kept, and they are told there, once a pause, that it has
+  stopped and whose decision it is (`channel-door.ts`).
 
 **A download that broke off is its own cause (D1127).** Git losing its connection, or nothing arriving
 for five minutes, is `clone_failed` with `cant.download`: the card and the partner hear that this

@@ -7,8 +7,9 @@
 // This module is protocol only: the type, the key, and the state a report leaves behind. Core
 // logs it (`packages/core/src/subjects.ts`); both clients draw the latest per key under its message.
 
-/** A subject's state as its one line: at work, waiting for the person, done, didn't work out. */
-export type SubjectState = "working" | "waiting" | "done" | "failed";
+/** A subject's state as its one line: at work, waiting for the person, left stopped by the person
+ *  (D1164), done, didn't work out. */
+export type SubjectState = "working" | "waiting" | "left" | "done" | "failed";
 
 /** One living card, as both clients draw it. The latest event per key wins. */
 export interface SubjectCard {

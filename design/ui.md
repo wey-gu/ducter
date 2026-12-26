@@ -60,7 +60,8 @@ brows when something needs you. Other themes render the same states in their own
   in lightness and shape (waiting = dashed outline), not only in hue.
 - **Voices (D129):** a messaging app with one partner. The user's messages are accent bubbles
   (`user-bubble` `#FF8A3D` with ink, 6.9:1); the partner's are soft bubbles (`partner-bubble`:
-  white on the paper, `#2A221B` in Pebble dark). Corners `bubble-shape` 20/20/6/20, mirrored
+  white on the paper, `#2A221B` in Pebble dark). A tapped answer is the user's shape in a soft wash
+  (`tap-bubble` `#FFD9BD` with ink; dark `#5A3620` with `#FBEBDD`; a theme derives it) (D1167). Corners `bubble-shape` 20/20/6/20, mirrored
   for the partner (tail bottom-left); a bubble stacked on one of its voice tucks its tail
   side's top corner to `bubble-join` 6. One body size for both (16), at most `bubble-measure`
   ~38em wide. An ask's buttons sit in one compact tray under its bubble, a white card on a 3pt

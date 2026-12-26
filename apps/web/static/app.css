@@ -5536,6 +5536,9 @@ a.btn {
 .user.han,
 .partner > .bubble.han {
   line-height: 1.7;
+  /* Its words stay whole in an English app too (phrases.ts puts the breaks in). */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 /* D967: an answer the stand-in gave sits on the partner's side, under its question, at the partner

@@ -2397,11 +2397,32 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** D435: the agent the live session runs on. */
   let liveHarness: string | undefined;
+  /** D156: harnesses updated in place while a turn was running; dropped before the next turn. */
+  const staleHarnesses = new Set<string>();
   async function dropSession() {
     const s = session;
     session = null;
+    liveHarness = undefined;
     iter = null;
     if (s) await s.close().catch(() => {});
+  }
+  async function dropIdleHarness(h: string): Promise<void> {
+    if (warming) {
+      const w = warming;
+      await w.catch(() => {});
+      if (warming === w) warming = null;
+    }
+    if (running) {
+      if (liveHarness === h || partnerRun().harness === h) staleHarnesses.add(h);
+      return;
+    }
+    staleHarnesses.delete(h);
+    if (session && liveHarness === h) {
+      const wasUnseeded = unseeded;
+      unseeded = false;
+      if (wasUnseeded) lastSessionId = undefined;
+      await dropSession();
+    }
   }
   /** Drop the live session and start a fresh one from the projection, logged before it applies. */
   async function recut(): Promise<void> {
@@ -2419,6 +2440,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (warming) {
       await warming;
       warming = null;
+    }
+    if (session && liveHarness && staleHarnesses.delete(liveHarness)) {
+      const wasUnseeded = unseeded;
+      unseeded = false;
+      if (wasUnseeded) lastSessionId = undefined;
+      await dropSession();
     }
     // What it thinks with changed (D89 Switch on Partner) while a session is live: that session
     // runs on the old harness or model. It ends here, and the next one starts fresh on the new
@@ -8512,6 +8539,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       await api.idle().catch(() => {});
       await dropSession();
     },
+    dropIdleHarness,
   };
 
   // Start (or resume) the session at boot, so the first message does not pay for process

@@ -104,14 +104,25 @@ export const npmArch = (a: string = process.arch) => (a === "arm64" || a === "aa
  * installer runs its updater for the newest, or its pinned install for any other version. An
  * app's copy, Ducter's own pi and an unknown copy have none.
  */
-export function updatePlan(h: HarnessId, a: AgentInstall, to: string, o: { latest?: string; exists?: (p: string) => boolean; platform?: string; arch?: string } = {}): AgentPlan | undefined {
+export function updatePlan(h: HarnessId, a: AgentInstall, to: string, o: { latest?: string; exists?: (p: string) => boolean; platform?: string; arch?: string; path?: string } = {}): AgentPlan | undefined {
   const ch = HARNESS_FACTS[h].channels.value;
   const exists = o.exists ?? existsSync;
   switch (a.how) {
     case "npm": {
       if (!ch.npm) return undefined;
-      const npm = a.prefix && exists(join(a.prefix, "bin", "npm")) ? join(a.prefix, "bin", "npm") : "npm";
-      const plan: AgentPlan = { argv: [npm, ...(a.prefix ? ["--prefix", a.prefix] : []), "install", "-g", `${ch.npm}@${to}`], pinned: true, env: { npm_config_update_notifier: "false", npm_config_fund: "false" } };
+      const binDir = a.prefix ? join(a.prefix, "bin") : undefined;
+      const npm = binDir && exists(join(binDir, "npm")) ? join(binDir, "npm") : "npm";
+      // Prefer the prefix's own Node when present so `#!/usr/bin/env node` on Ducter's npm
+      // does not fall back to an older system Node on PATH.
+      const pathed =
+        binDir && (o.platform ?? process.platform) !== "win32" && exists(join(binDir, "node"))
+          ? [binDir, ...(o.path ?? process.env.PATH ?? "").split(":").filter((x) => x && x !== binDir)].join(":")
+          : undefined;
+      const plan: AgentPlan = {
+        argv: [npm, ...(a.prefix ? ["--prefix", a.prefix] : []), "install", "-g", `${ch.npm}@${to}`],
+        pinned: true,
+        env: { npm_config_update_notifier: "false", npm_config_fund: "false", ...(pathed ? { PATH: pathed } : {}) },
+      };
       const os = npmOs(o.platform);
       const arch = npmArch(o.arch);
       if (ch.npmBlob && os && arch) plan.fetch = { npm, pkg: `${ch.npm}@${to}`, blob: ch.npmBlob.replaceAll("{v}", to).replaceAll("{os}", os).replaceAll("{arch}", arch) };
@@ -253,7 +264,9 @@ export interface AgentRunInput {
   /** The safe point: resolves when nothing on this agent works here (or why it gave up). */
   settle?: () => Promise<AgentFail | undefined>;
   /** Held while the updater runs: no new session on this agent starts. */
-  hold?: (on: boolean) => void;
+  hold?: (on: boolean) => void | Promise<void>;
+  /** Close idle sessions running on this agent before replacing files and again once verified. */
+  recycle?: () => void | Promise<void>;
   onPhase?: (phase: AgentPhase, to?: string) => void;
   /** D362: inside "updating": downloading (bytes) or installing. */
   onProgress?: (p: { step: AgentStep; got?: number; size?: number }) => void;
@@ -269,8 +282,8 @@ export interface AgentRunInput {
 type AgentSys = Pick<UpdateSys, "run" | "download">;
 
 /** D362: the registry this npm installs from (the person's own .npmrc), else npm's default. */
-async function npmRegistry(sys: AgentSys, npm: string, signal?: AbortSignal): Promise<string> {
-  const r = await sys.run([npm, "config", "get", "registry"], { timeoutMs: 15_000, ...(signal ? { signal } : {}) }).catch(() => undefined);
+async function npmRegistry(sys: AgentSys, npm: string, signal?: AbortSignal, pathEnv?: string): Promise<string> {
+  const r = await sys.run([npm, "config", "get", "registry"], { timeoutMs: 15_000, ...(pathEnv ? { env: { PATH: pathEnv } } : {}), ...(signal ? { signal } : {}) }).catch(() => undefined);
   const line = r?.code === 0 ? r.out.split("\n").map((l) => l.trim()).find((l) => /^https?:\/\/\S+$/.test(l)) : undefined;
   return (line ?? "https://registry.npmjs.org/").replace(/\/+$/, "");
 }
@@ -281,12 +294,12 @@ async function npmRegistry(sys: AgentSys, npm: string, signal?: AbortSignal): Pr
  * package's own metadata is cached beside it at the same time. Ok: the install can run from there.
  * A source that doesn't answer is no failure: npm then downloads it itself, unseen.
  */
-async function prefetch(sys: AgentSys, f: NonNullable<AgentPlan["fetch"]>, i: AgentRunInput): Promise<"ok" | "skip" | AgentFail> {
+async function prefetch(sys: AgentSys, f: NonNullable<AgentPlan["fetch"]>, i: AgentRunInput, pathEnv?: string): Promise<"ok" | "skip" | AgentFail> {
   if (!sys.download) return "skip";
   const signal = i.signal;
   i.onProgress?.({ step: "downloading" });
-  const env = { npm_config_update_notifier: "false", npm_config_fund: "false", npm_config_audit: "false" };
-  const reg = await npmRegistry(sys, f.npm, signal);
+  const env = { npm_config_update_notifier: "false", npm_config_fund: "false", npm_config_audit: "false", ...(pathEnv ? { PATH: pathEnv } : {}) };
+  const reg = await npmRegistry(sys, f.npm, signal, pathEnv);
   const dir = join(i.scratch ?? tmpdir(), `ducter-agent-${process.pid}-${Date.now().toString(36)}`);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, f.blob.split("/").pop()!);
@@ -351,12 +364,13 @@ export async function updateAgent(sys: AgentSys, i: AgentRunInput): Promise<Agen
   i.onPhase?.("updating", i.to);
   if (i.signal?.aborted) return { ok: false, reason: "stopped", from, to: i.to, rolledBack: false };
   // D362: the download first, while the agent keeps working; only the install holds it.
-  const pre = plan.fetch ? await prefetch(sys, plan.fetch, i) : "skip";
+  const pre = plan.fetch ? await prefetch(sys, plan.fetch, i, plan.env?.PATH) : "skip";
   if (typeof pre === "object") return { ...pre, from, to: i.to, rolledBack: false };
   const argv = pre === "ok" ? [...plan.argv, "--prefer-offline", "--no-audit"] : plan.argv;
   if (pre === "ok") i.onProgress?.({ step: "installing" });
-  i.hold?.(true);
+  await i.hold?.(true);
   try {
+    await i.recycle?.();
     const r = await sys.run(argv, { timeoutMs: pre === "ok" ? AGENT_INSTALL_MS : AGENT_UPDATER_MS, ...(plan.env ? { env: plan.env } : {}), ...(i.signal ? { signal: i.signal } : {}) });
     i.onPhase?.("checking", i.to);
     const after = await i.detect();
@@ -373,9 +387,10 @@ export async function updateAgent(sys: AgentSys, i: AgentRunInput): Promise<Agen
     if (!after?.version) return await back(cutReason ?? "version", firstLine(r.out) ?? `exit ${r.code}`);
     if (cmp(after.version, from) === 0) return { ok: false, reason: cutReason ?? (r.code === 0 ? "unchanged" : "failed"), from, to: i.to, rolledBack: false, ...(firstLine(r.out) ? { detail: firstLine(r.out) } : {}) };
     if (wasIn && !(await i.loggedIn().catch(() => false))) return await back("signed_out");
+    await i.recycle?.();
     return { ok: true, from, to: after.version };
   } finally {
-    i.hold?.(false);
+    await i.hold?.(false);
   }
 }
 
@@ -419,7 +434,9 @@ export interface AgentUpdatesDeps {
   /** Sessions on this agent on that device mid-turn (tasks; the partner's turn on the home). */
   busy: (device: string, h: HarnessId) => number;
   /** No new session on this agent starts on the home while its updater runs. */
-  hold?: (h: HarnessId, on: boolean) => void;
+  hold?: (h: HarnessId, on: boolean) => void | Promise<void>;
+  /** Close idle partner and task sessions on this agent before/after a local in-place update. */
+  recycle?: (h: HarnessId) => void | Promise<void>;
   workers?: () => AgentWorkerSide | undefined;
   settings?: () => Pick<Settings, "autoUpdate" | "quiet">;
   /** Every device's agents as the devices frame last saw them (the night-time look reads it). */
@@ -611,6 +628,7 @@ export function createAgentUpdates(d: AgentUpdatesDeps): AgentUpdates {
         loggedIn: () => d.loggedIn(h),
         settle: settleFor("local", h),
         hold: (on) => d.hold?.(h, on),
+        recycle: () => d.recycle?.(h),
         onPhase: (phase) => phase !== "waiting" && set("local", name, h, { phase, ...base }),
         onProgress: (p) => set("local", name, h, { phase: "updating", ...base, ...p }),
         signal: ctl.signal,

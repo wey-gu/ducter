@@ -476,7 +476,7 @@ func (a *App) header(c *ui.Context) {
 // WaitingCount is how many things wait for the person (the header's
 // "待你处理"), for the Dock badge while the window is closed.
 func (a *App) WaitingCount() int {
-	if !a.S.Welcomed {
+	if !a.shown() {
 		return 0
 	}
 	return a.needsAcross(a.S.Board())
@@ -1000,6 +1000,9 @@ func (a *App) living(c *ui.Context, e *store.Entry) {
 	away, ok := a.livingAway[e.FirstSeq]
 	if !ok {
 		away = (e.FirstSeq <= a.S.HeadSeq && a.S.Unread(e)) || !c.WindowActive() || c.WindowHidden()
+		if a.fromKept && !a.S.Welcomed {
+			away = false // D1172: on the screen before the app closed
+		}
 		a.livingAway[e.FirstSeq] = away
 	}
 	a.livingQuiet(c, e, away)

@@ -65,6 +65,8 @@ type Options struct {
 	Cursor func() int64
 	// OnFrame gets every server frame, on the client's goroutine.
 	OnFrame func(protocol.ServerFrame)
+	// OnRaw gets the same frame with its JSON, before OnFrame (D1172).
+	OnRaw func([]byte, protocol.ServerFrame)
 	// OnStatus gets the connection's state as it changes.
 	OnStatus func(Status, error)
 	// Gone (D520) asks the home, after it refused the socket off this
@@ -612,6 +614,9 @@ func (c *Client) session(ctx context.Context) error {
 			c.mu.Lock()
 			c.backSoon = time.Now().Add(BackSoonFor)
 			c.mu.Unlock()
+		}
+		if c.opt.OnRaw != nil {
+			c.opt.OnRaw(data, f)
 		}
 		if c.opt.OnFrame != nil {
 			c.opt.OnFrame(f)

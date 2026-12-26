@@ -99,7 +99,7 @@ func (a *App) followBefore(rows []row) {
 			mine++
 		}
 	}
-	if !f.opened && a.S.Welcomed && len(fr) > 0 {
+	if !f.opened && a.S.Welcomed && !a.fromKept && len(fr) > 0 {
 		f.opened = true
 		f.divider = dividerAt(fr, a.S.ReadUpTo)
 		f.land = f.divider != 0

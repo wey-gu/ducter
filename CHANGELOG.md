@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.297 - 2026-12-26
+
+<!-- whats-new
+zh: 桌面应用一打开就是上次的对话和任务，不再先空一下
+en: The desktop app opens on your last conversation and tasks, never empty first
+-->
+
+**The app opens where you left it**
+- The Mac and Windows apps show your last conversation, your tasks and your partner's own look at once, and add what is
+  new when Ducter answers. They used to open empty, with the stock figure.
+- If Ducter can't be reached, what you last saw stays there to read.
+- It starts from the second time you open the updated app: the first time, there is nothing kept yet.
+
 ## 0.1.296 - 2026-12-26
 
 <!-- whats-new

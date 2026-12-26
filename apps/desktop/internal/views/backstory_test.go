@@ -159,19 +159,20 @@ func TestBackstoryLineAndTimeline(t *testing.T) {
 	}
 }
 
-func TestAnAnswerNamesItsQuestion(t *testing.T) {
+// D722's rule, held by the shape since D1167: an answer hangs right under its own question, closer
+// to it than to the question that follows, so it is never read as the answer to that one.
+func TestAnAnswerHangsUnderItsOwnQuestion(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
-		w := bkCases[lang]
-		app, tt, _ := bkApp(t, lang, 1180, 1180)
-		all := texts(tt)
-		// the to-dos offer is answered 先不用, and the review's question follows it: name it.
-		name := subjectNameMac(w.offerQ, "")
-		want := app.L.T("decision.resolved.named", name, w.offerA)
-		if !strings.Contains(all, want) {
-			t.Errorf("%s: the answer under the next question doesn't name it (%q): %q", lang, want, all)
-		}
-		if strings.Contains(all, app.L.T("decision.resolved.hold")) {
-			t.Errorf("%s: a bare 你说：先不用 stands next to another question: %q", lang, all)
+		app := ttApp(t, lang)
+		tt := ui.NewTesterWith(app.View, 1150, 1240, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.Frame()
+		tt.Frame()
+		q, _ := tt.Find(app.S.Decisions["d2"].Question)
+		a, _ := tt.Find(app.L.T("decision.hold"))
+		next, _ := tt.Find(app.S.Decisions["d3"].Question)
+		up, down := a.Y-(q.Y+q.H), next.Y-(a.Y+a.H)
+		if up <= 0 || down < up+6 {
+			t.Errorf("%s: the answer is %.0f under its question and %.0f over the next one", lang, up, down)
 		}
 	}
 }

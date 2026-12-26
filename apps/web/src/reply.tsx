@@ -253,7 +253,12 @@ export function useReplyGestures(scroller: { current: HTMLElement | null }): Men
       }
       s = undefined;
     };
-    const menuAt = (el: HTMLElement, x: number, y: number, key: string, link?: string): Menu => ({ x, y, key, text: messageText(el), ts: entryAt(el)?.ev.ts, ...(link ? { link } : {}) });
+    const menuAt = (el: HTMLElement, x: number, y: number, key: string, link?: string, on?: EventTarget | null): Menu => {
+      // D1167: the person's answer under a question is their own words: Copy and Select text take it, not the question.
+      const said = (on as HTMLElement | null | undefined)?.closest<HTMLElement>(".user.said");
+      if (said) return { x, y, key: "", text: said.innerText.replace(/[\u200b\u2060]/g, "").trim() };
+      return { x, y, key, text: messageText(el), ts: entryAt(el)?.ev.ts, ...(link ? { link } : {}) };
+    };
     const down = (ev: PointerEvent) => {
       if (ev.button !== 0) return;
       const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reply]");
@@ -270,11 +275,12 @@ export function useReplyGestures(scroller: { current: HTMLElement | null }): Men
       s = { el: row, key, x0: ev.clientX, y0: ev.clientY, id: ev.pointerId, on: false, swipes, armed: false, ...(a ? { link: a.href } : {}) };
       if (ev.pointerType !== "mouse") {
         const link = a?.href;
+        const on = ev.target;
         s.hold = setTimeout(() => {
           if (!s || s.on) return;
           haptic("light");
           heldAt = Date.now();
-          setMenu(menuAt(el, ev.clientX, ev.clientY, key, link));
+          setMenu(menuAt(el, ev.clientX, ev.clientY, key, link, on));
           s = undefined;
         }, HOLD_MS);
       }
@@ -334,7 +340,7 @@ export function useReplyGestures(scroller: { current: HTMLElement | null }): Men
       if (!coarse() && ((ev.target as HTMLElement).closest("a") || window.getSelection()?.toString().trim())) return;
       ev.preventDefault();
       if (coarse()) return; // a touch screen's long press (above) opens it, once
-      setMenu(menuAt(el, ev.clientX, ev.clientY, el.dataset.reply!));
+      setMenu(menuAt(el, ev.clientX, ev.clientY, el.dataset.reply!, undefined, ev.target));
     };
     root.addEventListener("pointerdown", down);
     root.addEventListener("pointermove", move, { passive: false });

@@ -109,7 +109,7 @@ func TestD601AlwaysBesideGo(t *testing.T) {
 			protocol.NewEvent(5, time.Now().UTC().Format(time.RFC3339Nano), "default", "channel", protocol.OriginUser, protocol.KindDecisionResolved, protocol.DecisionResolved{DecisionID: "d1", Option: "go", By: "user", Always: true}),
 		}})
 		tt.Frame()
-		if all := strings.Join(tt.Texts(), " "); !strings.Contains(all, L.T("always.resolved", goLabel)) {
+		if all := strings.Join(tt.Texts(), " "); !strings.Contains(all, goLabel) || !strings.Contains(all, L.T("always.after")) {
 			t.Fatalf("%s: the answered card doesn't say the tap: %q", lang, all)
 		}
 	}

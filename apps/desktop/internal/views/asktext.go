@@ -28,12 +28,48 @@ import (
 type askToken struct {
 	kind string // text | link | code
 	text string
+	// label is a Markdown link's own words, when they aren't an address themselves (D1168).
+	label string
 }
 
 // askPiece finds a link, a code in backticks or a one-time code
 // (ask-text.ts's PIECE; Go's RE2 has no look-around, so the code's edges
 // are checked by hand).
-var askPiece = regexp.MustCompile("(https?://[^\\s\"'<>()\\[\\]{}「」『』（），。、；：！？]+)|`([^`\\n]{1,200})`|([A-Z0-9]{4,5}-[A-Z0-9]{4,6})")
+var askPiece = regexp.MustCompile("\\[([^\\[\\]\\n]{1,200})\\]\\((https?://[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)\\)|(https?://[^\\s\"'<>()\\[\\]{}「」『』（），。、；：！？]+)|`([^`\\n]{1,200})`|([A-Z0-9]{4,5}-[A-Z0-9]{4,6})")
+
+// A file's name reads like a host (README.md) but names no place; an ending that is a real domain
+// too is a file only when the link ends in that very name.
+var (
+	linkFile     = regexp.MustCompile(`\.(?:tsx?|jsx?|mjs|cjs|json[l5]?|ya?ml|toml|lock|css|scss|html?|xml|svg|png|jpe?g|gif|webp|pdf|txt|log|csv|go|swift|kt|java|rb|php|cc?|cpp|hh?|sql|docx?|xlsx?|pptx?|diff|patch)$`)
+	linkFileHost = regexp.MustCompile(`\.(?:md|rs|py|sh|zip|ps)$`)
+	linkHost     = regexp.MustCompile(`[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+`)
+	linkTLD      = regexp.MustCompile(`\p{L}{2}`)
+	linkParts    = regexp.MustCompile(`(?i)^https?://(?:[^/?#]*@)?([^/?#:]*)[^/?#]*([^?#]*)`)
+	invisible    = regexp.MustCompile(`\p{Cf}`)
+)
+
+// linkLabel is a Markdown link's own words, or "" when they name an address it doesn't open: the
+// address then shows (ask-text.ts's linkLabel).
+func linkLabel(words, url string) string {
+	label := strings.Trim(invisible.ReplaceAllString(words, ""), "`*_ \t")
+	if strings.Contains(label, "://") {
+		return ""
+	}
+	host, last := "", ""
+	if m := linkParts.FindStringSubmatch(strings.ToLower(url)); m != nil {
+		host, last = m[1], m[2][strings.LastIndex(m[2], "/")+1:]
+	}
+	for _, h := range linkHost.FindAllString(strings.ToLower(label), -1) {
+		switch {
+		case !linkTLD.MatchString(h[strings.LastIndex(h, ".")+1:]): // a version, a number, U.S.
+		case linkFile.MatchString(h), linkFileHost.MatchString(h) && last == h:
+		case host == h, strings.HasSuffix(host, "."+h): // it says where it goes
+		default:
+			return ""
+		}
+	}
+	return label
+}
 
 var hasDigit = regexp.MustCompile(`[0-9]`)
 
@@ -56,27 +92,33 @@ func askTokens(s string) []askToken {
 			out[n-1].text += text
 			return
 		}
-		out = append(out, askToken{kind, text})
+		out = append(out, askToken{kind: kind, text: text})
 	}
 	at := 0
 	for _, m := range askPiece.FindAllStringSubmatchIndex(s, -1) {
 		i, j := m[0], m[1]
 		switch {
+		case m[2] >= 0 && (i == 0 || s[i-1] != '!'):
+			push("text", s[at:i])
+			url := s[m[4]:m[5]]
+			out = append(out, askToken{kind: "link", text: url, label: linkLabel(s[m[2]:m[3]], url)})
 		case m[2] >= 0:
+			push("text", s[at:j])
+		case m[6] >= 0:
 			push("text", s[at:i])
-			url := strings.TrimRight(s[m[2]:m[3]], ".,;:!?")
+			url := strings.TrimRight(s[m[6]:m[7]], ".,;:!?")
 			push("link", url)
-			push("text", s[m[2]+len(url):m[3]])
-		case m[4] >= 0:
+			push("text", s[m[6]+len(url):m[7]])
+		case m[8] >= 0:
 			push("text", s[at:i])
-			if c := strings.TrimSpace(s[m[4]:m[5]]); c != "" {
+			if c := strings.TrimSpace(s[m[8]:m[9]]); c != "" {
 				push("code", c)
 			} else {
 				push("text", s[i:j])
 			}
 		default:
 			push("text", s[at:i])
-			c := s[m[6]:m[7]]
+			c := s[m[10]:m[11]]
 			if codeEdge(s, i-1) && codeEdge(s, j) && hasDigit.MatchString(c) {
 				push("code", c)
 			} else {
@@ -108,7 +150,7 @@ func askMarkdown(s string, strong bool) string {
 	for _, p := range askTokens(s) {
 		switch p.kind {
 		case "link":
-			b.WriteString("[" + mdEscape.Replace(p.text) + "](" + p.text + ")")
+			b.WriteString("[" + mdEscape.Replace(firstNonEmpty(p.label, p.text)) + "](" + p.text + ")")
 		case "code":
 			b.WriteString("`" + p.text + "`")
 		default:
@@ -173,7 +215,7 @@ func (a *App) askText(c *ui.Context, key, text string, size float32, weight int,
 		return
 	}
 	ui.Column(c.Key("ask-text:" + key)).MinWidth(0).Children(func() {
-		markdown.View(c, askMarkdown(unjoin(text), weight >= 600), a.askOptions(size, weight, leadingFor(text, 1.45)))
+		markdown.View(c, mdBreaks(askMarkdown(unjoin(text), weight >= 600)), a.askOptions(size, weight, leadingFor(text, 1.45)))
 	})
 }
 
@@ -345,7 +387,7 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 			box := ui.Column(c.Key("ask-bubble:" + key)).Grow(1).Basis(0).MinWidth(0).Selectable().CopyData(autospaceCopy).SelectionColor(t.Highlight)
 			a.replyMenu(c, box, rt, text)
 			box.Children(func() {
-				markdown.View(c, askMarkdown(mdSpace(text), false), a.askOptions(t.PartnerSize, 400, leadingFor(text, 1.5)))
+				markdown.View(c, mdBreaks(askMarkdown(mdSpace(text), false)), a.askOptions(t.PartnerSize, 400, leadingFor(text, 1.5)))
 			})
 		})
 	})

@@ -626,6 +626,16 @@ func usualProject(b store.Board) string {
 
 // drawPulse is three soft bars rising and falling out of step (still
 // under reduced motion).
+// drawPulseDisc is drawPulse in the middle of a round ground of its own (a subject's card), never
+// taller than the disc.
+func drawPulseDisc(col ui.Color, phase float64, rest bool) func(p *ui.Painter, r ui.Rect) {
+	draw := drawPulse(col, phase, rest)
+	return func(p *ui.Painter, r ui.Rect) {
+		const w, h = 13, 9
+		draw(p, ui.Rect{X: r.X + (r.W-w)/2, Y: r.Y + (r.H-h)/2, W: w, H: h})
+	}
+}
+
 func drawPulse(col ui.Color, phase float64, rest bool) func(p *ui.Painter, r ui.Rect) {
 	return func(p *ui.Painter, r ui.Rect) {
 		still := p.Preferences().ReduceMotion || rest // D425: resting with the coin

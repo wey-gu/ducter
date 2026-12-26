@@ -36,7 +36,6 @@ const W = {
     middle: "中间还有 2 步",
     lensOpen: "只看这事",
     lensOnly: "只看「细审 Mem #10545」",
-    named: "你对「你的待办里有 14 个新的」说：先不用",
     folded: "其他 2 条",
     foldOne: "其他 1 条",
     defaultLine: "不回的话，13 分钟后我就按「给只读权限」办，之后还能改回来。",
@@ -61,7 +60,6 @@ const W = {
     middle: "2 more in between",
     lensOpen: "Only this subject",
     lensOnly: "Only “Review Mem #10545”",
-    named: "You said about “You have 14 new to-dos”: Not now",
     folded: "2 others",
     foldOne: "1 other",
     defaultLine: "If you don't answer, in 13 min I'll go with “Give read-only access”. It can be undone.",
@@ -108,11 +106,11 @@ const ask = (w: Words, open: boolean, lensOn = false) => `
   </div>
 </div>`;
 
-/** The answered to-dos offer, its answer naming its question. */
-const answered = (w: Words, named: boolean) => `
+/** The answered to-dos offer, its answer the person's own turn (D1167). */
+const answered = (w: Words) => `
 <div class="partner askq" data-card>
   <div class="ask-words" dir="auto"><span>${esc(w.offerQ)}</span></div>
-  <div class="said" role="status">${esc(named ? w.named : `你说：${w.offerA}`)}</div>
+  <div class="user said tapped" role="status">${esc(w.offerA)}</div>
 </div>`;
 
 const other = (w: Words) => `<div class="partner" data-card><div class="bubble"><span>${esc(w.other)}</span></div></div>`;
@@ -130,12 +128,12 @@ const screen = (state: State, w: Words, width: number) => {
     state === "before"
       ? `${askedBefore(w)}${other(w)}`
       : state === "collapsed"
-        ? `${ask(w, false)}${answered(w, true)}${other(w)}`
+        ? `${ask(w, false)}${answered(w)}${other(w)}`
         : state === "opened"
-          ? `${ask(w, true)}${answered(w, true)}${other(w)}`
+          ? `${ask(w, true)}${answered(w)}${other(w)}`
           : state === "lens"
             ? `${lens(w)}${ask(w, true, true)}`
-            : `${answered(w, true)}${ask(w, false)}`;
+            : `${answered(w)}${ask(w, false)}`;
   return `<div class="${cls}" data-width="${width}" style="width:${width}px">
     ${state === "lens" ? lensHead(w) : ""}
     <div class="scroll" role="log"><div class="convcol">${inner}</div></div>
@@ -160,10 +158,8 @@ const page = (states: State[], widths: number[], langs: ("zh" | "en")[], paper: 
 .${"phone"} .scroll,.web .scroll{flex:1;min-height:520px;padding:16px;display:flex;flex-direction:column;justify-content:flex-end}
 .convcol{width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;justify-content:flex-end;gap:4px}
 .convcol > .partner,.convcol > .askq{width:100%;max-width:100%;align-self:stretch}
-.convcol > .askq > .said{max-width:72%;align-self:flex-end;margin-right:8px}
 #result{display:none}
 .phone .ask-words,.web .ask-words{font-size:18px;font-weight:600;line-height:1.45;margin:8px 0}
-.phone .said,.web .said{display:block;text-align:right;font-size:var(--sm);color:var(--ink-muted);margin:4px 8px 0}
 </style></head><body>
 <div class="screens">${langs
     .map((lang) =>

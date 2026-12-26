@@ -182,6 +182,33 @@ func unjoin(s string) string { return strings.ReplaceAll(s, string(wordJoiner), 
 // wrap at its hyphen or slash.
 func mdSpace(s string) string { return unjoin(autospace(s)) }
 
+// mdBreaks keeps the line breaks a message was written with, as the web's Markdown does: a line that
+// ends inside a paragraph gets a hard break. Code between fences stays as written.
+func mdBreaks(s string) string {
+	if !strings.Contains(s, "\n") {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	fence := ""
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if fence != "" {
+			if strings.HasPrefix(t, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fence = t[:3]
+			continue
+		}
+		if t != "" && i+1 < len(lines) && strings.TrimSpace(lines[i+1]) != "" {
+			lines[i] = strings.TrimRight(l, " ") + "  "
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // unautospace takes autospace's gaps and joiners out again.
 func unautospace(s string) string {
 	return strings.NewReplacer(string(autospaceGap), "", string(wordJoiner), "").Replace(s)

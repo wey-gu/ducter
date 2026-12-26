@@ -238,7 +238,7 @@ func (a *App) conversation(c *ui.Context) {
 			case head:
 				top = t.S3
 			case i == 0:
-			case userTurn(i) != userTurn(i-1):
+			case userTurn(i) != userTurn(i-1), !userTurn(i) && a.endsYours(rows[i-1]): // D1167: an answer passes the turn too
 				top = t.S4
 			case !when && a.stacks(rows[i-1], rows[i]):
 				top, join = t.S1, true
@@ -266,13 +266,10 @@ func (a *App) conversation(c *ui.Context) {
 					if when {
 						a.timeLine(c, a.whenOf(e.Event.TS))
 					}
-					// D722: the row above the card and whether another question follows it.
-					a.bkPrevSeq, a.bkNextAsk = 0, false
+					// D722: the row above the card.
+					a.bkPrevSeq = 0
 					if i > 0 && rows[i-1].entry != nil {
 						a.bkPrevSeq = rows[i-1].entry.FirstSeq
-					}
-					if i+1 < len(rows) && rows[i+1].entry != nil && rows[i+1].entry.Decision != nil {
-						a.bkNextAsk = true
 					}
 					a.entry(c, e)
 				})
@@ -822,7 +819,7 @@ func (a *App) entry(c *ui.Context, e *store.Entry) {
 					// menu is Ducter's: Reply, then Copy (the selection, or the message).
 					box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(t.Highlight).MinWidth(0)
 					a.replyMenu(c, box, rt, words)
-					box.Children(func() { markdown.View(c, mdSpace(words), &a.md) })
+					box.Children(func() { markdown.View(c, mdBreaks(mdSpace(words)), a.mdTalk(words)) })
 				})
 			}
 			a.readingLine(c, e.FirstSeq) // D305: Stop while it is read aloud
@@ -940,7 +937,7 @@ func (a *App) job(c *ui.Context, e *store.Entry) {
 			if ans := a.answerOf(e); ans != nil {
 				a.rp.tab = ans // pressed into the top of the bubble below
 			}
-			a.partnerWords(c, j.Ack.Text)
+			a.partnerSays(c, j.Ack.Text)
 			a.recalledUnder(c, e.FirstSeq)     // D304: "像上次那样": what it remembered
 			a.memoryListedUnder(c, e.FirstSeq) // D689: the whole list, one quiet line
 		}

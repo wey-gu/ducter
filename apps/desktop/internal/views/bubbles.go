@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -16,8 +17,7 @@ import (
 // voice stacks: 4 points apart, the tail side's top corner tucked in. A
 // decision is the partner's question in its bubble and one compact tray
 // under it (Reply… · Hold · Go, the Go button named by the action), with
-// the default as a small grey line; an answered one is a tiny line on the
-// user's side in their own words.
+// the default as a small grey line; an answered one is the person's turn (D1167).
 
 // bubbleJoin is set for the row being drawn when its first bubble follows a
 // bubble of the same voice; the first bubble takes it.
@@ -74,6 +74,16 @@ func (a *App) partnerWords(c *ui.Context, text string) {
 	})
 }
 
+// partnerSays is what the partner says of itself as it writes it: Markdown, as its answers are.
+func (a *App) partnerSays(c *ui.Context, text string) {
+	rt := a.rp.next
+	a.partnerBubble(c, a.takeJoin(), func() {
+		box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(a.T.Highlight).MinWidth(0)
+		a.replyMenu(c, box, rt, text)
+		box.Children(func() { markdown.View(c, mdBreaks(mdSpace(text)), a.mdTalk(text)) })
+	})
+}
+
 // underBubble holds what sits under a partner bubble (the quiet row, a
 // status line), set in to the bubble's text.
 func (a *App) underBubble(c *ui.Context, body func()) {
@@ -94,7 +104,7 @@ func (a *App) bare(r row) bool {
 	case e.User != nil:
 		return true
 	case e.AI != nil:
-		return e.AI.Cal == nil && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
+		return e.AI.Cal == nil && len(e.AI.UI) == 0 && len(e.AI.Media) == 0 && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
 	case e.Job != nil:
 		st := e.Job.Status
 		if len(a.notedFor(e)) > 0 || len(a.setLinesFor(e)) > 0 || e.Job.Ack == nil {
@@ -145,14 +155,9 @@ func (a *App) relayDueIn(d *store.DecisionState) time.Duration {
 	return max(0, relayWait-a.Now().Sub(at))
 }
 
-// answeredWords says how an ask was answered, in the user's own words:
-// "你说：好，rebase" / "You said: Rebase"; a default that applied says so.
-func (a *App) answeredWords(d *store.DecisionState) string { return a.answeredWordsAbout(d, "") }
-
-// answeredWordsAbout is answeredWords; D722, when `named` is the subject's name the answer
-// names its question ("你对「待办里 14 个新的」说：先不用") so a line followed by another question
-// still stands alone. A default, Ducter's word for them, or what happened keeps its own sentence.
-func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
+// homeWords is what an ask closed by something other than the person's own answer says: a default
+// that went, Ducter's word for them, what happened by itself. "" when they answered it.
+func (a *App) homeWords(d *store.DecisionState) string {
 	if d.Call != nil && d.Call.Kind == "question" {
 		return a.callAnswered(d) // D189: a question from the line, answered
 	}
@@ -180,18 +185,9 @@ func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
 	if d.Form != nil && ((d.Resolved != nil && d.Resolved.Form != nil) || (d.Resolved == nil && d.Pending == "reply" && a.formSent[d.DecisionID] != nil)) {
 		return a.L.T("form.sent") // D1077: its values stand above as fields
 	}
-	opt, text, by := d.Pending, "", ""
+	text, by := "", ""
 	if d.Resolved != nil {
-		opt, text, by = d.Resolved.Option, d.Resolved.Text, d.Resolved.By
-	}
-	answer := a.goLabel(d)
-	if opt == "reply" {
-		answer = text
-	} else if opt == "hold" {
-		answer = a.L.T("decision.hold")
-		if d.Stalled != nil && d.HoldLabel != "" {
-			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
-		}
+		text, by = d.Resolved.Text, d.Resolved.By
 	}
 	switch {
 	case by == "default":
@@ -206,13 +202,33 @@ func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
 			return a.L.T("standin.default.went", text) // D967 phase 2
 		}
 		return a.L.T("standin.resolved.by", firstNonEmpty(a.S.PersonaName, "Ducter"), text) // D967: who answered
-	case opt == "go" && d.Resolved != nil && d.Resolved.Always: // D601: Go, and Always do this
-		return a.L.T("always.resolved", a.goLabel(d))
 	}
-	if named != "" && d.Where == nil {
-		return a.L.T("decision.resolved.named", named, answer)
+	return ""
+}
+
+// answeredWords says how an ask was answered, in the user's own words:
+// "你说：好，rebase" / "You said: Rebase"; a default that applied says so. For a place that says it in
+// one line (Tasks, an opened task, a sheet); the conversation shows the turn itself (saidTurn).
+func (a *App) answeredWords(d *store.DecisionState) string {
+	if w := a.homeWords(d); w != "" {
+		return w
+	}
+	opt, text := d.Pending, ""
+	if d.Resolved != nil {
+		opt, text = d.Resolved.Option, d.Resolved.Text
+	}
+	answer := a.goLabel(d)
+	if opt == "reply" {
+		answer = text
+	} else if opt == "hold" {
+		answer = a.L.T("decision.hold")
+		if d.Stalled != nil && d.HoldLabel != "" {
+			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
+		}
 	}
 	switch {
+	case opt == "go" && d.Resolved != nil && d.Resolved.Always: // D601: Go, and Always do this
+		return a.L.T("always.resolved", a.goLabel(d))
 	case opt == "reply":
 		return a.L.T("decision.resolved.reply", text)
 	case opt == "hold" && d.Where != nil:
@@ -226,26 +242,6 @@ func (a *App) answeredWordsAbout(d *store.DecisionState, named string) string {
 		return a.L.T("decision.resolved.also", a.L.T("decision.resolved.go", a.goLabel(d)), d.AfterGo)
 	}
 	return a.L.T("decision.resolved.go", a.goLabel(d))
-}
-
-// answeredLine is an answered ask: one tiny line on the user's side.
-func (a *App) answeredLine(c *ui.Context, d *store.DecisionState) { a.answeredLineAbout(c, d, "") }
-
-// answeredLineAbout is answeredLine; D722: `named` makes the line name its question when the
-// answer isn't directly under it (another question follows), so the line stands alone.
-func (a *App) answeredLineAbout(c *ui.Context, d *store.DecisionState, named string) {
-	t := a.T
-	if d.Resolved != nil && d.Resolved.MsgSeq != 0 {
-		return // D236: answered by a reply: its words show as that bubble, not here
-	}
-	if d.Resolved != nil && d.Resolved.By == "standin" && d.Resolved.Standin != nil && !a.S.TakenBack(d.DecisionID) {
-		a.standInAnswered(c, d, named) // D967: the partner's side, under its question
-		return
-	}
-	ui.Row(c.Key("said:"+d.DecisionID)).Padding(0, t.S2, 0, 0).Children(func() {
-		ui.Spacer(c)
-		uiText(c, autospace(a.answeredWordsAbout(d, named))).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(1.4).MaxLines(2).MaxWidthPercent(72)
-	})
 }
 
 // decisionTray is an open ask's one compact card under its words (D129;

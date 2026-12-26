@@ -91,6 +91,12 @@ export const NEVER_STARTS = "夹器员们性者化率钟";
  *  inside it (D875). The Mac's zhbreak.KeepWhole is the same list. */
 export const KEEP_WHOLE = ["聊天软件"];
 
+/** In a message (D1167) lines are filled as a messaging app fills them: a break between any two
+ *  words of a run this long, with only its last two characters kept together. The longer runs above
+ *  are for labels and one-line sentences, where a clause split in two reads worse than a short line. */
+const PROSE_RUN = 3;
+const PROSE_TAIL = 2;
+
 const cache = new Map<string, Set<number>>();
 
 /**
@@ -100,8 +106,9 @@ const cache = new Map<string, Set<number>>();
  * end of a run is ever one character alone; and before a clause's end or the text's, never within
  * its last TAIL characters (no 「你。」 or 「上。」 alone on the last line).
  */
-export function runBreaks(s: string): Set<number> {
-  const hit = cache.get(s);
+export function runBreaks(s: string, prose = false): Set<number> {
+  const key = (prose ? "p" : "l") + s;
+  const hit = cache.get(key);
   if (hit) return hit;
   const cps = [...s];
   const out = new Set<number>();
@@ -118,12 +125,12 @@ export function runBreaks(s: string): Set<number> {
       }
       let j = i;
       while (j < cps.length && han(cps[j])) j++;
-      if (j - i > WHOLE_RUN) for (const k of inRun(cps, i, j, starts)) out.add(k);
+      if (j - i > (prose ? PROSE_RUN : WHOLE_RUN)) for (const k of inRun(cps, i, j, starts, prose ? PROSE_TAIL : TAIL)) out.add(k);
       i = j;
     }
   }
   if (cache.size > 4000) cache.clear();
-  cache.set(s, out);
+  cache.set(key, out);
   return out;
 }
 
@@ -142,7 +149,7 @@ function insideWhole(cps: string[]): number[] {
 }
 
 /** The breaks of one run cps[i:j] from its word starts: single pieces leaning, the tail kept. */
-function inRun(cps: string[], i: number, j: number, starts: Set<number>): number[] {
+function inRun(cps: string[], i: number, j: number, starts: Set<number>, tail: number): number[] {
   let at = [i];
   for (let k = i + 1; k < j; k++) if (starts.has(k)) at.push(k);
   at.push(j);
@@ -160,15 +167,15 @@ function inRun(cps: string[], i: number, j: number, starts: Set<number>): number
     }
   }
   const end = j === cps.length || CLAUSE_END.includes(cps[j]!);
-  return at.slice(1, -1).filter((k) => !end || k <= j - TAIL);
+  return at.slice(1, -1).filter((k) => !end || k <= j - tail);
 }
 
 /** s with a zero-width space at each break chance runBreaks finds; text without Chinese as it is. */
-export function phraseBreaks(s: string): string {
+export function phraseBreaks(s: string, prose = false): string {
   if (!HAN.test(s)) return s;
   // A count keeps its measure word (D675, as keepClauses' keepCounts): 「等 1 秒」 never 「等 1 / 秒」.
   s = s.replace(/(\d)[ \t](?=\p{Script=Han})/gu, "$1\u00a0");
-  const at = runBreaks(s);
+  const at = runBreaks(s, prose);
   if (!at.size) return s;
   let out = "";
   [...s].forEach((c, k) => (out += (at.has(k) ? ZWSP : "") + c));
@@ -202,12 +209,15 @@ function skipped(n: Node): boolean {
   return false;
 }
 
+/** A message shorter than this is one or two lines: it breaks as a label does. */
+const PROSE_FROM = 24;
+
 /** A text node's own breaks, put in once. A text its caller already kept (keepClauses' joiners or
  *  breaks) is left as it is. */
 function fixText(t: Text) {
   const d = t.data;
   if (d.length <= WHOLE_RUN || !HAN.test(d) || d.includes(ZWSP) || d.includes(WJ)) return;
-  const next = phraseBreaks(d);
+  const next = phraseBreaks(d, d.length > PROSE_FROM && !!t.parentElement?.closest(".user, .partner > .bubble"));
   if (next !== d && !skipped(t)) t.data = next;
 }
 

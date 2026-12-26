@@ -114,6 +114,23 @@ A task's question reaches the user only through the partner, in its own words (`
 the Details setting's note and the first-result line, reworded. New: …我就接着做… (an ask with no
 named action), 在看它想问你什么…, 它的原话：{x}.
 
+**An answer is a turn (D1167).** The side and the colour say whose words they are, so there is no
+caption (你说 / You said). (1) What the person typed, in whichever box, is a message of theirs: the
+same bubble, whole. (2) What they tapped is the button's own words in the same shape, in a soft
+wash of their colour (`tap-bubble`). (3) What they did not say (a default that went, ended, a sent
+form, what a Go also did) is the partner's, small and muted on its side. (4) While an answer that
+went to a task is the last thing said and the task works, one line under it says it landed:
+**在按你说的做 / On it**, opening the task. (5) One fresh note and **详情 / Details** are one row.
+(6) Line height follows the words' script, not the app's language, and on the web a message's
+Chinese breaks between any two words (a label still keeps its clause). Tasks and an opened task say
+an answer in one line (你说：…).
+
+**One way to draw what the partner says (D1168).** Markdown (its links above all) is drawn in every
+place it speaks. A report card is a bubble's width on a bubble's text edge; its folds are the only
+bold. Nothing stacks onto a card or a picture. An answer given from the person's own words is the
+answer and **为什么 · 撤回 / Why · Take back**, and quotes them only when their words aren't the message
+just above.
+
 **Asks (D67).** An ask about how to do the work (reversible) always carries a default and a
 time, 10 min unless the work suggests otherwise; only effect-ladder asks (`flows/G-safety.md`
 §0) may wait without one. **A card whose Go deletes, wipes or throws something away never has Go
@@ -807,12 +824,9 @@ lens never guesses it into the subject. The chip at the conversation's head (**�
 “…”**) and Esc leave it; so does a switch of partner. It is a filter on the one conversation
 (D236/principle 6): no thread, no page, no second scroll. From a card's title on Tasks is owed.
 
-**An answer names its question when it can't stand alone.** When the item after an answered ask is
-another question (the case), or the answer is not directly under its question, the line becomes
-**你对「待办里 14 个新的」说：先不用 / You said about “…”: Not now** — the task's title, else the
-question's first clause, cut at a word's end. A default that applied, Ducter's word for the person,
-or what happened keeps its own sentence (it is not their answer to name).
+**An answer hangs under its own question (D1167, was: it names it).** Its bubble stands 4 under the
+question and 16 before what follows, so it can't read as the answer to the next one.
 
 **The words** are the glossary's (`product-model.md`, 前因后果 / How we got here): 之后 n 步 · 中间
-还有 n 步 · 只看这事 · 只看「…」 · 其他 n 条 · 你对「…」说：…. zh and en are designed together;
+还有 n 步 · 只看这事 · 只看「…」 · 其他 n 条. zh and en are designed together;
 the web reads the protocol's table, the Mac mirrors it in its own.

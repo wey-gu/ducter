@@ -111,7 +111,7 @@ func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *reply
 		if card.State == protocol.SubjectLeft {
 			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawStoppedMark(t.InkMuted)) // the row's own glyph
 		} else if k == "working" {
-			ui.Box(c.Key("pulse")).Size(20, 20).Radius(10).Background(t.Working.Surface).Shrink(0).AccessHidden(true).Draw(drawPulse(t.Working.Dot, phaseOf("subject"+card.Key), a.aliveResting(c)))
+			ui.Box(c.Key("pulse")).Size(20, 20).Radius(10).Background(t.Working.Surface).Shrink(0).AccessHidden(true).Draw(drawPulseDisc(t.Working.Dot, phaseOf("subject"+card.Key), a.aliveResting(c)))
 		} else {
 			fill := map[string]ui.Color{"done": t.Done.Dot, "needs": t.NeedsYou.Dot, "failed": t.Failed.Dot}[k]
 			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawGroupMark(k, fill, t.Surface))

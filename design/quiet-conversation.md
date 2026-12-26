@@ -53,8 +53,8 @@ one tap away · 惊喜 the partner visibly working the moment you send.
      / I'll do it once you say so.**) with Details. Only the ask whose default comes soonest
      carries the tray; the others gather in one line, **还有 1 个等你定 › / 1 more waiting on
      you ›** and **都按默认 · 2 / Go on all defaults · 2**. Opening the line shows them all. An
-     answered ask keeps its question and the tray becomes one tiny line on the user's side in
-     their own words: **你说：好，rebase / You said: Rebase** (by default: **你没回，我照原计划做了
+     answered ask keeps its question and the tray becomes the person's own turn, a soft
+     bubble in the button's words: **好，rebase / Rebase** (D1167; on the partner's side, by default: **你没回，我照原计划做了
      / No answer, so I went ahead**).
    - **a task's question, in the partner's words (D129).** The partner says it in one short
      message (`ai_msg` with `decisionId`); it shows as that ask's question and the task's own

@@ -316,10 +316,9 @@ type App struct {
 	bkOpen map[string]bool
 	bkAll  map[string]bool
 	lens   *lensState
-	// the row above and below the one being drawn (the backstory's quiet rule and an answer
-	// naming its question); 0 / false where the surface isn't the conversation.
+	// the row above the one being drawn (the backstory's quiet rule); 0 where the surface isn't
+	// the conversation.
 	bkPrevSeq int64
-	bkNextAsk bool
 	// decideSent are the decisions this window answered, oldest first, so a
 	// refusal can put the right card back (the error frame names no decision).
 	decideSent []string
@@ -343,6 +342,7 @@ type App struct {
 	// D599: an ask's words as Markdown, by size and weight; a code clicked in them, to copy.
 	askMd     map[askOptKey]*markdown.Options
 	askCopy   string
+	mdHan     markdown.Options // D1167: the partner's words when they hold Chinese
 	mdTaskHan markdown.Options // D268: the task's words when they hold Chinese
 	// tp is the opened task's page (D271): its transcript made once per
 	// change of its events, the locator's state, the turn being drawn.
@@ -763,9 +763,12 @@ func (a *App) View(c *ui.Context) {
 		}
 		// Chinese reading text is 1.75 high (D78).
 		a.mdLang = a.L.Lang
-		a.md.Theme = a.markdownTheme(a.T.PartnerSize, a.leading(1.65))
-		a.md.ShareSelection = true   // D254: the bubble holds the selection and its menu (Reply, Copy)
-		a.md.CodeBlock = a.codeBlock // Ducter's own 拷贝 (D242)
+		// D1167: led by what the words hold, as every other bubble is, never by the app's language.
+		for md, lead := range map[*markdown.Options]float32{&a.md: 1.5, &a.mdHan: 1.75} {
+			md.Theme = a.markdownTheme(a.T.PartnerSize, lead)
+			md.ShareSelection = true   // D254: the bubble holds the selection and its menu (Reply, Copy)
+			md.CodeBlock = a.codeBlock // Ducter's own 拷贝 (D242)
+		}
 		// D268: an agent's words in a task at 14, led by what the text holds
 		// (1.6 Latin, 1.75 with Chinese), never by the app's language.
 		a.mdTask.CodeBlock, a.mdTaskHan.CodeBlock = a.codeBlockTask, a.codeBlockTask
@@ -773,6 +776,7 @@ func (a *App) View(c *ui.Context) {
 		// D356: a link to a file opens in Ducter's own viewer (the home's
 		// copy when the path is the home's); a web link as before.
 		a.md.OnLink = a.mdLink(func() string { return "" })
+		a.mdHan.OnLink = a.md.OnLink
 		a.mdTask.OnLink = a.mdLink(func() string {
 			if a.Route == RouteTask {
 				return a.TaskID
@@ -1180,7 +1184,7 @@ func (a *App) Decide(id, option, text string) {
 		if d.Key != nil && option == "go" {
 			return // D233: a key card's Go carries the key (keyButtons); a plain Go is refused
 		}
-		d.Pending, d.AnsweredAt = option, a.Now()
+		d.Pending, d.PendingText, d.AnsweredAt = option, text, a.Now()
 		a.decideSent = append(a.decideSent, id)
 	}
 	a.replyOpen[id] = false
@@ -1882,4 +1886,12 @@ func (a *App) defaultIn(d *store.DecisionState) (time.Duration, bool) {
 		return 0, false
 	}
 	return at.Sub(a.Now()), true
+}
+
+// mdTalk is how a message of the partner's is set: led by what it holds.
+func (a *App) mdTalk(text string) *markdown.Options {
+	if hasHan(text) {
+		return &a.mdHan
+	}
+	return &a.md
 }

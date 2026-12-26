@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.294 - 2026-12-26
+
+<!-- whats-new
+zh: 你回答问题时打的字，现在完整显示在对话里
+en: What you type in answer to a question now shows in full, as your own message
+-->
+
+**Your answers are part of the conversation**
+- What you type in answer to a question is now a message of yours, in full. It used to be a small grey "You said: …",
+  and on the Mac anything past two lines was cut off.
+- A button you tap shows as a short, softer bubble right under its question.
+- When your answer goes to a task, **On it** under it says the task is working on it. Tap it to open the task.
+- When no answer came and your partner went ahead, that line is on your partner's side.
+- Links your partner writes in a question or a first reply open as links, not as `[text](address)`.
+- A task's report lines up with the messages around it and no longer touches the next one.
+- When your partner answers from something you said, it takes two quiet lines, with **Why** and **Take back** under it.
+- "Noted" and **Details** share one line, and Chinese messages fill their lines on the web and phone.
+
 ## 0.1.293 - 2026-12-26
 
 <!-- whats-new

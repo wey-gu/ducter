@@ -94,6 +94,8 @@ export function modeToCss(m: ThemeModeTokens, dark = false): Record<string, stri
     "--line": m.line,
     "--user-bubble": m.userBubble,
     "--on-user-bubble": m.onUserBubble,
+    "--tap-bubble": "color-mix(in srgb, var(--user-bubble) 30%, var(--bg))", // D1167: a wash of the person's own colour
+    "--on-tap-bubble": m.ink,
     "--partner-bubble": m.partnerBubble,
     "--on-partner-bubble": m.onPartnerBubble,
     "--needs-dot": m.decide.dot,

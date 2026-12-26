@@ -1415,7 +1415,7 @@ func (a *App) decisionAbout(d *store.DecisionState) string {
 	if d.Keep != nil && d.Keep.Title != "" {
 		return d.Keep.Title // #379: a Keep's own ask is about that Keep
 	}
-	q := []rune(d.Question)
+	q := []rune(plainWords(d.Question))
 	if len(q) > 40 {
 		return string(q[:40]) + "…"
 	}

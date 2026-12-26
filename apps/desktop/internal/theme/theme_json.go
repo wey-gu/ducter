@@ -93,6 +93,9 @@ func OverlayTheme(base *Tokens, m protocol.ThemeModeTokens) *Tokens {
 	out.Line = col(out.Line, m.Line)
 	out.UserBubble = col(out.UserBubble, m.UserBubble)
 	out.OnUserBubble = col(out.OnUserBubble, m.OnUserBubble)
+	if m.UserBubble != "" { // D1167: a tap is a wash of the person's own colour
+		out.TapBubble, out.OnTapBubble = out.Bg.Mix(out.UserBubble, 0.30), out.Ink
+	}
 	out.PartnerBubble = col(out.PartnerBubble, m.PartnerBubble)
 	out.OnPartnerBubble = col(out.OnPartnerBubble, m.OnPartnerBubble)
 	out.NeedsYou = stateColors(out.NeedsYou, m.Decide, out.Dark)

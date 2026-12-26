@@ -67,7 +67,7 @@ func (a *App) richWords(c *ui.Context, e *store.Entry, rt *replyTo) {
 			a.partnerBubble(c, join, func() {
 				box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(a.T.Highlight).MinWidth(0)
 				a.replyMenu(c, box, menu, e.AI.Text)
-				box.Children(func() { markdown.View(c, mdSpace(words), &a.md) })
+				box.Children(func() { markdown.View(c, mdBreaks(mdSpace(words)), a.mdTalk(words)) })
 			})
 		})
 		first = false
@@ -95,7 +95,7 @@ func (a *App) userAfter(e *store.Entry) *protocol.UserMsg {
 // richCard is the clay card a block sits on: the day card's white on its base.
 func (a *App) richCard(c *ui.Context, key, label string) ui.Element {
 	t := a.T
-	card := ui.Column(c.Key(key)).MaxWidth(560).MaxWidthPercent(84).MinWidth(0).Padding(t.S4).Gap(t.S3).Radius(t.RadiusMD).
+	card := ui.Column(c.Key(key)).MaxWidth(t.BubbleMeasure).MaxWidthPercent(84).MinWidth(0).Padding(t.S4, t.S4-2).Gap(t.S3).Radius(t.RadiusMD).
 		Background(t.Surface).Shadow(0, t.Raised.Y, 0, 0, t.Raised.Color).Role(ui.RoleGroup).Label(label)
 	a.enter(c, card)
 	return card
@@ -136,8 +136,8 @@ func (a *App) richSections(c *ui.Context, m protocol.RichModel, at richAt) {
 	if a.richOpen == nil {
 		a.richOpen = map[string]bool{}
 	}
-	a.richCard(c, at.key, m.Summary).Gap(0).Children(func() {
-		uiText(c, m.Summary).FontSize(t.MD).FontWeight(700).TextColor(t.Ink).LineHeight(a.leading(1.5)).Margin(0, 0, t.S3, 0)
+	a.richCard(c, at.key, m.Summary).Gap(0).Padding(t.S3, t.S4-2, t.S2, t.S4-2).Children(func() {
+		uiText(c, autospace(m.Summary)).FontSize(t.PartnerSize).TextColor(t.Ink).LineHeight(leadingFor(m.Summary, 1.5)).Margin(0, 0, t.S3, 0)
 		for i, s := range m.Sections {
 			key := fmt.Sprintf("%d.%d.%s", at.seq, at.index, s.Label)
 			open := a.richOpen[key]
@@ -152,7 +152,7 @@ func (a *App) richSections(c *ui.Context, m protocol.RichModel, at richAt) {
 				box.Children(func() {
 					for _, l := range strings.Split(s.Body, "\n") {
 						if strings.TrimSpace(l) != "" {
-							uiText(c, l).FontSize(t.MD).TextColor(t.InkSoft).LineHeight(a.leading(1.55))
+							uiText(c, autospace(l)).FontSize(t.MD).TextColor(t.InkSoft).LineHeight(leadingFor(l, 1.5))
 						}
 					}
 				})

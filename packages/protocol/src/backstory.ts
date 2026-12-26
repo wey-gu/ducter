@@ -127,8 +127,6 @@ export interface BackstoryWords {
   lensOpen: string;
   /** 只看「{title}」 — the chip while the lens is on; ✕ and Esc leave it. */
   lensOnly: string;
-  /** 你对「{s}」说：{a} — an answer names its question when it isn't directly under it. */
-  named: string;
 }
 
 const BACKSTORY_WORDS: Record<"zh" | "en", BackstoryWords> = {
@@ -144,7 +142,6 @@ const BACKSTORY_WORDS: Record<"zh" | "en", BackstoryWords> = {
     middleOne: "中间还有 1 步",
     lensOpen: "只看这事",
     lensOnly: "只看「{t}」",
-    named: "你对「{s}」说：{a}",
   },
   en: {
     collapsedQuote: "You said at {time}: “{quote}”",
@@ -158,7 +155,6 @@ const BACKSTORY_WORDS: Record<"zh" | "en", BackstoryWords> = {
     middleOne: "1 more in between",
     lensOpen: "Only this subject",
     lensOnly: "Only “{t}”",
-    named: "You said about “{s}”: {a}",
   },
 };
 

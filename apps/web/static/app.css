@@ -4408,7 +4408,7 @@ textarea,
 }
 .set-row:active,
 .set-hero:active {
-  background: var(--surface-sunken);
+  --slab: var(--surface-sunken);
 }
 .set-row b {
   font-size: var(--md);
@@ -14939,8 +14939,8 @@ button.chip-file {
 .g-tile .coin-art img { width: 100%; height: 100%; }
 .g-open-row { display: flex; align-items: center; gap: var(--s3); min-height: 64px; padding: var(--s2) var(--set-in, var(--s4)) var(--s2) calc(var(--set-in, var(--s4)) - var(--s2)); }
 .g-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s3); padding: var(--s2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.g-open:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
-.g-open:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.g-open:hover { background: var(--row-hover); }
+.g-open:active { background: var(--surface-sunken); }
 /* Batch B: a row whose whole body is the act (伙伴们's rows: tap the row to talk with it; 修改 at
    its end). Same hover family as .g-open; the row's own column layout is the caller's (.partner-…). */
 .g-row-act {
@@ -14958,8 +14958,8 @@ button.chip-file {
   text-align: start;
   cursor: pointer;
 }
-.g-row-act:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 3%, transparent); }
-.g-row-act:active:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.g-row-act:hover:not(:disabled) { background: var(--row-hover); }
+.g-row-act:active:not(:disabled) { background: var(--surface-sunken); }
 .g-row-act:disabled { cursor: default; }
 .g-open .grow { flex: 1; min-width: 0; }
 .g-open b { display: flex; align-items: center; gap: 4px; font-size: var(--md); font-weight: 700; line-height: 1.5; }
@@ -15486,8 +15486,9 @@ img[src$="art/done.webp"], img[src$="art/napping.webp"], img[src$="art/waiting.w
 .partners-set .partner-row:not(.partner-editing):not(.partner-removing) > .g-row-act {
   flex: 1;
   min-height: calc(68px - 2 * var(--s1));
-  padding: 0;
-  margin: 0;
+  /* D1166: the slab stands out from the words, which keep the text edge. */
+  padding: 0 var(--s2);
+  margin: 0 calc(-1 * var(--s2));
 }
 .partners-set .partner-tail {
   flex: none;
@@ -16302,9 +16303,9 @@ svg .wave.w2.on {
    the terminal's with a drawn prompt; the live row breathes while it waits and pops once when the
    first one comes. Tokens only. */
 .mem-item { width: 100%; border: 0; margin: 0; background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.mem-item:hover { background: var(--surface-sunken); }
+.mem-item:hover { --slab: var(--row-hover); }
 .mem-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.mem-item.open { background: var(--surface-sunken); }
+.mem-item.open { --slab: var(--surface-sunken); }
 .mem-item b { overflow-wrap: anywhere; }
 .mem-item-acts { min-height: 52px; background: var(--surface-sunken); }
 /* D652: 改 / 忘掉 wait for Nowledge Mem, and say why when it didn't take the change. */
@@ -18802,7 +18803,7 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
 .ho-rows { display: flex; flex-direction: column; border-radius: 16px; background: var(--surface); box-shadow: 0 2px 0 var(--line); overflow: hidden; }
 .ho-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 12px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ho-row + .ho-row, .ho-picks + .ho-row { border-top: 1px solid var(--line-soft); }
-.ho-row:hover { background: var(--sunken); }
+.ho-row:hover { --slab: var(--row-hover); }
 .ho-row small { flex: 0 0 6.5em; font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
 .ho-row b { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
 .ho-row .why { font-size: var(--sm); line-height: 1.45; color: var(--ink-muted); overflow-wrap: anywhere; }
@@ -19598,6 +19599,7 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
 .dmenu { outline: none; }
 .dmenu [role^="menuitem"], .dmenu [role="option"] {
   display: flex;
+  border-radius: var(--r-sm); /* D1166: round in any menu, whatever its placing class says */
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -22494,7 +22496,7 @@ html[data-text-size="large"] .brand-mark > svg {
 @media (hover: hover) {
   .onhand-list:not(.room-rail) .ocard:hover {
     transform: none;
-    background: var(--row-hover);
+    --slab: var(--row-hover);
   }
   .onhand-list:not(.room-rail) .ocard + .ocard:hover {
     box-shadow: inset 0 1px 0 var(--line-soft);
@@ -23404,7 +23406,7 @@ html[data-text-size="large"] .brand-mark > svg {
   cursor: pointer;
 }
 .kp-head:hover {
-  background: var(--surface-raised);
+  --slab: var(--row-hover);
 }
 .kp-head:focus-visible {
   outline: 2px solid var(--accent);
@@ -24882,11 +24884,11 @@ button.tray-main:focus-visible,
   }
   .onhand-list:not(.room-rail) .ocard:hover,
   .onhand-list:not(.room-rail) .ocard:has(:focus-visible) {
-    background: var(--row-hover);
+    --slab: var(--row-hover);
   }
   .onhand-list:not(.room-rail) .ocards.hsheet.needs .ocard:hover,
   .onhand-list:not(.room-rail) .ocards.hsheet.needs .ocard:has(:focus-visible) {
-    background: var(--row-hover-needs);
+    --slab: var(--row-hover-needs);
   }
   .trow:hover {
     background: var(--sunken);
@@ -27288,11 +27290,11 @@ button.fd-link,
 @media (hover: hover) and (pointer: fine) {
   .sf-list .sf-row.at,
   .sf-list .sf-row:hover {
-    background: var(--row-hover, var(--surface-sunken));
+    --slab: var(--row-hover);
   }
 }
 .sf-list .sf-row:active {
-  background: var(--surface-sunken);
+  --slab: var(--surface-sunken);
 }
 .sf-row .sf-art {
   flex: none;
@@ -30515,8 +30517,8 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .task-row:has(:focus-visible) > :is(.tacts, .fin-acts, .tr-acts.hov),
 .task-row > .fin-acts.open { opacity: 1; pointer-events: auto; }
 @media (hover: hover), (any-hover: hover) {
-  .task-row:hover { background: var(--row-hover); }
-  .ocards:has(> .task-row.k-needs, > .task-row.k-failed) > .task-row:hover { background: var(--row-hover-needs); }
+  .task-row:hover { --slab: var(--row-hover); }
+  .ocards:has(> .task-row.k-needs, > .task-row.k-failed) > .task-row:hover { --slab: var(--row-hover-needs); }
   .task-row:hover > :is(.tacts, .fin-acts, .tr-acts.hov) { opacity: 1; pointer-events: auto; }
   .task-row:has(> :is(.tacts, .fin-acts, .tr-acts.hov):not(:empty)):not(:has(.tr-2)):hover .tm { opacity: 0; }
 }
@@ -30614,7 +30616,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .otable > .lrow + .lrow,
 .otable-head + .lrow { box-shadow: inset 0 1px 0 var(--line-soft); }
 .otable > .lrow:hover,
-.otable > .lrow:focus-visible { background: var(--row-hover); outline: none; }
+.otable > .lrow:focus-visible { --slab: var(--row-hover); outline: none; }
 .otable > .lrow.sel { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .otable > .lrow.at { box-shadow: inset 0 0 0 2px var(--accent); }
 .otable > .lrow.at:last-child { border-radius: 0 0 16px 16px; }
@@ -30697,7 +30699,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .ar-sheet { border-radius: var(--r-md); background: var(--surface); box-shadow: 0 2px 0 var(--line), var(--drop); overflow: hidden; }
 .ar-row { position: relative; }
 .ar-main { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s3); align-items: start; width: 100%; padding: 14px var(--s4); border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ar-row:hover > .ar-main, .ar-row.open > .ar-main { background: var(--surface-raised); }
+.ar-row:hover > .ar-main, .ar-row.open > .ar-main { --slab: var(--row-hover); }
 .ar-main:focus-visible, .ar-eg:focus-visible { outline: 2px solid var(--ink-soft); outline-offset: -3px; border-radius: var(--r-md); }
 /* A hairline between rows, from the words' own left edge. */
 .ar-row + .ar-row::before, .ar-eg + .ar-eg::before { content: ""; position: absolute; z-index: 1; top: 0; right: var(--s4); left: 52px; height: 1px; background: var(--line-soft); pointer-events: none; }
@@ -30729,7 +30731,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .ar-egs h2 { margin: 0 0 var(--s2); padding: 0 var(--s4); font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
 .ar-eg { position: relative; display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; padding: 14px var(--s4); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--md); line-height: 1.5; text-align: left; cursor: pointer; }
 .ar-eg + .ar-eg::before { left: var(--s4); }
-.ar-eg:hover { background: var(--surface-raised); }
+.ar-eg:hover { --slab: var(--row-hover); }
 .ar-eg span { flex: 1 1 auto; min-width: 0; }
 .ar-eg .chev-g { flex: none; color: var(--ink-muted); }
 .ar-page.r-phone .ar-top h1 { font-size: var(--lg); }
@@ -30771,3 +30773,29 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .term-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 .term-acts:empty { display: none; }
 .term-line span { white-space: nowrap; }
+
+/* ---------- D1166: a hover's corners are always round ----------
+   A row that runs edge to edge in its card has no corners of its own: its fill is one slab laid in
+   it, a little in from its sides, under what it holds (the Mac's rowGround.in). A state sets --slab,
+   never background, so the shape is said here once. */
+:where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero) {
+  --slab: transparent;
+}
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero) {
+  position: relative;
+  isolation: isolate;
+}
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 8px;
+  border-radius: var(--r-md);
+  background: var(--slab);
+  transition: background-color var(--t-hover) var(--ease);
+  pointer-events: none;
+}
+.otable > .lrow::after { inset: 2px 8px; border-radius: var(--r-sm); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after { transition: none; }
+}

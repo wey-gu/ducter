@@ -934,8 +934,8 @@ func (a *App) linkRow(c *ui.Context, key, label, help string, out bool) bool {
 	a.sep(c)
 	b := ui.Row(c.Key("link:"+key)).Gap(t.S4).Padding(t.S4, t.S5).MinHeight(60).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(label).Focusable()
-	a.rowHover(c, b, groundNeutral(), false) // D529
-	if a.sfMark(c, b, label) {               // D663
+	a.rowHover(c, b, groundNeutral().in(t.S4, t.S5), false) // D529
+	if a.sfMark(c, b, label) {                              // D663
 		b.Focus()
 	}
 	b.Children(func() {

@@ -204,7 +204,7 @@ func (a *App) looseRow(c *ui.Context, x looseAsk, w float32) {
 	if !a.oh.rowFirst {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
 	}
-	a.rowHover(c, row, groundLedge(&t.NeedsYou), false)
+	a.rowHover(c, row, groundLedge(&t.NeedsYou).in(t.S3, rowPad), false)
 	a.doorRow(c, row, x.door)
 	acted := false
 	var do func()

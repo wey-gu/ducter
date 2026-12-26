@@ -464,6 +464,11 @@ func (a *App) landNear(tab, near string, titles ...string) {
 // (focus reports that the row's control should, once). A heading is the landing only when the
 // row itself hasn't come after 0.9 s (quiet hours while notifications are off).
 func (a *App) sfMark(c *ui.Context, el ui.Element, title string) (focus bool) {
+	return a.sfMarkIn(c, el, title, slabOut, a.T.S5-slabOut) // a card's row
+}
+
+// sfMarkIn is sfMark on something else than a card's row: its tint stands y and x in from its sides.
+func (a *App) sfMarkIn(c *ui.Context, el ui.Element, title string, y, x float32) (focus bool) {
 	l := a.sf.land
 	if l == nil || l.tab != a.settingsTab() || title == "" {
 		return false
@@ -498,7 +503,7 @@ func (a *App) sfMark(c *ui.Context, el ui.Element, title string) (focus bool) {
 		}
 		el.ScrollIntoView(opts)
 	}
-	el.Background(a.T.Reply.FoundPartner.Alpha(k))
+	a.rowSlab(el, y, x, a.T.Reply.FoundPartner.Alpha(k)) // D1166: the hover's own shape
 	c.After(16 * time.Millisecond)
 	if !l.keyed {
 		l.keyed = true

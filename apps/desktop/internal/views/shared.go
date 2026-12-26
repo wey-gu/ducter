@@ -131,9 +131,7 @@ func (a *App) disclosureRow(c *ui.Context, key, label, help string, open bool) b
 	t := a.T
 	b := ui.Row(c.Key(key)).Gap(t.S4).Padding(t.S4, t.S5).MinHeight(60).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Expanded(open).Focusable()
-	if b.Hovered() || b.Pressed() {
-		b.Background(t.Ink.Alpha(0.03))
-	}
+	a.rowHover(c, b, groundNeutral().in(t.S4, t.S5), false)
 	b.Children(func() {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 			uiText(c, label).FontSize(t.MD).FontWeight(700)

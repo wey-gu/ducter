@@ -526,9 +526,7 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 			f := f
 			row := ui.Row(c.Key("chg:"+f.Path)).Gap(t.S3).Padding(t.S3, t.S4).AlignItems(ui.Center).Cursor(ui.CursorPointer).
 				Role(ui.RoleButton).Label(f.Path).Focusable()
-			if row.Hovered() {
-				row.Background(t.SurfaceSunken.Mix(t.Surface, 0.5))
-			}
+			a.rowHover(c, row, groundNeutral().in(t.S3, t.S4), false)
 			row.Children(func() {
 				ink := t.Working.Ink
 				switch f.Status {

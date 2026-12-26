@@ -1295,19 +1295,13 @@ func (a *App) shapeCard(c *ui.Context, key, name, line, why string, on, suggeste
 
 // howRow is 在哪儿做 / 谁来做: its label; the value, which wraps (a long
 // computer name is never cut to "Hetzner Se…"); why under it, whole; a
-// chevron when it can change. Its highlight is clipped by the group's
-// corners (the group clips).
+// chevron when it can change.
 func (a *App) howRow(c *ui.Context, key, label, value, why string, can bool) bool {
 	t := a.T
 	row := ui.Row(c.Key("hr:"+key)).Gap(t.S3).AlignItems(ui.Center).MinHeight(60).Padding(t.S3, t.S4).Label(spoken(a.L, label, value, why))
 	if can {
 		row.Cursor(ui.CursorPointer).Role(ui.RolePopUpButton).Focusable()
-		switch {
-		case row.Pressed():
-			row.Background(t.SurfaceSunken)
-		case row.Hovered():
-			row.Background(t.SurfaceRaised)
-		}
+		a.rowHover(c, row, groundNeutral().in(t.S3, t.S4), false)
 	}
 	row.Children(func() {
 		uiText(c.Key("l"), label).FontSize(t.SM).FontWeight(700).TextColor(t.InkMuted).Width(84).Shrink(0).AccessHidden(true)
@@ -1328,12 +1322,7 @@ func (a *App) howRow(c *ui.Context, key, label, value, why string, can bool) boo
 func (a *App) pickLine(c *ui.Context, key, label string, on bool) bool {
 	t := a.T
 	row := ui.Row(c.Key("pk:"+key)).Gap(t.S2).AlignItems(ui.Center).MinHeight(40).Padding(t.S1, t.S4, t.S1, 84+t.S4+t.S3).Cursor(ui.CursorPointer).Role(ui.RoleRadio).Checked(on).Focusable().Label(label)
-	switch {
-	case row.Pressed():
-		row.Background(t.SurfaceSunken)
-	case row.Hovered():
-		row.Background(t.SurfaceRaised)
-	}
+	a.rowHover(c, row, groundNeutral().in(t.S1, t.S4), false)
 	row.Children(func() {
 		ink := t.InkSoft
 		if on {

@@ -1432,6 +1432,35 @@ type rowGround struct {
 	own  bool               // the row's own fill is the tint's surface
 	page bool               // a row lying flat on the page's paper, no card under it
 	well bool               // D592: a sunken well that opens (a Keep's 你的原话)
+	// D1166: the row runs edge to edge in its card, so the fill is a slab laid in it (rowSlab), y
+	// and x in from the row's sides.
+	across bool
+	y, x   float32
+}
+
+// slabOut is how far a row's slab stands out from the row's words, on every side (D1166).
+const slabOut = 8
+
+// in says the row runs edge to edge in its card, with these paddings (D1166): it has no corners of
+// its own, so its hover is the slab, slabOut out from its words, never the whole square row.
+func (g rowGround) in(padY, padX float32) rowGround {
+	g.across, g.y, g.x = true, max(2, padY-slabOut), padX-slabOut
+	return g
+}
+
+// rowSlab fills a rounded slab inside el, y and x in from its sides, under what it holds (D1166):
+// the one shape of a tint on a row that runs edge to edge. Its corners are the medium radius,
+// the small one on a low row.
+func (a *App) rowSlab(el ui.Element, y, x float32, col ui.Color) {
+	md, sm := a.T.RadiusMD, a.T.RadiusSM
+	el.Draw(func(p *ui.Painter, r ui.Rect) {
+		s := ui.Rect{X: r.X + x, Y: r.Y + y, W: r.W - 2*x, H: r.H - 2*y}
+		rad := md
+		if s.H < 44 {
+			rad = sm
+		}
+		p.Fill(s, col, rad)
+	})
 }
 
 func groundWell() rowGround { return rowGround{well: true} }
@@ -1485,7 +1514,9 @@ func (a *App) rowPressFill(g rowGround) ui.Color {
 // can open: the fill cross-fades to rowHoverFill over Hover (140 ms; at
 // once under reduced motion) and nothing else changes: no size, no line
 // break, no position. on adds a reason of the caller's to show it (the
-// keys on it, its menu open). It says whether the row is revealed (pointed
+// keys on it, its menu open). Its corners are always round (D1166): the row's
+// own Radius, or, for a row that runs edge to edge in its card, the slab its
+// ground names (rowGround.in). It says whether the row is revealed (pointed
 // at, the keyboard focus inside it, or on), for revealSlot.
 func (a *App) rowHover(c *ui.Context, row ui.Element, g rowGround, on bool) bool {
 	revealed := on || row.Hovered() || row.FocusWithin()
@@ -1497,13 +1528,20 @@ func (a *App) rowHover(c *ui.Context, row ui.Element, g rowGround, on bool) bool
 	if !c.Preferences().ReduceMotion {
 		k = row.AnimateTo("hover", k, a.T.Hover)
 	}
+	fill := func(col ui.Color) {
+		if g.across {
+			a.rowSlab(row, g.y, g.x, col)
+			return
+		}
+		row.Background(col)
+	}
 	switch {
 	case row.Pressed():
-		row.Background(a.rowPressFill(g))
+		fill(a.rowPressFill(g))
 	case k >= 0.999:
-		row.Background(hover)
+		fill(hover)
 	case k > 0.001:
-		row.Background(rest.Mix(hover, k))
+		fill(rest.Mix(hover, k))
 	case g.own:
 		row.Background(rest)
 	}
@@ -1855,7 +1893,7 @@ func (a *App) tableRow(c *ui.Context, key, label string, at rowAt, sel bool, cel
 	if sel {
 		row.Background(t.Accent.Alpha(0.12))
 	} else {
-		a.rowHover(c, row, groundNeutral(), false)
+		a.rowHover(c, row, groundNeutral().in(0, t.S4), false)
 	}
 	// D1099: at the sheet's end the row takes the sheet's own corners, so the outline runs whole
 	// round them; square, the sheet cut its corners off.

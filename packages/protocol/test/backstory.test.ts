@@ -1,6 +1,6 @@
 // The backstory's pure rules (packages/protocol/src/backstory.ts): the collapsed line shows only
 // when it adds context, the quote is the person's own words cut at a word's end, a step's words
-// are Log facts, the answer names its question, the lens words are the glossary's, and the zh/en
+// are Log facts, a subject has a short name, the lens words are the glossary's, and the zh/en
 // words are designed together (WEB_DESIGNED tests check both tables).
 import { describe, expect, test } from "bun:test";
 import { backstoryWords, needsBackstory, stepText, subjectNameOf, taskShortName, type Backstory } from "../src/backstory.ts";
@@ -66,11 +66,9 @@ describe("the backstory line (前因后果)", () => {
   });
 });
 
-describe("an answer names its question", () => {
-  test("zh: 你对「{s}」说：先不用, the subject from the task's title", () => {
+describe("a subject's short name", () => {
+  test("the task's title when there is one", () => {
     expect(subjectNameOf("…按原文发送此消息…", "细审 Mem #10545：关键设计、改动前后与影响")).toBe("细审 Mem #10545：关键设计、改动前后与影响");
-    const w = backstoryWords("zh");
-    expect(w.named.replace("{s}", "细审 Mem #10545：关键设计、改动前后与影响").replace("{a}", "先不用")).toBe("你对「细审 Mem #10545：关键设计、改动前后与影响」说：先不用");
   });
 
   test("a question's first clause when there is no title, cut at a word's end", () => {

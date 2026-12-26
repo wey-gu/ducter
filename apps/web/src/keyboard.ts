@@ -43,6 +43,14 @@ export function keepAboveKeyboard(): void {
     const a = document.activeElement as HTMLElement | null;
     if (a && a.closest(".sheet, .ho-sheet") && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.scrollIntoView({ block: "nearest" });
   };
+  // D1132: with the keyboard up, Safari lets a drag that nothing takes (one begun on the message box)
+  // push the whole page off the top. app.css stops it (.kb: only lists take a drag); a field takes
+  // one only when it has more to show. Said in CSS and never by a touchmove listener, which holds up
+  // every scroll on the page while the page is busy (D1169).
+  const field = () => {
+    const a = document.activeElement as HTMLElement | null;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.style.touchAction = last <= 0 || takesDrag(a) ? "" : "none";
+  };
   const fit = () => {
     const page = document.documentElement.clientHeight;
     const kb = keyboardInset(page, vv.height);
@@ -51,6 +59,7 @@ export function keepAboveKeyboard(): void {
     last = kb;
     const root = document.documentElement;
     root.style.setProperty("--kb", `${kb}px`);
+    field();
     // D547, D1132: the page is as tall as what is left above the keyboard, and stands at its top.
     root.classList.toggle("kb", kb > 0);
     if (kb > 0) root.style.setProperty("--vvh", `${Math.round(page - kb)}px`);
@@ -67,13 +76,9 @@ export function keepAboveKeyboard(): void {
     }
   };
   // Focus reveal is immediate; an opening keyboard still gets its own settled reveal.
-  const focus = () => requestAnimationFrame(reveal);
+  const focus = () => (field(), requestAnimationFrame(reveal));
   vv.addEventListener("resize", fit);
   vv.addEventListener("scroll", fit);
   document.addEventListener("focusin", focus);
-  // D1132: with the keyboard up, Safari lets a drag that nothing takes (one begun on the message box)
-  // push the whole page off the top. The page stays; the lists scroll as ever.
-  let taken = true;
-  document.addEventListener("touchstart", (e) => void (taken = last <= 0 || takesDrag(e.target as Element | null)), { passive: true });
-  document.addEventListener("touchmove", (e) => void (!taken && e.cancelable && e.touches.length === 1 && e.preventDefault()), { passive: false });
+  document.addEventListener("input", field);
 }

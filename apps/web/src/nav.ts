@@ -205,7 +205,6 @@ export function edgeSwipe(app: HTMLElement, canBack: () => boolean, back: () => 
       if (Math.abs(my) > Math.abs(mx) || mx < 0) return void (on = false);
       app.style.willChange = "transform";
     }
-    e.preventDefault();
     dx = Math.max(0, mx);
     set(dx);
   };
@@ -235,7 +234,9 @@ export function edgeSwipe(app: HTMLElement, canBack: () => boolean, back: () => 
     };
   };
   addEventListener("touchstart", start, { passive: true });
-  addEventListener("touchmove", move, { passive: false });
+  // D1169: passive. A listener that may stop a touch, on the whole page, makes WebKit wait for the page
+  // before every scroll anywhere in it: with the page busy, half the drags never started.
+  addEventListener("touchmove", move, { passive: true });
   addEventListener("touchend", end, { passive: true });
   addEventListener("touchcancel", end, { passive: true });
   return () => {

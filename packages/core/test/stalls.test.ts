@@ -559,6 +559,20 @@ test("Continue, one or many at once, is the person's word: a task left stopped g
     }
 });
 
+test("left stopped is over with its pause, though nothing can start yet (its computer is away); over a restart too", async () => {
+  const b = await boot();
+  const id = await pausedTask(b);
+  b.core.decisions.decide(b.open(id)[0]!.decisionId, "hold");
+  const left = (x: Boot) => x.core.tasks.get(id)?.left;
+  expect(left(b)).toBe(true);
+  b.core.tasks.setState(id, "blocked", "parked", "device:unreachable:vps-2");
+  expect(left(b)).toBe(true);
+  b.core.stalls!.asked(id);
+  expect([b.core.tasks.get(id)?.attention, left(b)]).toEqual(["blocked", undefined]);
+  await b.stop();
+  expect(left(await boot({ dir: b.dir, clock: b.clock }))).toBeUndefined();
+});
+
 test("cancelled or put down while its card is open: the card goes, and it is not paused any more", async () => {
   for (const how of ["cancel", "done"] as const) {
     const b = await boot();

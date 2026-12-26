@@ -376,7 +376,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         // into working may not write while parked): the answer is still being carried out, so the
         // task keeps acting until its report or a real stop.
         if (b.attention !== was && b.attention !== "working" && b.attention !== "queued") delete c.acting;
-        if (b.attention !== was && b.attention !== "blocked") delete c.left;
+        if (b.left === false || (b.attention !== was && b.attention !== "blocked")) delete c.left;
         break;
       }
       case "body_selected": {

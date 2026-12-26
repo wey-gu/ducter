@@ -93,6 +93,8 @@ export interface WorkOptions {
   /** D854: a task in rounds' Auto's `when.check`, run by code before its timed round (no model). */
   /** D982: whether a task waits on a person now (its own plain timers are held, quiet-wait.ts). */
   waitsOnPerson?: (taskId: string) => boolean;
+  /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
+  stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   checkGate?: (taskId: string) => (() => Promise<{ go: false } | { go: true; input: string }>) | undefined;
   /** D854: the same for an each-wake Auto's run (its routine). */
   routineGate?: (routineId: string) => (() => Promise<{ go: false } | { go: true; input: string }>) | undefined;
@@ -422,8 +424,8 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, forced: (id) => loops.isForced(id) }) : undefined;
-  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"]) => quiet.hold(w) } : {}) });
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, paused: (id) => !!o.stalls?.paused(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check });
   let keepRules: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
@@ -454,7 +456,7 @@ export function createWork(o: WorkOptions): Work {
       return new Date(ms).toISOString().slice(11, 16);
     }
   };
-  const loops = createLoops({ log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}) });
+  const loops = createLoops({ log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
 
   /** D483: what a wait's last looks saw (they are logged only when what they saw changed), oldest first. */
   const looksOf = (w: Bodies["waiter"]): string => {
@@ -491,7 +493,8 @@ export function createWork(o: WorkOptions): Work {
 
   /** A task's own wait fired: the wake it hears (a round of a task in rounds: its Keep, its rules, its note). */
   function wakeRound(w: Bodies["waiter"] & { taskId: string }, card: NonNullable<ReturnType<typeof tasks.get>>, checked?: string) {
-    if (card.attention === "blocked") tasks.setState(w.taskId, "working", card.residency);
+    const paused = !!o.stalls?.paused(w.taskId); // D1164: what it waited for came: it hears it when it goes on
+    if (card.attention === "blocked" && !paused) tasks.setState(w.taskId, "working", card.residency);
     const c = wordsOf(w.reason);
     const timer = kindOf(w) === "timer";
 
@@ -524,7 +527,7 @@ export function createWork(o: WorkOptions): Work {
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet");
     else
-      void r.send(w.taskId, text, undefined, "partner").then(() => loops.woke(w.taskId!)).catch((err) => {
+      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
         console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
         loops.wakeFailed(w.taskId!, (err as Error).message);
       });
@@ -565,11 +568,12 @@ export function createWork(o: WorkOptions): Work {
       const n = ranOutStreak(w.taskId);
       const text = withPRs(w.taskId, n >= RAN_OUT_ASK ? fill(c.ranOutAsk, { reason: w.reason, until: w.until ?? "", facts, n: String(n) }) : w.cantTell ? fill(c.cantTell, { reason: w.reason, why: w.cantTell, facts }) : fill(c.ranOut, { reason: w.reason, until: w.until ?? "", facts }));
       const deadline = () => tasks.setState(w.taskId!, "needs_you", card.residency, fill(c.deadline, { reason: w.reason }));
-      if (card.attention === "blocked") tasks.setState(w.taskId, "working", card.residency);
+      const paused = !!o.stalls?.paused(w.taskId);
+      if (card.attention === "blocked" && !paused) tasks.setState(w.taskId, "working", card.residency);
       const r = o.runner();
       if (!r) deadline();
       else
-        void r.send(w.taskId, text, undefined, "partner").catch((err) => {
+        void r.send(w.taskId, text, undefined, "partner", undefined, undefined, paused ? { keep: true } : undefined).catch((err) => {
           console.warn(`[work] could not tell ${w.taskId} its wait ended: ${(err as Error).message}`);
           deadline();
         });

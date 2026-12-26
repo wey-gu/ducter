@@ -2,6 +2,7 @@
 // the computer that runs Chrome (its own <dataDir>/browser-exit.json), so the home reads it here
 // and a worker's own Ducter reads and writes its own; the home only carries the request over that
 // worker's socket and hands its launch the password the home keeps in Passwords & cards.
+import { isOldOp } from "@ducter/protocol/src/internal.ts";
 import type { ExitInput, ExitProblem, ExitView } from "@ducter/protocol/src/browser-exit.ts";
 import { checkExit, exitProxyKey, exitView } from "@ducter/protocol/src/browser-exit.ts";
 import { readExitSettings, writeExitSettings } from "@ducter/protocol/src/browser-exit-file.ts";
@@ -62,7 +63,7 @@ export function createExit(o: ExitDeps): ExitApi {
         const exit = patched(r.exit ?? hello(device!)?.exit, device!);
         return { ok: true, ...(exit ? { exit } : {}) };
       } catch (e) {
-        return { ok: false, problem: (e as { offline?: boolean }).offline ? "worker_offline" : /unknown op/.test((e as Error).message) ? "worker_old" : "worker_offline" };
+        return { ok: false, problem: (e as { offline?: boolean }).offline ? "worker_offline" : isOldOp(e) ? "worker_old" : "worker_offline" };
       }
     },
   };

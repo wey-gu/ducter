@@ -628,6 +628,11 @@ export interface Bodies {
     stop?: import("./auto-stop.ts").AutoStop;
     // D946: a rule change Ducter opened as a pull request on the Auto's repository: the card shows the
     // edit; Go (在 GitHub 上合并 / Merge on GitHub) opens it there, Hold (关掉这个 PR / Close it) closes it.
+    // D1164: the task stopped `n` turns in a row without a report and is paused: Go hands it to `to` (none:
+    // it tries once more), Hold leaves it stopped. Core carries both out (core/src/stalls.ts). `what`: what
+    // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
+    // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
+    stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -819,7 +824,7 @@ export interface Bodies {
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
   };
-  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string };
+  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). */ left?: false };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
   // it did and what it skipped. Each task still went through its own path (end, stop, move, reassign),
   // so the batch is a record of the person's one gesture, never a second way to act.
@@ -1628,6 +1633,8 @@ export interface TaskCard {
   going?: true;
   /** D1161: the person has its session open in their own terminal (or is about to, or is giving it back). */
   terminal?: import("./in-terminal.ts").TaskTerminal;
+  /** D1164: it kept stopping without a report and the person left it stopped: it asks nothing until they speak. */
+  left?: true;
   /** D1099: sent only because it (or its group) is pinned: its row and desk need it; the board doesn't list it. */
   aside?: true;
   original?: string;
@@ -2462,7 +2469,7 @@ export type ClientFrame =
   // D288: an agent's account usage limits, for a task's context card (answered by account_usage;
   // read at most every few minutes; fresh: true reads again now). D820: harness may be an
   // account key (`claude-code@2`, harnesses.ts accountKey) for an extra account on the home.
-  | { t: "account_usage"; harness: string; fresh?: boolean }
+  | { t: "account_usage"; harness: string; /** D1165: the computer the task runs on, when not the home; echoed. A home from before it answers for its own. */ device?: string; fresh?: boolean }
   | { t: "task_switch"; taskId: string; harness: TaskAgentId; model?: string; effort?: string; device?: string } // device (D157): continue on another computer; effort (D282): the same agent keeps its session
   // D157: 合上之前搬走 / Move before closing, from a computer's card: one decision (close_result answers;
   // none = nothing runs there, close it whenever).
@@ -2978,7 +2985,7 @@ export type ServerFrame =
   | { t: "partners"; partners: import("./partners.ts").PartnerInfo[]; shown: string; figures?: import("./partners.ts").CustomFigureInfo[]; clientId?: string; error?: "empty" | "long" | "taken" | "full" | "unknown" }
   | { t: "candidates"; taskId: string; candidates: Candidate[] }
   // D288: no usage: the agent doesn't share it (unsupported), isn't signed in, or the read failed.
-  | { t: "account_usage"; harness: string; usage?: AccountUsage; why?: "unsupported" | "signed_out" | "unavailable" }
+  | { t: "account_usage"; harness: string; device?: string; usage?: AccountUsage; why?: "unsupported" | "signed_out" | "unavailable" }
   | { t: "connections"; connections: ConnectionView[]; oo: OoDetect; ownPhone?: OwnPhoneView }
   // D218: an own-number step the home refused (number: not a full number; key: not a key; busy: a call is on).
   | { t: "own_phone_result"; ok: false; action: string; reason?: string }

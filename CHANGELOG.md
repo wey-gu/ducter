@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.292 - 2026-12-26
+
+<!-- whats-new
+zh: 任务连着停了三次又没说做完没有，会先停下，来问你一次
+en: A task that stops three times without a word on why now asks you once
+-->
+
+**A task that keeps stopping asks you once**
+- When a task stops three times in a row without saying whether it's done, it pauses and you get one question: hand it to
+  another agent, leave it stopped, or tell it something. Before, it could be woken again and again without you knowing.
+- At the second stop your partner hears of it, so it can set the task to wait for a check or a PR instead of asking again.
+- What you leave stopped says so everywhere, and isn't counted as waiting for you. **Continue** takes it up again.
+- For an Auto, leaving it stopped ends that round only: the next one runs as usual.
+
+## 0.1.291 - 2026-12-26
+
+<!-- whats-new
+zh: 任务在别的电脑上，也能压缩上下文、用它自己的命令
+en: On another computer too: compact a task and use its own commands
+-->
+
+**A task on another computer works like one at home**
+- **Compact now** and the agent's own commands in the `/` list work there too, and on a home that runs as a server.
+- Usage limits are kept for each computer's own account, so a task waits for the right one to reset.
+- When that computer doesn't answer, Ducter says it isn't known whether a push or merge was done, instead of saying it
+  wasn't. When its Ducter is too old, there is a button to update it.
+
+**Also**
+- Compact now never cuts off a job still running in the background: it says so and waits for you.
+- A task whose last session is slow to end says what it waits for, and carries on by itself.
+- Restarting Ducter while a session is still ending no longer opens it twice.
+
 ## 0.1.290 - 2026-12-26
 
 <!-- whats-new

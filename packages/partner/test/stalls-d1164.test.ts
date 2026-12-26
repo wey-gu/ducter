@@ -1,0 +1,114 @@
+// D1164: a task paused after stopping three times without a report. The partner's own words and
+// switches don't reach it; what the user says in the conversation does, and ends the pause. The real
+// core, runner and tools; an agent that ends every turn and says nothing.
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { HarnessEvent, HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
+import { startCore } from "../../core/src/core.ts";
+import { createRunner } from "../../runner/src/index.ts";
+import { createPartner } from "../src/partner.ts";
+import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
+
+let stops: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+
+class Mum implements HarnessSession {
+  canSteer = true;
+  private buf: HarnessEvent[] = [];
+  private done = false;
+  private wake?: () => void;
+  constructor(readonly id: string, private heard: string[]) {}
+  busy() {
+    return false;
+  }
+  async send(text: string) {
+    this.heard.push(text);
+    setTimeout(() => (this.buf.push({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } }), this.wake?.()), 1);
+  }
+  async interrupt() {}
+  async close() {
+    this.done = true;
+    this.wake?.();
+  }
+  events(): AsyncIterable<HarnessEvent> {
+    const self = this;
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          while (!self.buf.length && !self.done) await new Promise<void>((r) => (self.wake = r));
+          const v = self.buf.shift();
+          if (!v) return;
+          yield v;
+        }
+      },
+    };
+  }
+}
+
+const until = async (label: string, fn: () => unknown, ms = 4000) => {
+  const t0 = Date.now();
+  while (!fn()) {
+    if (Date.now() - t0 > ms) throw new Error(`timeout: ${label}`);
+    await Bun.sleep(5);
+  }
+};
+
+test("the partner's own words and switch are turned back while it is paused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-1164-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const heard: string[] = [];
+  let n = 0;
+  const harness: HarnessPort = { start: async () => new Mum(`m${++n}`, heard), available: async () => [] };
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, platform: "darwin", push: false, deviceProbes: { cua: async () => ({ missing: "test" }), native: async () => undefined, harnesses: async () => [], kind: async () => "laptop" } });
+  const runner = createRunner(core, { harness, parkIdleMs: 60_000 });
+  core.setRunner(runner);
+  const partner = createPartner(core as never, runner, { prewarm: false, spine: false, persistState: false, onError: () => {} });
+  stops.push(async () => (await partner.close(), await runner.dispose(), await core.stop()));
+  const id = (await runner.openTask({ persona: core.persona.id, title: "Release", brief: "Watch it", harness: "claude-code", place: { kind: "none" } as never, language: "en" })).taskId;
+  const stalls = () => core.log.read({ stream: `task:${id}`, kinds: ["task_event"], has: ["stall"], limit: 50 }).filter((e) => (e.body as { raw?: { stall?: boolean } }).raw?.stall === true).length;
+  for (let i = 1; i <= 2; i++) {
+    await until(`stop ${i}`, () => stalls() === i);
+    await runner.send(id, "go on", undefined, undefined, undefined, undefined, { conversation: true });
+  }
+  await until("paused, asked", () => core.stalls!.paused(id) && core.tasks.pendingDecisions(id).length === 1);
+  const said = heard.length;
+  const call = (name: string, a: object) => core.mcp.call({ role: "partner" } as never, name, a) as Promise<{ ok: boolean; error?: string }>;
+  expect(await call("task_send", { taskId: id, text: "go on once more" })).toMatchObject({ ok: false, error: expect.stringContaining("paused it and asked the user") });
+  core.mcp.setTurnPersonSaid!("", false);
+  expect(await call("task_switch", { taskId: id, harness: "codex" })).toMatchObject({ ok: false, error: expect.stringContaining("paused this task") });
+  await Bun.sleep(30);
+  expect([heard.length, core.stalls!.paused(id)]).toEqual([said, true]);
+});
+
+test("what the user says in the conversation goes to it, and the count hears that it was their word", async () => {
+  const clock = new FakeClock();
+  const dir = mkdtempSync(join(tmpdir(), "ducter-1164-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const fc = fakeCore(clock, dir);
+  let paused = true;
+  const order: string[] = [];
+  fc.core.stalls = { paused: () => paused, asked: (t) => ((paused = false), void order.push(`asked ${t}`)) };
+  let answer: unknown;
+  const fr = fakeRunner(async (_i, s) => {
+    answer = await fc.callTool("task_send", { taskId: "t_rel", text: "just check the tag" });
+    s.say("OK.");
+    s.end();
+  });
+  fr.bindCards(fc.cards);
+  const at = new Date(clock.now()).toISOString();
+  fc.cards.set("t_rel", { taskId: "t_rel", title: "Release", project: "", place: { kind: "none" }, harness: "codex", attention: "needs_you", residency: "parked", openedAt: at, updatedAt: at } as never);
+  const send = fr.runner.send.bind(fr.runner);
+  fr.runner.send = (async (...a: Parameters<typeof send>) => (order.push(`sent ${a[1]}`), send(...a))) as never;
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+  stops.push(() => partner.close());
+  partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "tell the release one to just check the tag" } }));
+  await partner.idle();
+  expect(answer).toMatchObject({ ok: true });
+  expect(order[0]).toBe("asked t_rel");
+  expect(order.some((x) => x.startsWith("sent ") && x.includes("just check the tag"))).toBe(true);
+});

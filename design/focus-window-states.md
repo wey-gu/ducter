@@ -87,7 +87,9 @@ ended card out like a finished one and can remove it if a surface ever draws it.
 **Stall rule (D473):** a turn that ends with no report gets one nudge; a second miss sets the
 window to `needs-you` and C hands it to M with a typed `mend` (rethink). M climbs the read ladder
 (8), then steers (one clear next step), switches its agent, or tells the user in one line; it never
-asks the window to redo anything outward. Ducter never retries a window that ran.
+asks the window to redo anything outward. Ducter never retries a window that ran. The second in a row says so
+in the hand-over; the third pauses the window (`needs-you`, with one card) until U's word, a tap, or a report
+(D1164, `self-repair.md`). A turn that ends on a wait of its own is not a stop.
 
 **`done?` as built** (`done_claimed`, shown as Done). When a done report lands, the runner
 checks each ref where that is cheap and reliable and sets its `check`: a commit sha (`diff` /
@@ -231,8 +233,11 @@ A `line: [seqs]` says their order where it isn't the Log's.
   whoever ends it calls `drain`.
 - **Moving to another agent, account or computer** (`moving`, over the whole move): what is on its way ends
   first, what comes meanwhile waits, and it is said there. Two moves at once run one after the other.
-- **Home restarts:** what is accepted and not in a session is said then. A worker or holder that
-  keeps count (D1100) is asked again under the same id and answers instead of doing it twice. One from
+- **Home restarts:** what is accepted and not in a session is said then, once a session the last home was
+  still closing has ended (its link row goes only when its computer says so, and
+  asking for it waits there; a question or a close nobody answered is asked again, and nothing opens for the
+  task meanwhile, D1165). After a minute the card says which computer it is still open on
+  (`device:closing:<name>`), and Try again asks at once. A worker or holder that keeps count (D1100) is asked again under the same id and answers instead of doing it twice. One from
   before D1155 answers without naming the words it had: the first is sure, the others carry the note.
 - **A home that stops** opens no session and says nothing failed; what it had under way is the next home's.
   A start that fails after another took its place (its process ended, a move) says nothing either.

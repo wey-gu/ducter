@@ -9,7 +9,7 @@
 //      computer or agent, or ask the person once with the one real fix (a second time: it asks).
 // Budgets keep it from thrashing: at most two automatic tries per task a day, never the same one
 // twice, at most six on the whole home an hour (then straight to the partner), two rethinks per
-// task a day, and nothing at all while the person is working on that task themselves. Mid-run
+// task a day (a stall's bound is its row, D1164: stalls.ts), and nothing at all while the person is working on that task themselves. Mid-run
 // failures are never retried here: a task that ran may have done something outward, and nothing
 // outward is ever sent twice (D61, D106); those go to the partner only.
 //
@@ -22,6 +22,7 @@ import type { LogStore, PlacesPort, Runner } from "@ducter/protocol/src/internal
 import { allowedBy, type Bound } from "./bound.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { taskStream } from "./registry.ts";
+import { STALLS_TO_ASK, type Stalls } from "./stalls.ts";
 
 const DAY_MS = 24 * 3600_000;
 const HOUR_MS = 3600_000;
@@ -97,6 +98,8 @@ export function createMender(o: {
   clock?: Clock;
   /** An event another safety net already answers (D372's retry on the smartest). */
   taken?: (e: LogEvent) => boolean;
+  /** D1164: the stops in a row, and the pause at the third. */
+  stalls?: Pick<Stalls, "run" | "pause">;
 }): Mender {
   const clock = o.clock ?? realClock;
   const timers = new Set<unknown>();
@@ -169,12 +172,14 @@ export function createMender(o: {
     if (line) o.log.append({ stream: taskStream(taskId), origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { mend: { how: line.how, ...(line.name ? { name: line.name } : {}) } } } });
   };
 
-  const rethink = (taskId: string, cls: MendBody["cls"], why: string | undefined, tried: MendTry[], extra: { budget?: boolean; same?: boolean; quiet?: boolean } = {}) => {
+  const rethink = (taskId: string, cls: MendBody["cls"], why: string | undefined, tried: MendTry[], extra: { budget?: boolean; same?: boolean; quiet?: boolean; inRow?: MendBody["inRow"] } = {}) => {
     // D549: the rethinks of this work, across the tasks that replace one another (hel: four tasks).
-    const before = chainOf(taskId).flatMap((id) => mends(id, DAY_MS)).filter((m) => m.rung === "rethink");
-    if (before.length >= RETHINK_PER_TASK) return; // asked already: the card and the partner's line stand
+    const before = chainOf(taskId).flatMap((id) => mends(id, DAY_MS)).filter((m) => m.rung === "rethink" && (cls === "stall" || m.cls !== "stall"));
+    // D1164: a stall is bounded by its row (stalls.ts), not by the day: past the day's two, nobody heard of the
+    // next. Nor does it use up what a failed start has.
+    if (cls !== "stall" && before.length >= RETHINK_PER_TASK) return; // asked already: the card and the partner's line stand
     const attempt = mends(taskId, DAY_MS).length + 1;
-    append(taskId, { cls, rung: "rethink", attempt, tried, ...(why ? { why } : {}), state: "ok", ...(before.length ? { again: true } : {}), ...(extra.budget ? { budget: true } : {}), ...(extra.same ? { same: true } : {}) }, extra.quiet ? undefined : { how: cls === "stall" ? "stall" : "rethink" });
+    append(taskId, { cls, rung: "rethink", attempt, tried, ...(why ? { why } : {}), state: "ok", ...(before.length ? { again: true } : {}), ...(extra.budget ? { budget: true } : {}), ...(extra.same ? { same: true } : {}), ...(extra.inRow ? { inRow: extra.inRow } : {}) }, extra.quiet ? undefined : { how: cls === "stall" ? "stall" : "rethink" });
   };
 
   const startFailed = (taskId: string, cant: CantStart) => {
@@ -248,9 +253,12 @@ export function createMender(o: {
     }
     if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
-      if ((b.raw as { stall?: boolean } | undefined)?.stall !== true || personOn(b.taskId)) return;
+      if ((b.raw as { stall?: boolean } | undefined)?.stall !== true) return;
+      const row = o.stalls?.run(b.taskId);
+      if (row && row.n >= STALLS_TO_ASK) return o.stalls!.pause(b.taskId, row.n);
+      if (personOn(b.taskId)) return;
       // D372 retries an errand on its fast tier; every other stall goes to the partner (never retried here: it ran).
-      return rethink(b.taskId, "stall", "stall", []);
+      return rethink(b.taskId, "stall", "stall", [], row && row.n > 1 ? { inRow: row } : {});
     }
   };
 

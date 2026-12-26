@@ -23,7 +23,7 @@ const stopAfter = 30 * time.Minute
 
 // stoppedWait: a waiting task nothing will bring back on its own.
 func (a *App) stoppedWait(task *store.Task) bool {
-	if task.Attention() != protocol.Blocked || task.Lent() {
+	if task.Attention() != protocol.Blocked || task.Lent() || task.LeftStopped() {
 		return false
 	}
 	// D796 (issue #387): when core has said where the task stands (D661), that is the
@@ -45,8 +45,8 @@ func (a *App) stoppedWait(task *store.Task) bool {
 	if a.S.WaiterFor(task.ID) != nil {
 		return false // a time, a check, an event or a limit's reset brings it back
 	}
-	if strings.HasPrefix(task.Reason(), "device:asleep:") {
-		return false // a computer that said it would sleep wakes by itself (D157)
+	if r := task.Reason(); strings.HasPrefix(r, "device:asleep:") || strings.HasPrefix(r, "device:closing:") {
+		return false // a computer that said it would sleep wakes by itself (D157), and a session still ending ends (D1165)
 	}
 	if a.S.BridgeWaitFor(task.ID) != nil {
 		return false // D656: another agent's answer will come into it
@@ -80,6 +80,8 @@ type boardSplit struct {
 	needs, stopped, ready, failed, working, waiting, today, earlier []*store.Task
 	// going (D1099): its round is done and the person is still in it.
 	going []*store.Task
+	// left (D1164): the person left it stopped: a rest of its own.
+	left []*store.Task
 }
 
 func (a *App) splitOf(b store.Board) boardSplit {
@@ -113,6 +115,8 @@ func (a *App) splitOf(b store.Board) boardSplit {
 		_, _, mending := mendingOf(x)
 		needs, _ := a.needsUnderTruth(x)
 		switch {
+		case x.LeftStopped():
+			s.left = append(s.left, x)
 		case mending:
 			s.working = append(s.working, x)
 		case x.Lent() && !needs: // D1161: in the person's terminal, not done

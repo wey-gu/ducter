@@ -479,6 +479,9 @@ type Decision struct {
 	// the person's Autos. With no rule nothing is handed: this card asks the person
 	// (Take it / Not now, and Always take from {name} keeps the rule); answered by code.
 	HandFrom *HandFromAsk `json:"handFrom,omitempty"`
+	// Stalled (D1164): the task stopped N turns in a row without a report and is paused; Go hands it
+	// to another agent (or lets it try once more), Hold leaves it stopped. Core carries both out.
+	Stalled *StalledAsk `json:"stalled,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a
 	// tunnel (D228), an Auto's file (D909), its stop with 改这条规则 (D946) and that rule's PR.
@@ -489,6 +492,18 @@ type Decision struct {
 	Auto        json.RawMessage `json:"auto,omitempty"`
 	Stop        json.RawMessage `json:"stop,omitempty"`
 	RulePR      json.RawMessage `json:"rulePr,omitempty"`
+}
+
+// StalledAsk (D1164): how many turns in a row ended with no report, and its words: What happened, for
+// a row that has the title; Ask, the question with no title, for its own page; Said, its last words
+// (the question's last paragraph).
+type StalledAsk struct {
+	N    int    `json:"n"`
+	What string `json:"what"`
+	Ask  string `json:"ask"`
+	// Leave: what leaving it stopped does to the Auto whose round it is.
+	Leave string `json:"leave,omitempty"`
+	Said  string `json:"said,omitempty"`
 }
 
 // HandFromAsk (D837): who asked, and what they asked to hand: the chat app and the
@@ -1612,7 +1627,10 @@ type TaskTruth struct {
 	Needs    string     `json:"needs,omitempty"`
 	WaitsFor string     `json:"waitsFor,omitempty"`
 	Wait     *TruthWait `json:"wait,omitempty"`
-	Since    string     `json:"since,omitempty"`
+	// Left (D1164), with stopped: the person left it stopped. A rest they chose, counted neither as
+	// waiting nor as needing them.
+	Left  bool   `json:"left,omitempty"`
+	Since string `json:"since,omitempty"`
 }
 
 // TruthAttr is another holder of the same outside thing, shown as an

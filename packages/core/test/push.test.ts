@@ -182,6 +182,12 @@ describe("push copy", () => {
     expect(m.url).toBe("app#d=d1");
   });
 
+  test("D1164: under the task's own title, a task that kept stopping isn't named again", () => {
+    const s: Bodies["decision"] = { ...d, question: "「盯着发版」连着停了 3 次，没说做完没有。换 Codex 接着做吗？\n\n它最后说的是：「CI 还在跑。」", goLabel: "换 Codex 接着做", defaultOption: "hold", defaultAt: undefined, stalled: { n: 3, what: "连着停了 3 次，没说做完没有", ask: "连着停了 3 次，没说做完没有。换 Codex 接着做吗？", said: "它最后说的是：「CI 还在跑。」" } };
+    expect(decisionMessage(s, { persona: "Ducter", task: "盯着发版", locale: "zh", platform: "android", now }).body).toStartWith("连着停了 3 次，没说做完没有。换 Codex 接着做吗？ ");
+    expect(decisionMessage(s, { persona: "Ducter", locale: "zh", platform: "android", now }).body).toStartWith("「盯着发版」连着停了 3 次");
+  });
+
   test("iOS gets tap-to-open only (D52 Q11); Android gets Go / Hold", () => {
     expect(decisionMessage(d, { persona: "D", locale: "zh", platform: "ios", now }).actions).toBeUndefined();
     expect(decisionMessage(d, { persona: "D", locale: "zh", platform: "android", now }).actions).toEqual([

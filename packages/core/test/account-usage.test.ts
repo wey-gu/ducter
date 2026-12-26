@@ -47,3 +47,23 @@ test("an agent that doesn't share its limits says so; a limit hit is said before
   // A read is due; it says nothing, so what the session said stands.
   expect((await book.get("claude-code")).usage).toMatchObject({ limited: true, windows: [{ id: "seven_day", used: 1 }] });
 });
+
+test("each computer's accounts are its own: a read, and what a session there says (D1165)", async () => {
+  const asked: unknown[] = [];
+  const book = createAccountUsage({ read: async (h, device) => (asked.push([h, device]), codex(device ? 0.9 : 0.1)) });
+  const used = async (device?: string) => (await book.get("codex", false, device)).usage!.windows[0]!.used;
+  expect([await used(), await used("w1"), await used("local")]).toEqual([0.1, 0.9, 0.1]);
+  expect(asked).toEqual([["codex", undefined], ["codex", "w1"]]);
+  book.seen("codex", { windows: [{ id: "codex:secondary", label: "Codex", used: 1 }], limited: true }, "w1");
+  expect([await used(), await used("w1")]).toEqual([0.1, 1]);
+  expect(book.peek("codex")!.usage!.limited).toBeUndefined();
+});
+
+test("a computer named by its name or by its id is one computer (D1165)", async () => {
+  const asked: unknown[] = [];
+  const book = createAccountUsage({ deviceKey: (d) => (({ mini: "w1", "home-server": "local" }) as Record<string, string>)[d] ?? d, read: async (h, device) => (asked.push(device), codex(device ? 0.9 : 0.1)) });
+  for (const d of ["mini", "w1", "home-server", undefined]) await book.get("codex", false, d);
+  expect(asked).toEqual(["w1", undefined]);
+  book.seen("codex", { windows: [], limited: true }, "mini");
+  expect((await book.get("codex", false, "w1")).usage!.limited).toBe(true);
+});

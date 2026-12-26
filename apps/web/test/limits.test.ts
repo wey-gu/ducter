@@ -61,6 +61,14 @@ describe("a limit wait's words", () => {
     expect(g[0]!.w.limit!.resetKnown).toBe(true);
     expect(o.groupLimits(tasks.slice(3))).toEqual([]);
   });
+
+  test("a task on another computer waits on that computer's account, never in the home's group (D1165)", async () => {
+    const { A } = await home("en");
+    const o = await import("../src/onhand.tsx");
+    const tasks = ["t1", "t2", "t3"].map((id) => A.S.tasks.get(id)!);
+    tasks[2]!.card = { ...tasks[2]!.card!, place: { kind: "none", device: "w1" } };
+    expect(o.groupLimits(tasks).map((g) => g.tasks.map((x) => x.id))).toEqual([["t1", "t2"]]);
+  });
 });
 
 test("the transcript's limit line and the wake that follows (shared with the Mac through the fixture)", async () => {

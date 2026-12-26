@@ -22,7 +22,8 @@ import { randomBytes } from "node:crypto";
 import { isAuto, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
 import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
 import { intlLocale, talkLang } from "./lang.ts";
-import type { CoreApi, ListedModel, MemIdentity, MemLookPort, NativeEntry, Partner, Runner, TaskMemoryPort } from "@ducter/protocol/src/internal.ts";
+import { askComputer } from "./ask-computer.ts";
+import { isOldOp, type CoreApi, type ListedModel, type MemIdentity, type MemLookPort, type NativeEntry, type Partner, type Runner, type TaskMemoryPort } from "@ducter/protocol/src/internal.ts";
 import { jsonArg } from "@ducter/protocol/src/tool-schema.ts";
 import { answerWakesPartner } from "@ducter/protocol/src/answer-wake.ts";
 import { reportMayWake } from "@ducter/protocol/src/report-wake.ts";
@@ -188,8 +189,8 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
-import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, isOldOp, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
-import { BROWSE_MAX, folderRoots, insideRoots, listFolders, projectRepos, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
+import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
+import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { folderInfo, projectShortName, realGit as realGitInfo, type FolderInfo } from "@ducter/protocol/src/folder-info.ts";
@@ -231,12 +232,13 @@ import { createHandsets } from "./handset/index.ts";
 import { createComputerUse, type ComputerUse, type ComputerUseOptions } from "./computer/index.ts";
 import { readSites } from "./browser/sites.ts";
 import { createClosing, registerClosingTool } from "./closing.ts";
-import { allowanceOf, createAccountUsage } from "./account-usage.ts";
+import { allowanceOf, createAccountUsage, type UsageAnswer } from "./account-usage.ts";
 import { probeAccount, realEnvExec } from "./accounts.ts";
 import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/accounts.ts";
 import { createAgentLimits } from "./agent-limits.ts";
 import { retireOnOpen } from "./replaces.ts";
 import { createLimitWaits } from "./limits.ts";
+import { createStalls, type Stalls } from "./stalls.ts";
 import { workerProfile } from "./browser/remote.ts";
 import { createExit } from "./browser/exit.ts";
 import { exitProxyKey } from "@ducter/protocol/src/browser-exit.ts";
@@ -940,6 +942,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   let handoversRef: import("./handovers.ts").Handovers | undefined;
   /** D292: the conversation's language now (the setting, else what the person writes in, else English). */
   const langNow = (): LangTag => talkLang(settings, log) ?? "en";
+  let stallsRef: Stalls | undefined; // D1164: set below, once its deciders are
   let workRef: Work | undefined; // set below: until loops hold their tries' done reports (D113)
   let channelDoorRef: ChannelDoor | undefined; // D883: set once the door is made (below); decisions asks it (D939 H)
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
@@ -1205,6 +1208,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D982: a task waits on a person while a card of it is open, or while an Auto's
     // run has asked someone in its thread and no word there answered: its own timer is held.
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
+    stalls: { paused: (id) => !!stallsRef?.paused(id), asked: (id) => stallsRef?.asked(id) },
     runner: () => runner,
     workers: () => workersRef,
     connections,
@@ -1295,85 +1299,25 @@ export function startCore(opts: CoreOptions = {}): Core {
     homeName: () => savedHomeName(dataDir) ?? thisComputer(opts.update?.homeName),
     async folderInfo(dev, path, ms) {
       const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<import("@ducter/protocol/src/folder-info.ts").FolderInfo>("folderInfo", { path }, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return "offline";
-        if (isOldOp(err)) throw Object.assign(new Error(`${link.name} runs an older Ducter that can't read its folders for this home yet; update it first.`), { old: true });
-        throw err;
-      }
+      const r = await askComputer<import("@ducter/protocol/src/folder-info.ts").FolderInfo>(link, "folderInfo", { path }, ms);
+      if (r === "old") throw Object.assign(new Error(`${link!.name} runs an older Ducter that can't read its folders for this home yet; update it first.`), { old: true });
+      return r;
     },
     // D203: the workers, the repos each one reports, and its folders one level at a time.
     workers: () => (workersRef?.list() ?? []).map((w) => ({ id: w.id, name: w.name, online: w.online })),
-    async repos(dev, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<FolderProjects>("repos", {}, ms);
-      } catch (err) {
-        // D204: an older Ducter without the op says so (the card asks to update it); away or slow: none.
-        return isOldOp(err) ? "old" : "offline";
-      }
-    },
-    async browse(dev, path, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<BrowseResult>("browse", path ? { path } : {}, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return "offline";
-        if (isOldOp(err)) return "old";
-        throw err;
-      }
-    },
+    // D204: an older Ducter without the op says so (the card asks to update it); away or slow: none.
+    repos: (dev, ms) => askComputer<FolderProjects>(workersRef?.link(dev), "repos", {}, ms).catch(() => "offline" as const),
+    browse: (dev, path, ms) => askComputer<BrowseResult>(workersRef?.link(dev), "browse", path ? { path } : {}, ms),
     // D272: a new folder in that worker's Ducter folder, and its GitHub sign-in, there.
-    async newFolder(dev, name, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<NewFolderResult>("newFolder", { name }, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return "offline";
-        if (isOldOp(err)) return "old";
-        throw err;
-      }
-    },
+    newFolder: (dev, name, ms) => askComputer<NewFolderResult>(workersRef?.link(dev), "newFolder", { name }, ms),
     async gitLogin(dev, action, token, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return { state: "offline" };
-      try {
-        return await link.call<GitLoginState>("gitLogin", { action, ...(token !== undefined ? { token } : {}) }, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return { state: "offline" };
-        if (isOldOp(err)) return { state: "old" };
-        throw err;
-      }
+      const r = await askComputer<GitLoginState>(workersRef?.link(dev), "gitLogin", { action, ...(token !== undefined ? { token } : {}) }, ms);
+      return typeof r === "string" ? { state: r } : r;
     },
     // D204 (the person's choice): that worker moves its own Ducter folder, there.
-    async moveFolder(dev, path, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<import("@ducter/protocol/src/folder-move.ts").FolderMoveResult>("moveFolder", { path }, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return "offline";
-        if (isOldOp(err)) return "old";
-        throw err;
-      }
-    },
+    moveFolder: (dev, path, ms) => askComputer<import("@ducter/protocol/src/folder-move.ts").FolderMoveResult>(workersRef?.link(dev), "moveFolder", { path }, ms),
     // D204: 从 Git 地址加… on that worker: it clones into its own Ducter folder, with its own git.
-    async clone(dev, address, ms) {
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<CloneResult>("clone", { address }, ms);
-      } catch (err) {
-        if ((err as { offline?: boolean }).offline) return "offline";
-        if (isOldOp(err)) return "old";
-        throw err;
-      }
-    },
+    clone: (dev, address, ms) => askComputer<CloneResult>(workersRef?.link(dev), "clone", { address }, ms),
   };
   // D455: the folders this computer lets Ducter look through and add (DUCTER_FOLDER_ROOTS, set here).
   const homeRoots = folderRoots();
@@ -1658,7 +1602,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         });
         return { ...c, truth: t };
       }
-      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.since ? { since: it.since } : {}) };
+      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: t };
     });
     return { ...o, tasks, truth, counts: countsOfTruth(truth) };
@@ -2119,7 +2063,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const closing = createClosing({ log, tasks, loadout, runner: () => runner });
   registerClosingTool(mcp, closing, langNow);
   // D352: the partner's 换成 … / "use … for this": a task's model, effort or agent, as the person said it.
-  registerSwitchTool(mcp, { loadout, tasks, models: modelCatalog, runner: () => runner, ...taskAgentCheck });
+  registerSwitchTool(mcp, { paused: (id) => !!stallsRef?.paused(id), loadout, tasks, models: modelCatalog, runner: () => runner, ...taskAgentCheck });
   // D390: 用 astra 跟我聊 / "switch yourself to Opus": what the partner itself thinks with.
   registerBrainSwitchTool(mcp, { settings, models: modelCatalog, home: () => devicesView?.harnessesNow(), partners });
   // D372: an errand on a fast tier that fails or stalls carries on on the smartest, once.
@@ -2127,7 +2071,24 @@ export function startCore(opts: CoreOptions = {}): Core {
   log.subscribe((e) => kindRetryRef?.onEvent(e));
   // D473: a task that couldn't start, or stopped without a report, is mended by Ducter first:
   // retried or its place repaired within budgets, then handed to the partner to rethink.
-  const mender = createMender({ log, tasks, places: () => { try { return api.places; } catch { return undefined; } }, runner: () => runner, clock, taken: (e) => !!kindRetryRef?.took(e) });
+  // D1164: a task that keeps stopping without a report pauses at the third in a row and asks once.
+  const stalls = createStalls({
+    log,
+    tasks,
+    decisions,
+    lang: () => langNow(),
+    clock,
+    other: async (id) => limitWaits.handTo(id, tasks.get(id)?.harness ?? ""),
+    hand: async (id, to) => (await loadout.switchTask(id, to.harness, to.model, runner)).ok,
+    tell: async (id, text) => runner?.send(id, text, undefined, "ducter", undefined, undefined, { answer: true }),
+    goOn: (id) => runner?.goOn?.(id),
+    leaves: (id) => workRef?.routines.leaves(id),
+    // Its own rounds rest; an Auto whose one round this was goes on (its next round is another task).
+    rest: (id) => void ((k) => k?.from.kind === "loop" && keepsRef!.act(k.keepId, { action: "pause" }))(((k) => k && keepsRef?.get(k.id))(keepsRef?.ofTask(id))),
+  });
+  log.subscribe((e) => stalls.onEvent(e));
+  stallsRef = stalls;
+  const mender = createMender({ log, tasks, stalls, places: () => { try { return api.places; } catch { return undefined; } }, runner: () => runner, clock, taken: (e) => !!kindRetryRef?.took(e) });
   log.subscribe((e) => mender.onEvent(e));
   // D293: the home's own key pair (made before the Bridge link: D324 names its connection with it).
   const identity = homeIdentity(dataDir);
@@ -2292,6 +2253,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     where: (helperId) => api.autoWhere?.(helperId) ?? Promise.resolve(undefined),
     // D939 (2026-12-09): the push line the run's file would need, read from the clone's own git
     // config (never git itself: everything in that folder was written by the task), on this computer only.
+    paused: (id) => !!stallsRef?.paused(id), // D1164
     pushNeed: async (taskId, at) => {
       const p = tasks.get(taskId)?.place;
       if (p && "device" in p && p.device && p.device !== "local") return undefined;
@@ -2554,10 +2516,17 @@ export function startCore(opts: CoreOptions = {}): Core {
   let reachRef: ReachWatch | undefined;
   const waysFrame = () => ({ t: "ways" as const, ways: reachRef?.ways() ?? [], key: identity.key, fp: identity.fp });
   // D288: each agent's account usage limits on the home, read by the agent itself and kept current by its sessions.
-  const accountUsage = createAccountUsage({ read: async (h) => (await runner?.harness.accountUsage?.(h)) ?? { why: "unsupported" } });
+  const accountUsage = createAccountUsage({
+    deviceKey: canonicalDevice,
+    async read(h, device) {
+      if (!device) return (await runner?.harness.accountUsage?.(h)) ?? { why: "unsupported" };
+      const r = await askComputer<UsageAnswer | null>(workersRef?.link(device), "accountUsage", { harness: h }, 40_000);
+      return typeof r === "string" ? { why: "unavailable" } : (r ?? { why: "unsupported" });
+    },
+  });
   // D297: a task whose agent hits its usage limit waits for the reset (or is handed on) and carries on.
   // D503: first the same agent and model another way (another account on another computer), from every agent's limits as last known.
-  const limitWaits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings, usage: accountUsage, runner: () => runner, clock, limitsNow: () => agentLimits.now(), homeAgents: () => devicesView?.harnessesNow() as ReturnType<NonNullable<Parameters<typeof createLimitWaits>[0]["homeAgents"]>> });
+  const limitWaits = createLimitWaits({ deviceKey: canonicalDevice, log, tasks, waiters: work.waiters, loadout, settings, usage: accountUsage, runner: () => runner, clock, limitsNow: () => agentLimits.now(), homeAgents: () => devicesView?.harnessesNow() as ReturnType<NonNullable<Parameters<typeof createLimitWaits>[0]["homeAgents"]>> });
   limitsDecorate = (o) => ({ ...o, waiters: o.waiters.map((w) => limitWaits.decorate(w)) });
   // D478: each agent's limit per computer, a fact in the partner's world line (agent-limits.ts).
   const agentLimits = createAgentLimits({ log, tasks, waiters: () => work.waiters.views(), usage: accountUsage, home: () => devicesView?.harnessesNow(), clock });
@@ -2671,6 +2640,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   work.routines.setProjectOf?.((place) => api.projectKeyFor!(place).then((p) => (p.key ? { key: p.key, name: p.name } : undefined)));
   // #371: the partner's task_send mode end goes through the one end every door uses (D633).
+  api.stalls = stalls;
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {
     const r = projects.change(change);
@@ -2762,7 +2732,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // folder of its own) and the projects in it; clones go there with this computer's own git.
   const homeFolderNow = () => ducterFolder({ dataDir });
   const homeFolder = () => homeFolderNow().path;
-  const found = createFoundRepos({ computers, home: opts.homeRepos ?? (() => ({ folder: homeFolder(), why: homeFolderNow().why, repos: projectRepos(realFs.real(join(homeFolder(), "projects"))) })) });
+  const found = createFoundRepos({ computers, home: opts.homeRepos ?? (() => ducterRepos(homeFolderNow())) });
   const cloneHome = opts.cloneHome ?? ((address: string) => cloneRepo(address, { dataDir }));
   // D272: a new folder in the home's own Ducter folder, and the home's own GitHub sign-in.
   const newFolderHome = opts.newFolderHome ?? ((name: string) => newProjectFolder(name, { dataDir }));
@@ -2802,13 +2772,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     async clones(dev, remote, probe, ms) {
       if (dev === "local") return homeClones(remote, probe);
       if (computers.clones) return computers.clones(dev, remote, probe, probe ? ms + 15_000 : ms);
-      const link = workersRef?.link(dev);
-      if (!link?.online()) return "offline";
-      try {
-        return await link.call<ClonesAnswer>("clones", { remote, probe }, probe ? ms + 15_000 : ms);
-      } catch (err) {
-        return isOldOp(err) ? "old" : "offline";
-      }
+      return askComputer<ClonesAnswer>(workersRef?.link(dev), "clones", { remote, probe }, probe ? ms + 15_000 : ms).catch(() => "offline" as const);
     },
     async folder(dev, path, ms) {
       if (dev === "local") return (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path);
@@ -3304,7 +3268,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     const link = workers.link(c.id);
     if (!link?.online()) return { ok: false, computer: name, error: "it isn't connected now" };
-    const r = await link.call<{ ok: boolean; error?: string } | null>("gate_pin", { line }, 30_000).catch((err: Error) => ({ ok: false, error: /unknown op/.test(err.message) ? "its Ducter is too old to record it; update it" : err.message }));
+    const r = await link.call<{ ok: boolean; error?: string } | null>("gate_pin", { line }, 30_000).catch((err: Error) => ({ ok: false, error: isOldOp(err) ? "its Ducter is too old to record it; update it" : err.message }));
     return r?.ok ? { ok: true, computer: name } : { ok: false, computer: name, error: r?.error ?? "it didn't answer" };
   }
   const keepSpecs = (keepSpecsRef = createKeepSpecs({
@@ -4267,7 +4231,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return await link.call<import("./plugins/acp-ops.ts").AcpOpAnswer>("acp", { op: f }, 30_000);
     } catch (err) {
       // A Ducter there from before D772 doesn't know the op: update it there.
-      const old = /unknown op/.test(String((err as Error)?.message));
+      const old = isOldOp(err);
       return { agents: [], cant: old ? ("old" as const) : ("away" as const), ...(f.t === "agents_find" ? { found: [] } : {}) };
     }
   };
@@ -4461,7 +4425,7 @@ export function startCore(opts: CoreOptions = {}): Core {
             return link
               .call<import("@ducter/protocol/src/mem-plugins.ts").MemUpdateRun | null>("mem_plugin_update", { harness }, 10 * 60_000)
               .then((r) => r ?? undefined)
-              .catch((err: unknown) => (/unknown op/.test(String((err as Error)?.message ?? err)) ? ("old" as const) : undefined));
+              .catch((err: unknown) => (isOldOp(err) ? ("old" as const) : undefined));
           },
         }
       : {}),

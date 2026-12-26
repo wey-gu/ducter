@@ -683,8 +683,8 @@ never "the person just said something".
 joined and the PR it works on are one subject: keyed by the task id, the hand-off's one key per
 `repo#n`, or the PR ref. The card hangs from the message that started the work (D426's card
 extended to a single task) and says its title in words, its state in one line (**在做 / Working**,
-**等你 / Needs you**, **做完了 / Done**, **没做成 / Didn't work**) and the newest real progress.
-The card is state, the message is speech: while the partner has not spoken for the work, the line is
+**等你 / Needs you**, **做完了 / Done**, **没做成 / Didn't work**, and D1164's **你让它先停着 / You left it stopped**, quiet, with
+no line of its own) and the newest real progress. The card is state, the message is speech: while the partner has not spoken for the work, the line is
 the newest progress gist; once the result is said, it is the concrete artifact and facts — the
 merged PR (`PR #578 合并了 / PR #578 merged`) or the report's evidence line — with how long it
 took (**用时 17 分钟 / took 17 min**) as its own element, never the report summary the partner just

@@ -11,6 +11,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
 // limitApp is three tasks on Claude Code resting on one reset (Codex could
@@ -138,5 +139,22 @@ func TestLimitShots(t *testing.T) {
 		app.OpenTask("t_l4")
 		app.S.Task("t_l4").HistoryLoaded = true
 		shot(app, 1400, 900, "mac-task-unknown-"+l)
+	}
+}
+
+// D1165: a task on another computer waits on that computer's account, never
+// in the home's group.
+func TestLimitGroupsByComputer(t *testing.T) {
+	app, _, _ := limitApp(t, i18n.EN)
+	var tasks []*store.Task
+	for _, id := range []string{"t_l1", "t_l2", "t_l3"} {
+		tasks = append(tasks, app.S.Task(id))
+	}
+	if g := app.groupLimits(tasks); len(g) != 1 || len(g[0].tasks) != 3 {
+		t.Fatalf("one account at home: %+v", g)
+	}
+	tasks[2].Card.Place.Device = "w1"
+	if g := app.groupLimits(tasks); len(g) != 1 || len(g[0].tasks) != 2 {
+		t.Fatalf("its own computer's account: %+v", g)
 	}
 }

@@ -13,7 +13,7 @@ func TestContextWordsMatchTheWeb(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`"((?:ctx|note)\.[a-z_.]+)": "((?:[^"\\]|\\.)*)"`)
+	re := regexp.MustCompile(`"((?:ctx|note|wait)\.[a-z_.]+)": "((?:[^"\\]|\\.)*)"`)
 	web := map[string][]string{}
 	for _, m := range re.FindAllStringSubmatch(string(src), -1) {
 		web[m[1]] = append(web[m[1]], m[2])

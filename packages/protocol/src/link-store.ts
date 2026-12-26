@@ -140,5 +140,5 @@ export const READS: ReadonlySet<string> = new Set([
   "plan", "changes", "copyFacts", "branchRules", "remoteBranch", "folderChanges", "folderInfo", "repos", "clones", "browse",
   // Ducter's own browser, driven step by step from the home: a step that waited would act on another page.
   "chromeLaunch", "cdpSend", "chromeQuit", "browserReady",
-  "models", "inventory", "files_look", "files_pack", "shown", "shownAhead", "wb", "wbFetch", "check", "attach",
+  "models", "inventory", "accountUsage", "files_look", "files_pack", "shown", "shownAhead", "wb", "wbFetch", "check", "attach",
 ]);

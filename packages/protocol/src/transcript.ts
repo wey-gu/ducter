@@ -13,6 +13,7 @@ import { splitLineQuotes, type SentLine } from "./line-quote.ts";
 import { briefShown } from "./brief-shown.ts";
 import { backgroundStep, splitTool, stepOf, stepPath, type Step } from "./steps.ts";
 import { harnessName } from "./harnesses.ts";
+import type { Refusal } from "./refusals.ts";
 import { editDiff } from "./editdiff.ts";
 
 /** How a step came out: done, a real failure, or a look that found nothing (a probe's non-zero exit). */
@@ -103,7 +104,7 @@ export type Block =
    * word in their i18n (`note.<say>`, `name` filled in), never the English it was logged in; `text`
    * is that line as logged, keys hidden, shown only on a tap for an error; `bad` = something failed.
    */
-  | { k: "note"; seq: number; say: NoteSay; name?: string; text: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; tries?: number; reported?: string }
+  | { k: "note"; seq: number; say: NoteSay; name?: string; text: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; tries?: number; reported?: string; refusal?: Refusal }
   /** The agent's plan (D268): one per task, where it first wrote it, holding its latest items. */
   | { k: "plan"; seq: number; items: PlanItem[] }
   /**
@@ -156,7 +157,7 @@ export function relayNewsOf(b: Bodies["owned_news"]): RelayNews | undefined {
 export type ToldSay = "adopted" | "lent" | "returned" | "stopped" | "declined" | "reopened" | "taken_back" | "given_back" | "loan_lost" | "looked" | "standin" | "standin_default" | "standin_back" | "other";
 
 /** What a note says (D207). Every other system line (session started, memory recalled, a retry, an archive) says nothing. */
-export type NoteSay = "terminal" | "earlier" | "limit" | "compacted" | "compact_failed" | "interrupted" | "retry" | "stalled" | "offline" | "reconnecting" | "back" | "waiting_device" | "fresh" | "fresh_slow" | "fresh_large" | "moved" | "switched" | "retuned" | "account" | "account_other" | "effort_dropped" | "model_refused" | "guard" | "to_own_browser" | "error" | "error_delivery" | "error_start" | "error_resume" | "mend_reopen" | "mend_clone_here" | "mend_start_at" | "mend_clear_lock" | "mend_rethink" | "mend_stall" | "fresh_base" | "fresh_base_kept" | "fresh_base_kept_unpushed" | "fresh_base_kept_other";
+export type NoteSay = "closing" | "terminal" | "earlier" | "limit" | "compacted" | "compact_failed" | "interrupted" | "retry" | "stalled" | "offline" | "reconnecting" | "back" | "waiting_device" | "fresh" | "fresh_slow" | "fresh_large" | "moved" | "switched" | "retuned" | "account" | "account_other" | "effort_dropped" | "model_refused" | "guard" | "to_own_browser" | "error" | "error_delivery" | "error_start" | "error_resume" | "mend_reopen" | "mend_clone_here" | "mend_start_at" | "mend_clear_lock" | "mend_rethink" | "mend_stall" | "fresh_base" | "fresh_base_kept" | "fresh_base_kept_unpushed" | "fresh_base_kept_other";
 
 const KICKOFF = /^(<brief>|Start the task ")/;
 // D967: core/src/decisions.ts standInForward and core/src/stand-in.ts STAND_IN_TOLD_UNDO, read back.
@@ -164,7 +165,7 @@ const STANDIN_TOLD = /^Ducter answered this for the user from what they already 
 const STANDIN_BACK = /^The user took back the answer Ducter gave for them on your question \("([^\n]*?)"\)/;
 
 /** A system line as a note, or undefined when it says nothing to a person (D207). Shared by the Go port. */
-export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; reported?: string } | undefined {
+export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; reported?: string; refusal?: Refusal } | undefined {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const o = (k: string) => (r[k] && typeof r[k] === "object" ? (r[k] as Record<string, unknown>) : undefined);
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
@@ -189,7 +190,10 @@ export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: strin
     const to = size(r.after);
     return { say: "compacted", ...(from ? { from } : {}), ...(to ? { to } : {}) };
   }
-  if (r.slash === "compact" && r.failed) return { say: "compact_failed", bad: true };
+  if (r.slash === "compact" && r.failed) return { say: "compact_failed", ...(o("refusal")?.code ? { refusal: o("refusal") as unknown as Refusal } : { bad: true }) }; // a no with its reason is no error
+  // D1165: its last session is still open on its computer (name; none: the home).
+  const closing = o("closing");
+  if (closing) return { say: "closing", ...(str(closing.name) ? { name: str(closing.name) } : {}) };
   if (r.kind === "turn_ended" && r.outcome === "aborted") return { say: "interrupted" };
   if (r.kind === "retry") return { say: "retry", ...((n) => (n ? { name: n } : {}))(from(/^retry (\d+)/)) };
   // D473: Ducter's own repair, one quiet line (never an error): what it does, and where.

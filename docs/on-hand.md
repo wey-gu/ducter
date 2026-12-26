@@ -66,6 +66,13 @@ have already put down says so if you tap **Put down** again.
 When several things stand on one pull request, it appears once, under the thing that holds it; the
 others are quiet facts on that row (**By …**, **Review: …**, **Handed to …**), each on its own.
 
+If a task stops three times in a row without saying whether it's done, your partner leaves it alone and
+asks you once, with the last thing it said: **Hand it to Codex** (or another AI agent you have on that
+computer, or **Try again**), **Leave it stopped**, or a reply. Once you leave it stopped, it says **You left it
+stopped** and rests under **Left stopped**, at the end of **All tasks**, until you tap **Continue** or say
+something to it. When it is one round of an Auto, leaving it stopped ends that round and the next one runs as
+usual; after three rounds in a row that didn't work, the Auto pauses, and the card tells you so first.
+
 What needs you comes first, one row each. When a question has a suggested answer you could still take back, that answer
 is a button on its row, with **Reply…** beside it. A question about sending, paying, merging or deleting has only
 **Open**: you read it before you say yes. A task that has stopped (it

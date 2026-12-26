@@ -367,6 +367,12 @@ func (a *App) waitReason(task *store.Task) string {
 	if d, ok := strings.CutPrefix(r, "device:room:"); ok {
 		return a.L.T("where.waiting.room", d)
 	}
+	if d, ok := strings.CutPrefix(r, "device:closing:"); ok { // D1165
+		if d == "local" {
+			d = a.computerName(d)
+		}
+		return a.L.T("wait.closing", d)
+	}
 	if r == "browser:native_missing" { // D207
 		return a.L.T("wait.native_missing")
 	}
@@ -658,7 +664,12 @@ func (a *App) needsCard(c *ui.Context, task *store.Task) {
 			q = rep.Questions[0].Text
 		}
 		if q != "" {
+			var under []string
+			if d != nil && d.Stalled != nil {
+				q, under = stalledWords(d, false)
+			}
 			a.askQuestion(c, keepTail(autospace(q))).MaxLines(4).Tooltip(q)
+			a.stalledUnder(c, under)
 		}
 		if d != nil {
 			a.askFiles(c, d, "conv") // D640 (#254): what came with the question

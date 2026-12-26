@@ -114,6 +114,9 @@ test("the partner's short list never lists an imported task, but counts it", () 
   const imported: TaskCard = { ...base, taskId: "imp_1", title: "订京都的酒店", imported: { app: "Lody", threadId: "s1", runId: "r1", createdAt: at, at } } as TaskCard;
   const own: TaskCard = { ...base, taskId: "t_old", title: "WAL group commit" } as TaskCard;
   const open: TaskCard = { ...base, taskId: "t_open", title: "Fix the WAL test", attention: "working", residency: "hot" } as TaskCard;
+  // D1164: one the user left stopped is told as their choice, never as work to pick up.
+  const left: TaskCard = { ...open, taskId: "t_left", attention: "blocked", truth: { state: "stopped", left: true } } as TaskCard;
+  expect(renderTasks([left])).toContain("t_left \"Fix the WAL test\" · stopped · the user left it stopped");
   const text = renderTasks([imported, own, open]);
   expect(text).not.toContain("订京都的酒店");
   expect(text).toContain("WAL group commit");

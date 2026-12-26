@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from "node:path";
 import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { harnessName, type Bodies, type OnHand, type WaiterView } from "@ducter/protocol";
-import type { LogStore, Runner, WorkerLinks } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type Runner, type WorkerLinks } from "@ducter/protocol/src/internal.ts";
 import { redact } from "@ducter/protocol/src/redact.ts";
 import { LOCAL_AGENTS, type LocalAgent, type LocalAgents } from "./local-agents/index.ts";
 import type { Outside } from "./outside.ts";
@@ -392,7 +392,7 @@ export function createHandovers(d: {
         if (r?.items) await self.fromWorker(device, r.items);
         return { ok: true };
       } catch (err) {
-        return { ok: false, message: /unknown op/.test((err as Error).message) ? fill(w.old, { computer }) : (err as Error).message };
+        return { ok: false, message: isOldOp(err) ? fill(w.old, { computer }) : (err as Error).message };
       }
     },
     list: () => [...recs.values()].sort((a, b) => b.at.localeCompare(a.at)),

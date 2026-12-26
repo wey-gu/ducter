@@ -192,6 +192,8 @@ ends it when it holds. Then:
   "asleep" card). The card closes by itself (不用回了 / No answer needed now) once that is no longer
   so: the round started, a round worked, the loop or its task ended (D481). An agent out of
   allowance says nothing more: D297's wait carries on at the reset.
+- **Paused after stopping three times without a report (D1164), its clock waits as long as that**, with no safety
+  wake (`self-repair.md`).
 - **Waiting on a person, its own clock stays quiet (D982).** When the task's own plain
   timer comes due while the task waits on a person (a card of it open in Ducter, or, for an Auto's
   run, an ask in its thread that no word has answered), the timer is held and the person's answer

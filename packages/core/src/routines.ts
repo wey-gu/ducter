@@ -213,6 +213,8 @@ export interface Routines {
    */
   make(input: ProposeInput): Promise<RoutineView>;
   yours(input: YoursInput): RoutineView;
+  /** D1164: what leaving this round stopped does to its Auto; undefined: it isn't a round under way. */
+  leaves(taskId: string): "next" | "pauses" | undefined;
   pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"]): boolean;
   /** A paused one runs again; an active one has its clock armed again (a missed firing runs late). */
   resume(routineId: string): boolean;
@@ -358,6 +360,7 @@ const W = {
     runTitle: "{when}的{name}",
     start: "开始",
     review: "Auto「{name}」到期了，还要吗？",
+    leftStopped: "连着停了几次没报告，你让它先停着",
     keep: "保留",
     unsure: "Auto「{name}」这次看到的跟平时很不一样（{observed}），可能是没看对。要照样做一次吗？",
     runAnyway: "照样做",
@@ -369,6 +372,7 @@ const W = {
     budgetStop: "「{name}」这一轮用到了单轮上限（{cap}），先停在这里；下一轮照常。",
   },
   en: {
+    leftStopped: "It kept stopping without a report, and you left it stopped",
     propose: "Start the Auto “{name}”?",
     runTitle: "{name} for {when}",
     start: "Start",
@@ -1161,7 +1165,10 @@ export function createRoutines(opts: {
   // ---------- the Log ----------
   const reviewDecisions = new Map<string, string>(); // decisionId -> routineId (review cards)
   const unsureAsks = new Map<string, { routineId: string; observed: string; at: string }>();
+  /** D1164: the cards about a round that kept stopping without a report: decision -> its task. */
+  const stalledAsks = new Map<string, string>();
   const noteDecision = (d: Bodies["decision"], origin: string) => {
+    if (d.stalled && d.taskId) return void stalledAsks.set(d.decisionId, d.taskId);
     if (!d.routineId || origin !== "schedule") return;
     if (d.unsure) {
       if (!unsureAsks.has(d.decisionId)) unsureAsks.set(d.decisionId, { routineId: d.routineId, observed: "", at: "" });
@@ -1175,11 +1182,20 @@ export function createRoutines(opts: {
       const d = e.body as Bodies["decision"];
       // A run's own question to the person: it has posted something.
       const s = d.taskId ? states.get(byTask.get(d.taskId) ?? "") : undefined;
-      if (s?.running && s.running.taskId === d.taskId) (s.running.acted = true), (s.running.asked = true);
+      // D1164: Ducter's question about a round that stopped isn't the round's own.
+      if (!d.stalled && s?.running && s.running.taskId === d.taskId) (s.running.acted = true), (s.running.asked = true);
     } else if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
       // D650 (B11): the budget ask. Go raises the month (and the per-run cap within it) and it runs
       // on its usual times again; Hold leaves it paused until the person says.
+      // D1164: left stopped, the round is over and didn't work; the next one is a task of its own, and three in a row rest the Auto.
+      const left = stalledAsks.get(b.decisionId);
+      if (left) {
+        stalledAsks.delete(b.decisionId);
+        const s = states.get(byTask.get(left) ?? "");
+        if (b.option === "hold" && b.by === "user" && s?.running?.taskId === left) finishRun(s, "failed", e.seq, words(W, langOfText(s.r.name)).leftStopped, { noRetry: true });
+        return;
+      }
       const brid = budgetAsks.get(b.decisionId);
       if (brid) {
         budgetAsks.delete(b.decisionId);
@@ -1625,6 +1641,10 @@ export function createRoutines(opts: {
       write(r);
       arm(s);
       return view(s);
+    },
+    leaves: (taskId) => {
+      const s = states.get(byTask.get(taskId) ?? "");
+      return s?.r.state !== "active" || s.running?.taskId !== taskId ? undefined : s.fails + 1 >= FAILS_TO_PAUSE ? "pauses" : "next";
     },
     pause: (id, by, reason) => pause(id, by, reason ?? "asked"),
     seen(of) {

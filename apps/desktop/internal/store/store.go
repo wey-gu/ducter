@@ -329,6 +329,12 @@ func attentionOfTruth(s protocol.TruthState) (protocol.Attention, bool) {
 	return "", false
 }
 
+// LeftStopped (D1164): the person left it stopped: its one state on every surface, from core's truth.
+func (t *Task) LeftStopped() bool {
+	tr := t.TruthNow()
+	return tr != nil && tr.Left
+}
+
 // Truth is core's one derived state for the task: the only state every surface reads.
 // TruthNow is core's derived state on the card while it is still the answer (D661): a live
 // task_state that moved past the card is newer, and then the card's truth is old news.
@@ -855,7 +861,7 @@ type Store struct {
 	AppIdeas   []protocol.AppIdea
 	Candidates map[string][]protocol.Candidate
 	// AccountUsage is each agent's account limits as the home last
-	// answered (D288), by harness.
+	// answered (D288), by UsageKey.
 	AccountUsage  map[string]AccountAnswer
 	SwitchResults []protocol.ServerFrame
 
@@ -1211,7 +1217,7 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 		if s.AccountUsage == nil {
 			s.AccountUsage = map[string]AccountAnswer{}
 		}
-		s.AccountUsage[f.Harness] = AccountAnswer{Usage: f.AccountUsage, Why: f.Why, At: time.Now()}
+		s.AccountUsage[UsageKey(f.Harness, f.Device)] = AccountAnswer{Usage: f.AccountUsage, Why: f.Why, At: time.Now()}
 	case "task_new_options":
 		fc := f
 		s.NewTaskOptions = &fc
@@ -1375,6 +1381,15 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 			}
 		}
 	}
+}
+
+// UsageKey names one account's limits: the agent, and its computer when that
+// isn't the home (D1165).
+func UsageKey(harness, device string) string {
+	if device == "" || device == "local" {
+		return harness
+	}
+	return harness + " " + device
 }
 
 // AddSend records text the user is sending straight into a task.
@@ -2693,7 +2708,11 @@ func (s *Store) Board() Board {
 		if t.Card != nil && t.Card.Aside {
 			continue
 		}
-		if l := LaneOf(t.Attention()); l != LaneHidden {
+		l := LaneOf(t.Attention())
+		if t.LeftStopped() {
+			l = LaneDone // D1164: off the waits, as what finished is
+		}
+		if l != LaneHidden {
 			b.Lanes[l] = append(b.Lanes[l], t)
 		}
 	}

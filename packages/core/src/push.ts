@@ -393,9 +393,11 @@ export function decisionMessage(d: Bodies["decision"], o: { persona: string; tas
     return { title: c.askingTitle, body: `${d.question} ${c.onTheLine}`, tag: `d:${d.decisionId}`, url: at, decisionId: d.decisionId, level: "time-sensitive" };
   // D291: the title says what it is about on its own (who asks, or the task); the app's own name
   // already says it comes from Ducter, so the partner's name is the title only when nothing else is.
+  // D1164: the title above it is the task's own, so its body says only what happened.
+  const q = d.stalled && o.task ? d.stalled.ask : d.question;
   const msg: PushMessage = {
     title: peer ?? partnerTitle(o.task, o.who, o.locale) ?? o.who ?? o.persona,
-    body: `${d.question} ${d.asker ? c.peerWaits : defaultLine(d, o.locale, o.now, o.platform !== "ios" && !d.call ? goTitle(d, c) : undefined)}`,
+    body: `${q} ${d.asker ? c.peerWaits : defaultLine(d, o.locale, o.now, o.platform !== "ios" && !d.call ? goTitle(d, c) : undefined)}`,
     tag: `d:${d.decisionId}`,
     url: at,
     decisionId: d.decisionId,

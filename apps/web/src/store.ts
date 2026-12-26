@@ -207,6 +207,8 @@ const TRUTH_LANE: Record<TruthState, Attention> = {
 /** D661: core's derived state on the card, while it is still the answer: a live `task_state` that
  *  moved past the card is newer, and then the card's truth is old news. */
 export const truthNow = (t: Task): TaskTruth | undefined => (t.card?.truth && (!t.state || t.state.attention === t.card.attention) ? t.card.truth : undefined);
+/** D1164: the person left it stopped: its one state on every surface, from core's truth. */
+export const leftStopped = (t: Task): boolean => !!truthNow(t)?.left;
 export const attention = (t: Task): Attention => {
   const truth = truthNow(t)?.state;
   if (truth) {
@@ -1417,7 +1419,8 @@ export class Store {
       // D661 (private research, 2026-11-27 §3.3): a PR shown under its holder's row appears once, never twice.
       if (t.card?.heldUnder) continue;
       if (t.card?.aside) continue; // D1099: here for its pinned row and desk only
-      const l = laneOf(attention(t));
+      // D1164: one the person left stopped is off the waits, as what finished is.
+      const l = leftStopped(t) ? LANE.done : laneOf(attention(t));
       if (l !== LANE.hidden) lanes[l]!.push(t);
     }
     return { lanes, counts: { needs_you: lanes[0]!.length, working: lanes[1]!.length, waiting: lanes[2]!.length, done_today: doneTodayOf(lanes[3]!) } }; // D310

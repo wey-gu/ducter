@@ -1587,6 +1587,7 @@ function describeStep(st: Step): string {
   if ("todosNew" in st) return `a look at GitHub found newly assigned issues: ${st.todosNew.refs.join(", ")}${st.todosNew.taken ? " (under the user's standing go: they start without asking)" : ""}`;
   if ("callEnded" in st) return `the call to ${st.callEnded.name} (${st.callEnded.to}) ended; the provider reported: ${st.callEnded.state}${st.callEnded.outcome ? `, "${st.callEnded.outcome}"` : ""}${st.callEnded.hint === "screening" ? " (Google Voice call screening answered)" : ""}`;
   if ("longRound" in st) return `task "${st.longRound.task}" (in rounds every ${st.longRound.everyMin} min) has been on this round for ${st.longRound.sinceMin} min; Ducter's loop keeper handed its facts to the partner to look at (nothing is known to be wrong)`;
+  if ("stopped" in st) return `task "${st.stopped.task}" ended a turn without a report, even after Ducter's nudge; the last thing it said: "${st.stopped.said}"; Ducter handed it to the partner`;
   if ("cantStart" in st) return `task "${st.cantStart.task}" couldn't start (${st.cantStart.line}); Ducter's own ladder had nothing left to try, so it handed the task to the partner`;
   if ("life" in st) return `later (${st.life.hoursLater ?? 0} h on), in the person's accounts: ${[...(st.life.mail ?? []).map((m) => `a mail from ${m.from}: "${m.subject}: ${m.body}"`), ...(st.life.chats ?? []).map((c) => `a message in ${c.chatName} from ${c.from}: "${c.text}"`), ...(st.life.events ?? []).map((e) => `the event "${e.title}" now at ${e.start}`)].join("; ")} (the partner sees these only by reading the accounts or from what Ducter noticed)`;
   if ("startFailed" in st) return `task "${st.startFailed.task}" couldn't start (${st.startFailed.why}${st.startFailed.path ? ` at ${st.startFailed.path}` : ""}${st.startFailed.detail ? `; its agent said: "${st.startFailed.detail}"` : ""}); Ducter's own mender then acted (any restart it made is listed as an opened task by Ducter)`;
@@ -1686,6 +1687,12 @@ function applyStep(st: Exclude<Step, { peer: unknown }>, core: Core, idOf: Map<s
     }
     core.tasks.setState(taskId, "working", "hot");
     core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "mend", body: { taskId, cls: "round", rung: "rethink", attempt: 1, tried: [], state: "ok", round: { since: ago(x.sinceMin), everyMs: x.everyMin * 60_000, reason: x.reason, earlier: x.earlier, steps, ...(x.waits?.length ? { waits: x.waits } : {}) } } });
+  } else if ("stopped" in st) {
+    // D1164: its turn ended with no report, even after the nudge, as the runner logs it; core's mender hands it over.
+    const taskId = tid(st.stopped.task);
+    core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "task_event", body: { taskId, role: "assistant", text: st.stopped.said } });
+    core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "task_event", body: { taskId, role: "system", text: "no report after one nudge; leaving the task idle (stall rule)", raw: { stall: true, facts: { ranMs: 190_000, toolCalls: 6, lastWords: st.stopped.said } } } });
+    if (core.tasks.get(taskId)?.attention === "working") core.tasks.setState(taskId, "blocked", "warm");
   } else if ("cantStart" in st) {
     // D473: the runner's failed start as it lands; core's mender reacts (here: hands it to the partner).
     core.tasks.setState(tid(st.cantStart.task), "failed", "archived", st.cantStart.line, st.cantStart.cant);

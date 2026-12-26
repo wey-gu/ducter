@@ -33,7 +33,7 @@ afterEach(async () => {
   stops = [];
 });
 
-function setup(o: { nudge?: "answers" | "ignores" | "fails" } = {}) {
+function setup(o: { nudge?: "answers" | "ignores" | "fails"; paused?: () => boolean } = {}) {
   const rig = channelRig({ slackChannels: { [RELEASE]: "release" }, slackNames: { [OWNER]: "Siwei" } });
   const helper: Helper = { id: "h_rel", name: "mem-release", about: "Cut a Nowledge Mem release: plan, an approver's ok, rc, verify, GA.", brief: "Each request in #release is one release.", persona: "default", agentId: "a1", state: "on", createdAt: "2026-12-08T00:00:00Z", mem: "ready" };
   const told: { taskId: string; text: string }[] = [];
@@ -53,6 +53,7 @@ function setup(o: { nudge?: "answers" | "ignores" | "fails" } = {}) {
     owner: () => "wey-gu",
     computer: () => "Macbook Pro M3",
     zone: () => ZONE,
+    ...(o.paused ? { paused: o.paused } : {}),
     setTimer: (fn, ms) => rig.clock.setTimeout(fn, ms),
     clearTimer: (h) => rig.clock.clearTimeout(h),
     ...(o.nudge
@@ -274,4 +275,34 @@ test("a run quiet for over 20 minutes that doesn't answer: the thread hears how 
   expect(text).not.toContain("还在做");
   expect(text).toContain("分钟没有新进展");
   expect(text).toContain(`（${hm(cp.ts)}）`);
+});
+
+test("D1164: a word to a run paused after stopping again and again: the thread hears once that it waits for the owner, never that it is still at work", async () => {
+  let paused = false;
+  const s = setup({ nudge: "ignores", paused: () => paused });
+  const root = await upTo1545(s);
+  const before = s.posts().length;
+  const LINE = "这件先停下了，要不要接着做等 wey-gu 定。你的消息我记着，一接着做就先看它。";
+  const word = async (text: string, n: number) => {
+    s.rig.sl.inChannel("UMIA00001", text, { thread_ts: root }, RELEASE);
+    await waitFor(() => s.told.length === n);
+    await settle();
+  };
+  // Said before the pause, still owed when it comes: the same line, and the paused run is not asked to answer.
+  await word("RC 好了吗", 2);
+  paused = true;
+  s.rig.clock.advance(ANSWER_ASK_MS + 1000);
+  await settle();
+  await word("还在吗", 3);
+  s.rig.clock.advance(ANSWER_ASK_MS + ANSWER_SAY_MS + 1000);
+  await settle();
+  expect(s.posts().slice(before).map((p) => String(p.text))).toEqual([LINE]);
+  expect(s.nudged).toHaveLength(0);
+  // It went on, was answered, and paused again: said again.
+  paused = false;
+  await word("好", 4);
+  await s.door.reply(TASK, "RC 好了。", "answer");
+  paused = true;
+  await word("GA 呢", 5);
+  await waitFor(() => s.posts().slice(before).filter((p) => p.text === LINE).length === 2);
 });

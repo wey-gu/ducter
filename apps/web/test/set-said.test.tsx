@@ -183,4 +183,9 @@ describe("the floor's card", () => {
     const d = { decisionId: "d_1", question: "让你的其他 agent 通过 Nowledge Bridge 找到我？", goLabel: "打开 Agent 通信", defaultOption: "hold", reversible: false, setting: { id: "peers", patch: { peers: { reach: "own" } } } } as any;
     expect(goLabel(d)).toBe("打开 Agent 通信");
   });
+  test("D1164: a task that kept stopping: 换 Codex 接着做, whole", async () => {
+    const { goLabel, answeredWords } = await import("../src/views.tsx");
+    expect(answeredWords({ decisionId: "d_1", question: "", goLabel: "换 Codex 接着做", holdLabel: "先停着", stalled: { n: 3 }, resolved: { decisionId: "d_1", option: "hold", by: "user" } } as any)).toBe("你说：先停着");
+    expect(goLabel({ decisionId: "d_1", question: "换 Codex 接着做吗？", goLabel: "换 Codex 接着做", defaultOption: "hold", reversible: true, stalled: { n: 3 } } as any)).toBe("换 Codex 接着做");
+  });
 });

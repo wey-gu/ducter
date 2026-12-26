@@ -8,7 +8,7 @@
 // 不等了 / Stop waiting is this home's own word: written down before anything is asked of GitHub, and
 // read again right before a merge. A wait lives in the Log (`pr_merge`), so a restart keeps it.
 import type { Bodies, LogEvent } from "@ducter/protocol";
-import type { LogStore, WorkerLink } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type WorkerLink } from "@ducter/protocol/src/internal.ts";
 import { dequeuePr, mergePr, type GhHere, type MergeAsk, type MergeOn, type PrMerged } from "@ducter/protocol/src/pr-merge.ts";
 import { readBack } from "@ducter/protocol/src/read-back.ts";
 import { prOf } from "@ducter/protocol/src/pr-state.ts";
@@ -96,7 +96,7 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
     const r = await link.call<PrMerged>("prMerge", a, 5 * 60_000).catch((err: Error & { offline?: boolean; interrupted?: boolean }) => {
       console.warn(`[merge] ${link.name}: ${err.message}`);
       // An older worker did nothing: what the home could say stands. One lost in the middle may have merged it.
-      if (/^unknown op /.test(err.message)) return here;
+      if (isOldOp(err)) return here;
       return err.offline && !err.interrupted ? refuse("device_away", { device: link.name }) : refuse("pr_lost", { pr: a.pr, device: link.name }, [{ do: "open", url: `https://github.com/${a.pr.replace("#", "/pull/")}` }]);
     });
     return r !== here && r.refusal ? { ...r, refusal: saidThere(r.refusal, { id, name: link.name }) } : r;

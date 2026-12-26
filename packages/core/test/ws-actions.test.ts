@@ -1,6 +1,7 @@
 // Regressions reported by the desktop workstream against the real backend (2026-11-09).
 import { afterEach, expect, test } from "bun:test";
 import type { Bodies, ServerFrame } from "@ducter/protocol";
+import { RefusedError, refuse } from "@ducter/protocol/src/refusals.ts";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { openTask, report, tempDir } from "./helpers.ts";
@@ -150,6 +151,16 @@ test("every task_action is acked with action_result (merge carries its ref; fail
     { t: "action_result", taskId: "t1", action: "undrop", ok: false, message: "Undo isn't available." },
     { t: "action_result", taskId: "nope", action: "merge", ok: false, message: "I can't find that task.", refusal: { code: "task_gone" } },
   ]);
+});
+
+test("a /compact a computer's older Ducter can't pass on comes back with why and the way on, by its own id (D1165)", async () => {
+  const core = boot();
+  const no = refuse("device_old", { device: "vps-2" }, [{ do: "update", device: "w1" }]).refusal;
+  core.setRunner({ send: async () => Promise.reject(new RefusedError(no)) } as unknown as Runner);
+  openTask(core.log, "t1");
+  const c = await client(core);
+  c.send({ t: "task_send", taskId: "t1", text: "/compact", clientId: "c1" });
+  expect(await c.until<Extract<ServerFrame, { t: "error" }>>((f) => f.t === "error")).toEqual({ t: "error", message: "task_send: vps-2 runs an older Ducter. Update it there first.", taskId: "t1", clientId: "c1", refusal: no });
 });
 
 test("a localhost Origin with a trailing slash is accepted; other sites are not", async () => {

@@ -13,6 +13,7 @@ import type { Bodies, LogEvent, SubjectCard, TaskCard } from "@ducter/protocol";
 import { channelOf, subjectKey, subjectLine, subjectStateOf, words } from "@ducter/protocol";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
+import { leftStopped } from "@ducter/protocol/src/truth.ts";
 import { langOfText } from "./lang.ts";
 import { neverStarted } from "./registry.ts";
 
@@ -319,11 +320,13 @@ export function createSubjects(d: SubjectsDeps): Subjects {
       }
       line = subjectLine(c.reason ?? "");
     }
+    // D1164: the person left it stopped: their own choice, never something that waits for them.
+    if (leftStopped(c)) (state = "left"), (line = "");
     // A subject that finished stays finished: a late progress from a helper on the same PR, or a second
     // done, never moves it back (its card is one place, and its result was said once); its fact line and
     // how long it took stay frozen at the result. Only its own task going back to work or waiting
     // reopens it (#296), so the next round's result wakes the partner again.
-    const reopened = taskId === owner && (state === "waiting" || (byState && state === "working"));
+    const reopened = taskId === owner && (state === "waiting" || state === "left" || (byState && state === "working"));
     if (prevCard?.state === "done" && state !== "failed" && !reopened) {
       state = "done";
       line = prevCard.line || line;

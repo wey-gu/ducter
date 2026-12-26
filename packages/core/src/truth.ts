@@ -15,7 +15,9 @@ import type { KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, W
 import { prGoesOn, prSaid, type PrSaid } from "@ducter/protocol/src/pr-state.ts";
 import { refusalSaid } from "@ducter/protocol/src/refusals.ts";
 import { detect, fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
-import { questionFor } from "@ducter/protocol/src/turn-end.ts";
+import type { SubjectState } from "@ducter/protocol/src/subject.ts";
+import { leftStopped } from "@ducter/protocol/src/truth.ts";
+import { questionFor, stalledWords } from "@ducter/protocol/src/turn-end.ts";
 
 /** D467: a rest with nothing to bring it back is said as stopped after this quiet. */
 export const STOPPED_AFTER_MS = 30 * 60_000;
@@ -33,6 +35,9 @@ const W = {
     away: "在等 {device} 连上：它回来就接着做。",
     awayFix: "打开 {device}，它就接着做。",
     asleep: "这台电脑睡着了，它醒来就接着做。",
+    closing: "上一次的会话在 {device} 上还没关掉，关掉了就接着做。",
+    closingLong: "上一次的会话在 {device} 上一直没关掉。去那台电脑上看一眼。",
+    home: "Ducter 所在的电脑",
     bridge: "在等 {who} 回话。",
     limit: "等 {agent} 的额度恢复。",
     ready: "{pr} 可以合并了，等你合并。",
@@ -71,6 +76,9 @@ const W = {
     away: "Waiting for {device} to come back; it carries on then.",
     awayFix: "Turn {device} on and it carries on.",
     asleep: "That computer is asleep; it carries on when it wakes.",
+    closing: "Its last session on {device} hasn't ended yet; it carries on once that has.",
+    closingLong: "Its last session on {device} still hasn't ended. Take a look there.",
+    home: "the computer Ducter runs on",
     bridge: "Waiting for {who} to answer.",
     limit: "Waiting for {agent}'s limit to reset.",
     ready: "{pr} is ready to merge; the merge is yours.",
@@ -161,7 +169,7 @@ export interface TruthInput {
   /** D656: the last message it sent through Bridge that is not answered yet. */
   bridge?: { who?: string };
   /** D653: the subject card's state, one fact (its line is only a fallback for a row's words). */
-  subject?: { state: "working" | "waiting" | "done" | "failed"; line?: string };
+  subject?: { state: SubjectState; line?: string };
   /** D511: the Keep's held item, when a Keep holds this task (its "you"/"ready" is a fact). */
   keepItem?: Pick<KeepItem, "at" | "yours" | "pr" | "said">;
   /** D511: the Keep's name, so a generic held-item wait still names its object. */
@@ -182,7 +190,8 @@ export function truthOf(i: TruthInput): TaskTruth {
   // D647: a bare「这个任务停下吗？」is not a question any more. It is a stopped task's old
   // template; the row says the fact (how long, and that it did not say) and offers Continue /
   // Put down. A real question that names its object is still a question.
-  const asked = questionFor(card)?.trim();
+  // D1164: a row asks; the task's last words are the card's.
+  const asked = (card.pendingDecision?.stalled ? stalledWords(card.pendingDecision).q : questionFor(card))?.trim();
   const waited = card.waitsFor?.trim();
   const ask = asked && !BARE_STOP.test(asked) ? asked : waited && !BARE_STOP.test(waited) ? waited : undefined;
 
@@ -207,6 +216,9 @@ export function truthOf(i: TruthInput): TaskTruth {
 
   // 2b. D1161: the person has it in their own terminal: not done, not stopped, and it asks nothing.
   if (card.terminal) return { state: "waiting", wait: { name: w.terminal }, since: card.terminal.at };
+
+  // 2c. D1164: it kept stopping and the person left it stopped: a rest, never asked about again by itself.
+  if (leftStopped(card)) return { state: "stopped", left: true, since };
 
   // 3. D508: a finished task whose PR is open is not done. Ready is the person's; anything else is
   //    a named thing that comes back by itself (CI, a reviewer).
@@ -256,6 +268,14 @@ export function truthOf(i: TruthInput): TaskTruth {
   if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }) }, since };
   const reason = String(card.reason ?? "");
   if (reason.startsWith("device:asleep:")) return { state: "waiting", wait: { name: w.asleep }, since };
+  // D1165: its last session won't end. For a while that passes by itself; after it, the person can end it there.
+  if (reason.startsWith("device:closing:")) {
+    const on = reason.slice("device:closing:".length);
+    const device = on === "local" ? w.home : on;
+    const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
+    if (Number.isFinite(quiet) && quiet >= DEVICE_AFTER_MS) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.closingLong, { device }), since };
+    return { state: "waiting", wait: { name: fill(w.closing, { device }) }, since };
+  }
   if (reason.startsWith("device:unreachable:")) {
     const device = reason.slice("device:unreachable:".length) || "";
     const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
@@ -332,7 +352,7 @@ export interface OnHandTruthInput {
   waiters?: { waiterId: string; taskId?: string; reason?: string; state?: string; persona?: string }[];
   waiterOf?: (taskId: string) => Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at"> | undefined;
   bridgeOf?: (taskId: string) => { who?: string } | undefined;
-  subjectOf?: (taskId: string) => { state: "working" | "waiting" | "done" | "failed"; line?: string } | undefined;
+  subjectOf?: (taskId: string) => { state: SubjectState; line?: string } | undefined;
   keepItemOf?: (taskId: string) => Pick<KeepItem, "at" | "yours" | "pr" | "said"> | undefined;
   mendingOf?: (taskId: string) => boolean;
   asOf?: number;

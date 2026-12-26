@@ -84,7 +84,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   direct: "row", // who words it
   goal: "row", // whose work it is part of
   offer: "read", form: "read", record: "read", media: "read", routineId: "read", forApp: "read", unsure: "read", loop: "read",
-  partnerDraft: "read", moveIn: "read", setting: "read", rulesRemove: "read", handover: "read", keep: "read", auto: "read", stop: "read",
+  partnerDraft: "read", moveIn: "read", setting: "read", rulesRemove: "read", handover: "read", keep: "read", auto: "read", stop: "read", stalled: "read",
   rulePr: "read", budget: "read", signIn: "read", pay: "read", checkout: "read", fill: "read", key: "read", bring: "read", copyKey: "read",
   phone: "read", computer: "read", handset: "read", where: "read", closing: "read", anywhere: "read", memPlugin: "read", write: "read",
   retries: "read", findId: "read", draft: "read", asker: "read", relay: "read", trust: "read", saying: "read", sender: "read",

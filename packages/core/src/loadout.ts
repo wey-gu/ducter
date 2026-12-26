@@ -649,7 +649,7 @@ const SWITCH_LIST_MS = 8_000;
  * the registry): the same agent keeps its own session and runs the new model from its next turn
  * (a running turn finishes on the old one, D282); another agent carries on from saved progress.
  */
-export function registerSwitchTool(mcp: CoreMcpHub, o: { loadout: Loadout; tasks: CoreRegistry; models?: ModelCatalog; runner: () => Runner | undefined } & TaskAgentCheck) {
+export function registerSwitchTool(mcp: CoreMcpHub, o: { paused?: (taskId: string) => boolean; loadout: Loadout; tasks: CoreRegistry; models?: ModelCatalog; runner: () => Runner | undefined } & TaskAgentCheck) {
   mcp.register(
     "partner",
     "task_switch",
@@ -671,10 +671,12 @@ export function registerSwitchTool(mcp: CoreMcpHub, o: { loadout: Loadout; tasks
       },
       required: ["taskId"],
     },
-    async (a: { taskId?: unknown; harness?: unknown; model?: unknown; effort?: unknown; device?: unknown; confirmed?: unknown; from_pushed?: unknown }) => {
+    async (a: { taskId?: unknown; harness?: unknown; model?: unknown; effort?: unknown; device?: unknown; confirmed?: unknown; from_pushed?: unknown }, ctx?: { role: string; personSaid?: boolean }) => {
       const taskId = String(a.taskId ?? "");
       const card = o.tasks.get(taskId);
       if (!card) return { ok: false, error: "I can't find that task." };
+      // D1164: paused after stopping again and again: only the user's word moves it on.
+      if (o.paused?.(taskId) && ctx?.personSaid === false) return { ok: false, error: "Ducter paused this task after it stopped several times without a report, and asked the user on its card. Leave it until they answer." };
       const rawHarness = typeof a.harness === "string" ? a.harness.trim() : "";
       const harness = rawHarness || card.harness;
       const badAgent = taskAgentError(harness, o);

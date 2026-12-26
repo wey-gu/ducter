@@ -98,8 +98,8 @@ export interface WaiterDeps {
   /** Delay before the first look after a restart, per waiter (staggered); default 2 s. */
   restartLookMs?: number;
   /** D982: a timer that is due: how long to hold it first (its task waits on a person),
-   *  or undefined to fire it now. A timer is held once; when the hold ends it fires (the safety wake). */
-  hold?: (w: Bodies["waiter"]) => number | undefined;
+   *  or undefined to fire it now. A timer is held once; when the hold ends it fires (the safety wake), unless the task is paused (D1164): it waits as long as that. */
+  hold?: (w: Bodies["waiter"], again?: boolean) => number | undefined;
 }
 
 const newId = () => "w_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
@@ -180,7 +180,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const timerDue = (waiterId: string) => {
     const a = armed.get(waiterId);
     if (!a) return;
-    const ms = a.held ? undefined : opts.hold?.(a.w);
+    const ms = opts.hold?.(a.w, a.held);
     if (ms !== undefined && ms > 0) {
       a.held = true;
       return void after(a, clock.now() + ms, () => timerDue(waiterId), "timer");

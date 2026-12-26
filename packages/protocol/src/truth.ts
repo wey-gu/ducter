@@ -12,6 +12,8 @@
 // person put down (`dropped`) or one a successor replaced (`superseded`) has ended; it is never a
 // rest, never asks, waits or counts, and `onHandTruth` leaves it out of all six lists (issue #293).
 
+import type { Attention } from "./index.ts";
+
 export type TruthState = "working" | "needs_you" | "waiting" | "stopped" | "done" | "failed" | "ended";
 
 /**
@@ -44,9 +46,16 @@ export interface TaskTruth {
   waitsFor?: string;
   /** waiting: the named thing that comes back by itself. */
   wait?: TruthWait;
+  /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet
+   *  ink, and it is counted neither as waiting nor as needing them. */
+  left?: true;
   /** When this state began: the turn's start, or the card's last change. */
   since?: string;
 }
+
+/** D1164: the person left it stopped, and nothing has moved it since. The one rule: core's truth and the
+ *  card under the person's message both read it, and the clients read those. */
+export const leftStopped = (c: { left?: true; attention: Attention; rounds?: { paused?: unknown } } | undefined): boolean => !!c?.left && c.attention === "blocked" && !c.rounds?.paused;
 
 /** Another holder of the same outside thing, shown as an attribute on the holder's row (D661 §5). */
 export interface TruthAttr {

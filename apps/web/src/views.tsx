@@ -19,6 +19,7 @@ import { HandsetAskBody, HandsetLine, handsetAskTitle } from "./handset.tsx";
 import type { AgentUpdate, Attention, BgJob, Bodies, Candidate, CantStart, DeviceHarness, DeviceUpdate, DeviceView, EvidenceRef, FolderChange, FolderSummary, LivingItem, OoDetect, Reach } from "@ducter/protocol";
 import { Fragment, type ComponentChildren } from "preact";
 import { PARTNER_RESERVE } from "@ducter/protocol/src/loadout.ts";
+import { stalledWords } from "@ducter/protocol/src/turn-end.ts";
 import { settlesByDefault } from "@ducter/protocol/src/open-asks.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { inTongue, proofLabel, sayable } from "@ducter/protocol/src/say.ts";
@@ -162,6 +163,7 @@ import {
   harnessOf,
   LANE,
   latestByLabel,
+  leftStopped,
   modelOf,
   effortOf,
   outsideActs,
@@ -377,6 +379,7 @@ export function goLabel(d: DecisionState): string {
   if (d.handover) return d.goLabel; // D809: 等你在那边退出就接上 / Pick it up when you close it there, whole
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
+  if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   return shortGo(d.goLabel);
 }
@@ -540,9 +543,10 @@ export function answeredWords(d: DecisionState, named?: string): string {
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
   // The answer alone, for a line that names its question.
-  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? t("decision.hold") : goLabel(d);
+  const holds = d.stalled && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (named && !d.where) return t("decision.resolved.named", named, answer);
-  if (opt === "reply") return t("decision.resolved.reply", answer);
+  if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
   const went = t("decision.resolved.go", answer);
   // D950: what the person's own Go also did, in one short sentence after it (an Auto file's yes, recorded for the gate).
@@ -849,8 +853,10 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {/* D599: a task's own words keep their links and codes real (AskText); the card's own words are plain. */}
       <div class="q">
         {!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}
-        {wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={q} />}
+        {wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
       </div>
+      {/* D1164: quieter than the question. Its last words stand right above the card on its own page. */}
+      {d.stalled && !d.said && stalledWords(d, inTask).under.map((x) => <p class="q-said">{x}</p>)}
       <AskFiles d={d} inTask={inTask} />
       {open && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks, one plain line. */}
@@ -3521,6 +3527,7 @@ function FolderChangesView({ task }: { task: Task }) {
 const stateWordOf = (task: Task): string => {
   const a = attention(task);
   if (task.card?.terminal) return t("term.state"); // D1161
+  if (leftStopped(task)) return t("subject.left"); // D1164
   // Waiting on you with nothing to answer: its turn (D152).
   if (yourTurn(task, !!A.S.pendingDecision(task.id))) return t("task.your.turn");
   return (a === "blocked" && backWords(A.S.waiterFor(task.id))) || (isGoing(task) ? t("going.state") : tagLabel(a));
@@ -3845,9 +3852,9 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             <EndAsk task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
                 that it stopped without saying), then when it looks again or since when it's quiet. */}
-            {a === "blocked" && !isLent(task.card) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
+            {a === "blocked" && !isLent(task.card) && !leftStopped(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
             {/* D279: a wait of its own says when it comes back in the state and the watch card. */}
-            {a === "blocked" && !isLent(task.card) && !A.S.waiterFor(id) && taskNext(task) && <p class="waitnext">{taskNext(task)}</p>}
+            {a === "blocked" && !isLent(task.card) && !leftStopped(task) && !A.S.waiterFor(id) && taskNext(task) && <p class="waitnext">{taskNext(task)}</p>}
             {/* D679: a phone's one-column bar has no room for the PR: it stands here, its
                 chip and its verb; wider, the bar carries them (TaskHeadActs), unless the bar is
                 too narrow for them beside ‹, ⋯ and the fill (a foldable's half, useBarTight), and in a

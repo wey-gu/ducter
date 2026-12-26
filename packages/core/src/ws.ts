@@ -1,5 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
-import { refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
+import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { brainNow, brainOptions } from "./brain.ts";
@@ -23,7 +23,7 @@ import { briefOf, placeForRepo } from "./task-sources/index.ts";
 import { sessionIndexes } from "./session-index.ts";
 import { indexFrom } from "@ducter/protocol/src/session.ts";
 import { machineId } from "./machine.ts";
-import { spanText } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, spanText } from "@ducter/protocol/src/internal.ts";
 
 /** D1072: a paired device's socket coming and going, in the home's log (never in tests' output). */
 const clientLine = (line: string) => {
@@ -1557,6 +1557,9 @@ export function createWsHandler(deps: WsDeps) {
         try {
           send(ws, { t: "sent", taskId: f.taskId, delivered: await delivering, ...(f.clientId ? { clientId: f.clientId } : {}) });
           return;
+        } catch (err) {
+          if (err instanceof RefusedError) return no({ message: err.message, refusal: err.refusal }); // D1165
+          throw err;
         } finally {
           if (key) taskSending.delete(key);
         }
@@ -1710,7 +1713,8 @@ export function createWsHandler(deps: WsDeps) {
           }
         } catch (err) {
           if (link && (err as { offline?: boolean }).offline && !(err as { interrupted?: boolean }).interrupted) return no(refuse("device_away", { device: link.name }));
-          if (link && /^unknown op /.test((err as Error).message)) return no(refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]));
+          if (link && isOldOp(err)) return no(refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]));
+          if (err instanceof RefusedError) return no({ message: err.message, refusal: err.refusal }); // D1165
           return result(false, (err as Error).message);
         }
       }
@@ -2321,8 +2325,9 @@ export function createWsHandler(deps: WsDeps) {
       case "account_usage": {
         // D288: the agent's own limits for a task's context card.
         const h = String(f.harness ?? "");
-        const a = deps.accountUsage ? await deps.accountUsage.get(h, f.fresh === true) : { why: "unsupported" as const };
-        send(ws, { t: "account_usage", harness: h, ...(a.usage ? { usage: a.usage } : {}), ...(a.why ? { why: a.why } : {}) });
+        const device = typeof f.device === "string" && f.device ? f.device : undefined;
+        const a = deps.accountUsage ? await deps.accountUsage.get(h, f.fresh === true, device) : { why: "unsupported" as const };
+        send(ws, { t: "account_usage", harness: h, ...(device ? { device } : {}), ...(a.usage ? { usage: a.usage } : {}), ...(a.why ? { why: a.why } : {}) });
         return;
       }
       case "task_switch": {
@@ -3704,7 +3709,7 @@ export function createWsHandler(deps: WsDeps) {
           if (words) {
             const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`);
             send(ws, { t: "sent", taskId: f.taskId, delivered });
-          } else if (!active && !reopened) {
+          } else if ((!active || core.stalls?.paused(f.taskId)) && !reopened) {
             send(ws, { t: "sent", taskId: f.taskId, delivered: (await reopen(f.taskId)).delivered });
           }
           // The partner knows (it never wakes for this): the person took up an earlier task.

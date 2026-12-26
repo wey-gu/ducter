@@ -6,7 +6,7 @@
 // needs_you with `waitsFor` (the open question) until the person's answer reaches the task; else a
 // turn that ended with nothing running is stopped. `Stopped` is the attention `blocked` with no
 // waiter and no report: D467's 停下了, shown in 待你回答 once its quiet is old enough.
-import type { Attention, TaskCard } from "./index.ts";
+import type { Attention, Bodies, TaskCard } from "./index.ts";
 
 export interface TurnEndState {
   attention: Attention;
@@ -30,6 +30,14 @@ export function questionFor(c: Pick<TaskCard, "pendingDecision" | "lastReport" |
   if (c.reportAnswered) return undefined;
   const q = c.lastReport.questions?.map((x) => x.text?.trim()).find(Boolean);
   return q || c.lastReport.summary?.trim() || undefined;
+}
+
+/** D1164: a card about a task that kept stopping, in its two weights: the question, and under it what leaving it stopped does (an Auto's round) and the task's last words. On its `own` page those words stand right above the card, and so does the title: neither is said again. */
+export function stalledWords(d: { question: string; stalled?: Bodies["decision"]["stalled"] }, own = false): { q: string; under: string[] } {
+  if (own && d.stalled) return { q: d.stalled.ask, under: d.stalled.leave ? [d.stalled.leave] : [] };
+  const under = [d.stalled?.leave, d.stalled?.said].filter((x): x is string => !!x);
+  const tail = under.join("\n\n");
+  return tail && d.question.endsWith(tail) ? { q: d.question.slice(0, -tail.length).trim(), under } : { q: d.question, under: [] };
 }
 
 /**

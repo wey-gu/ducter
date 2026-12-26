@@ -1120,8 +1120,13 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		a.moveInBody(c, d) // D869 phase 2: 从 ChatGPT 带进来
 		return
 	}
-	question := a.questionOf(d)
+	question, under := a.questionOf(d), []string(nil)
+	if d.Stalled != nil {
+		// D1164: only the question is strong.
+		question, under = stalledWords(d, a.Route == RouteTask && a.TaskID == firstNonEmpty(taskID, d.TaskID))
+	}
 	a.askWords(c, d, question, 0)
+	a.stalledUnder(c, under)
 	// D640 (#254): what came with the question, on the card. In an opened task the
 	// viewer is that task's (D210's smaller pictures); elsewhere the conversation's.
 	scope := "conv"

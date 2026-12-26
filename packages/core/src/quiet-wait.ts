@@ -21,20 +21,24 @@ export const QUIET_STEPS_MS = [30 * MIN, 60 * MIN, 120 * MIN] as const;
 
 export interface QuietWait {
   /** A timer of a task's own that is due now: how long to hold it (ms), or undefined to fire it now. */
-  hold(w: Bodies["waiter"]): number | undefined;
+  hold(w: Bodies["waiter"], again?: boolean): number | undefined;
 }
 
 export function createQuietWait(o: {
   /** Whether the task waits on a person now (state: an open card, an unanswered ask in its thread). */
   waitsOnPerson: (taskId: string) => boolean;
+  /** D1164: paused after stopping again and again without a report: not even the safety wakes. */
+  paused?: (taskId: string) => boolean;
   /** A wake someone asked for (Run now, a retry): never held. */
   forced?: (waiterId: string) => boolean;
 }): QuietWait {
   /** Holds in a row per task while it waits on the same person: the next safety wake's step. */
   const steps = new Map<string, number>();
   return {
-    hold(w) {
+    hold(w, again) {
       if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || w.limit || o.forced?.(w.waiterId)) return undefined;
+      if (o.paused?.(w.taskId)) return MIN; // looked at again a minute on, for as long as it is
+      if (again) return undefined;
       if (!o.waitsOnPerson(w.taskId)) {
         steps.delete(w.taskId);
         return undefined;

@@ -58,6 +58,9 @@ var bkCases = map[i18n.Lang]bkCase{
 	},
 }
 
+// bkNow is when the case was made: its times are read against it, never a later minute.
+var bkNow time.Time
+
 // bkApp is the case's conversation: the person's ask, an unrelated to-dos offer answered 先不用,
 // then the review's question with its backstory, a partner line, and one unrelated message.
 func bkApp(t *testing.T, lang i18n.Lang, width, height int) (*App, *ui.Tester, map[string]int64) {
@@ -68,6 +71,7 @@ func bkApp(t *testing.T, lang i18n.Lang, width, height int) (*App, *ui.Tester, m
 	app.LocaleFixed = true
 	app.Route = RouteConversation
 	now := time.Now()
+	bkNow = now
 	seqs := map[string]int64{}
 	n := int64(0)
 	at := func(ago time.Duration, stream string, origin protocol.Origin, kind string, body any) protocol.LogEvent {
@@ -112,7 +116,7 @@ func bkApp(t *testing.T, lang i18n.Lang, width, height int) (*App, *ui.Tester, m
 }
 
 func bkLineLabel(app *App, w bkCase) string {
-	quote := app.L.T("backstory.quote", app.whenOf(time.Now().Add(-50*time.Minute).UTC().Format(time.RFC3339Nano)), sayWords(w.origin, 34))
+	quote := app.L.T("backstory.quote", app.whenOf(bkNow.Add(-50*time.Minute).UTC().Format(time.RFC3339Nano)), sayWords(w.origin, 34))
 	return spoken(app.L, quote, app.L.T("backstory.steps", 3))
 }
 
@@ -138,7 +142,7 @@ func TestBackstoryLineAndTimeline(t *testing.T) {
 			}
 		}
 		// each entry its own caption, oldest first, the newest step above the question
-		time := app.whenOf(time.Now().Add(-20 * time.Minute).UTC().Format(time.RFC3339Nano))
+		time := app.whenOf(bkNow.Add(-20 * time.Minute).UTC().Format(time.RFC3339Nano))
 		if !strings.Contains(all, app.L.T("backstory.lead.task", w.short, time)) {
 			t.Errorf("%s: a report step isn't named by its task's short title: %q", lang, all)
 		}
@@ -220,7 +224,7 @@ func TestBackstoryFitsEveryWidth(t *testing.T) {
 					t.Errorf("%s at %d: %q runs past the window (%.1f..%.1f)", lang, width, text, r.X, r.X+r.W)
 				}
 			}
-			q := app.L.T("backstory.quote", app.whenOf(time.Now().Add(-50*time.Minute).UTC().Format(time.RFC3339Nano)), sayWords(w.origin, 34))
+			q := app.L.T("backstory.quote", app.whenOf(bkNow.Add(-50*time.Minute).UTC().Format(time.RFC3339Nano)), sayWords(w.origin, 34))
 			if r, ok := tt.Find(q); !ok || r.H < app.T.XS || r.W < 40 {
 				t.Errorf("%s at %d: the backstory line didn't draw at its size (%.1f×%.1f)", lang, width, r.W, r.H)
 			}

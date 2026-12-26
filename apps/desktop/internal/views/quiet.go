@@ -562,6 +562,14 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			a.underBubble(c, func() { a.stepButtons(c, d, decisionStyle{height: t.ControlSM, quietBg: t.Bg}) })
 			return
 		}
+		if d.DeviceSignIn != nil && !openAsk(d) {
+			a.answeredLine(c, d)
+			return
+		}
+		if d.Form != nil && !openAsk(d) && a.homeWords(d) == "" {
+			a.answeredLine(c, d) // held, or answered in words: the person's own turn (D1167)
+			return
+		}
 		if d.DeviceSignIn != nil {
 			// D599: Open {service}, the code with Copy, the wait; settled by itself.
 			a.underBubble(c, func() { a.deviceSignInButtons(c, d, decisionStyle{height: t.ControlSM, quietBg: t.Bg}) })

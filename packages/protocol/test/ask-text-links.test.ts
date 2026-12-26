@@ -1,7 +1,8 @@
 // D1168: a Markdown link in a question is a link by its own words; one that reads as an address shows
 // where it really goes. The Mac's rules are the same (views/talkturns_test.go TestAskTokensLinks).
 import { expect, test } from "bun:test";
-import { askTokens } from "../src/ask-text.ts";
+import { askTokens, linkLabel } from "../src/ask-text.ts";
+import labels from "./fixtures-link-labels.json";
 
 test("Markdown links, bare links and codes", () => {
   expect(askTokens("[PR #58](https://a.co/b/58) ok, [a.co/x](https://evil.co/y) https://z.co/1. `ABCD-1234`")).toEqual([
@@ -18,4 +19,8 @@ test("Markdown links, bare links and codes", () => {
 test("a link with brackets in its address, and a picture's Markdown left as words", () => {
   expect(askTokens("[a](https://w.org/x_(y))")).toEqual([{ kind: "link", text: "https://w.org/x_(y)", label: "a" }]);
   expect(askTokens("plain [not a link] (x)")).toEqual([{ kind: "text", text: "plain [not a link] (x)" }]);
+});
+
+test("a label is kept unless it names an address the link doesn't open", () => {
+  for (const [words, url, want] of labels as [string, string, string][]) expect([words, url, linkLabel(words, url)]).toEqual([words, url, want]);
 });

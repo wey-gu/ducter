@@ -21,14 +21,14 @@ func (a *App) saidTurn(d *store.DecisionState) (words string, typed bool, line s
 	if w := a.homeWords(d); w != "" {
 		return "", false, w
 	}
-	opt, text, always := d.Pending, "", false
+	opt, text, always := d.Pending, d.PendingText, false
 	if d.Resolved != nil {
 		opt, text, always = d.Resolved.Option, d.Resolved.Text, d.Resolved.Always
 	}
 	switch opt {
 	case "reply":
 		if strings.TrimSpace(text) == "" {
-			return "", false, "" // sent, its words not back yet
+			return "", false, ""
 		}
 		return text, true, ""
 	case "hold":
@@ -63,7 +63,7 @@ func (a *App) answeredLine(c *ui.Context, d *store.DecisionState) {
 	ui.Column(c.Key("said:" + d.DecisionID)).Gap(t.S2).Children(func() {
 		switch {
 		case typed:
-			a.userBubble(c, words, false)
+			a.userBubble(c, words, d.Resolved == nil)
 		case words != "":
 			a.tapBubble(c, words, d.Resolved == nil)
 		}

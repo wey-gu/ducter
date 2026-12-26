@@ -59,6 +59,8 @@ export type DecisionState = Bodies["decision"] & {
   askedAt?: string;
   resolved?: Bodies["decision_resolved"];
   pending?: "go" | "hold" | "reply" | "";
+  /** What they typed with it, shown until the home has it (D1167). */
+  pendingText?: string;
   /** When the person answered here (D642): a calendar write's card knows when its wait began, so
    *  a wait running long can say so instead of spinning for ever. */
   answeredAt?: number;

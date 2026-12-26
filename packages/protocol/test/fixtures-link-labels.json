@@ -1,0 +1,18 @@
+[
+  ["PR #58", "https://a.co/b/58", "PR #58"],
+  ["README.md", "https://github.com/a/b/blob/main/README.md", "README.md"],
+  ["README.md", "https://evil.co/x", ""],
+  ["views.tsx", "https://github.com/a/b/pull/3", "views.tsx"],
+  ["v0.1.294", "https://github.com/a/r", "v0.1.294"],
+  ["the U.S. page", "https://a.co", "the U.S. page"],
+  ["github.com", "https://github.com/a", "github.com"],
+  ["Open github.com/login", "https://evil.co", ""],
+  ["github.com", "https://evil.co/github.com", ""],
+  ["github.com", "https://github.com@evil.co/", ""],
+  ["github.com?x=1", "https://evil.co", ""],
+  ["bank.com.", "https://evil.co", ""],
+  ["银行.com", "https://evil.co", ""],
+  ["pay\u200dpal.com", "https://evil.co", ""],
+  ["https://a.co", "https://evil.co", ""],
+  ["见 PR，已合并", "https://a.co/1", "见 PR，已合并"]
+]

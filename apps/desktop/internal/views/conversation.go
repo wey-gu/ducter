@@ -819,7 +819,7 @@ func (a *App) entry(c *ui.Context, e *store.Entry) {
 					// menu is Ducter's: Reply, then Copy (the selection, or the message).
 					box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(t.Highlight).MinWidth(0)
 					a.replyMenu(c, box, rt, words)
-					box.Children(func() { markdown.View(c, mdSpace(words), a.mdTalk(words)) })
+					box.Children(func() { markdown.View(c, mdBreaks(mdSpace(words)), a.mdTalk(words)) })
 				})
 			}
 			a.readingLine(c, e.FirstSeq) // D305: Stop while it is read aloud

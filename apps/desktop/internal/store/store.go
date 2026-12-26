@@ -77,6 +77,8 @@ type DecisionState struct {
 	// Pending is set when the user acted and the server has not resolved
 	// it yet.
 	Pending string
+	// PendingText is what they typed with it, shown until the home has it (D1167).
+	PendingText string
 	// AnsweredAt is when the user acted on it here.
 	AnsweredAt time.Time
 	// AskedAt is when the decision was asked, when known (the event's

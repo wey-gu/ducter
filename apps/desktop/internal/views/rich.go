@@ -67,7 +67,7 @@ func (a *App) richWords(c *ui.Context, e *store.Entry, rt *replyTo) {
 			a.partnerBubble(c, join, func() {
 				box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(a.T.Highlight).MinWidth(0)
 				a.replyMenu(c, box, menu, e.AI.Text)
-				box.Children(func() { markdown.View(c, mdSpace(words), a.mdTalk(words)) })
+				box.Children(func() { markdown.View(c, mdBreaks(mdSpace(words)), a.mdTalk(words)) })
 			})
 		})
 		first = false

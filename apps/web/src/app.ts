@@ -4550,7 +4550,7 @@ class AppState {
           continue;
         }
         const d = this.S.decisions.get(i.decisionId);
-        if (d && !d.resolved && !d.pending) d.pending = i.option;
+        if (d && !d.resolved && !d.pending) (d.pending = i.option), (d.pendingText = i.text);
         this.send(frameOf(i));
         continue;
       }
@@ -4615,7 +4615,7 @@ class AppState {
         if (i.quotes?.length) sd.quotes = i.quotes;
       } else if (i.kind === "decide") {
         const d = this.S.decisions.get(i.decisionId);
-        if (d && !d.resolved && !d.pending) d.pending = i.option;
+        if (d && !d.resolved && !d.pending) (d.pending = i.option), (d.pendingText = i.text);
       }
       // A kept Go (kind "hand") has no row: its sheet is gone; it goes on the next welcome.
     }
@@ -5195,6 +5195,7 @@ class AppState {
     if (!this.linkUp() && !this.safeLate(d, option)) return this.askAgainLater();
     if (d) {
       d.pending = option;
+      d.pendingText = text;
       d.answeredAt = Date.now();
     }
     this.outbox.put({ kind: "decide", device: this.glanceDevice || "local", decisionId: id, option, ...(text ? { text } : {}), ...(form ? { form } : {}), at: Date.now() });

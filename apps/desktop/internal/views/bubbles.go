@@ -80,7 +80,7 @@ func (a *App) partnerSays(c *ui.Context, text string) {
 	a.partnerBubble(c, a.takeJoin(), func() {
 		box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(a.T.Highlight).MinWidth(0)
 		a.replyMenu(c, box, rt, text)
-		box.Children(func() { markdown.View(c, mdSpace(text), a.mdTalk(text)) })
+		box.Children(func() { markdown.View(c, mdBreaks(mdSpace(text)), a.mdTalk(text)) })
 	})
 }
 

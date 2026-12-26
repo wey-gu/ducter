@@ -1184,7 +1184,7 @@ func (a *App) Decide(id, option, text string) {
 		if d.Key != nil && option == "go" {
 			return // D233: a key card's Go carries the key (keyButtons); a plain Go is refused
 		}
-		d.Pending, d.AnsweredAt = option, a.Now()
+		d.Pending, d.PendingText, d.AnsweredAt = option, text, a.Now()
 		a.decideSent = append(a.decideSent, id)
 	}
 	a.replyOpen[id] = false

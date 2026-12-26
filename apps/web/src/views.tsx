@@ -632,7 +632,8 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
   const opt = r?.option ?? (d.pending || "go");
   if (opt === "reply") {
     if (d.pending && !r && A.formSent.has(d.decisionId)) return home(t("form.sent"));
-    return { words: r?.text?.trim() ? r.text : "", typed: true, line: "" };
+    const words = r ? (r.text ?? "") : (d.pendingText ?? "");
+    return { words: words.trim() ? words : "", typed: true, line: "" };
   }
   if (opt === "hold") return { words: (d.stalled && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
@@ -653,6 +654,8 @@ function answerLast(d: DecisionState): boolean {
  * that went, Ducter's word for them) is the partner's, on its side. No caption says whose it is.
  */
 export function SaidTurn({ d }: { d: DecisionState }) {
+  // D236: answered by a reply: its words are that bubble already.
+  if (d.resolved?.msgSeq) return null;
   const { words, typed, line } = saidTurn(d);
   const task = d.taskId ? A.S.tasks.get(d.taskId) : undefined;
   // While the answer is the last thing said and its task is working, one quiet line says it landed.
@@ -1886,7 +1889,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
           )}
           {!task && keepRoundDetails(d) && A.detailsOpen(k) && <KeepRoundDetails d={d} />}
         </>
-      ) : d.cal ? (
+      ) : d.cal && (d.resolved?.option ?? d.pending) !== "reply" ? (
         <CalSettle d={d} />
       ) : (
         // Answered: the person's own turn (D1167).

@@ -4,6 +4,8 @@ package views
 // theirs, whole, whichever box they typed it in; what they tapped is a short turn of theirs; what
 // they didn't say is never on their side.
 import (
+	"encoding/json"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +131,44 @@ func TestAskTokensLinks(t *testing.T) {
 		if got[i] != want[i] {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+// The web's cases (packages/protocol/test/fixtures-link-labels.json).
+func TestLinkLabel(t *testing.T) {
+	b, err := os.ReadFile("../../../../packages/protocol/test/fixtures-link-labels.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases [][3]string
+	if err := json.Unmarshal(b, &cases); err != nil || len(cases) == 0 {
+		t.Fatal(err, len(cases))
+	}
+	for _, c := range cases {
+		if got := linkLabel(c[0], c[1]); got != c[2] {
+			t.Errorf("%q to %s: %q, want %q", c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestMdBreaks(t *testing.T) {
+	for in, want := range map[string]string{
+		"one\ntwo":                "one  \ntwo",
+		"one\n\ntwo":              "one\n\ntwo",
+		"a\n```\nx\ny\n```\nb\nc": "a  \n```\nx\ny\n```\nb  \nc",
+	} {
+		if got := mdBreaks(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Typed words stay on screen while the home hasn't confirmed them, on the person's edge.
+func TestPendingAnswerShows(t *testing.T) {
+	app := ttApp(t, i18n.EN)
+	d := &store.DecisionState{Decision: protocol.Decision{DecisionID: "p1", Question: "Rebase?"}, Pending: "reply", PendingText: "Rebase it on main"}
+	if words, typed, _ := app.saidTurn(d); words != "Rebase it on main" || !typed {
+		t.Errorf("a pending answer reads %q (typed %v)", words, typed)
 	}
 }
 

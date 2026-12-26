@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { strings } from "../src/i18n.ts";
 import { A } from "../src/app.ts";
 import { phraseBreaks } from "../src/phrases.ts";
-import { saidTurn } from "../src/views.tsx";
+import { SaidTurn, saidTurn } from "../src/views.tsx";
 
 const LONG = "先别 rebase。CI 配置那两处冲突我昨天在 fix-ci 上手改过，先把我改的那版和 main 的对一下，再 rebase。\n\n改完告诉我。";
 const card = (resolved: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
@@ -38,4 +38,11 @@ test("a message's Chinese may break between any two words; a label's short run s
   const s = "作者这周刚发的";
   expect(phraseBreaks(s, true).split("\u200b").length).toBeGreaterThan(phraseBreaks(s).split("\u200b").length);
   expect(phraseBreaks("和我们现在的做法比一比", true)).not.toMatch(/现\u200b在|我\u200b们|做\u200b法/);
+});
+
+test("typed words show while they are on their way, and never twice when they are a message already", () => {
+  A.L = strings("en");
+  const sent = { ...(card({}) as object), resolved: undefined, pending: "reply", pendingText: "Rebase it on main" } as never;
+  expect(saidTurn(sent)).toEqual({ words: "Rebase it on main", typed: true, line: "" });
+  expect(SaidTurn({ d: card({ option: "reply", text: "Do it", by: "user", msgSeq: 8 }) })).toBeNull();
 });

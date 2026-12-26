@@ -1031,6 +1031,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     await t.move;
     await opened(t);
     if (disposed || t.dropped || t.session || t.starting) return;
+    // It has ended: said no more, whether or not anything goes on now.
+    if (String(core.tasks.get(t.id)?.reason ?? "").startsWith("device:closing:")) core.tasks.setState(t.id, currentAttention(t), "parked");
     if (again !== undefined && !t.stands && !sayable(t)) return resumeHere(t, true, again || undefined);
     if (again !== undefined) t.cutOff = true;
     if (t.owed.length || t.steers.length) void drain(t);
@@ -1594,7 +1596,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
     const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || currentAttention(t) === "working" || currentAttention(t) === "queued") };
+    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued") };
     (t.stopsAsked ??= []).push(me);
     if (me.stands) setStands(t, true);
     else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true } }); // for the words at the door

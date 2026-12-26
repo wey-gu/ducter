@@ -1515,6 +1515,22 @@ describe("a last session that won't end (D1165)", () => {
     await it.r.dispose();
   });
 
+  for (const words of [true, false])
+    test(`stopped meanwhile (${words ? "with words waiting" : "cut off in its turn"}): nothing starts once it has ended, and the card no longer says it hasn't`, async () => {
+      const it = await stuck({}, words);
+      if (words) void it.r.send(ID, "W1", undefined, "user").catch(() => {});
+      await waitFor(() => core.tasks.get(ID)?.reason === `device:closing:${NAME}`, "said on the card");
+      await it.r.interrupt!(ID);
+      end(it);
+      await waitFor(() => core.tasks.get(ID)?.reason !== `device:closing:${NAME}`, "no longer said");
+      await Bun.sleep(80);
+      expect(it.a.specs).toHaveLength(1);
+      await it.r.send(ID, "W2", undefined, "user");
+      await waitFor(() => heard(it.a, "W2").length === 1, "goes on when asked");
+      expect(heard(it.a, "W1")).toHaveLength(words ? 1 : 0);
+      await it.r.dispose();
+    });
+
   test("cancelled, it is asked about seldom", async () => {
     const it = await stuck({ closeAskSeldomMs: 60_000 });
     await waitFor(() => core.tasks.get(ID)?.reason, "said on the card");

@@ -1,4 +1,4 @@
-// D437: 另一个 AI 看过 / Another AI looked it over. Before a task's result reaches the person (a
+// D437: 独立复查 / Independent check. Before a task's result reaches the person (a
 // done report that changed code or files) or before an outward action's Go card is shown (a PR, a
 // reply, a comment, a message), a second agent with a clean context reads it once against what the
 // person asked. What it finds goes back to the task to fix first (once); what is still left is said

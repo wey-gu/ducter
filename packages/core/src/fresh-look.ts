@@ -1,4 +1,4 @@
-// D437: 另一个 AI 看过 / Another AI looked it over (research/186, research/184 #7).
+// D437: 独立复查 / Independent check (research/186, research/184 #7).
 //
 // Before a task's result reaches the person, or before the Go card of something it would send for
 // them is shown, a second agent with a clean context reads it once against what they asked: the
@@ -9,7 +9,7 @@
 //   - something found: the report is held and the task hears it once, in Ducter's words, to fix
 //     what is right and say why a point is wrong; its next report is checked once against those
 //     same points (never new ones: no ping-pong) and goes on with what is still so, which the
-//     card says in one plain line (另一个 AI 看过：漏了 Windows 那一处).
+//     card says in one plain line (独立复查：漏了 Windows 那一处).
 //
 // Who looks: another agent signed in on the home than the one that did the work, on its cheapest
 // model, tool-less, isolated from the person's own config; else a fresh session of the same agent.

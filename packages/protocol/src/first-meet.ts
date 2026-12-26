@@ -14,7 +14,7 @@ export const FIRST_MEETS = [
   "loop",
   // The finder's chips, the first time a sentence is read into them (D428): a tap drops one.
   "find",
-  // 另一个 AI 看过, the first time it shows (D437): what it is and why only these are left.
+  // 独立复查, the first time it shows (D437): what it is and why only these are left.
   "look",
   // 看过每一页, the first time it shows (D439): the same, for a made document.
   "pages",

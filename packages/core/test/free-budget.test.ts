@@ -144,7 +144,7 @@ test("a skipped look is said once, right after the partner's next words, never a
   log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "还有别的吗？" } });
   const said = log.read({ stream: "channel", kinds: ["ai_msg"], beforeSeq: log.head() + 1, limit: 10 }).map((e) => (e.body as Bodies["ai_msg"]).text);
   expect(said).toEqual(["做好了：安装目录现在可以用 DUCTER_BIN 改了。", lookOffWords(lang.v), "还有别的吗？"]);
-  expect(lookOffWords("en")).toBe("I didn't have another AI look this one over: the free allowance is kept for your own asks.");
+  expect(lookOffWords("en")).toBe("This one didn't get an independent check: the free allowance is kept for your own asks.");
 });
 
 test("no free key, no file read or written", () => {

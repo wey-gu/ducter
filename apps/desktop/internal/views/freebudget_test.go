@@ -46,12 +46,12 @@ func TestFreeKeyDaySaidInSettings(t *testing.T) {
 			texts := strings.Join(tt.Texts(), "\n")
 			at := app.heldAt(&protocol.BrainHeld{Until: k.brain.Budget.ResetsAt, ResetKnown: true})
 			want := map[i18n.Lang][]string{
-				i18n.ZH: {"OpenRouter 的免费额度，今天还剩约 12 次", "结果不再让另一个 AI 复查"},
-				i18n.EN: {"On OpenRouter's free allowance: about 12 left today", "Results aren't looked over by another AI here"},
+				i18n.ZH: {"OpenRouter 的免费额度，今天还剩约 12 次", "结果不再做独立复查"},
+				i18n.EN: {"On OpenRouter's free allowance: about 12 left today", "Results don't get an independent check here"},
 			}[lang]
 			if out {
 				want = map[i18n.Lang][]string{
-					i18n.ZH: {"OpenRouter 的免费额度今天用完了，" + at + " 恢复；想不等的话，充 $10 就能多很多", "结果不再让另一个 AI 复查"},
+					i18n.ZH: {"OpenRouter 的免费额度今天用完了，" + at + " 恢复；想不等的话，充 $10 就能多很多", "结果不再做独立复查"},
 					i18n.EN: {"OpenRouter's free allowance is used up for today. It's back at " + at + "; if you'd rather not wait, $10 of credit lifts it a lot"},
 				}[lang]
 			}

@@ -66,7 +66,9 @@ type Tokens struct {
 	Accent, OnAccent ui.Color
 	// The two voices of the conversation (D129): the user's bubble in the
 	// accent, the partner's in a soft surface on the paper.
-	UserBubble, OnUserBubble                ui.Color
+	UserBubble, OnUserBubble ui.Color
+	// A choice the person tapped, in their shape and a soft wash of their colour (D1167).
+	TapBubble, OnTapBubble                  ui.Color
 	PartnerBubble, OnPartnerBubble          ui.Color
 	Line, LineSoft, Highlight, HighlightInk ui.Color
 	// Line2 is the secondary button's ledge and the chosen choice's base.
@@ -374,6 +376,8 @@ func Pebble() *Tokens {
 		// paper (D129; cocoa before).
 		UserBubble:      hex("#FF8A3D"),
 		OnUserBubble:    hex("#2B2118"),
+		TapBubble:       hex("#FFD9BD"),
+		OnTapBubble:     hex("#2B2118"),
 		PartnerBubble:   hex("#FFFFFF"),
 		OnPartnerBubble: hex("#2B2118"),
 		Line:            hex("#E8D9C4"),

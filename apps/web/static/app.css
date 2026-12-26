@@ -49,6 +49,8 @@
   /* The two voices (D129): the user in the accent with ink (6.9:1), the partner in white. */
   --user-bubble: #ff8a3d;
   --on-user-bubble: #2b2118;
+  --tap-bubble: #ffd9bd;
+  --on-tap-bubble: #2b2118;
   --partner-bubble: #ffffff;
   --on-partner-bubble: #2b2118;
   --line: #e8d9c4;
@@ -255,6 +257,8 @@
     --faded-art: grayscale(1) brightness(0.85);
     --user-bubble: #ff8a3d;
     --on-user-bubble: #2b2118;
+    --tap-bubble: #5a3620;
+    --on-tap-bubble: #fbebdd;
     --partner-bubble: #2a221b;
     --on-partner-bubble: #f6ebdd;
     --line: #3a3027;
@@ -345,6 +349,8 @@
   --faded-art: grayscale(1) brightness(0.85);
   --user-bubble: #ff8a3d;
   --on-user-bubble: #2b2118;
+  --tap-bubble: #5a3620;
+  --on-tap-bubble: #fbebdd;
   --partner-bubble: #2a221b;
   --on-partner-bubble: #f6ebdd;
   --line: #3a3027;
@@ -5442,7 +5448,7 @@ a.btn {
 }
 /* An ask (D129): the question in the partner's bubble, one compact tray under it (Reply… · Hold
    as quiet text, Go last and named by the action), the default as one small grey line; once
-   answered, a tiny line on the user's side in their own words. */
+   answered, the person's own turn (D1167). */
 .partner.askq {
   max-width: 100%;
   align-self: stretch;
@@ -5501,46 +5507,36 @@ a.btn {
   min-height: 24px;
   font-size: var(--xs);
 }
-.askq > .said {
-  align-self: flex-end;
-  max-width: 72%;
-  margin-right: 8px;
-  font-size: var(--sm);
-  line-height: 1.4;
-  color: var(--ink-muted);
-  text-align: right;
-}
-/* D1041: a long answer reads as the person's own words: 你说 as a small caption on its own line,
-   the words left-aligned in the right-hand block (never ragged on the left), three lines then
-   folded; a tap opens the rest. Same ink and size as the short line: it is still the quiet echo. */
-.askq > .said.said-long {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
+/* D1167: an answer is a turn of the conversation: the person's bubble under its question, whole. A
+   tapped choice is the same shape in a soft wash of their colour; what they didn't say themselves
+   stands on the partner's side, set in to its text. */
+.askq > .user {
+  font-size: var(--body);
   text-align: start;
 }
-.said-long .said-lead {
-  font-size: var(--xs);
-  font-weight: 600;
+.user.tapped {
+  padding: 8px 14px;
+  background: var(--tap-bubble);
+  color: var(--on-tap-bubble);
+}
+.askq > .said-after {
+  font-size: var(--sm);
+  line-height: 1.5;
   color: var(--ink-muted);
-  opacity: 0.8;
 }
-.said-long .said-words {
-  all: unset;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-  border-radius: var(--r-xs);
+.partner.askq > .said-on-it {
+  align-self: flex-end;
+  margin: 0 8px 0 0;
 }
-.said-long.open .said-words { -webkit-line-clamp: unset; display: block; }
+/* An answer passes the turn, as a message does. */
+.scroll > .askq:has(> .user:last-child) + :not(.user):not(.when) {
+  margin-top: 4px;
+}
+/* Led by what the words hold, never by the app's language: Chinese in an English app keeps its air. */
+.user.han,
+.partner > .bubble.han {
+  line-height: 1.7;
+}
 
 /* D967: an answer the stand-in gave sits on the partner's side, under its question, at the partner
    side's 14px step in: the answer, their words as a quote, the why, then 为什么 / 撤回 on that edge. */
@@ -19797,7 +19793,8 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
     max-width: 12em;
   }
 }
-.asked .amark {
+.asked .amark,
+.said-on-it .amark {
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -19823,16 +19820,19 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
 .asked .amark.s-failed {
   color: var(--failed-dot);
 }
-.asked .amark.s-working {
+.asked .amark.s-working,
+.said-on-it .amark.s-working {
   background: var(--working-surface);
 }
-.asked .amark .pulse {
+.asked .amark .pulse,
+.said-on-it .amark .pulse {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
   height: 10px;
 }
-.asked .amark .pulse i {
+.asked .amark .pulse i,
+.said-on-it .amark .pulse i {
   width: 2.5px;
   height: 100%;
   border-radius: 2px;
@@ -19840,10 +19840,12 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   transform-origin: bottom;
   animation: oh-pulse 1.6s var(--ease) infinite;
 }
-.asked .amark .pulse i:nth-child(2) {
+.asked .amark .pulse i:nth-child(2),
+.said-on-it .amark .pulse i:nth-child(2) {
   animation-delay: -0.55s;
 }
-.asked .amark .pulse i:nth-child(3) {
+.asked .amark .pulse i:nth-child(3),
+.said-on-it .amark .pulse i:nth-child(3) {
   animation-delay: -1.1s;
 }
 .asked .asked-line.s-done .amark svg {
@@ -19873,6 +19875,7 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
 }
 @media (prefers-reduced-motion: reduce) {
   .asked .amark .pulse i,
+  .said-on-it .amark .pulse i,
   .asked .asked-line.s-done .amark svg {
     animation: none;
   }
@@ -30799,3 +30802,8 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 @media (prefers-reduced-motion: reduce) {
   :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after { transition: none; }
 }
+
+/* D1167: a note just made and Details share one row; the way back is as quiet as Details. */
+.qrow > .noted-line { display: contents; }
+.noted-line .qlink { font-weight: 500; color: var(--ink-muted); }
+.qrow > .noted-line > .mk { font-size: var(--sm); line-height: 1.4; color: var(--ink-muted); }

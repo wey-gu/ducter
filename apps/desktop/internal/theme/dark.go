@@ -33,6 +33,8 @@ func PebbleDark() *Tokens {
 	t.OnAccent = hex("#2B2118")
 	t.UserBubble = hex("#FF8A3D")
 	t.OnUserBubble = hex("#2B2118")
+	t.TapBubble = hex("#5A3620")
+	t.OnTapBubble = hex("#FBEBDD")
 	t.PartnerBubble = hex("#2A221B")
 	t.OnPartnerBubble = hex("#F6EBDD")
 	t.Line = hex("#3A3027")

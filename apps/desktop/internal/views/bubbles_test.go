@@ -168,7 +168,7 @@ func TestTaskQuestionWaitsForThePartnersWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if all = texts(tt); !strings.Contains(all, "你说：好，接着建") {
+	if all = texts(tt); !strings.Contains(all, "好，接着建") || strings.Contains(all, "你说：") {
 		t.Errorf("an answered ask doesn't say the user's choice in their words: %q", all)
 	}
 }

@@ -49,6 +49,7 @@ func textPairs(t *Tokens) []pair {
 		{"InkMuted / SurfaceSunken", t.InkMuted, t.SurfaceSunken, 4.5},
 		{"Ink / Chrome", t.Ink, t.Chrome, 4.5},
 		{"OnUserBubble / UserBubble", t.OnUserBubble, t.UserBubble, 4.5},
+		{"OnTapBubble / TapBubble", t.OnTapBubble, t.TapBubble, 4.5},
 		{"OnPartnerBubble / PartnerBubble", t.OnPartnerBubble, t.PartnerBubble, 4.5},
 		{"OnAccent / Accent", t.OnAccent, t.Accent, 4.5},
 		{"Bg / Ink (primary button)", t.Bg, t.Ink, 4.5},

@@ -92,7 +92,7 @@ func TestStalledCardLeft(t *testing.T) {
 					tt.Frame()
 					tt.Advance(300 * time.Millisecond)
 				}
-				if state == "conv" && !hasText(tt, map[i18n.Lang]string{i18n.ZH: "你说：先停着", i18n.EN: "You said: Leave it stopped"}[lang]) {
+				if state == "conv" && !hasText(tt, map[i18n.Lang]string{i18n.ZH: "先停着", i18n.EN: "Leave it stopped"}[lang]) {
 					t.Errorf("%s: what they said isn't there: %q", lang, tt.Texts())
 				}
 				if !hasText(tt, app.L.T("subject.left")) {

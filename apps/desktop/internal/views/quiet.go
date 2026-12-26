@@ -33,6 +33,11 @@ func (a *App) detailsOpen(key string) bool {
 // muted (strong: ink 700, for the one next step), a chevron after
 // Details. It never truncates.
 func (a *App) quietButton(c *ui.Context, key, label, about string, strong bool, chevron int) bool {
+	return a.quietButtonLead(c, key, label, about, strong, chevron, nil)
+}
+
+// quietButtonLead is quietButton with a mark before its words.
+func (a *App) quietButtonLead(c *ui.Context, key, label, about string, strong bool, chevron int, lead func()) bool {
 	t := a.T
 	name := spoken(a.L, label, keycaps.Words(about))
 	b := ui.Row(c.Key("qb:" + key)).Gap(4).AlignItems(ui.Center).MinHeight(28).Cursor(ui.CursorPointer).
@@ -45,6 +50,9 @@ func (a *App) quietButton(c *ui.Context, key, label, about string, strong bool, 
 		}
 		if hover {
 			col = t.Ink
+		}
+		if lead != nil {
+			lead()
 		}
 		if chevron < 0 { // D519: back, the chevron before the words
 			a.glyph(c, 12, drawBackChevron(col))
@@ -173,11 +181,19 @@ func (a *App) messageRow(c *ui.Context, key string, tasks []*store.Task, detail 
 	// D444: what it just noted shows once, quietly, under the reply, until
 	// the person says anything next; then it folds into Details.
 	var folded []noted
+	var fresh []noted
 	for _, n := range notes {
 		if a.S.LastUserSeq < n.seq {
-			a.notedLine(c, n)
+			fresh = append(fresh, n)
 		} else {
 			folded = append(folded, n)
+		}
+	}
+	// D1167: one note and Details are one row; several notes keep a line each.
+	beside := len(fresh) == 1 && a.S.UndoFailed != fresh[0].seq && (len(tasks) > 0 || len(folded) > 0)
+	if !beside {
+		for _, n := range fresh {
+			a.notedLine(c, n)
 		}
 	}
 	if len(tasks) == 0 && len(folded) == 0 {
@@ -185,6 +201,9 @@ func (a *App) messageRow(c *ui.Context, key string, tasks []*store.Task, detail 
 	}
 	notes = folded
 	ui.Row(c.Key("qrow:" + key)).Gap(t.S4).Wrap().AlignItems(ui.Center).Children(func() {
+		if beside {
+			a.notedLine(c, fresh[0])
+		}
 		for _, task := range tasks {
 			a.mergeAction(c, task)
 		}
@@ -334,9 +353,10 @@ func (a *App) noteLineRow(key *ui.Context, children func()) {
 	ui.Row(key).Gap(a.T.S3).AlignItems(ui.Baseline).Children(children)
 }
 
-// noteAction is a quiet line's one action, in the web's qlink emphasis: bold, in ink.
+// noteAction is a quiet line's one action, as quiet as Details beside it (D1167): a way back is
+// there when wanted, never the loudest words under a message.
 func (a *App) noteAction(c *ui.Context, key, label, about string) bool {
-	return a.quietButton(c, key, label, about, true, 0)
+	return a.quietButton(c, key, label, about, false, 0)
 }
 
 func (a *App) notedUndone(seq int64) bool {
@@ -436,8 +456,7 @@ func (a *App) news(c *ui.Context, key string, it protocol.LivingItem, owns bool)
 // ask is one question in the partner's words (D129): the question in its
 // bubble (a task's question as the partner said it, its own wording in
 // Details), then, while open, one compact tray (Reply… · Hold · Go) and the
-// default as a small grey line; once answered, a tiny line on the user's
-// side in their own words. While the partner is still putting a task's
+// default as a small grey line; once answered, the person's own turn (D1167). While the partner is still putting a task's
 // question into words, its waiting presence holds the place.
 func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 	t := a.T
@@ -572,11 +591,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			return
 		}
 		if !openAsk(d) {
-			named := ""
-			if a.bkNextAsk {
-				named = subjectNameMac(a.questionOf(d), taskTitle(task))
-			}
-			a.answeredLineAbout(c, d, named)
+			a.answeredLine(c, d)
 			return
 		}
 		details := task != nil && task.Title() != "" && !inTask

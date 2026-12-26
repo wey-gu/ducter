@@ -14,11 +14,11 @@ import (
 // side: they didn't say it this time), at the partner side's 14pt step in: the answer with the
 // partner's name, their words as a quote with a quiet bar, the first answer's one line, the why, then
 // 为什么 / 撤回 on the same left edge. The web's StandInAnswered.
-func (a *App) standInAnswered(c *ui.Context, d *store.DecisionState, named string) {
+func (a *App) standInAnswered(c *ui.Context, d *store.DecisionState) {
 	t := a.T
 	st := d.Resolved.Standin
 	ui.Column(c.Key("standin:"+d.DecisionID)).Gap(t.S1).Padding(0, 0, 0, 14).MaxWidth(t.BubbleMeasure).MaxWidthPercent(84).Children(func() {
-		uiText(c, autospace(a.answeredWordsAbout(d, named))).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft).LineHeight(1.45)
+		uiText(c, autospace(a.answeredWords(d))).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft).LineHeight(1.45)
 		if st.Quote != "" {
 			ui.Row(c).Gap(t.S3).Children(func() {
 				ui.Box(c).Width(3).Radius(1.5).AlignSelf(ui.Stretch).Background(t.Line2).Shrink(0).AccessHidden(true)

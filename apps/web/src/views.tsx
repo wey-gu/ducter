@@ -61,6 +61,7 @@ import { MultiSelect, Select } from "./menu.tsx";
 import { cheer, LookPreview, NotifyPreview, TalkSample } from "./settings-delight.tsx";
 import { AskLines, TaskAsks } from "./asks.tsx";
 import { SubjectCards } from "./subjects.tsx";
+import { AskMark as LineMark } from "./asks.tsx";
 import { CallDecision, CallRow, PhoneCard, PhoneOffer } from "./phone.tsx";
 import { BACKSTORY_STEP_MAX, backstoryWords, callEnded, taskShortName, cutAtWord, fill, needsBackstory, stepText, subjectNameOf } from "@ducter/protocol";
 import { FindsNote } from "./finds.tsx";
@@ -149,7 +150,7 @@ import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWord
 import { CantStartView, cantClause } from "./cant.tsx";
 import { HOME_SECTION, SECTIONS } from "./set-sections.ts";
 import { SetFindBox, SetFindResults, SetLanding, setFindKey, SF } from "./setfind-view.tsx";
-import { EndAsk, HandoffNote, Locator, safe, saidAt, taskInTurn, saidSince, shortGo, shortTitle, taskBlocks, TaskFoot, TaskMeta, TimerPie, wakesOf, WhatItDid } from "./transcript.tsx";
+import { EndAsk, hanClass, HandoffNote, Locator, safe, saidAt, taskInTurn, saidSince, shortGo, shortTitle, taskBlocks, TaskFoot, TaskMeta, TimerPie, wakesOf, WhatItDid } from "./transcript.tsx";
 import { outcomeSaidBefore } from "./task-result.tsx";
 import {
   attention,
@@ -518,9 +519,9 @@ function useTick(ms: number) {
 }
 
 /** How an ask was answered, in the user's own words (D129): "你说：好，rebase" / "You said: Rebase".
- *  D722: when the answer isn't directly under its question (its card is followed by another
- *  question), it names the question instead of a bare 你说：先不用 — the line stands alone. */
-export function answeredWords(d: DecisionState, named?: string): string {
+ *  For a place that says it in one line (Tasks, an opened task); the conversation shows the turn
+ *  itself (SaidTurn). */
+export function answeredWords(d: DecisionState): string {
   const opt = d.resolved?.option ?? (d.pending || "go");
   // D375: D169's offer closed by itself once the plugin was in.
   if (d.resolved?.settled && d.memPlugin) return t("memp.card.done");
@@ -542,10 +543,8 @@ export function answeredWords(d: DecisionState, named?: string): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  // The answer alone, for a line that names its question.
   const holds = d.stalled && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
-  if (named && !d.where) return t("decision.resolved.named", named, answer);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
   const went = t("decision.resolved.go", answer);
@@ -624,53 +623,66 @@ function LeftDraft({ d, text }: { d: DecisionState; text: string }) {
   );
 }
 
-/** D1041: the person's answer, when it is their own words or a choice's words (no named
- *  question, no sentence of the home's): its caption and the words apart, so a long one can lay
- *  out as theirs. undefined for every other answered line (those stay one sentence). */
-export function answeredQuote(d: DecisionState, named?: string): string | undefined {
-  const by = d.resolved?.by;
-  if (named || d.where || d.elsewhere || d.resolved?.posted || by === "ended" || by === "default" || by === "said" || by === "standin") return undefined;
-  if (d.resolved?.settled && d.memPlugin) return undefined;
-  if (d.resolved?.signedIn && d.deviceSignIn) return undefined;
-  const opt = d.resolved?.option ?? (d.pending || "go");
-  if (opt === "hold" || (opt === "go" && (d.resolved?.always || d.afterGo))) return undefined;
-  return opt === "reply" ? d.resolved?.text ?? "" : goLabel(d);
+/** What the person said to an ask, whole ("" when they said nothing), whether they wrote it, and
+ *  what the partner says about it ("" when nothing). D1167: the side says whose words they are. */
+export function saidTurn(d: DecisionState): { words: string; typed: boolean; line: string } {
+  const r = d.resolved;
+  const home = (line: string) => ({ words: "", typed: false, line });
+  if ((r?.by && r.by !== "user") || d.elsewhere || r?.posted || r?.form || (r?.settled && d.memPlugin) || (r?.signedIn && d.deviceSignIn)) return home(answeredWords(d));
+  const opt = r?.option ?? (d.pending || "go");
+  if (opt === "reply") {
+    if (d.pending && !r && A.formSent.has(d.decisionId)) return home(t("form.sent"));
+    return { words: r?.text?.trim() ? r.text : "", typed: true, line: "" };
+  }
+  if (opt === "hold") return { words: (d.stalled && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 
-/** Display width in Latin-letter units (a CJK character is two). */
-const saidWidth = (s: string) => [...s].reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/.test(ch) ? 2 : 1), 0);
-/** Past this, the answer is no longer one short line on a phone (390 wide: about 22 CJK characters at 14px in 72%). */
-const SAID_LONG = 40;
+/** Whether nothing in the conversation came after this ask's answer. */
+function answerLast(d: DecisionState): boolean {
+  if (A.pending.length || A.thinking()) return false;
+  const e = A.S.channel.at(-1);
+  if (e?.decision) return e.decision.decisionId === d.decisionId;
+  if (e?.living) return e.living.items.at(-1)?.decisionId === d.decisionId;
+  return !!e?.ai && e.ai.decisionId === d.decisionId;
+}
 
 /**
- * D1041: one tiny line on the person's side for a short answer (你说：好，rebase); a long one
- * (a reply of their own, a long choice) as a quote of theirs: 你说 as its own small caption, the
- * words left-aligned in the right-hand block, three lines then folded (a tap opens the rest).
+ * D1167: an answer is a turn of the conversation. What the person typed is a message of theirs,
+ * whole; what they tapped is a short turn in the same shape, soft; what they did not say (a default
+ * that went, Ducter's word for them) is the partner's, on its side. No caption says whose it is.
  */
-export function SaidLine({ d, named }: { d: DecisionState; named?: string }) {
-  const [open, setOpen] = useState(false);
-  const words = answeredQuote(d, named);
-  // D1077: a sent form's values stand above it as fields; the line only says it was sent.
-  if (d.resolved?.form || words === undefined || saidWidth(words) <= SAID_LONG)
-    return (
-      <div class="said" role="status">
-        {answeredWords(d, named)}
-      </div>
-    );
+export function SaidTurn({ d }: { d: DecisionState }) {
+  const { words, typed, line } = saidTurn(d);
+  const task = d.taskId ? A.S.tasks.get(d.taskId) : undefined;
+  // While the answer is the last thing said and its task is working, one quiet line says it landed.
+  const onIt = !!task && d.resolved?.by === "user" && d.resolved.option !== "hold" && attention(task) === "working" && answerLast(d);
   return (
-    <div class={`said said-long${open ? " open" : ""}`} role="status">
-      <span class="said-lead">{t("decision.said.lead")}</span>
-      <button type="button" class="said-words" dir="auto" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {words}
-      </button>
-    </div>
+    <>
+      {words && (
+        <div class={`user said${typed ? "" : " tapped"}${d.resolved ? "" : " pending"}${hanClass(words)}`} dir="auto" role="status">
+          {words}
+        </div>
+      )}
+      {line && (
+        <div class="said-after" dir="auto" role="status">
+          {line}
+        </div>
+      )}
+      {onIt && (
+        <button type="button" class="tb said-on-it" aria-label={spoken(A.L, t("said.on_it"), title(task))} onClick={() => A.openTaskPage(task.id)}>
+          <LineMark state="working" />
+          {t("said.on_it")}
+        </button>
+      )}
+    </>
   );
 }
 
-export function Resolved({ d, named }: { d: DecisionState; named?: string }) {
+export function Resolved({ d }: { d: DecisionState }) {
   // D236: answered by a reply: its words are that bubble, not a line under the question.
   if (d.resolved?.msgSeq) return null;
-  const msg = answeredWords(d, named);
+  const msg = answeredWords(d);
   // D965: answered as they said: the words it stood on, each its own line, and 撤回 / Take back.
   const st = d.resolved?.by === "standin" && !d.takenBack ? d.resolved.standin : undefined;
   return (
@@ -1361,9 +1373,11 @@ function Quiet({ k, tasks, detail, noted = [] }: { k: string; tasks: Task[]; det
         ))}
       </>
     );
+  // D1167: one note and Details are one row; several notes, or one that couldn't be taken back, keep their own.
+  const beside = shown.length === 1 && !A.notedState(shown[0]!.seq).failed;
   return (
     <>
-      {shown.map((n) => (
+      {!beside && shown.map((n) => (
         <NotedLine key={n.seq} n={n} />
       ))}
       {/* What went out is never folded away (D104): the exception that matters to trust. */}
@@ -1379,6 +1393,7 @@ function Quiet({ k, tasks, detail, noted = [] }: { k: string; tasks: Task[]; det
         <DocLine key={`doc-${task.id}`} left={reportOf(task)?.doc?.left} at={`result:${task.id}`} />
       ))}
       <div class="qrow">
+        {beside && <NotedLine n={shown[0]!} />}
         {tasks.map((task) => (
           <MergeAction key={task.id} task={task} />
         ))}
@@ -1413,7 +1428,7 @@ function JobRow({ e, chipOwner, noted, join, rk, ans }: { e: Entry; chipOwner: M
           <HoverReply k={rk} />
         </div>
       ) : (
-        <div class="bubble" dir="auto">
+        <div class={`bubble${hanClass(j.ack.text)}`} dir="auto">
           {j.ack.text}
           <HoverReply k={rk} />
         </div>
@@ -1602,9 +1617,9 @@ function AskHeadMark({ d }: { d: DecisionState }) {
   const kind = askKind(d);
   return kind ? <KindMark kind={kind} size={16} /> : null;
 }
-const askLine = (d: DecisionState) => `bubble ask-line${askKind(d) ? " has-kind" : ""}`;
+const askLine = (d: DecisionState) => `bubble ask-line${askKind(d) ? " has-kind" : ""}${hanClass(d.said || d.question)}`;
 
-export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq, nameQuestion }: { d: DecisionState; taskId?: string; buttons?: boolean; rk?: string; seq?: number; prevSeq?: number; nameQuestion?: boolean }) {
+export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: DecisionState; taskId?: string; buttons?: boolean; rk?: string; seq?: number; prevSeq?: number }) {
   useTick(1000);
   const ref = useRef<HTMLDivElement>(null);
   const flash = A.flash === d.decisionId;
@@ -1779,11 +1794,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq, nameQuestion 
           </div>
         )}
         {/* Answered, as every ask: one tiny line on the person's side (已登录 GitHub). */}
-        {!open && (
-          <div class="said" role="status">
-            {answeredWords(d)}
-          </div>
-        )}
+        {!open && <SaidTurn d={d} />}
       </div>
     );
   return (
@@ -1862,8 +1873,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq, nameQuestion 
       ) : d.cal ? (
         <CalSettle d={d} />
       ) : (
-        // Answered: one tiny line on the user's side, in their own words (D722: naming its
-        // question when another question follows it, so the line stands alone).
+        // Answered: the person's own turn (D1167).
         <>
           {/* D1077: a sent form: the values given, each under its field's name. */}
           {d.form && d.resolved?.form && (
@@ -1872,9 +1882,9 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq, nameQuestion 
             </div>
           )}
           {d.resolved?.by === "standin" && d.resolved.standin && !d.takenBack ? (
-            <StandInAnswered d={d}>{answeredWords(d, nameQuestion ? subjectNameOf(d.question, task && title(task) ? title(task) : undefined) : undefined)}</StandInAnswered>
+            <StandInAnswered d={d}>{answeredWords(d)}</StandInAnswered>
           ) : (
-            <SaidLine d={d} {...(nameQuestion ? { named: subjectNameOf(d.question, task && title(task) ? title(task) : undefined) } : {})} />
+            <SaidTurn d={d} />
           )}
           {draft.trim() && <LeftDraft d={d} text={draft.trim()} />}
         </>
@@ -1979,9 +1989,8 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
         </div>
       )}
       {answered.map(({ it, d }) => (
-        // D722: the next item is another question (head), so this answer names its own.
         // #364: its own row is not drawn, so the question here is the reply and quote target.
-        <Ask key={d.decisionId} d={d} taskId={it.taskId} nameQuestion={head.length > 0} rk={replyKey(replyOfAsk(d))} seq={d.seq || undefined} />
+        <Ask key={d.decisionId} d={d} taskId={it.taskId} rk={replyKey(replyOfAsk(d))} seq={d.seq || undefined} />
       ))}
       {head.map(({ it, d }) => (
         <Ask key={d.decisionId} d={d} taskId={it.taskId} rk={replyKey(replyOfAsk(d))} seq={d.seq || undefined} />
@@ -2042,9 +2051,9 @@ export function UserWords({ text, reply, cls, rk, seq, peb, refs, quotes }: { te
   // D256: under pictures (peb), the words carry the whole message's pebble, on its last line.
   const k = rk ?? peb;
   // D534: what the words refer to with @ or /, drawn as chips where their names stand.
-  if (!reply && !quotes?.length) return <div class={cls} dir="auto" data-reply={rk} data-seq={seq}><WordsWithRefs text={text} refs={refs} /><HoverReply k={k} /></div>;
+  if (!reply && !quotes?.length) return <div class={`${cls}${hanClass(text)}`} dir="auto" data-reply={rk} data-seq={seq}><WordsWithRefs text={text} refs={refs} /><HoverReply k={k} /></div>;
   return (
-    <div class={`${cls}${reply ? " has-reply" : ""}${quotes?.length ? " has-quotes" : ""}`} data-reply={rk} data-seq={seq}>
+    <div class={`${cls}${hanClass(text)}${reply ? " has-reply" : ""}${quotes?.length ? " has-quotes" : ""}`} data-reply={rk} data-seq={seq}>
       {reply && <SentImprint r={reply} />}
       {text && <span class="words" dir="auto"><WordsWithRefs text={text} refs={refs} /></span>}
       <SentQuotes quotes={quotes} />
@@ -2136,7 +2145,7 @@ function DayAfterBlock({ d }: { d: NonNullable<Bodies["ai_msg"]["dayAfter"]> }) 
   );
 }
 
-function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (e: Entry) => LivingItem[]; join?: boolean; prevUser?: number; nextIsQuestion?: boolean }) {
+function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (e: Entry) => LivingItem[]; join?: boolean; prevUser?: number }) {
   // D426: the several things a message asked for stand under its words, line by line.
   const a = p.e.user ? p.e.asks : undefined;
   // D653: the work that message started stands under it as one living card per subject.
@@ -2160,7 +2169,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
   return <EntryBody {...p} />;
 }
 
-function EntryBody({ e, chipOwner, livingItems, join, prevUser, nextIsQuestion }: { e: Entry; chipOwner: Map<string, number>; livingItems: (e: Entry) => LivingItem[]; join?: boolean; prevUser?: number; nextIsQuestion?: boolean }) {
+function EntryBody({ e, chipOwner, livingItems, join, prevUser }: { e: Entry; chipOwner: Map<string, number>; livingItems: (e: Entry) => LivingItem[]; join?: boolean; prevUser?: number }) {
   const rk = replyKey(replyOf(e));
   if (e.user) {
     // D405: an app's ask, or words typed in an app's sheet: a small line names the app (a tap opens it).
@@ -2236,7 +2245,7 @@ function EntryBody({ e, chipOwner, livingItems, join, prevUser, nextIsQuestion }
             <HoverReply k={rk} />
           </div>
         ) : (
-          <div class="bubble">
+          <div class={`bubble${hanClass(ai.text)}`}>
             <div class="md" dir="auto" ref={mermaidRef} dangerouslySetInnerHTML={{ __html: markdown(ai.first ? helloText(ai.text, ai.first) : ai.text, t("reply.copy")) }} />
             <HoverReply k={rk} />
           </div>
@@ -2277,7 +2286,7 @@ function EntryBody({ e, chipOwner, livingItems, join, prevUser, nextIsQuestion }
     if (foldedRetry(d)) return null;
     // D385: plan first's card: the plan itself, its parts and its three answers.
     if (d.src?.kind === "plan") return <PlanCard d={d} seq={e.firstSeq} />;
-    return <Ask d={d} rk={rk} seq={e.firstSeq} nameQuestion={nextIsQuestion} />;
+    return <Ask d={d} rk={rk} seq={e.firstSeq} />;
   }
   if (e.peer) {
     // research/244 §5.2: traffic between Ducter's own partner, tasks and helpers is not conversation.
@@ -3083,12 +3092,11 @@ function ConvBody() {
           const gap = timeGap(rows[i - 1], e);
           const prevUser = lastUser;
           if (e.user) lastUser = e.firstSeq;
-          const nextIsQuestion = !!lens ? false : !!rows[i + 1]?.decision;
           return (
             <Fragment key={e.firstSeq}>
               {e.firstSeq === divider && !e.ai?.first && <NewDivider />}
               {gap && !(e.living && A.livingAway.get(e.firstSeq)) && <div class="when">{when(A.L, e.ev.ts)}</div>}
-              <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} nextIsQuestion={nextIsQuestion} />
+              <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} />
             </Fragment>
           );
         })}

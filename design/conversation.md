@@ -125,6 +125,12 @@ went to a task is the last thing said and the task works, one line under it says
 Chinese breaks between any two words (a label still keeps its clause). Tasks and an opened task say
 an answer in one line (你说：…).
 
+**One way to draw what the partner says (D1168).** Markdown (its links above all) is drawn in every
+place it speaks. A report card is a bubble's width on a bubble's text edge; its folds are the only
+bold. Nothing stacks onto a card or a picture. An answer given from the person's own words is the
+answer and **为什么 · 撤回 / Why · Take back**, and quotes them only when their words aren't the message
+just above.
+
 **Asks (D67).** An ask about how to do the work (reversible) always carries a default and a
 time, 10 min unless the work suggests otherwise; only effect-ladder asks (`flows/G-safety.md`
 §0) may wait without one. **A card whose Go deletes, wipes or throws something away never has Go

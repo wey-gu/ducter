@@ -695,10 +695,7 @@ export function Resolved({ d }: { d: DecisionState }) {
           <span>{msg}</span>
           {st.default ? <small class="standin-undo">{t("standin.default.undo", st.default.undo)}</small> : st.quote ? <blockquote class="standin-quote">{t("standin.said", st.quote)}</blockquote> : null}
           {A.standInWhy.has(d.decisionId) && <StandInWhy st={st} />}
-          <span class="standin-acts">
-            <Btn kind="text" size="sm" label={t("standin.why")} about={d.question} pressed={A.standInWhy.has(d.decisionId)} onClick={() => (A.standInWhy.has(d.decisionId) ? A.standInWhy.delete(d.decisionId) : A.standInWhy.add(d.decisionId), A.changed())} />
-            <Btn kind="text" size="sm" label={t("standin.undo")} about={d.question} onClick={() => A.standInUndo(d.decisionId)} />
-          </span>
+          <StandInActs d={d} />
         </span>
       ) : (
         msg
@@ -755,18 +752,37 @@ function StandInReady({ d }: { d: DecisionState }) {
  * side: they didn't say it this time): the answer, their words set apart as a quote, the why, and
  * 为什么 / 撤回 on the same left edge.
  */
+/** 为什么 / Why (opening in place) and 撤回 / Take back under an answer the stand-in gave: as quiet as Details. */
+function StandInActs({ d }: { d: DecisionState }) {
+  const why = A.standInWhy.has(d.decisionId);
+  return (
+    <span class="standin-acts">
+      <button type="button" class="tb" aria-expanded={why} aria-label={spoken(A.L, t("standin.why"), plainWords(d.question))} onClick={() => (why ? A.standInWhy.delete(d.decisionId) : A.standInWhy.add(d.decisionId), A.changed())}>
+        {t("standin.why")}
+        <Chev open={why} />
+      </button>
+      <button type="button" class="tb" aria-label={spoken(A.L, t("standin.undo"), plainWords(d.question))} onClick={() => A.standInUndo(d.decisionId)}>
+        {t("standin.undo")}
+      </button>
+    </span>
+  );
+}
+
 function StandInAnswered({ d, children }: { d: DecisionState; children: string }) {
   const st = d.resolved!.standin!;
+  // D1168: their words show once: not again when they are the message just above (then under 为什么).
+  const last = A.S.channel.filter((e) => e.user && e.firstSeq < d.seq).at(-1)?.user?.text;
+  const above = !!st.quote && last?.trim() === st.quote.trim();
+  const why = A.standInWhy.has(d.decisionId);
+  const said = <div class="standin-quote">{t("standin.said", st.quote ?? "")}</div>;
   return (
     <div class="standin-answered" role="status">
       <div class="standin-line">{children}</div>
       {/* D967 phase 2: a default rests on no quote; it says how it is undone. */}
-      {st.default ? <small class="standin-undo">{t("standin.default.undo", st.default.undo)}</small> : st.quote ? <blockquote class="standin-quote">{t("standin.said", st.quote)}</blockquote> : null}
-      {A.standInWhy.has(d.decisionId) && <StandInWhy st={st} />}
-      <span class="standin-acts">
-        <Btn kind="text" size="sm" label={t("standin.why")} about={d.question} pressed={A.standInWhy.has(d.decisionId)} onClick={() => (A.standInWhy.has(d.decisionId) ? A.standInWhy.delete(d.decisionId) : A.standInWhy.add(d.decisionId), A.changed())} />
-        <Btn kind="text" size="sm" label={t("standin.undo")} about={d.question} onClick={() => A.standInUndo(d.decisionId)} />
-      </span>
+      {st.default ? <small class="standin-undo">{t("standin.default.undo", st.default.undo)}</small> : st.quote && !above ? said : null}
+      {why && above && !st.default && said}
+      {why && <StandInWhy st={st} />}
+      <StandInActs d={d} />
       {/* D967 (the first meeting): its first answer ever, the partner says once, in its own voice, how this works. */}
       {st.first && <p class="standin-first">{t("standin.first")}</p>}
     </div>
@@ -811,7 +827,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
   const open = !d.resolved && !d.pending;
   const about = (() => {
     const task = d.taskId ? A.S.tasks.get(d.taskId) : undefined;
-    return task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : d.question.slice(0, 40);
+    return task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : plainWords(d.question).slice(0, 40);
   })();
   // D808: a partner drawn by another: the figure in its states, Add it and Not now.
   if (d.partnerDraft) return <PartnerDraftBody d={d} />;
@@ -1424,12 +1440,12 @@ function JobRow({ e, chipOwner, noted, join, rk, ans }: { e: Entry; chipOwner: M
       {j.ack && (ans ? (
         <div class="bubble has-reply">
           <Imprint from="you" quote={ans.quote} seq={ans.seq} />
-          <span class="words" dir="auto">{j.ack.text}</span>
+          <div class="md" dir="auto" dangerouslySetInnerHTML={{ __html: markdown(j.ack.text, t("reply.copy")) }} />
           <HoverReply k={rk} />
         </div>
       ) : (
-        <div class={`bubble${hanClass(j.ack.text)}`} dir="auto">
-          {j.ack.text}
+        <div class={`bubble${hanClass(j.ack.text)}`} >
+          <div class="md" dir="auto" dangerouslySetInnerHTML={{ __html: markdown(j.ack.text, t("reply.copy")) }} />
           <HoverReply k={rk} />
         </div>
       ))}
@@ -1634,7 +1650,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   const open = openAsk(d);
   const k = `d${d.decisionId}`;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
-  const about = task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : d.keep ? d.keep.title : d.question.slice(0, 40);
+  const about = task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : d.keep ? d.keep.title : plainWords(d.question).slice(0, 40);
   // #379: Details is the asking task's, or the round a Keep's ask is about.
   const details = !!(task && title(task)) || (!task && keepRoundDetails(d));
   const draft = A.replyDraft.get(d.decisionId) ?? "";
@@ -2020,7 +2036,7 @@ function replyTasks(e: Entry, chipOwner: Map<string, number>): Task[] {
  *  it (D129). */
 function bare(e: Entry, chipOwner: Map<string, number>): boolean {
   if (e.user) return true;
-  if (e.ai) return !replyTasks(e, chipOwner).length && !A.notedFor(e).length && !setLinesFor(e).length && !A.recalledUnder(e.firstSeq);
+  if (e.ai) return !e.ai.ui?.length && !e.ai.media?.length && !replyTasks(e, chipOwner).length && !A.notedFor(e).length && !setLinesFor(e).length && !A.recalledUnder(e.firstSeq);
   if (e.job) {
     const st = e.job.status;
     if (!e.job.ack || A.notedFor(e).length || setLinesFor(e).length || A.recalledUnder(e.firstSeq)) return false;

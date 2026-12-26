@@ -1605,7 +1605,7 @@ export function AskText({ text }: { text: string }) {
       {askTokens(text).map((p, i) =>
         p.kind === "link" ? (
           <a key={i} class="ask-link" href={p.text} target="_blank" rel="noopener noreferrer">
-            {p.text}
+            {p.label ?? p.text}
           </a>
         ) : p.kind === "code" ? (
           <CopyCode key={i} text={p.text} />

@@ -937,7 +937,7 @@ func (a *App) job(c *ui.Context, e *store.Entry) {
 			if ans := a.answerOf(e); ans != nil {
 				a.rp.tab = ans // pressed into the top of the bubble below
 			}
-			a.partnerWords(c, j.Ack.Text)
+			a.partnerSays(c, j.Ack.Text)
 			a.recalledUnder(c, e.FirstSeq)     // D304: "像上次那样": what it remembered
 			a.memoryListedUnder(c, e.FirstSeq) // D689: the whole list, one quiet line
 		}

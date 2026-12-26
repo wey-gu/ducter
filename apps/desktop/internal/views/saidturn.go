@@ -107,7 +107,7 @@ func (a *App) onItLine(c *ui.Context, d *store.DecisionState) {
 	ui.Row(c.Key("on-it-row")).Padding(0, t.S2, 0, 0).Children(func() {
 		ui.Spacer(c)
 		if a.quietButtonLead(c, "on-it", a.L.T("said.on_it"), task.Title(), false, 0, func() {
-			ui.Box(c.Key("pulse")).Size(16, 16).Shrink(0).AccessHidden(true).Draw(drawPulse(t.Working.Dot, phaseOf("said"+d.DecisionID), a.aliveResting(c)))
+			ui.Box(c.Key("pulse")).Size(16, 16).Shrink(0).AccessHidden(true).Draw(drawPulseDisc(t.Working.Dot, phaseOf("said"+d.DecisionID), a.aliveResting(c)))
 		}) {
 			a.OpenTask(task.ID)
 		}

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -73,6 +74,16 @@ func (a *App) partnerWords(c *ui.Context, text string) {
 	})
 }
 
+// partnerSays is what the partner says of itself as it writes it: Markdown, as its answers are.
+func (a *App) partnerSays(c *ui.Context, text string) {
+	rt := a.rp.next
+	a.partnerBubble(c, a.takeJoin(), func() {
+		box := ui.Column(c).Selectable().CopyData(autospaceCopy).SelectionColor(a.T.Highlight).MinWidth(0)
+		a.replyMenu(c, box, rt, text)
+		box.Children(func() { markdown.View(c, mdSpace(text), a.mdTalk(text)) })
+	})
+}
+
 // underBubble holds what sits under a partner bubble (the quiet row, a
 // status line), set in to the bubble's text.
 func (a *App) underBubble(c *ui.Context, body func()) {
@@ -93,7 +104,7 @@ func (a *App) bare(r row) bool {
 	case e.User != nil:
 		return true
 	case e.AI != nil:
-		return e.AI.Cal == nil && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
+		return e.AI.Cal == nil && len(e.AI.UI) == 0 && len(e.AI.Media) == 0 && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
 	case e.Job != nil:
 		st := e.Job.Status
 		if len(a.notedFor(e)) > 0 || len(a.setLinesFor(e)) > 0 || e.Job.Ack == nil {

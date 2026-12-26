@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -12,35 +13,43 @@ import (
 
 // D967: an answer the stand-in gave, on the partner's side under its question (never the person's
 // side: they didn't say it this time), at the partner side's 14pt step in: the answer with the
-// partner's name, their words as a quote with a quiet bar, the first answer's one line, the why, then
+// partner's name, their words in one muted line, the first answer's one line, the why, then
 // 为什么 / 撤回 on the same left edge. The web's StandInAnswered.
 func (a *App) standInAnswered(c *ui.Context, d *store.DecisionState) {
 	t := a.T
 	st := d.Resolved.Standin
 	ui.Column(c.Key("standin:"+d.DecisionID)).Gap(t.S1).Padding(0, 0, 0, 14).MaxWidth(t.BubbleMeasure).MaxWidthPercent(84).Children(func() {
-		uiText(c, autospace(a.answeredWords(d))).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft).LineHeight(1.45)
-		if st.Quote != "" {
-			ui.Row(c).Gap(t.S3).Children(func() {
-				ui.Box(c).Width(3).Radius(1.5).AlignSelf(ui.Stretch).Background(t.Line2).Shrink(0).AccessHidden(true)
-				uiText(c, autospace(a.L.T("standin.said", st.Quote))).FontSize(t.SM).FontWeight(500).TextColor(t.InkMuted).LineHeight(1.45).Grow(1)
-			})
+		words := a.answeredWords(d)
+		uiText(c, autospace(words)).FontSize(t.SM).FontWeight(500).TextColor(t.InkSoft).LineHeight(leadingFor(words, 1.45))
+		// D1168: their words are the reason, so they show, once: not again when they are the message
+		// just above (then they are the first line of 为什么).
+		above := a.standInAbove(d)
+		said := func() {
+			q := a.L.T("standin.said", st.Quote)
+			uiText(c, autospace(q)).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(leadingFor(q, 1.45))
+		}
+		if st.Quote != "" && !above {
+			said()
 		}
 		open := a.standInWhyOpen[d.DecisionID]
 		if open {
+			if st.Quote != "" && above {
+				said()
+			}
 			a.standInWhy(c, st)
 		}
-		ui.Row(c.Key("standin-acts:"+d.DecisionID)).Gap(t.S1).AlignItems(ui.Center).Margin(0, 0, 0, -10).Children(func() {
-			kind := btnText
+		ui.Row(c.Key("standin-acts:" + d.DecisionID)).Gap(t.S4).AlignItems(ui.Center).Children(func() {
+			chev := 1
 			if open {
-				kind = btnTextPressed
+				chev = 2
 			}
-			if a.buttonFor(c, a.L.T("standin.why"), d.Question, kind, 36, t.Bg) {
+			if a.quietButton(c, "standin-why", a.L.T("standin.why"), plainWords(d.Question), false, chev) {
 				if a.standInWhyOpen == nil {
 					a.standInWhyOpen = map[string]bool{}
 				}
 				a.standInWhyOpen[d.DecisionID] = !open
 			}
-			if a.buttonFor(c, a.L.T("standin.undo"), d.Question, btnText, 36, t.Bg) {
+			if a.quietButton(c, "standin-undo", a.L.T("standin.undo"), plainWords(d.Question), false, 0) {
 				a.send(struct {
 					T          string `json:"t"`
 					DecisionID string `json:"decisionId"`
@@ -53,6 +62,21 @@ func (a *App) standInAnswered(c *ui.Context, d *store.DecisionState) {
 			uiText(c, autospace(a.L.T("standin.first"))).FontSize(t.MD).TextColor(t.Ink).LineHeight(1.55).Margin(t.S2, 0, 0, 0)
 		}
 	})
+}
+
+// standInAbove says whether the words the stand-in went by are the person's last message before the
+// question: on screen right above it.
+func (a *App) standInAbove(d *store.DecisionState) bool {
+	said := ""
+	for _, e := range a.S.Channel {
+		if e == nil || e.FirstSeq >= d.Seq {
+			break
+		}
+		if e.User != nil {
+			said = e.User.Text
+		}
+	}
+	return said != "" && strings.TrimSpace(said) == strings.TrimSpace(d.Resolved.Standin.Quote)
 }
 
 var standInGround = regexp.MustCompile(`^(log|thread-line|rule|mem|thread):`)

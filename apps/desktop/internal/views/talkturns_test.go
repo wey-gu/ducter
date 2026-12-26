@@ -69,6 +69,69 @@ func ttApp(t *testing.T, lang i18n.Lang) *App {
 	return app
 }
 
+const ttSaid = "为什么不直接发 PR 然后合并？ 我同意"
+
+// ttMergeApp is the author's second screen (2026-12-26, words invented): a question with a link in
+// it, answered from the person's own words just above, a task's report card, then a message.
+func ttMergeApp(t *testing.T, lang i18n.Lang) *App {
+	t.Helper()
+	app, _ := iaApp(t, lang)
+	app.LocaleFixed = true
+	now := time.Now().UTC()
+	ev := func(seq int64, stream string, origin protocol.Origin, kind string, body any) protocol.LogEvent {
+		return protocol.NewEvent(seq, now.Add(time.Duration(seq-20)*time.Second).Format(time.RFC3339), "default", stream, origin, kind, body)
+	}
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+		ev(1, "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: ttSaid}),
+		ev(2, "default", protocol.OriginSystem, protocol.KindTaskOpen, protocol.TaskOpen{TaskID: "t1", Title: "给 docs 提交读书精选 PR 并跟进首期周报", Brief: "b", Place: protocol.Place{Kind: "none"}}),
+		ev(3, "channel", protocol.OriginSystem, protocol.KindSubjectCard, protocol.SubjectCardBody{Card: protocol.SubjectCard{Key: "task:t1", MsgSeq: 1, Title: "给 docs 提交读书精选 PR 并跟进首期周报", State: protocol.SubjectWorking, TaskID: "t1", At: now.Format(time.RFC3339)}}),
+		ev(4, "channel", protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: "之前只确认了准备草稿，我现在就给 docs 提读书精选的 PR，检查通过后再请你确认合并。", ReplyTo: 1}),
+		ev(5, "channel", protocol.OriginSystem, protocol.KindDecision, protocol.Decision{DecisionID: "m1", TaskID: "t1", Question: "[PR #58](https://github.com/example/docs/pull/58) 已创建，可以合并。确认将当前版本合并到 docs 主分支吗？", GoLabel: "合并", DefaultOption: "hold"}),
+		ev(6, "channel", protocol.OriginPartner, protocol.KindDecisionResolved, protocol.DecisionResolved{DecisionID: "m1", Option: "reply", Text: "可以，将当前版本的 example/docs PR #58 合并到主分支。此次不包括发送周报。", By: "standin", Standin: &protocol.StandInAnswer{Quote: ttSaid, Source: "log:1", Where: "ducter", At: now.Format(time.RFC3339), Kind: "合并"}}),
+		ev(7, "channel", protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: "已开 PR #58。", UI: []protocol.RichUI{{Type: "sections", Summary: "已开正式 PR #58，GitHub 显示可合并，未启用自动合并。只改了正文、索引和归属，未改同步配置。", Sections: []protocol.RichSection{{Label: "核对结果", Body: "正文、索引、归属三处都对过。"}, {Label: "检查与后续", Body: "合并后再发周报。"}}, Plain: "已开 PR #58。"}}}),
+		ev(8, "channel", protocol.OriginPartner, protocol.KindAck, protocol.Ack{JobID: "j1", ReplyTo: 1, Text: "PR #58 已合并，周报也补上了 [精选的直达链接](https://github.com/example/docs/blob/main/digest/reading/README.md)和小字署名，我接着核对运行版是否同步，再把完整稿给你确认。"}),
+	}})
+	return app
+}
+
+func TestLinksAndGapsInAMessage(t *testing.T) {
+	app := ttMergeApp(t, i18n.EN)
+	tt := ui.NewTesterWith(app.View, 1150, 950, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+	if !hasText(tt, "PR #58 已合并") {
+		t.Fatalf("the message after the card isn't on screen: %q", tt.Texts())
+	}
+	quotes := 0
+	for _, s := range tt.Texts() {
+		if strings.Contains(s, "](") || strings.Contains(s, "https://") || strings.Contains(s, `\#`) {
+			t.Errorf("a link shows its Markdown or its address: %q", s)
+		}
+		if strings.Contains(s, "You said: “") {
+			quotes++
+		}
+	}
+	if quotes != 0 {
+		t.Errorf("the words right above are quoted again")
+	}
+	if !hasText(tt, app.L.T("standin.why")) || !hasText(tt, app.L.T("standin.undo")) {
+		t.Errorf("no way to see why, or take it back: %q", tt.Texts())
+	}
+}
+
+func TestAskTokensLinks(t *testing.T) {
+	got := askTokens("[PR #58](https://a.co/b/58) ok, [a.co/x](https://evil.co/y) https://z.co/1. `ABCD-1234`")
+	want := []askToken{{"link", "https://a.co/b/58", "PR #58"}, {"text", " ok, ", ""}, {"link", "https://evil.co/y", ""}, {"text", " ", ""}, {"link", "https://z.co/1", ""}, {"text", ". ", ""}, {"code", "ABCD-1234", ""}}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
 func TestTalkTurnsShots(t *testing.T) {
 	dir := os.Getenv("DUCTER_TALK_SHOTS")
 	if dir == "" {
@@ -89,6 +152,16 @@ func TestTalkTurnsShots(t *testing.T) {
 				}
 				tt.Frame()
 				writePNG(t, filepath.Join(dir, name+".png"), tt.Image())
+				app = ttMergeApp(t, lang)
+				tt = ui.NewTesterWith(app.View, w, 950, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				tt.SetScale(2)
+				tt.SetDark(dark)
+				for range 3 {
+					tt.Frame()
+					tt.Advance(time.Second)
+				}
+				tt.Frame()
+				writePNG(t, filepath.Join(dir, "merge-"+name+".png"), tt.Image())
 			}
 		}
 	}

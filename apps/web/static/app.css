@@ -2079,12 +2079,10 @@ textarea,
 /* Their words, set apart as a quote (the document viewer's quiet bar). */
 .standin-quote {
   margin: 0;
-  padding: 1px 0 1px var(--s3);
   font-size: var(--sm);
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.45;
   color: var(--ink-muted);
-  box-shadow: inset 3px 0 0 var(--line-2);
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
@@ -5556,13 +5554,12 @@ a.btn {
   text-wrap: pretty;
   animation: settle 320ms var(--spring);
 }
-/* The small text buttons' 10px side padding, so their words keep this one left edge. */
 .standin-answered .standin-acts {
-  margin-top: 0;
-  margin-left: -10px;
+  margin: 0;
+  gap: 16px;
 }
 .standin-answered .standin-line {
-  font-weight: 700;
+  font-weight: 500;
   color: var(--ink-soft);
 }
 .det .its {
@@ -15614,10 +15611,10 @@ img[src$="art/done.webp"], img[src$="art/napping.webp"], img[src$="art/waiting.w
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  width: min(100%, 560px);
+  width: 100%;
   box-sizing: border-box;
   margin: 2px 0 4px;
-  padding: var(--s4);
+  padding: var(--s4) 14px;
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--ink);
@@ -15628,10 +15625,12 @@ img[src$="art/done.webp"], img[src$="art/napping.webp"], img[src$="art/waiting.w
 .rich-card figcaption { display: flex; flex-direction: column; gap: 2px; }
 .rich-sum { font-size: var(--sm); color: var(--ink-soft); line-height: 1.45; }
 /* D1010: a task's verdict, then its folds, each on the card's hairline. */
-.rich-verdict { margin: 0; font-size: var(--md); font-weight: 700; line-height: 1.5; color: var(--ink); }
-.rich-folds { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--s2)); }
+.rich-card.rich-sections { padding: 12px 14px var(--s2); }
+.rich-verdict { margin: 0; font-size: var(--partner); font-weight: 400; line-height: inherit; color: var(--ink); }
+.rich-folds { display: flex; flex-direction: column; }
+.rich-folds .dc-fold-row { width: calc(100% + 16px); margin: 0 -8px; }
 .rich-folds .dc-fold { margin-top: 0; padding-top: 0; }
-.rich-sec-body { padding: 2px 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.rich-sec-body { padding: 2px 0 12px; display: flex; flex-direction: column; gap: 6px; }
 .rich-sec-body p { margin: 0; font-size: var(--md); line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
 
 /* A table is a real table: its head, its row labels, numbers on the right in even figures. */
@@ -15736,7 +15735,9 @@ img[src$="art/done.webp"], img[src$="art/napping.webp"], img[src$="art/waiting.w
 }
 @media (max-width: 480px) {
   .partner.has-rich { width: 100%; max-width: 100%; }
-  .rich-card { padding: var(--s3) var(--s4); }
+  .rich-card { padding: var(--s3) 14px; }
+  /* Prose keeps the bubbles' width; a table or a chart takes the whole column. */
+  .rich-card.rich-sections { width: 88%; }
   .rich-chart .rc-plot { height: 128px; }
 }
 /* ---------- D304: the 想起了 line under a reply, its sheet, and 这周记下的 (recall.tsx) ---------- */
@@ -30810,3 +30811,6 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .qrow > .noted-line { display: contents; }
 .noted-line .qlink { font-weight: 500; color: var(--ink-muted); }
 .qrow > .noted-line > .mk { font-size: var(--sm); line-height: 1.4; color: var(--ink-muted); }
+/* D1168: a link in a question looks as one in any message. */
+.partner > .bubble .ask-link { color: inherit; text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: from-font; text-underline-offset: 2px; }
+.standin-answered .standin-line, .standin-answered .standin-quote { line-height: 1.6; }

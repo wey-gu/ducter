@@ -410,7 +410,7 @@ func TestFloatSaysWhatAnotherAILeft(t *testing.T) {
 		for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 			app := floatLookApp(t, lang, scene)
 			tt := floatTester(app, false)
-			want := map[i18n.Lang]string{i18n.ZH: "另一个 AI 看过：Windows 的 install.ps1 还是写死的路径", i18n.EN: "Another AI looked it over: Windows install.ps1 still has the fixed path"}[lang]
+			want := map[i18n.Lang]string{i18n.ZH: "独立复查：Windows 的 install.ps1 还是写死的路径", i18n.EN: "Independent check: Windows install.ps1 still has the fixed path"}[lang]
 			if _, ok := tt.Find(want); !ok {
 				t.Errorf("%s %s: no %q in %q", scene, lang, want, tt.Texts())
 			}
@@ -420,7 +420,7 @@ func TestFloatSaysWhatAnotherAILeft(t *testing.T) {
 	app := floatLookApp(t, i18n.EN, "reply")
 	app.Route = RouteOnHand
 	tt := floatTester(app, false)
-	if err := tt.Click("Another AI looked it over: Windows install.ps1 still has the fixed path"); err != nil {
+	if err := tt.Click("Independent check: Windows install.ps1 still has the fixed path"); err != nil {
 		t.Fatalf("%v; %q", err, tt.Texts())
 	}
 	tt.Frame()
@@ -429,7 +429,7 @@ func TestFloatSaysWhatAnotherAILeft(t *testing.T) {
 	}
 	// A clean result says nothing more.
 	clean, _, _ := floatApp(t, i18n.ZH, "reply")
-	if texts := strings.Join(floatTester(clean, false).Texts(), "\n"); strings.Contains(texts, "另一个 AI 看过") {
+	if texts := strings.Join(floatTester(clean, false).Texts(), "\n"); strings.Contains(texts, "独立复查") {
 		t.Errorf("a clean reply said a look: %q", texts)
 	}
 }

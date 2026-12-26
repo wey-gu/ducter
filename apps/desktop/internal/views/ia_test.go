@@ -340,7 +340,7 @@ func TestTrayDecisionSaysWhatAnotherAILeft(t *testing.T) {
 			Look: &protocol.DecisionLook{By: "claude-code", Left: []string{"Windows 的 install.ps1 还是写死的路径", "第二条"}}})
 	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{ev}})
 	ds := app.TrayDecisions(6)
-	if len(ds) != 1 || ds[0].Look != "另一个 AI 看过：Windows 的 install.ps1 还是写死的路径" {
+	if len(ds) != 1 || ds[0].Look != "独立复查：Windows 的 install.ps1 还是写死的路径" {
 		t.Fatalf("tray decisions: %+v", ds)
 	}
 	if !strings.Contains(app.TraySignature(), ds[0].Look) {

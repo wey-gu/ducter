@@ -708,7 +708,7 @@ export interface Bodies {
     // the to-do closed there while the task works, or a standing go offered once.
     src?: SourceAsk;
     // D437: another AI read what this Go sends before the card was shown, and this is still so
-    // (the person's language, one line each): 另一个 AI 看过：漏了 Windows 那一处.
+    // (the person's language, one line each): 独立复查：漏了 Windows 那一处.
     look?: { by: string; left: string[] };
     // D601: its Go is one of the standing actions where a tap may keep it: the card shows a second
     // choice beside Go, 以后这类直接做 / Always do this (以后直接发 / Always post on a review round's

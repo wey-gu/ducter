@@ -824,7 +824,7 @@ words of the thread are in front of it, the owner's own marked as theirs; if the
 yes there, the partner tells the run to go on and asks nothing (the model judges whether the words
 cover the step). A step in another repository is still the run's (it works in fresh clones); a push
 its file doesn't list is said with the one line the file would need under `push:`. The second reader
-(另一个 AI 看过) reads a run against those same latest words, not only the first ask.
+(独立复查) reads a run against those same latest words, not only the first ask.
 
 **A person's words posted through another app are theirs (D1019).** Slack marks a message another
 app posted with someone's own sign-in with both: `user` is the person, `bot_id` the app. The door

@@ -232,7 +232,7 @@ function renderReport(r: Bodies["report"], title?: string, told?: string[], undo
   }
   if (r.state === "done" && (r.evidence ?? []).length === 0 && !r.media?.length) lines.push("  (no evidence attached)");
   // D437: another AI read it once before it reached the user. Fixed or clean: nothing to say. Still
-  // so: the app already shows it under your message (另一个 AI 看过：…); never call this flawless.
+  // so: the app already shows it under your message (独立复查：…); never call this flawless.
   if (r.look?.left.length)
     lines.push(`  another AI (${harnessName(r.look.by)}) looked it over before it reached the user and says this is still so: ${r.look.left.map((x) => `"${clip(x, 80)}"`).join("; ")}. The app shows it under your message; don't repeat it word for word, and don't call the result complete. If it changes what they should do next, say so in a few words.`);
   // D439: Ducter checked the document page by page; the task fixed what it could. Still so: the app

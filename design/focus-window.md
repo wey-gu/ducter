@@ -200,7 +200,7 @@ person's own words in the task, the summary, what the Go sends and the diff from
 answers ok or at most three things that must change, in the person's language. Something found: the
 report is held, the task hears it once as Ducter's words, fixes what is right and reports again; that
 report is checked on the same points only and goes on with `look` (`found`, `left`). Clients say only
-`left`: **另一个 AI 看过 / Another AI looked it over** under the result and on the Go card. Every
+`left`: **独立复查 / Independent check** under the result and on the Go card. Every
 failure fails open; 40 looks a day; the person's 这类不用复查 is a rule the partner keeps (D499: `rule_save` no_second_look with the kind it points at; no code reads the words) (D165 notice kind
 `fresh_look`, `second_look` before D443 still read; the Log step is `raw.freshLook`, `raw.secondLook` before). The task's `report_to_main` tool and its words are unchanged.
 

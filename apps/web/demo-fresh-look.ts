@@ -1,4 +1,4 @@
-// A demo core for D437, 另一个 AI 看过 / Another AI looked it over: a code task on the author's own
+// A demo core for D437, 独立复查 / Independent check: a code task on the author's own
 // repo (the install scripts) whose result another AI read once; it sent the task back once to fix
 // the Windows script, and the README still names the old folder, said under the partner's result;
 // then a reply on an issue whose Go card says what the look still found in it. For screenshots and

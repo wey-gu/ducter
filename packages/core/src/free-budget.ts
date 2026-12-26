@@ -72,8 +72,8 @@ export interface FreeBudgetDeps {
 
 const FILE = "free-budget.json";
 const LOOK_OFF = {
-  zh: "这个结果没让另一个 AI 再看一遍：用的是免费额度，先留给你自己的事。",
-  en: "I didn't have another AI look this one over: the free allowance is kept for your own asks.",
+  zh: "这个结果没做独立复查：用的是免费额度，先留给你自己的事。",
+  en: "This one didn't get an independent check: the free allowance is kept for your own asks.",
 };
 export const lookOffWords = (lang: string | undefined) => (/^zh/i.test(lang ?? "") ? LOOK_OFF.zh : LOOK_OFF.en);
 

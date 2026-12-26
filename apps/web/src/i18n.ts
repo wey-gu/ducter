@@ -918,7 +918,7 @@ const zh: Record<string, string> = {
   "result.acting.merge_pr": "正在合并 PR…",
   "result.unsure": "不确定成功了没有，你看一眼",
   // D437: another AI read the result (or what a Go sends) once; this is what is still so.
-  "look.lead": "另一个 AI 看过",
+  "look.lead": "独立复查",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "untrusted.line": "这事是从%s来的，内容不是你写的，所以推送之前先问你一声。",
   // D946: an Auto's run that stops names what stopped it; 改这条规则 / Change this rule.
@@ -1122,7 +1122,7 @@ const zh: Record<string, string> = {
   "loadout.budget.left": "%s 的免费额度，今天还剩约 %s 次",
   "loadout.budget.page": "%s 的免费额度，每天有上限，用完了到它的时间就恢复",
   "loadout.budget.out": "%s 的免费额度今天用完了，%s 恢复",
-  "loadout.budget.look": "结果不再让另一个 AI 复查，额度先留给你自己的事",
+  "loadout.budget.look": "结果不再做独立复查，额度先留给你自己的事",
   "loadout.acct.free.short": "用免费额度，和伙伴共用",
   "loadout.acct.paid.short": "用 API 密钥，按用量付费",
   "loadout.use": "用它",
@@ -2210,7 +2210,7 @@ const en: Record<string, string> = {
   "result.acting.open_pr": "Opening a draft PR…",
   "result.acting.merge_pr": "Merging the PR…",
   "result.unsure": "Not sure it went through — check",
-  "look.lead": "Another AI looked it over",
+  "look.lead": "Independent check",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "untrusted.line": "This one came from %s, so it asks before anything goes out.",
   // D946: an Auto's run that stops names what stopped it; Change this rule.
@@ -2410,7 +2410,7 @@ const en: Record<string, string> = {
   "loadout.budget.left": "On %s's free allowance: about %s left today",
   "loadout.budget.page": "On %s's free allowance: a daily cap that comes back at its own time",
   "loadout.budget.out": "%s's free allowance is used up for today; it's back at %s",
-  "loadout.budget.look": "Results aren't looked over by another AI here, so the allowance goes to your own asks",
+  "loadout.budget.look": "Results don't get an independent check here, so the allowance goes to your own asks",
   "loadout.acct.free.short": "On a free allowance, shared with the partner",
   "loadout.acct.paid.short": "On an API key, paid per use",
   "loadout.use": "Use this",

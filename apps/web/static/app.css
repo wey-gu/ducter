@@ -30814,3 +30814,5 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 /* D1168: a link in a question looks as one in any message. */
 .partner > .bubble .ask-link { color: inherit; text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: from-font; text-underline-offset: 2px; }
 .standin-answered .standin-line, .standin-answered .standin-quote { line-height: 1.6; }
+/* D1169: with Safari's keyboard up only lists take a drag, so nothing pushes the page off its top. */
+html.kb body { touch-action: none; }

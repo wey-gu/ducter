@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.295 - 2026-12-26
+
+<!-- whats-new
+zh: 手机上滑动对话和任务更跟手了，忙的时候也一样
+en: On a phone, conversations and tasks now keep up with your finger as you scroll
+-->
+
+**Scrolling keeps up with your finger**
+- On a phone or iPad, a conversation or a task starts moving as soon as your finger does, also while a task is working.
+  It used to start late and trail behind when the page was busy.
+
 ## 0.1.294 - 2026-12-26
 
 <!-- whats-new

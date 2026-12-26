@@ -53,7 +53,7 @@ function browserRig() {
     },
   };
   const scrollIntoView = mock((_options?: { block: string }) => {});
-  const input = { tagName: "TEXTAREA", closest: () => ({}), scrollIntoView };
+  const input = { tagName: "TEXTAREA", closest: () => ({}), scrollIntoView, style: {} as { touchAction?: string } };
   const documentEvents = new Events();
   const scrollTo = mock(() => {
     g.scrollY = 0;
@@ -73,7 +73,7 @@ function browserRig() {
     ducterBridge: undefined,
     webkit: undefined,
   });
-  return { vv, values, classes, documentEvents, scrollIntoView, scrollTo };
+  return { vv, values, classes, documentEvents, scrollIntoView, scrollTo, input };
 }
 
 describe("software keyboard viewport", () => {
@@ -104,6 +104,9 @@ describe("software keyboard viewport", () => {
     r.vv.fire("resize");
     expect(r.values.get("--vvh")).toBe("600px");
     expect(r.classes.has("kb-moving")).toBe(true);
+    // D1169: the message box, with nothing more to show, takes no drag; no touch listener says so.
+    expect(r.input.style.touchAction).toBe("none");
+    expect(r.documentEvents.count("touchmove")).toBe(0);
     r.vv.height = 508;
     // D1132: iOS 27 pans the page up at once and shrinks innerHeight with the keyboard; neither
     // makes the keyboard any smaller.

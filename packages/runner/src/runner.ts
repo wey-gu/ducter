@@ -427,6 +427,11 @@ interface TaskRt {
   roundSeed?: boolean;
   /** D297: the account's limits as this session said them last (a limit hit reads its reset here). */
   limitsSeen?: HarnessEvent["limits"];
+  /**
+   * D297: its last turn ended on the agent's usage limit and none ran since. The card reads `blocked`
+   * (D645), yet the work is not done: handed to another agent, account or computer, it carries on there.
+   */
+  limitStopped?: true;
   saveAsked: boolean;
   /**
    * D1155: the words accepted for this task and not in its session yet, in order: one queue for
@@ -1312,6 +1317,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /** Returns false when the turn was held for the folder question (askFirst). */
   async function sendTurn(t: TaskRt, text: string, from: From, logged = false, media?: MediaRef[], conversation = false, owed: Owed[] = []): Promise<boolean> {
     clearTimeout(t.parkTimer);
+    t.limitStopped = undefined;
     if (folderOf(t) && !t.gated) {
       const cant = await keepCopy(t);
       if (cant) {
@@ -1601,6 +1607,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (me.stands) setStands(t, true);
     else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true } }); // for the words at the door
     t.stops = (t.stops ?? 0) + 1;
+    t.limitStopped = undefined; // the person stopped it: a move no longer starts it by itself
     for (const x of door) x.stopped = true;
     markWaits(t, words, true);
     return (made) => {
@@ -3546,6 +3553,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // task that already said it is done).
     const hit = limitHit(t.spec.harness, ev.raw as FailedOutcome, t.limitsSeen, Date.now());
     if (hit) {
+      // Before the line is logged: core hands the task on from that line, and the move reads this.
+      // Only a task the limit left with work to do, never one that said it is done or was stopped.
+      if (!stopped && currentAttention(t) === "blocked") t.limitStopped = true;
       // D820: whose limit: the agent's extra account the session ran on, when it was one.
       logEvent(t, { role: "system", from: "runner", text: `usage limit: ${t.spec.harness}${hit.resetsAt ? ` resets ${hit.resetsAt}` : ""}`, raw: { limit: t.spec.account ? { ...hit, account: t.spec.account } : hit } });
       t.limitsSeen = undefined;
@@ -5560,7 +5570,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
           // Something left to do: carry on there now. A finished or waiting task keeps its state;
           // its next message starts it there from the brief and saved progress.
-          if (!wasRunning && att !== "working" && att !== "queued") return setState(t, att, "parked");
+          if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued") return setState(t, att, "parked");
           await goOn(att);
         })();
         try {
@@ -5622,8 +5632,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // the person (needs_you) carries on too: moving it is their answer (live, hel 2026-11-18: a
         // task that asked to be moved off Claude Code sat idle after the move). A finished, failed or
         // otherwise waiting task keeps its state; the next message (a follow-up) starts the new
-        // session from the brief + saved progress (send -> resumeOrSeed).
-        if (!wasRunning && att !== "working" && att !== "queued" && att !== "needs_you") {
+        // session from the brief + saved progress (send -> resumeOrSeed). Not one whose last turn
+        // ended on a usage limit: its card reads blocked since D645, and the move is how it goes on.
+        if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued" && att !== "needs_you") {
           setState(t, att, "parked");
           return { ok: true };
         }
@@ -5675,7 +5686,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (!carried) t.sessionId = undefined;
         for (const x of [t.base, t.spec]) to ? (x.account = to) : delete x.account;
         logEvent(t, { role: "system", from: "runner", text: `moved to another ${harnessName(h)} account${who ? ` (${who})` : ""}`, raw: { accountMoved: { harness: h, ...(from ? { from } : {}), ...(to ? { to } : {}), ...(who ? { who } : {}), carried: carried > 0 } } });
-        if (!wasRunning && att !== "working" && att !== "queued" && att !== "needs_you") {
+        if (!wasRunning && !t.limitStopped && att !== "working" && att !== "queued" && att !== "needs_you") {
           setState(t, att, "parked");
           return { ok: true };
         }

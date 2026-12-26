@@ -267,7 +267,10 @@ session said, else the agent's words). By default the task waits for the reset o
 own (D267) and carries on in the same session, resumed by id; tasks on one account share the
 reset; with no reset known it tries again (10 min after a throttle, else hourly, for a day).
 **Hand it to {agent} now** moves it through D282's in-task switch with its progress; the person
-can choose, on that card, to hand off right away every time (`Settings.limitHandoff`). The
+can choose, on that card, to hand off right away every time (`Settings.limitHandoff`). The turn the
+limit ended left nothing running, so the task reads `blocked` (D645); the runner keeps that it
+stopped on a limit until its next turn or the person's Stop, and a move to another agent, account
+or computer meanwhile carries on there by itself. The
 partner is told only when no reset is known and nobody else can take it. The partner's own turns
 are read the same way (D435, `system.md` "The brain held"): the next signed-in agent answers, or
 the message waits for the reset.

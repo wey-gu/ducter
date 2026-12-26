@@ -214,3 +214,38 @@ test("the runner: one line with the reset, no nudge, not failed; the wake resume
   expect(again.specs[0]).toMatchObject({ harness: "claude-code", resumeSessionId: "claude-code-1" });
   await r2.dispose();
 });
+
+// The limit hand-off through the runner's own switch (core's tests fake it): a turn that failed on
+// quota leaves the card `blocked` (D645), and the task handed to another agent must still carry on.
+const quotaTurn = async (fake: FakePort, runner: ReturnType<typeof createRunner>) => {
+  const card = await runner.openTask({ persona: "p1", title: "Run the WAL bench", brief: "b", harness: "claude-code" });
+  await runner.whenStarted(card.taskId);
+  const s = fake.sessions.at(-1)!;
+  s.emit({ role: "system", text: "turn failed (quota): You've hit your limit", turnEnd: true, raw: { kind: "turn_ended", outcome: "failed", failure: "quota", reason: "You've hit your limit" } });
+  await waitFor(() => sys(card.taskId).some((b) => (b.raw as any)?.limit));
+  expect(core.tasks.get(card.taskId)!.attention).toBe("blocked");
+  return card.taskId;
+};
+
+test("handed to another agent after a limit: it carries on there by itself", async () => {
+  const fake = new FakePort();
+  const runner = createRunner(core, { harness: fake, newId: () => "tsklim02" });
+  const id = await quotaTurn(fake, runner);
+  expect((await runner.switchBody!(id, "codex")).ok).toBe(true);
+  await waitFor(() => fake.sessions.length === 2 && fake.sessions[1]!.sent.length === 1);
+  expect(fake.specs[1]!.harness).toBe("codex");
+  expect(core.tasks.get(id)!.attention).toBe("working");
+  await runner.dispose();
+});
+
+test("stopped by the person after the limit: a move changes the agent and starts nothing", async () => {
+  const fake = new FakePort();
+  const runner = createRunner(core, { harness: fake, newId: () => "tsklim03" });
+  const id = await quotaTurn(fake, runner);
+  await runner.interrupt(id);
+  expect((await runner.switchBody!(id, "codex")).ok).toBe(true);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(fake.sessions.length).toBe(1);
+  expect(core.tasks.get(id)!.attention).toBe("blocked");
+  await runner.dispose();
+});

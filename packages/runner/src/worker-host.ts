@@ -7,30 +7,24 @@
 import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { MERGE_HOWS, refuse } from "@ducter/protocol/src/refusals.ts";
 import { saidError } from "@ducter/protocol/src/internal.ts";
-import { carryHost } from "./carry-host.ts";
 import { runCheck } from "@ducter/protocol/src/checks-run.ts";
 import { folderInfo, realGit, type GitRun } from "@ducter/protocol/src/folder-info.ts";
-import { copiesBack, tidyHere } from "./copy-tidy.ts";
-import { tidyScratch } from "./scratch-tidy.ts";
 import { createSessionHost, type SessionHostOptions } from "./session-host.ts";
-import { archiveWorktree, copyFacts, branchChanges, mergeTaskBranch, openDraftPr, pushForMove, remoteBranchAt, type MergeOptions, type PrOptions } from "./integrate.ts";
-import { wbErrorOf, wbHost, type WbCall, type WbFetch } from "./workbench.ts";
+import type { PrOptions } from "./integrate.ts";
+import { createPlaceHost } from "./place-host.ts";
+import { wbErrorOf, type WbCall, type WbFetch } from "./workbench.ts";
 import { workerLimit } from "./long-git.ts";
-import { pushFromClone } from "./clone-push.ts";
-import { expandHome, planMove, planPlace, provisionPlace, withOwnCopy } from "./places.ts";
-import { branchRules } from "./branch-name.ts";
 import { createFolderStore } from "./folder.ts";
-import { browserSidecar, sidecarWire, type BrowserOptions, type BrowserSidecar, type SidecarInput } from "./browser.ts";
+import { sidecarWire, type BrowserOptions, type BrowserSidecar, type SidecarInput } from "./browser.ts";
 import { join } from "node:path";
 import { expandTilde } from "@ducter/protocol/src/os-env.ts";
 import { homedir } from "node:os";
-import { readShown, shownAnswer } from "./shown.ts";
-import { BROWSE_MAX, folderRoots, insideRoots, listFolders, projectRepos, realFs, type FsLike } from "@ducter/protocol/src/repos.ts";
+import { shownAnswer } from "./shown.ts";
+import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type FsLike } from "@ducter/protocol/src/repos.ts";
 import { ducterFolder, writeChosenFolder } from "@ducter/protocol/src/ducter-folder.ts";
 import { moveDucterFolder } from "@ducter/protocol/src/folder-move.ts";
 import { cloneRepo, type GitSpawn } from "@ducter/protocol/src/clone.ts";
 import type { Place } from "@ducter/protocol";
-import { checkEvidence } from "./evidence.ts";
 import { answerClones } from "@ducter/protocol/src/clones.ts";
 import { newProjectFolder } from "@ducter/protocol/src/new-folder.ts";
 import { createGitLogin, type GhRun } from "@ducter/protocol/src/git-login.ts";
@@ -102,23 +96,32 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
   // D142: the copy of a non-git folder lives here, beside the folder (folder.ts).
   const folders = createFolderStore({ root: join(o.dataDir, "snapshots") });
   folders.sweep();
-  // D214: the workbench for the tasks here (their working copies are on this computer).
-  const bench = wbHost({ dataDir: o.dataDir, folders });
   // D272: this computer's GitHub sign-in (one in flight at a time; the home asks start, then wait).
   const gitLogin = createGitLogin(o.ghRun ? { run: o.ghRun } : {});
   /** D395: this computer's copies of one repository, the one to use first. */
   const clonesHere = (a: { remote?: unknown; probe?: unknown }) =>
     answerClones(a, { home: thisHome(), ducterProjects: join(folderNow().path, "projects"), ...(o.fs ? { fs: o.fs } : {}), ...(o.gitSpawn ? { spawn: o.gitSpawn } : {}) });
-  const carry = carryHost({ dataDir: o.dataDir, sessions: !!o.harness.nativeSessions, ...(o.env ? { env: o.env } : {}), ...(o.home ? { home: o.home } : {}) });
+  // D1163: what a place is asked, the same code as the home's own (place-host.ts); here only its wire.
+  const here = createPlaceHost({
+    dataDir: o.dataDir,
+    harness: o.harness,
+    folders,
+    limit: workerLimit,
+    ownCopy: async (remote) => (await clonesHere({ remote })).clones[0],
+    ...(o.gh ? { gh: o.gh } : {}),
+    ...(o.browser ? { browser: o.browser } : {}),
+    agents: { ...(o.env ? { env: o.env } : {}), ...(o.home ? { home: o.home } : {}) },
+  });
+  const told = <T,>(p: Promise<T>) => p.then((answer) => ({ ok: true, answer }), (e) => ({ ok: false, ...wbErrorOf(e) }));
+  const shown = (a: { path?: unknown; cwd?: unknown; taskId?: unknown; have?: unknown; gz?: unknown }, max?: number) =>
+    here.shown({ path: String(a.path ?? ""), cwd: String(a.cwd ?? ""), taskId: String(a.taskId ?? ""), ...(max === undefined ? {} : { max }) }).then((f) => shownAnswer(f, a));
+  const options = <T,>(x: unknown) => (x && typeof x === "object" ? (x as T) : undefined);
   // D1159: the PR merges under way here, each with whether it may still merge.
   const merging = new Set<{ pr: string; on: boolean }>();
   // `going`: a long op says it is getting somewhere (D1127).
   const ops: Record<string, (a: any, going: () => void) => Promise<unknown>> = {
-    plan: async (a) => {
-      const place = await withOwnCopy(a.place as Place | undefined, async (remote) => (await clonesHere({ remote })).clones[0]);
-      return a.move ? planMove(place!, a.taskId, a.title, o.dataDir, a.move) : planPlace(place, a.taskId, a.title, o.dataDir);
-    },
-    provision: (a, going) => provisionPlace({ ...a.resolved, dataDir: a.resolved.dataDir ?? o.dataDir }, going),
+    plan: (a) => here.plan(a.place, a.taskId, a.title, a.move),
+    provision: (a, going) => here.provision(a.resolved, going),
     ...sessions.ops,
     // D1021: 拿文件 / Bring files: what asked paths are here, and one of them read for the home on
     // the person's Go (read only; keys and the agents' own folders never go).
@@ -127,13 +130,11 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // D1088: skill folders the home brought for a task here, written once by their hash; their paths here.
     skills_put: async (a) => ({ paths: unpackSkills(o.dataDir, a.items) }),
     // D206: a file a task here shows the user (only from its own folders, shown.ts).
-    shown: async (a: { path?: unknown; cwd?: unknown; taskId?: unknown; have?: unknown; gz?: unknown }) =>
-      shownAnswer(readShown({ path: String(a.path ?? ""), cwd: String(a.cwd ?? ""), taskId: String(a.taskId ?? "") }, { dataDir: o.dataDir }), a),
+    shown: (a) => shown(a),
     // D1094: the same, before anybody asked: small files only. Its own op, so an older worker says no
     // instead of sending a file of any size.
-    shownAhead: async (a: { path?: unknown; cwd?: unknown; taskId?: unknown; have?: unknown; gz?: unknown; max?: unknown }) =>
-      shownAnswer(readShown({ path: String(a.path ?? ""), cwd: String(a.cwd ?? ""), taskId: String(a.taskId ?? ""), max: Number(a.max) || 0 }, { dataDir: o.dataDir }), a),
-    merge: (a) => mergeTaskBranch(a.place, { gh: o.gh, ...(a.how && typeof a.how === "object" ? (a.how as MergeOptions) : {}), limit: workerLimit() }),
+    shownAhead: (a) => shown(a, Number(a.max) || 0),
+    merge: (a) => here.merge(a.place, options(a.how)),
     // D1159: the person's Merge on a task's PR, with this computer's gh when the home has no sign-in.
     prMerge: async (a: { pr?: unknown; how?: unknown; head?: unknown; base?: unknown; queued?: unknown; ours?: unknown; updating?: unknown; asked?: unknown }) => {
       const how = MERGE_HOWS.find((h) => h === a.how);
@@ -151,44 +152,37 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
       return a.queued === true ? ((await dequeuePr(String(a.pr ?? ""), o.ghRun ? { run: o.ghRun } : {})) ?? null) : null;
     },
     // D157: a repo task leaving this computer pushes its branch first (E3).
-    push: (a) => pushForMove(a.place, { open: a.open === true, limit: workerLimit() }),
+    push: (a) => here.push(a.place, a.open === true ? { open: true } : undefined),
     // D1146: a task's conversation and unfinished work, leaving here or coming here.
-    carry: (a) => carry(a.act, a.args ?? {}),
+    carry: (a) => here.carry(a.act, a.args ?? {}),
     // #371: a task moving here reads its branch on origin from here (its old computer couldn't push).
-    remoteBranch: (a) => remoteBranchAt(a.place, String(a.branch ?? "")),
-    openPr: (a) => openDraftPr(a.place, { gh: o.gh, ...(a.pr && typeof a.pr === "object" ? (a.pr as PrOptions) : {}), limit: workerLimit() }),
+    remoteBranch: (a) => here.remoteBranch(a.place, String(a.branch ?? "")),
+    openPr: (a) => here.openPr(a.place, options(a.pr)),
     // D939: on the person's Go, the task's own clone in its scratch folder here, checked here
     // (clone-push.ts); a branch already on GitHub at its commit is only given its PR.
-    clonePush: async (a: { taskId?: unknown; dir?: unknown; branch?: unknown; pr?: unknown }) => {
-      const taskId = String(a.taskId ?? "");
-      if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { ok: false, message: "That isn't a task of this computer's: nothing was pushed." };
-      return pushFromClone({ dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, { scratch: join(o.dataDir, "scratch", taskId), ...(a.pr === true ? { pr: {} } : {}), ...(o.gh ? { gh: o.gh } : {}) });
-    },
+    clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true),
     // D1150: a done report's refs, looked at in this computer's own copy.
-    evidence: async (a) => (Array.isArray(a.evidence) ? checkEvidence(a.place, String(a.cwd ?? ""), a.evidence) : undefined),
-    changes: (a) => branchChanges(a.place),
-    archive: (a) => archiveWorktree(a.place, o.dataDir, { unstarted: a.unstarted === true }),
+    evidence: async (a) => (Array.isArray(a.evidence) ? here.evidence(a.place, String(a.cwd ?? ""), a.evidence) : undefined),
+    changes: (a) => here.changes(a.place),
+    archive: (a) => here.archive(a.place, { unstarted: a.unstarted === true }),
     // D514: read-only facts about a copy here, for the home's tidy (the removal itself is archive, checked again here).
-    copyFacts: (a) => copyFacts(a.place, o.dataDir),
+    copyFacts: (a) => here.copyFacts(a.place),
     // D1000: the rebuildable folders in one task's scratch here (Cargo's target, node_modules); the home decided it is past its horizon.
-    scratchTidy: async (a) => tidyScratch(o.dataDir, String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, undefined, Number(a.idleMs) || undefined),
-    scratchTidyAfter: async (a) => tidyScratch(o.dataDir, String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, undefined, Number(a.idleMs) || undefined), // D1112: the same, with a wait an older worker would not have kept
+    scratchTidy: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined),
+    scratchTidyAfter: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined), // D1112: the same, with a wait an older worker would not have kept
     // D1140: the copies tasks made for themselves here, each by its own age; what was saved out of one, put back.
-    copiesTidy: (a) => tidyHere(o.dataDir, { busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false }),
-    copiesBack: (a) => copiesBack(o.dataDir, String(a.taskId ?? "")),
+    copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false }),
+    copiesBack: (a) => here.copiesBack(String(a.taskId ?? "")),
     // D522: what a repository here says about naming branches, for the home's slug writer (read only).
-    branchRules: async (a) => (a.place?.kind === "repo" && typeof a.place.repoPath === "string" ? (branchRules(expandHome(a.place.repoPath)) ?? null) : null),
-    folderPrepare: (a) => folders.prepare(String(a.taskId), String(a.folder)),
-    folderFinish: async (a) => {
-      folders.finish(String(a.taskId));
-      folders.sweep();
-    },
-    folderChanges: (a) => folders.changes(String(a.taskId), a.opts),
+    branchRules: async (a) => (a.place?.kind === "repo" && typeof a.place.repoPath === "string" ? here.branchRules(a.place) : null),
+    folderPrepare: (a) => here.folder.prepare(String(a.taskId), String(a.folder)),
+    folderFinish: (a) => here.folder.finish(String(a.taskId)),
+    folderChanges: (a) => here.folder.changes(String(a.taskId), a.opts),
     // D214: the workbench's ops on a task's working copy here, confined to it (workbench.ts).
-    wb: (a: WbCall) => bench.op(a).then((answer) => ({ ok: true, answer }), (e) => ({ ok: false, ...wbErrorOf(e) })),
-    wbFetch: (a: WbFetch) => bench.fetch(a).then((answer) => ({ ok: true, answer }), (e) => ({ ok: false, ...wbErrorOf(e) })),
-    folderUndo: (a) => folders.undo(String(a.taskId), a.opts),
-    folderKeep: async (a) => folders.keep(String(a.taskId)),
+    wb: (a: WbCall) => told(here.wb(a)),
+    wbFetch: (a: WbFetch) => told(here.wbFetch(a)),
+    folderUndo: (a) => here.folder.undo(String(a.taskId), a.opts),
+    folderKeep: (a) => here.folder.keep(String(a.taskId)),
     // D112: a waiter's check runs here when the task works on this device (read-only, validated
     // again here: the worker never trusts the main to have checked).
     check: (a) => runCheck(a.spec, a.outputMax ? { outputMax: Math.min(Number(a.outputMax), 1024 * 1024) } : {}),
@@ -204,10 +198,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // recently touched first, with each one's origin and default branch (read from its files, no
     // git), so the home's New task card lists them and finds this computer's copy of a repo.
     // Read-only: nothing is made, and nothing outside the Ducter folder is looked at.
-    repos: async () => {
-      const now = folderNow();
-      return { folder: now.path, why: now.why, repos: projectRepos(join(now.path, "projects"), o.fs ?? realFs) };
-    },
+    repos: async () => ducterRepos(folderNow(), o.fs ?? realFs),
     // D395: which copies of one repository this computer has (its origin must be that repository;
     // nothing else on the disk is sent), and with probe, whether its git can read it. Read-only.
     clones: clonesHere,
@@ -244,6 +235,8 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // D203: a folder's subfolders here (never its files), for 找一个文件夹… / Find a folder…;
     // confined to this computer's home folder, links resolved first. Read-only.
     browse: async (a: { path?: unknown }) => listFolders(typeof a.path === "string" ? a.path : undefined, o.home ?? homedir(), o.fs ?? realFs, BROWSE_MAX, roots.roots),
+    // D1165: how much its accounts have left, for a task that runs here.
+    accountUsage: async (a: { harness?: unknown }) => (await o.harness.accountUsage?.(String(a.harness ?? "")).catch(() => undefined)) ?? null,
     // D202: the models an AI agent's account offers here, with their effort levels, for the home's
     // New task card (token-free; null when it can't say). Read-only.
     models: async (a: { harness?: unknown }) => (await o.harness.models?.(String(a.harness ?? "")).catch(() => undefined)) ?? null,
@@ -256,7 +249,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     async browser(a: { input?: Omit<SidecarInput, "dataDir"> }) {
       const input = { ...(a.input as SidecarInput), dataDir: o.dataDir };
       if (input.place?.kind !== "browser") throw new Error("not a browser place");
-      const sc = await browserSidecar(input, o.browser ?? {});
+      const sc = await here.browser(input);
       if (!sc) throw new Error("this browser place could not be prepared");
       const old = browsers.get(input.taskId);
       browsers.set(input.taskId, sc);

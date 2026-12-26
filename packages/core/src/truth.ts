@@ -35,6 +35,9 @@ const W = {
     away: "在等 {device} 连上：它回来就接着做。",
     awayFix: "打开 {device}，它就接着做。",
     asleep: "这台电脑睡着了，它醒来就接着做。",
+    closing: "上一次的会话在 {device} 上还没关掉，关掉了就接着做。",
+    closingLong: "上一次的会话在 {device} 上一直没关掉。去那台电脑上看一眼。",
+    home: "Ducter 所在的电脑",
     bridge: "在等 {who} 回话。",
     limit: "等 {agent} 的额度恢复。",
     ready: "{pr} 可以合并了，等你合并。",
@@ -73,6 +76,9 @@ const W = {
     away: "Waiting for {device} to come back; it carries on then.",
     awayFix: "Turn {device} on and it carries on.",
     asleep: "That computer is asleep; it carries on when it wakes.",
+    closing: "Its last session on {device} hasn't ended yet; it carries on once that has.",
+    closingLong: "Its last session on {device} still hasn't ended. Take a look there.",
+    home: "the computer Ducter runs on",
     bridge: "Waiting for {who} to answer.",
     limit: "Waiting for {agent}'s limit to reset.",
     ready: "{pr} is ready to merge; the merge is yours.",
@@ -262,6 +268,14 @@ export function truthOf(i: TruthInput): TaskTruth {
   if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }) }, since };
   const reason = String(card.reason ?? "");
   if (reason.startsWith("device:asleep:")) return { state: "waiting", wait: { name: w.asleep }, since };
+  // D1165: its last session won't end. For a while that passes by itself; after it, the person can end it there.
+  if (reason.startsWith("device:closing:")) {
+    const on = reason.slice("device:closing:".length);
+    const device = on === "local" ? w.home : on;
+    const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
+    if (Number.isFinite(quiet) && quiet >= DEVICE_AFTER_MS) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.closingLong, { device }), since };
+    return { state: "waiting", wait: { name: fill(w.closing, { device }) }, since };
+  }
   if (reason.startsWith("device:unreachable:")) {
     const device = reason.slice("device:unreachable:".length) || "";
     const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);

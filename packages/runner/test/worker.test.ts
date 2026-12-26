@@ -813,7 +813,7 @@ test("a start on the worker logs its steps and durations and sends them back wit
   const harness = { start: async () => ((at += 521_400), session as any), available: async () => [] };
   const host = createWorkerHost({ dataDir: join(dir, "w4"), harness, mainBase: "http://main", deviceToken: "dvc", send: (f) => sent.push(f), log: (l) => lines.push(l), now: () => at });
   await host.handle({ t: "req", id: 7, op: "start", args: { key: "k2", spec: { harness: "codex", cwd: "/w/mem", mcp: [], resumeSessionId: "thr-2" } } });
-  expect(sent.find((f) => f.id === 7).result).toEqual({ sessionId: "thr-2", canSteer: true, steps });
+  expect(sent.find((f) => f.id === 7).result).toEqual({ sessionId: "thr-2", canSteer: true, canCompact: false, steps });
   expect(lines).toEqual(["session start (codex resume) in /w/mem", "session start (codex resume) took 8 m 41 s: runtime 12 ms, open (resume) 8 m 41 s"]);
   const failing = createWorkerHost({ dataDir: join(dir, "w5"), harness: { start: async () => ((at += 30_000), Promise.reject(new Error("codex did not answer"))), available: async () => [] }, mainBase: "http://main", deviceToken: "dvc", send: (f) => sent.push(f), log: (l) => lines.push(l), now: () => at });
   await failing.handle({ t: "req", id: 8, op: "start", args: { key: "k3", spec: { harness: "codex", cwd: "/w/mem", mcp: [] } } });

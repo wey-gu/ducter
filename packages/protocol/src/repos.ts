@@ -156,6 +156,11 @@ export function projectRepos(dir: string, fs: FsLike = realFs, limit = REPOS_REP
     });
 }
 
+/** D204: a Ducter folder and the repositories in it, by where they really are, as git names them (D1163: one for every computer). */
+export function ducterRepos<W>(folder: { path: string; why: W }, fs: FsLike = realFs): { folder: string; why: W; repos: RepoHint[] } {
+  return { folder: folder.path, why: folder.why, repos: projectRepos(fs.real(join(folder.path, "projects")), fs) };
+}
+
 /** D203: at most this many folders in one listing (the rest: `more`). */
 export const BROWSE_MAX = 200;
 

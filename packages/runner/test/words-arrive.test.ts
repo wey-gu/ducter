@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
-import { heardError, NotNowError, SessionGoneError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionLinks, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionLinks, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import { createRunner, createWorkerHost, registerTaskTools } from "../src/index.ts";
 import { MAYBE_HAD, owedFrom } from "../src/owed.ts";
 import { DeviceOfflineError } from "../src/remote.ts";
@@ -1416,6 +1416,146 @@ test("a process from before D1155 says an ended session only in OAR's words: kno
   expect(heardError({ error: "steer rejected: images are not accepted mid-turn" })).not.toBeInstanceOf(SessionGoneError);
 });
 
+for (const where of ["here", "a worker"] as const)
+  for (const words of [true, false])
+    test(`a restarted home whose question about its last session nobody answers opens nothing beside it, and goes on once that has ended (${where}, ${words ? "words waiting" : "in its turn"})`, async () => {
+      const a = new Agent();
+      const quick = { closeWaitMs: 30, closeAskMs: 10 };
+      let mute = false;
+      let attaches = 0;
+      const unclosed = (shut: () => Promise<boolean>) => Promise.reject(new UnclosedError(shut));
+      // Here: the sessions' own process, as remoteHarness says it. There: its computer hears, and its answers never come.
+      if (where === "here") Object.assign(a, { attach: () => (attaches++, unclosed(async () => !mute)) });
+      const start = a.start.bind(a);
+      if (where === "here") a.start = async (spec) => Object.assign(await start(spec), { linkKey: `k${a.specs.length}` });
+      const w = where === "here" ? undefined : await there(a, quick);
+      if (w) {
+        const link = core.workers!.link;
+        core.workers!.link = (d) => {
+          const l = link(d) as WorkerLink & { mutes?: true };
+          if (l && !l.mutes) {
+            const call = l.call.bind(l) as (...x: unknown[]) => Promise<unknown>;
+            Object.assign(l, { mutes: true, call: (op: string, ...x: unknown[]) => (op === "attach" && attaches++, mute && (op === "attach" || op === "close") ? Promise.reject(new UnansweredError(`no answer to ${op}`)) : call(op, ...x)) });
+          }
+          return l;
+        };
+      }
+      const r = w ? w.runner() : await open(a, quick);
+      if (words) await rest(a);
+      const s = a.last;
+      mute = true;
+      const again = w ? w.restart().then(() => w.runner()) : restart(r, a, quick);
+      const r2 = await again;
+      if (words) void r2.send(ID, "W1", undefined, "user").catch(() => {});
+      await Bun.sleep(120); // past the wait, more than once
+      expect([a.specs.length, s.state]).toEqual([1, "live"]);
+      expect((core.log as { sessionLinks?: SessionLinks }).sessionLinks!.get(ID)?.key).toBeDefined(); // the home after this one asks too
+      expect(core.tasks.get(ID)?.attention).not.toBe("failed");
+      expect(await r2.letGo!(ID)).toEqual({ ok: false, why: "away" });
+      expect(attaches).toBe(1); // one being closed is never taken up again
+      s.exit();
+      mute = false;
+      await waitFor(() => a.specs.length === 2, "opened once that has ended");
+      expect(a.specs[1]!.resumeSessionId).toBe(s.id);
+      await waitFor(() => (words ? heard(a, "W1").length === 1 : a.last.turn), "goes on");
+      expect(failures()).toEqual([]);
+      await (w ? w.close() : r2.dispose());
+    });
+
+describe("a last session that won't end (D1165)", () => {
+  const NAME = "local";
+  /** A home that restarted, and nobody can say whether the task's session there has ended. */
+  async function stuck(more: object = {}, words = false) {
+    const a = new Agent();
+    const quick = { closeWaitMs: 30, closeAskMs: 15, ...more };
+    const it = { a, asks: 0, open: true, r: undefined as unknown as ReturnType<typeof createRunner>, notes: () => steps().filter((e) => (e.body.raw as { closing?: unknown } | undefined)?.closing) };
+    Object.assign(a, { attach: () => Promise.reject(new UnclosedError(async () => (it.asks++, !it.open))) });
+    const start = a.start.bind(a);
+    a.start = async (spec) => Object.assign(await start(spec), { linkKey: `k${a.specs.length}` });
+    const r = await open(a, quick);
+    if (words) await rest(a);
+    it.r = await restart(r, a, quick);
+    return it;
+  }
+  const end = (it: { a: Agent; open: boolean }) => (it.a.last.exit(), (it.open = false));
+
+  test("its card stops saying it works, its steps say why once, and it goes on by itself once that has ended", async () => {
+    const it = await stuck();
+    await waitFor(() => core.tasks.get(ID)?.reason, "said on the card");
+    expect(core.tasks.get(ID)).toMatchObject({ attention: "blocked", reason: `device:closing:${NAME}` });
+    await Bun.sleep(80);
+    expect(it.notes()).toHaveLength(1);
+    end(it);
+    await waitFor(() => it.a.specs.length === 2 && it.a.last.turn, "goes on");
+    expect(core.tasks.get(ID)?.attention).toBe("working");
+    await it.r.dispose();
+  });
+
+  test("Try again asks at once: still open, that is said; ended, it goes on now", async () => {
+    const it = await stuck({ closeAskMs: 60_000 });
+    await waitFor(() => core.tasks.get(ID)?.reason, "said on the card");
+    const before = it.asks;
+    const no = await it.r.reopen!(ID).catch((e: unknown) => e);
+    expect((no as { refusal?: { code: string } }).refusal?.code).toBe("session_open_here");
+    expect(it.asks).toBeGreaterThan(before);
+    expect(core.tasks.get(ID)).toMatchObject({ attention: "blocked", reason: `device:closing:${NAME}` });
+    end(it);
+    await it.r.reopen!(ID);
+    await waitFor(() => it.a.specs.length === 2 && it.a.last.turn, "goes on, a minute before it would have asked");
+    expect(it.notes()).toHaveLength(1);
+    await it.r.dispose();
+  });
+
+  test("words to a finished task wait where they can be seen to", async () => {
+    const it = await stuck({}, true);
+    void it.r.send(ID, "W1", undefined, "user").catch(() => {});
+    await waitFor(() => core.tasks.get(ID)?.reason === `device:closing:${NAME}`, "said on the card");
+    end(it);
+    await waitFor(() => heard(it.a, "W1").length === 1, "said to it");
+    await it.r.dispose();
+  });
+
+  for (const words of [true, false])
+    test(`stopped meanwhile (${words ? "with words waiting" : "cut off in its turn"}): nothing starts once it has ended, and the card no longer says it hasn't`, async () => {
+      const it = await stuck({}, words);
+      if (words) void it.r.send(ID, "W1", undefined, "user").catch(() => {});
+      await waitFor(() => core.tasks.get(ID)?.reason === `device:closing:${NAME}`, "said on the card");
+      await it.r.interrupt!(ID);
+      end(it);
+      await waitFor(() => core.tasks.get(ID)?.reason !== `device:closing:${NAME}`, "no longer said");
+      await Bun.sleep(80);
+      expect(it.a.specs).toHaveLength(1);
+      await it.r.send(ID, "W2", undefined, "user");
+      await waitFor(() => heard(it.a, "W2").length === 1, "goes on when asked");
+      expect(heard(it.a, "W1")).toHaveLength(words ? 1 : 0);
+      await it.r.dispose();
+    });
+
+  test("cancelled, it is asked about seldom", async () => {
+    const it = await stuck({ closeAskSeldomMs: 60_000 });
+    await waitFor(() => core.tasks.get(ID)?.reason, "said on the card");
+    await it.r.drop(ID);
+    await Bun.sleep(30);
+    const then = it.asks;
+    await Bun.sleep(120);
+    expect(it.asks).toBe(then);
+    await it.r.dispose();
+  });
+
+  test("nobody asks any more once the task has another session's row", async () => {
+    const it = await stuck();
+    await waitFor(() => core.tasks.get(ID)?.reason, "said on the card");
+    const links = (core.log as { sessionLinks?: SessionLinks }).sessionLinks!;
+    links.put({ ...links.get(ID)!, key: "moved" });
+    await Bun.sleep(40);
+    const then = it.asks;
+    await Bun.sleep(80);
+    expect(it.asks).toBeLessThanOrEqual(then + 2); // and its goings-on here ask only when something is to open
+    expect(links.get(ID)?.key).toBe("moved");
+    await it.r.dispose();
+  });
+});
+
 describe("on another computer", () => {
   test("a computer from before D1155 answers without saying which words it had: only the first is sure", async () => {
     const a = new Agent();
@@ -1992,6 +2132,28 @@ describe("words while Ducter commits the task's work on the person's tap (D1159)
         expect([words(a), a.wrong]).toEqual([["W1", "W2"], []]);
         expect(owedFrom(core.events as LogEvent[]).owed).toEqual([]);
         await close();
+      });
+
+    if (kind === "here")
+      test("Compact now that has to open the session again waits for the commit (D1165)", async () => {
+        const a = new Agent();
+        const r = await open(a, { defaultHarness: "codex" }); // it takes no /compact of its own
+        await rest(a);
+        const s = a.last;
+        Object.assign(s, { older: async () => "reopen" });
+        const p = r.openPr!(ID, { commit: "t" });
+        await waitFor(() => a.commit, "committing");
+        const start = a.start.bind(a);
+        let compacted = 0;
+        a.start = async (spec) => Object.assign(await start(spec), { compact: async () => void compacted++ });
+        const asked = r.send(ID, "/compact", undefined, "user", "c1");
+        await Bun.sleep(20);
+        expect([a.specs.length, s.state]).toEqual([1, "live"]);
+        a.commit!("succeeds");
+        expect(await p).toMatchObject({ ok: true });
+        await asked;
+        expect([a.specs.length, compacted, a.wrong]).toEqual([2, 1, []]);
+        await r.dispose();
       });
 
     if (kind === "a worker")
@@ -3012,6 +3174,31 @@ describe("a task's session lent to the person's terminal", () => {
       await r.dispose();
     }
   });
+
+  for (const where of ["here", "a worker"] as const)
+    test(`the home restarts while its session still closes, words waiting: the next one opens it once that has ended (${where})`, async () => {
+      const a = new Agent();
+      const w = where === "here" ? undefined : await there(a);
+      const r = w ? w.runner() : await open(a);
+      await rest(a);
+      const s = a.last;
+      let end!: () => void;
+      a.closing = new Promise<void>((x) => (end = x));
+      lend();
+      void r.letGo!(ID).catch(() => {});
+      await Bun.sleep(5);
+      back(r);
+      void r.send(ID, "W1", undefined, "user").catch(() => {});
+      await Bun.sleep(5);
+      const again = w ? w.restart().then(() => w.runner()) : restart(r, a);
+      await Bun.sleep(80);
+      expect([a.specs.length, s.state]).toEqual([1, "live"]);
+      end();
+      const r2 = await again;
+      await waitFor(() => heard(a, "W1").length === 1, "said");
+      expect([a.specs.length, a.last.id, s.state]).toEqual([2, s.id, "ended"]);
+      await (w ? w.close() : r2.dispose());
+    });
 
   test("a close that takes longer than a start waits: nothing new opens, no failed card, and it goes on when it has closed", async () => {
     for (const how of ["words", "work"]) {

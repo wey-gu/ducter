@@ -12,7 +12,8 @@ import { shipSkills, shipSpec } from "./skill-ship.ts";
 import { shownOf, type ShownAsk, type ShownFile } from "./shown.ts";
 import type { BranchChanges, CopyFacts, EvidenceRef, FolderChanges, Place } from "@ducter/protocol";
 import type { FolderStore } from "./folder.ts";
-import type { HarnessEvent, HarnessPort, HarnessSession, NativeEntry, OpenStep, SessionSpec, WorkerLink, WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { UnclosedError, isOldOp, isUnanswered, type OwnCommands, type HarnessEvent, type HarnessPort, type HarnessSession, type ListedModel, type NativeEntry, type OpenStep, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { refuse, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import type { ActionResult, MergeOptions, PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
 import { WbFail, type WbCall, type WbFetch, type WbFetched } from "./workbench.ts";
@@ -22,6 +23,10 @@ import { remoteStartMs } from "./open-wait.ts";
 import { sidecarFromWire, type BrowserSidecar, type SidecarInput, type SidecarWire } from "./browser.ts";
 import type { DucterBrowserPort } from "@ducter/protocol/src/internal.ts";
 
+/**
+ * One computer as the runner uses it. The home and a worker both run place-host.ts; a worker's is
+ * reached through remoteOps below. place-host.test.ts reads this interface and wants a case for each.
+ */
 export interface PlaceOps {
   /** Set for a worker; undefined for this machine. */
   device?: { id: string; name: string; online(): boolean; onOnline(fn: () => void): () => void };
@@ -33,7 +38,7 @@ export interface PlaceOps {
   merge(place: Place, how?: MergeOptions): Promise<ActionResult>;
   openPr(place: Place, pr?: PrOptions): Promise<ActionResult>;
   /** D1150: a done report's refs, looked at where the work is. */
-  evidence?(place: Place, cwd: string, evidence: EvidenceRef[]): Promise<EvidenceRef[] | undefined>;
+  evidence(place: Place, cwd: string, evidence: EvidenceRef[]): Promise<EvidenceRef[] | undefined>;
   /** What the task branch holds that its base doesn't (undefined: can't tell). */
   changes(place: Place): Promise<BranchChanges | undefined>;
   /** After a merge: remove the clean worktree Ducter made, keep the branch (integrate.ts).
@@ -43,30 +48,30 @@ export interface PlaceOps {
   copyFacts(place: Place): Promise<CopyFacts | undefined>;
   /** D1000: the rebuildable folders in a task's scratch on that computer go (scratch-tidy.ts); undefined: an older worker. */
   /** D1140: one pass over the working copies tasks made for themselves on that computer; `plan` only says. */
-  copiesTidy?(o: { busy: string[]; plan: boolean }): Promise<CopiesTidied | undefined>;
+  copiesTidy(o: { busy: string[]; plan: boolean }): Promise<CopiesTidied | undefined>;
   /** D1140: before a task goes on, what was saved out of its copies goes back. */
-  copiesBack?(taskId: string): Promise<CopiesBack | undefined>;
-  scratchTidy?(taskId: string, since?: string, idleMs?: number): Promise<{ removed: string[]; bytes: number; live?: number } | undefined>;
+  copiesBack(taskId: string): Promise<CopiesBack | undefined>;
+  scratchTidy(taskId: string, since?: string, idleMs?: number): Promise<{ removed: string[]; bytes: number; live?: number } | undefined>;
   /** D522: what the repository says about naming branches (branch-name.ts branchRules), read where it is; undefined: nothing, or an older worker. */
-  branchRules?(place: Place): Promise<string | undefined>;
+  branchRules(place: Place): Promise<string | undefined>;
   /** D142: the copy of a non-git folder, kept on the machine that holds it (folder.ts). */
   folder: FolderOps;
   /** D1146: the conversation and the unfinished work of a task that leaves this computer or comes to it (carry-host.ts); throws "unknown op" on an older worker. */
-  carry?: CarryCall;
+  carry: CarryCall;
   /** D157: push the task branch before the task moves to another computer (E3). */
   push(place: Place, o?: { open?: boolean }): Promise<ActionResult>;
-  /** D939: push (and with `pr`, open a draft PR for) the task's own clone in its scratch folder on that computer (clone-push.ts); a worker only, this machine calls clone-push itself. */
-  clonePush?(taskId: string, at: CloneAt, pr: boolean): Promise<ActionResult>;
+  /** D939: push (and with `pr`, open a draft PR for) the task's own clone in its scratch folder on that computer (clone-push.ts). */
+  clonePush(taskId: string, at: CloneAt, pr: boolean): Promise<ActionResult>;
   /** #371: the branch on origin, read on the computer a task moves to (integrate.ts remoteBranchAt); undefined: it can't tell (an older worker). */
-  remoteBranch?(place: Place, branch: string): Promise<{ sha?: string; none?: true; error?: string } | undefined>;
-  /** D157: a browser place on a worker, built there with its browsers; absent for this machine. */
-  browser?(input: SidecarInput): Promise<BrowserSidecar>;
+  remoteBranch(place: Place, branch: string): Promise<{ sha?: string; none?: true; error?: string } | undefined>;
+  /** D157: a browser place's browser, built on that computer with its browsers (undefined: not a browser place). */
+  browser(input: SidecarInput): Promise<BrowserSidecar | undefined>;
   /** D206: a file the task shows the user, read where the task runs (shown.ts). */
   shown(a: ShownAsk): Promise<ShownFile>;
   /** D214: the workbench's ops where the working copy is (workbench.ts); a refusal is thrown as WbFail. */
   wb(a: WbCall): Promise<WbAnswer>;
-  /** D214: a request for a task's page on a worker (its preview); absent for this machine (the home reaches it itself). */
-  wbFetch?(a: WbFetch): Promise<WbFetched>;
+  /** D214: a request for a task's page there (its preview). */
+  wbFetch(a: WbFetch): Promise<WbFetched>;
 }
 
 /** FolderStore over a promise, so it can live on a worker. */
@@ -76,16 +81,6 @@ export interface FolderOps {
   changes(taskId: string, opts?: { files?: boolean }): Promise<FolderChanges | undefined>;
   undo(taskId: string, opts?: { path?: string; force?: boolean }): ReturnType<FolderStore["undo"]>;
   keep(taskId: string): Promise<{ ok: boolean; message: string }>;
-}
-
-export function localFolderOps(s: FolderStore): FolderOps {
-  return {
-    prepare: (id, f) => s.prepare(id, f),
-    finish: async (id) => s.finish(id),
-    changes: (id, o) => s.changes(id, o),
-    undo: (id, o) => s.undo(id, o),
-    keep: async (id) => s.keep(id),
-  };
 }
 
 /** The device a place names; "local", empty, or absent mean this machine. */
@@ -117,7 +112,26 @@ interface RemoteInit {
   asks?: boolean;
   steps?: unknown;
   busy?: boolean;
+  /** D1165: absent from a computer before it. */
+  canCompact?: boolean;
+  own?: OwnCommands;
 }
+
+/**
+ * D1165: a session that never said whether it can compact is older than that. Its computer may not be: an
+ * update leaves the sessions it finds in the process that holds them, and one opened again is in the new
+ * one. Asked with no session named: a Ducter that has the op looks for one, an older one doesn't know it.
+ */
+async function olderThere(link: WorkerLink): Promise<Refusal | "reopen"> {
+  const err = await link.call("compact", { key: "" }, 20_000).then(() => undefined, (e) => e);
+  if (isOldOp(err)) return refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]).refusal;
+  if (isOffline(err)) throw new DeviceOfflineError(link.name);
+  if (isUnanswered(err)) throw err;
+  return "reopen";
+}
+
+/** A compaction is the agent's own turn of the model: how long its answer may take. */
+const COMPACT_MS = 10 * 60_000;
 
 /** A HarnessSession whose process runs on a worker. Events arrive as WorkerSessionFrames. */
 function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0): HarnessSession {
@@ -127,6 +141,7 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
   let pending: AcpPermission | undefined;
   let onPerm: ((p: AcpPermission) => void) | undefined;
   let busy = init.busy === true;
+  let own = init.own;
   let busyHeard = false; // the computer said since the last send
   const queue: HarnessEvent[] = [];
   let reading = 0;
@@ -153,13 +168,14 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
       busy = f.busy;
       busyHeard = true;
       if (f.sessionId) id = f.sessionId;
+      if (f.own) own = f.own;
       queue.push(f.n === undefined ? f.ev : { ...f.ev, at: f.n });
     } else if (f.t === "end") done = { ...(f.error ? { error: f.error } : {}), ...(f.offline ? { offline: true } : {}), ...(f.n === undefined ? {} : { at: f.n }) };
     else return;
     wake?.();
   }, from);
-  const call = (op: string, args: object) =>
-    link.call<{ busy?: boolean }>(op, { key, ...args }).then((r) => {
+  const call = (op: string, args: object, ms?: number) =>
+    link.call<{ busy?: boolean }>(op, { key, ...args }, ms).then((r) => {
       if (typeof r?.busy === "boolean") busy = r.busy;
     });
   const asks = init.asks
@@ -218,6 +234,11 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
     gone: () => link.call<{ gone?: boolean } | null>("attach", { key }, 20_000).then((r) => r === null || r?.gone === true, () => false),
     // D521: a worker from D521 on says its session can stop one background job.
     ...(init.canTune ? { tune: (to: { model?: string; effort?: string }) => call("tune", to) } : {}),
+    ...(init.canCompact ? { compact: () => call("compact", {}, COMPACT_MS) } : {}),
+    ...(init.canCompact === undefined ? { older: () => olderThere(link) } : {}),
+    commands: () => own?.commands,
+    announced: () => (done ? undefined : own?.announced),
+    look: () => link.call<RemoteInit | null>("attach", { key }, 5_000).then((r) => void (r?.own && (own = r.own)), () => {}),
     ...(init.canStop ? { stopBackground: (id: string) => call("stopBackground", { id }) } : {}),
     close() {
       off();
@@ -262,7 +283,7 @@ async function remoteBrowser(link: WorkerLink, input: SidecarInput, ducter: Duct
     w = await guard(link.call<SidecarWire>("browser", { input: rest }, 60_000));
   } catch (err) {
     // A Ducter there from before D157 doesn't know the op.
-    if (/unknown op browser/.test(String((err as Error).message))) throw new Error(`browser tasks need a newer Ducter on ${link.name}: update it there`);
+    if (isOldOp(err)) throw new Error(refuse("device_old", { device: link.name }).message);
     throw err;
   }
   const evidenceDir = `${dataDir}/evidence/${input.taskId}`;
@@ -297,7 +318,7 @@ export function remoteHarness(link: WorkerLink): Required<Pick<HarnessPort, "sta
       spec = await shipSpec(link, spec);
       // The worker answers start before it sends the session's first frame, on one ordered
       // socket; the answer resolves in a microtask, so the listener is in place in time.
-      const r = await guard(link.call<{ sessionId?: string; canSteer: boolean; canStop?: boolean; canTune?: boolean; asks?: boolean; steps?: unknown }>("start", { key, spec }, remoteStartMs(spec.openWaitMs)));
+      const r = await guard(link.call<RemoteInit>("start", { key, spec }, remoteStartMs(spec.openWaitMs)));
       return remoteSession(link, key, r);
     },
     // D1100: the session is still there: from the number the Log got to, with no new process and no new turn.
@@ -308,8 +329,10 @@ export function remoteHarness(link: WorkerLink): Required<Pick<HarnessPort, "sta
         r = await guard(link.call<(RemoteInit & { last: number }) | null>("attach", { key }, 20_000));
       } catch (err) {
         if (isOffline(err)) throw err;
-        // It can't be taken up: closed there before the task resumes by id, never two of one session.
-        await link.call("close", { key }, 20_000).catch(() => {});
+        // It can't be taken up: closed there before the task resumes by id, never two of one session. A close
+        // nobody answered may still be going on: not gone, and asked again.
+        const shut = () => link.call("close", { key }, 20_000).then(() => true, () => false);
+        if (!(await shut())) throw new UnclosedError(shut);
         return undefined;
       }
       return r ? { session: remoteSession(link, key, r, n), more: r.last > n } : undefined;
@@ -319,74 +342,82 @@ export function remoteHarness(link: WorkerLink): Required<Pick<HarnessPort, "sta
 
 export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = {}): PlaceOps {
   const guard = <T>(p: Promise<T>) => p.catch((err) => Promise.reject(isOffline(err) ? new DeviceOfflineError(link.name) : err));
+  /** D1163: the wire has no undefined: a computer that answers nothing answers null. */
+  const ask = <T>(op: string, args: object, ms?: number) => guard(link.call<T | null>(op, args, ms)).then((r) => (r ?? undefined) as T);
+  /** A look: away, too old or too slow, it can't tell. */
+  const look = <T>(op: string, args: object, ms: number) => ask<T | undefined>(op, args, ms).catch(() => undefined);
+  const old = () => refuse("device_old", { device: link.name }, [{ do: "update", device: link.id }]);
+  /**
+   * What changes something there (D1163). An older Ducter is a no with its way on (D1159). One that was
+   * asked and never answered may have done it, so it never reads as "nothing happened". One that can't
+   * be reached at all is thrown, as everywhere.
+   */
+  const act = async <T extends ActionResult>(op: string, args: object, ms: number): Promise<T | (ActionResult & { ok: false })> => {
+    const reached = link.online();
+    try {
+      return await link.call<T>(op, args, ms);
+    } catch (err) {
+      if (isOldOp(err)) return old();
+      if (isUnanswered(err) || (isOffline(err) && reached)) return refuse("device_silent", { device: link.name });
+      throw isOffline(err) ? new DeviceOfflineError(link.name) : err;
+    }
+  };
+  /** The workbench's no comes back as a value, so its code survives the way (wbErrorOf there). */
+  const wb = async <T>(op: string, args: object, ms: number): Promise<T> => {
+    const r = await guard(link.call<{ ok: true; answer: T } | { ok: false; error: WbError; message?: string }>(op, args, ms)).catch((err) => {
+      throw isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
+    });
+    if (!r?.ok) throw new WbFail(r?.error ?? "failed", r?.message);
+    return r.answer;
+  };
   return {
     device: link,
     browser: (input) => remoteBrowser(link, input, o.ducter, guard),
-    plan: (place, taskId, title, move) => guard(link.call<ResolvedPlace>("plan", { place, taskId, title, ...(move ? { move } : {}) })),
+    plan: (place, taskId, title, move) => ask("plan", { place, taskId, title, ...(move ? { move } : {}) }),
     // D1127: ten minutes without word: a worker says while a download gets somewhere (`going`), and
     // the wait starts again; one from before says nothing and gets ten minutes in all.
-    provision: (r) => guard(link.call<Provisioned | void>("provision", { resolved: r }, 10 * 60_000)),
+    provision: (r) => ask<Provisioned | void>("provision", { resolved: r }, 10 * 60_000),
     harness: {
       ...remoteHarness(link),
       // #295: a worker's own agent catalogs, read there: a task's / and the New task card's
-      // Where + Who resolve to this computer's installs and folders. An older worker (no op) or
-      // a read that failed says undefined, like the local port's.
-      inventory: (h, kind, cwd) =>
-        guard(link.call<NativeEntry[] | null>("inventory", { harness: h, kind, cwd }, 20_000)).then((r) => r ?? undefined),
+      // Where + Who resolve to this computer's installs and folders.
+      inventory: (h, kind, cwd) => ask<NativeEntry[] | undefined>("inventory", { harness: h, kind, cwd }, 20_000),
+      // D1163: /model and /effort in a task there are read against that computer's own list, as here.
+      models: (h) => look<ListedModel[]>("models", { harness: h }, 20_000),
       available: async () => [],
     },
-    merge: (place, how) => guard(link.call<ActionResult>("merge", { place, ...(how ? { how } : {}) }, 5 * 60_000)),
-    // An older worker doesn't know "push": the move says so instead of moving half.
-    push: (place, o) => guard(link.call<ActionResult>("push", { place, ...(o?.open ? { open: true } : {}) }, 5 * 60_000)).catch((err) => (isOffline(err) ? Promise.reject(err) : { ok: false, message: `${link.name} couldn't push the branch: ${(err as Error).message}` })),
-    // D939: away, or an older worker that doesn't know "clonePush": it says so, with nothing sent.
-    clonePush: (taskId, at, pr) =>
-      link.call<ActionResult>("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}) }, 5 * 60_000).catch((err) => ({
-        ok: false,
-        message: isOffline(err) ? `${link.name} isn't connected right now: nothing was pushed.` : `The Ducter on ${link.name} couldn't push from the task's own clone (${(err as Error).message}): nothing was pushed.`,
-      })),
-    // #371: an older worker doesn't know "remoteBranch": it can't tell, and the move asks first.
-    remoteBranch: (place, branch) => link.call<{ sha?: string; none?: true; error?: string }>("remoteBranch", { place, branch }, 60_000).catch(() => undefined),
-    carry: (act, args) => guard(link.call("carry", { act, args }, 5 * 60_000)),
-    openPr: (place, pr) => guard(link.call<ActionResult>("openPr", { place, ...(pr ? { pr } : {}) }, 5 * 60_000)),
-    evidence: (place, cwd, evidence) => link.call<EvidenceRef[] | undefined>("evidence", { place, cwd, evidence }, 10_000).catch(() => undefined),
-    // An older worker doesn't know "changes": unknown, never an error in a report.
-    changes: (place) => link.call<BranchChanges | undefined>("changes", { place }, 10_000).catch(() => undefined),
-    // An older worker doesn't know "archive": its worktree stays, as before.
-    // D514: an older worker doesn't know "copyFacts": can't tell, so its copies stay.
-    copyFacts: (place) => link.call<CopyFacts | undefined>("copyFacts", { place }, 60_000).catch(() => undefined),
-    // D1140: an older worker knows neither: its copies stay.
-    copiesTidy: (o) => link.call<CopiesTidied | undefined>("copiesTidy", o, 40 * 60_000).catch(() => undefined),
-    copiesBack: (taskId) => link.call<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (/unknown op/i.test(String((err as Error)?.message)) ? undefined : Promise.reject(err))),
+    merge: (place, how) => act("merge", { place, ...(how ? { how } : {}) }, 5 * 60_000),
+    openPr: (place, pr) => act("openPr", { place, ...(pr ? { pr } : {}) }, 5 * 60_000),
+    push: (place, o) => act("push", { place, ...(o?.open ? { open: true } : {}) }, 5 * 60_000),
+    clonePush: (taskId, at, pr) => act("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}) }, 5 * 60_000),
+    // #371: a worker that can't tell: the move asks first.
+    remoteBranch: (place, branch) => look("remoteBranch", { place, branch }, 60_000),
+    carry: (act, args) => ask("carry", { act, args }, 5 * 60_000),
+    evidence: (place, cwd, evidence) => look("evidence", { place, cwd, evidence }, 10_000),
+    changes: (place) => look("changes", { place }, 10_000),
+    // D1163: away or silent, it is thrown, so the tidy asks again later; taken as "kept", the copy stayed for good.
+    archive: (place, o) =>
+      ask<ActionResult & { removed: boolean; bytes?: number; gone?: boolean }>("archive", { place, ...(o?.unstarted ? { unstarted: true } : {}) }, 60_000).catch((err) => (isOldOp(err) ? { ...old(), removed: false } : Promise.reject(err))),
+    // D514, D1140: an older worker can't tell, so its copies stay.
+    copyFacts: (place) => look("copyFacts", { place }, 60_000),
+    copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
+    copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),
     // D1112: a worker before 0.1.263 reads no idleMs and clears after an hour. A longer wait has its own name, which it refuses.
-    scratchTidy: (taskId, since, idleMs) => link.call<{ removed: string[]; bytes: number; live?: number } | undefined>((idleMs ?? 0) > 3600_000 ? "scratchTidyAfter" : "scratchTidy", { taskId, ...(since ? { since } : {}), ...(idleMs ? { idleMs } : {}) }, 600_000).catch(() => undefined),
-    // D522: an older worker doesn't know "branchRules": the branch is named without the repository's convention.
-    branchRules: (place) => link.call<string | undefined>("branchRules", { place }, 10_000).then((r) => (typeof r === "string" && r ? r : undefined), () => undefined),
-    archive: (place, o) => link.call<ActionResult & { removed: boolean; bytes?: number; gone?: boolean }>("archive", { place, ...(o?.unstarted ? { unstarted: true } : {}) }, 60_000).catch((err) => ({ ok: false, removed: false, message: `Kept the worktree on ${link.name}: ${err instanceof Error ? err.message : String(err)}` })),
-    // D206: an older worker doesn't know "shown": the report goes on without that file.
+    scratchTidy: (taskId, since, idleMs) => look((idleMs ?? 0) > 3600_000 ? "scratchTidyAfter" : "scratchTidy", { taskId, ...(since ? { since } : {}), ...(idleMs ? { idleMs } : {}) }, 600_000),
+    // D522: an older worker can't tell: the branch is named without the repository's convention.
+    branchRules: (place) => look<string>("branchRules", { place }, 10_000).then((r) => (typeof r === "string" && r ? r : undefined)),
+    // D206: why it can't be shown is the error's code; a worker from before D1163 says only the sentence (shownCode).
     shown: (a) =>
       guard(link.call<{ name: string; data: string }>(a.max === undefined ? "shown" : "shownAhead", { ...a, gz: true }, 60_000)).then(shownOf),
-    // D214: an older worker doesn't know "wb": the workbench says it can't be read there.
-    wb: async (a) => {
-      const r = await guard(link.call<{ ok: true; answer: WbAnswer } | { ok: false; error: WbError; message?: string }>("wb", a, 30_000)).catch((err) => {
-        throw isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
-      });
-      if (!r?.ok) throw new WbFail(r?.error ?? "failed", r?.message);
-      return r.answer;
-    },
-    wbFetch: async (a) => {
-      const r = await guard(link.call<{ ok: true; answer: WbFetched } | { ok: false; error: WbError; message?: string }>("wbFetch", a, 70_000)).catch((err) => {
-        throw isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
-      });
-      if (!r?.ok) throw new WbFail(r?.error ?? "failed", r?.message);
-      return r.answer;
-    },
-    // D142: an older worker doesn't know these: it can't keep a copy, so the task asks first.
+    wb: (a) => wb("wb", a, 30_000),
+    wbFetch: (a) => wb("wbFetch", a, 70_000),
+    // D142: one that can't keep a copy says why, and the task asks first.
     folder: {
-      prepare: (taskId, folder) => guard(link.call<Awaited<ReturnType<FolderStore["prepare"]>>>("folderPrepare", { taskId, folder }, 10 * 60_000)).catch((err) => (isOffline(err) ? Promise.reject(err) : { ok: false as const, why: "copy_failed" as const, detail: String(err) })),
-      finish: (taskId) => link.call<void>("folderFinish", { taskId }, 60_000).catch(() => undefined),
-      changes: (taskId, opts) => link.call<FolderChanges | undefined>("folderChanges", { taskId, opts }, 60_000).catch(() => undefined),
-      undo: (taskId, opts) => guard(link.call<Awaited<ReturnType<FolderStore["undo"]>>>("folderUndo", { taskId, opts }, 10 * 60_000)),
-      keep: (taskId) => guard(link.call<{ ok: boolean; message: string }>("folderKeep", { taskId }, 60_000)),
+      prepare: (taskId, folder) => ask<Awaited<ReturnType<FolderStore["prepare"]>>>("folderPrepare", { taskId, folder }, 10 * 60_000).catch((err) => (isOldOp(err) ? { ok: false as const, why: "copy_failed" as const, detail: old().message } : Promise.reject(err))),
+      finish: (taskId) => look<void>("folderFinish", { taskId }, 60_000),
+      changes: (taskId, opts) => look("folderChanges", { taskId, opts }, 60_000),
+      undo: (taskId, opts) => act("folderUndo", { taskId, opts }, 10 * 60_000),
+      keep: (taskId) => act("folderKeep", { taskId }, 60_000),
     },
   };
 }

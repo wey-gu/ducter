@@ -627,7 +627,7 @@ export function createWorkers(opts: {
           clearTimeout(p.timer);
           if (f.ok) p.resolve(f.result);
           else if (f.interrupted) p.reject(new WorkerInterruptedError(`${nameOf(st)}: ${f.error}`));
-          else p.reject(heardError({ error: f.error ?? "worker error", gone: f.gone, notNow: f.notNow }));
+          else p.reject(heardError({ ...f, error: f.error ?? "worker error" }));
         }
         // D1127: a request it is still getting somewhere with (a download): the wait starts again from here.
         else if (f?.t === "going") {

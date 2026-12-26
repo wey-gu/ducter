@@ -22,7 +22,15 @@ interface Acts {
 export type CarryAct = keyof Acts;
 export type CarryCall = <A extends CarryAct>(act: A, args: Acts[A][0]) => Promise<Acts[A][1]>;
 
-export function carryHost(o: { dataDir: string; sessions: boolean; homeOf?: (harness: string, account?: number) => string | undefined; env?: Record<string, string | undefined>; home?: string }): CarryCall {
+export interface CarryHostOptions {
+  dataDir: string;
+  sessions: boolean;
+  homeOf?: (harness: string, account?: number) => string | undefined;
+  env?: Record<string, string | undefined>;
+  home?: string;
+}
+
+export function carryHost(o: CarryHostOptions): CarryCall {
   const homeOf = (h: string, n?: number) => o.homeOf?.(h, n) ?? accountHome(o.dataDir, h, n, o.env ?? process.env, o.home ?? homedir());
   const scratch = (id: string) => {
     if (!/^[\w-]+$/.test(id)) throw new Error("not a task id");

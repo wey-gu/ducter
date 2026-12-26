@@ -51,6 +51,14 @@ describe("D661: one state per task, derived once", () => {
     expect(t.wait?.fix).toContain("gh");
   });
 
+  test("a last session that won't end is a wait at first, then the person's to look at (D1165)", () => {
+    const card = (minutes: number, on: string) => ({ ...TM, attention: "blocked" as const, residency: "parked" as const, reason: `device:closing:${on}`, updatedAt: new Date(now - minutes * 60_000).toISOString() });
+    const fresh = truthOf({ now, card: card(2, "vps-2") });
+    expect([fresh.state, fresh.wait?.name.includes("vps-2")]).toEqual(["waiting", true]);
+    const old = truthOf({ now, card: card(45, "local") });
+    expect([old.state, old.needs, old.waitsFor?.includes("local")]).toEqual(["needs_you", "stopped", false]);
+  });
+
   test("the review routine paused by the budget is needs-you through the same function", () => {
     const all = truthOfHel();
     const k = all.needsYou.find((x) => x.keepId === "kp_16a8a15d65");

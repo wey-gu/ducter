@@ -8,7 +8,7 @@
 // which files the work needs and where; code checks they are there, that both computers are the
 // person's own, that none is on the never-list, and only the person's own tap brings them.
 import type { Bodies } from "@ducter/protocol";
-import type { LogStore, WorkerLinks } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type WorkerLinks } from "@ducter/protocol/src/internal.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import type { KeyComputer } from "@ducter/protocol/src/key-copy.ts";
 import { BRING_LIMITS, BRING_WORDS, bytesWords, type BringFilesAsk, type BringItem } from "@ducter/protocol/src/bring-files.ts";
@@ -29,7 +29,6 @@ export interface BringFiles {
 type Looked = { ok: true; item: BringItem } | { ok: false; path: string; why: string };
 
 const clip = (s: unknown, n: number) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
-const oldOp = (err: unknown) => /unknown op/i.test(String((err as Error)?.message ?? err));
 const offline = (err: unknown) => !!(err as { offline?: boolean })?.offline || /not connected|offline/i.test(String((err as Error)?.message ?? err));
 
 /** How an op is called on one of the person's computers: here itself, or over a worker's link. */
@@ -119,7 +118,7 @@ export function createBringFiles(o: {
         looks = ((await call(from.device, "files_look", { paths }, 60_000)) as { looks?: Looked[] })?.looks ?? [];
       } catch (err) {
         if (offline(err)) return `${from.name} isn't connected to Ducter right now, so nothing can come from it. Report blocked saying which files you need from ${from.name}; Ducter tells you when it is back.`;
-        if (oldOp(err)) return `The Ducter on ${from.name} is too old to bring files. Report needs_input asking the person to update Ducter on ${from.name} (one line), then call bring_files again.`;
+        if (isOldOp(err)) return `The Ducter on ${from.name} is too old to bring files. Report needs_input asking the person to update Ducter on ${from.name} (one line), then call bring_files again.`;
         return `Ducter couldn't look on ${from.name}: ${clip((err as Error).message, 200)}.`;
       }
       const ok = looks.filter((l): l is Extract<Looked, { ok: true }> => l.ok).map((l) => l.item);

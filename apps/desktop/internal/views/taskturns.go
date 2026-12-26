@@ -496,7 +496,11 @@ func (a *App) block(c *ui.Context, task *store.Task, b *Block) {
 			a.modelRefusedLine(c, task, b)
 			return
 		}
-		ui.Row(c).Gap(6).MinHeight(24).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		align := ui.Center
+		if b.Refusal != nil {
+			align = ui.Start // its mark by the first line
+		}
+		ui.Row(c).Gap(6).MinHeight(24).AlignItems(align).MinWidth(0).Children(func() {
 			if b.Bad {
 				a.glyph(c, 16, drawCrossSmall(t.Failed.Ink))
 			} else {
@@ -508,7 +512,12 @@ func (a *App) block(c *ui.Context, task *store.Task, b *Block) {
 			if b.Bad {
 				tip = b.Text
 			}
-			tx := uiText(c, line).FontSize(stepSize).TextColor(t.InkSoft).SingleLine().MinWidth(0).Shrink(1)
+			tx := uiText(c, line).FontSize(stepSize).TextColor(t.InkSoft).MinWidth(0).Shrink(1)
+			if b.Refusal != nil {
+				tx.Wrap() // a no's last words say what to do (D1165): never cut
+			} else {
+				tx.SingleLine()
+			}
 			if tip != "" {
 				tx.Tooltip(tip)
 			}

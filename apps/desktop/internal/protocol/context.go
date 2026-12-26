@@ -33,5 +33,6 @@ type TurnTokens struct {
 type AccountUsageReq struct {
 	T       string `json:"t"` // account_usage
 	Harness string `json:"harness"`
+	Device  string `json:"device,omitempty"` // the computer the task runs on, when not the home (D1165)
 	Fresh   bool   `json:"fresh,omitempty"`
 }

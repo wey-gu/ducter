@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { harnessName, type Bodies, type LogEvent, type TaskCard } from "@ducter/protocol";
 import { accountEnv } from "@ducter/protocol/src/accounts.ts";
 import { terminalCommand, terminalOffered, type TaskTerminal, type TerminalAnswer, type TerminalState, type TerminalWaits, type TerminalWhy } from "@ducter/protocol/src/in-terminal.ts";
-import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type Runner } from "@ducter/protocol/src/internal.ts";
 import { createLocalAgents, LOCAL_AGENTS, OPEN_RECENT_MS, type LocalAgent, type LocalAgents } from "./local-agents/index.ts";
 import { taskStream } from "./registry.ts";
 import type { SessionTurn } from "./local-agents/agents.ts";
@@ -158,7 +158,7 @@ export function createInTerminal(d: {
     try {
       return await d.look(device, a);
     } catch (err) {
-      return /unknown op/.test((err as Error).message) ? "old" : "away";
+      return isOldOp(err) ? "old" : "away";
     }
   };
 

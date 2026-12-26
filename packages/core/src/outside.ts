@@ -12,7 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { harnessName, OUTSIDE_AGENTS, type Bodies, type LogEvent, type OutsideAgent, type OutsideField, type OutsideItem, type OutsideSource, type PastQuery } from "@ducter/protocol";
-import type { LogStore, Runner, TaskRegistry, WorkerLinks } from "@ducter/protocol/src/internal.ts";
+import { isOldOp, type LogStore, type Runner, type TaskRegistry, type WorkerLinks } from "@ducter/protocol/src/internal.ts";
 import type { LocalAgents, SessionSummary } from "./local-agents/index.ts";
 import type { LocalSessionAnswer, LocalSessionsAnswer, WireSession } from "./worker-records.ts";
 import { kindOf, queryTerms, termIn, timeWords } from "./past.ts";
@@ -298,7 +298,7 @@ export function createOutside(d: OutsideDeps): Outside {
       if (!answer || typeof answer !== "object" || typeof (answer as { allowed?: unknown }).allowed !== "boolean") answer = "old";
     } catch (err) {
       // A Ducter there from before D377 doesn't know the op.
-      answer = /unknown op/.test((err as Error).message) ? "old" : "unreached";
+      answer = isOldOp(err) ? "old" : "unreached";
     }
     remote.set(link.id, { at: now(), answer });
     return answer;
@@ -333,7 +333,7 @@ export function createOutside(d: OutsideDeps): Outside {
       // D809: a session handed over is read there on that hand-over alone (the person's ask in its terminal).
       r = await link.call<LocalSessionAnswer>("local_session", { agent, id, ...(o.handover ? { handover: true } : {}) }, 10_000);
     } catch (err) {
-      const old = /unknown op/.test((err as Error).message);
+      const old = isOldOp(err);
       return { ok: false, ...(old ? {} : { away: true as const }), message: fill(old ? say.old : say.away, { computer }) };
     }
     if (!r?.allowed) return { ok: false, message: fill(say.notYet, { computer }) };

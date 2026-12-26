@@ -42,3 +42,10 @@ test("D1155: a computer that has no such session is heard as that, not as any ot
   expect(await why("send")).toBe(true);
   expect(await why("tune")).toBe(false);
 });
+
+test("D1163: a computer's reason comes back as its code, not only its sentence", async () => {
+  const link = await pair((f, send) => send({ t: "res", id: f.id, ok: false, error: "a.txt: no such file", ...(f.op === "shown" ? { code: "missing" } : {}) }));
+  const code = (op: string) => link.call(op, {}).then(() => undefined, (e: { code?: unknown; message: string }) => [e.code, e.message]);
+  expect(await code("shown")).toEqual(["missing", "a.txt: no such file"]);
+  expect(await code("other")).toEqual([undefined, "a.txt: no such file"]);
+});

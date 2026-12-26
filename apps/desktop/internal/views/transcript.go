@@ -104,6 +104,8 @@ type Block struct {
 	Cant *protocol.CantStart `json:"cant,omitempty"`
 	// Tries (D471 round 2): how many starts failed the same way, said as one line.
 	Tries int `json:"tries,omitempty"`
+	// Refusal is why a compaction didn't run (D1165).
+	Refusal *protocol.Refusal `json:"refusal,omitempty"`
 	// Say is what a note says, worded from note.<say> (D207); Name fills it in.
 	Say  string `json:"say,omitempty"`
 	Name string `json:"name,omitempty"`
@@ -394,7 +396,13 @@ func noteOf(text string, raw json.RawMessage) (Block, bool) {
 		}
 		return Block{Say: "compacted", From: from, To: size(r["after"])}, true
 	case r["slash"] == "compact" && truthy(r["failed"]):
-		return Block{Say: "compact_failed", Bad: true}, true
+		var why struct {
+			Refusal *protocol.Refusal `json:"refusal"`
+		}
+		_ = json.Unmarshal(raw, &why)
+		return Block{Say: "compact_failed", Bad: why.Refusal == nil, Refusal: why.Refusal}, true
+	case obj("closing") != nil: // D1165: its last session is still open on its computer (no name: the home's)
+		return Block{Say: "closing", Name: str(obj("closing")["name"])}, true
 	case r["kind"] == "turn_ended" && r["outcome"] == "aborted":
 		return Block{Say: "interrupted"}, true
 	case r["kind"] == "retry":

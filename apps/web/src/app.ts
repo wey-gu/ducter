@@ -53,6 +53,8 @@ export type Wear = { figure?: PartnerFigureId; look?: PartnerLook; tint?: Partne
 export type Speaker = { id?: string; name: string; wear: Wear; brand?: true };
 /** D568: the product itself, for A.speakerFor. */
 export const SPEAK_BRAND = "brand";
+/** D1165: one account's limits: the agent, and its computer when that isn't the home. */
+export const usageKey = (harness: string, device?: string) => (device && device !== "local" ? `${harness} ${device}` : harness);
 import { spokenPeers } from "./mem-view.ts";
 import { decideAfter } from "./decide-now.ts";
 import { bulkSaid } from "./bulk-said.ts";
@@ -561,7 +563,7 @@ class AppState {
   /** D347: 加一台做事的电脑 / Add a computer for tasks, open in 你的设备 while defined. */
   lend?: LendState;
   candidates = new Map<string, Candidate[]>();
-  /** D288: each agent's account usage limits, as the home last answered (asked: when we asked). */
+  /** D288: each agent's account usage limits by usageKey, as the home last answered (asked: when we asked). */
   accountUsage = new Map<string, { usage?: AccountUsage; why?: string; asked: number }>();
   /** New task (D128): what the sheet offers (places, who could), as last sent; the draft. */
   newTaskOptions?: { places: PlaceChoice[]; candidates: Candidate[]; models?: AgentModels[]; ducterFolders?: DucterFolderView[] };
@@ -1343,7 +1345,7 @@ class AppState {
     if (f.t === "update_result") return void ((this.checkingUpdates = false), (this.deviceAnswer = f.ok || f.update || f.reason === "no_release" ? undefined : { device: f.device, reason: f.reason ?? "failed" }), this.changed());
     if (f.t === "disconnect_result" || f.t === "rename_result") return void ((this.deviceAnswer = f.ok ? undefined : { device: f.device, reason: f.reason === "name_taken" ? "name_taken" : "failed" }), this.changed());
     if (f.t === "candidates") return void (this.candidates.set(f.taskId, f.candidates), this.changed());
-    if (f.t === "account_usage") return void (this.accountUsage.set(f.harness, { ...(f.usage ? { usage: f.usage } : {}), ...(f.why ? { why: f.why } : {}), asked: this.accountUsage.get(f.harness)?.asked ?? Date.now() }), this.changed());
+    if (f.t === "account_usage") return void (this.accountUsage.set(usageKey(f.harness, f.device), { ...(f.usage ? { usage: f.usage } : {}), ...(f.why ? { why: f.why } : {}), asked: this.accountUsage.get(usageKey(f.harness, f.device))?.asked ?? Date.now() }), this.changed());
     if (f.t === "task_new_options") {
       this.newTaskOptions = { places: f.places, candidates: f.candidates, ...(f.models ? { models: f.models } : {}), ...(f.ducterFolders ? { ducterFolders: f.ducterFolders } : {}) };
       learnModelLabels(f.models);
@@ -1693,11 +1695,12 @@ class AppState {
 
   /** 换谁来做 / Switch who does it: opens (or closes) the list for a task, asking who could. */
   /** D288: the agent's account limits for the context card (the home reads them at most every few minutes). */
-  askAccountUsage(harness: string, fresh = false) {
-    const had = this.accountUsage.get(harness);
+  askAccountUsage(harness: string, device?: string, fresh = false) {
+    const key = usageKey(harness, device);
+    const had = this.accountUsage.get(key);
     if (!fresh && had && Date.now() - had.asked < 60_000) return;
-    this.accountUsage.set(harness, { ...(had ?? {}), asked: Date.now() });
-    this.send({ t: "account_usage", harness, ...(fresh ? { fresh: true } : {}) });
+    this.accountUsage.set(key, { ...(had ?? {}), asked: Date.now() });
+    this.send({ t: "account_usage", harness, ...(device && device !== "local" ? { device } : {}), ...(fresh ? { fresh: true } : {}) });
   }
 
   /** D354: the agents' own model lists, for the chips under an opened task's composer (once per task opened). */

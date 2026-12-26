@@ -512,7 +512,7 @@ export interface CoreApi {
   /** D206: pictures and files on the home (core/src/media.ts); absent in tests and stubs. */
   media?: MediaApi;
   /** D288: account limits a running session said, kept with the agent's last read (core/src/account-usage.ts); absent in tests and stubs. */
-  limits?: { seen(harness: string, limits: NonNullable<HarnessEvent["limits"]>): void };
+  limits?: { seen(harness: string, limits: NonNullable<HarnessEvent["limits"]>, device?: string): void };
   /**
    * D312: with more than one partner, what is this partner's own: an event (its conversation, its
    * tasks, its waits, its routines) and a task. Absent: everything (one partner, tests, stubs).
@@ -982,9 +982,14 @@ export interface SettingsApi {
 // ---------- workers (main ↔ worker over the worker's outbound /worker socket) ----------
 
 /** One frame the worker sends up about a remote harness session. */
+/** D1165: the commands a session's agent announced, as its computer says them over a link (HarnessSession.commands, .announced). */
+export interface OwnCommands {
+  commands?: NativeEntry[];
+  announced?: NativeEntry[];
+}
 export type WorkerSessionFrame =
   // D1100: `n` numbers a session's frames (1, 2, 3 …); absent from a computer before it.
-  | { t: "ev"; key: string; ev: HarnessEvent; busy: boolean; sessionId?: string; n?: number }
+  | { t: "ev"; key: string; ev: HarnessEvent; busy: boolean; sessionId?: string; /** D1165: the agent's own commands, when they changed. */ own?: OwnCommands; n?: number }
   | { t: "end"; key: string; error?: string; offline?: boolean; n?: number }
   // D293: the worker's socket dropped and the worker keeps the session for a grace (away), or it
   // came back within it and still has the session (back). Made by the home; never on the wire.
@@ -1203,7 +1208,8 @@ export class NotNowError extends Error {
   readonly notNow = true;
 }
 export const isNotNow = (err: unknown): boolean => (err as { notNow?: unknown } | undefined)?.notNow === true;
-export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}) });
+/** D1163: `code`: why, as the error itself had it (a file that can't be shown); a computer from before says only its words. */
+export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true; code?: string } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}), ...(typeof (err as { code?: unknown } | undefined)?.code === "string" ? { code: (err as { code: string }).code } : {}) });
 /** What a session host answers for a key it doesn't hold. */
 export const NO_SESSION = "no such session on this worker (it may have restarted)";
 /** What OAR's rejections of an ended session read as, word for word, from a process older than D1155. */
@@ -1212,12 +1218,23 @@ const OLD_GONE: ReadonlySet<string> = new Set(["prompt", "steer", "queue"].flatM
 export class UnansweredError extends Error {
   readonly unanswered = true;
 }
+/**
+ * D1100, D1161: a session a restarted home can neither take up nor say has ended: its computer answered
+ * neither question. Nothing opens beside it; `shut` asks again, true once its computer said it is closed.
+ */
+export class UnclosedError extends Error {
+  constructor(readonly shut: () => Promise<boolean>) {
+    super("its computer hasn't said whether its last session ended");
+  }
+}
 export const isUnanswered = (err: unknown): boolean => (err as { unanswered?: unknown } | undefined)?.unanswered === true;
+/** A computer whose Ducter is from before an op says so with these words (worker-host.ts, holder.ts). */
+export const isOldOp = (err: unknown): boolean => /^unknown op\b/i.test(String((err as Error | undefined)?.message ?? err));
 /** A computer whose Ducter is older than D1155 says it only with those words. */
-export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown }): Error => {
+export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown; code?: unknown }): Error => {
   const words = String(f.error ?? "failed");
   if (f.notNow === true) return new NotNowError(words);
-  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : new Error(words);
+  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : typeof f.code === "string" ? Object.assign(new Error(words), { code: f.code }) : new Error(words);
 };
 
 /**
@@ -1276,6 +1293,13 @@ export interface HarnessSession {
   /** D782: the slash commands a session announced itself when it started (Claude Code's
    *  system/init `slash_commands`, names only), undefined until it has. Not ACP's (that is `commands`). */
   announced?(): NativeEntry[] | undefined;
+  /**
+   * D1165: a session on a link that never said whether its agent can compact: the no when its computer runs
+   * an older Ducter, "reopen" when only the process it is in is older (opened again, it can say).
+   */
+  older?(): Promise<import("./refusals.ts").Refusal | "reopen">;
+  /** D1165: a session on a link: asks its computer for what it announced since the last event (commands, announced). */
+  look?(): Promise<void>;
   /** D1100: its key on the link, when its computer keeps a numbered journal for it. */
   linkKey?: string;
   /** D1100: everything up to this number is in the Log. */

@@ -861,7 +861,7 @@ type Store struct {
 	AppIdeas   []protocol.AppIdea
 	Candidates map[string][]protocol.Candidate
 	// AccountUsage is each agent's account limits as the home last
-	// answered (D288), by harness.
+	// answered (D288), by UsageKey.
 	AccountUsage  map[string]AccountAnswer
 	SwitchResults []protocol.ServerFrame
 
@@ -1217,7 +1217,7 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 		if s.AccountUsage == nil {
 			s.AccountUsage = map[string]AccountAnswer{}
 		}
-		s.AccountUsage[f.Harness] = AccountAnswer{Usage: f.AccountUsage, Why: f.Why, At: time.Now()}
+		s.AccountUsage[UsageKey(f.Harness, f.Device)] = AccountAnswer{Usage: f.AccountUsage, Why: f.Why, At: time.Now()}
 	case "task_new_options":
 		fc := f
 		s.NewTaskOptions = &fc
@@ -1381,6 +1381,15 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 			}
 		}
 	}
+}
+
+// UsageKey names one account's limits: the agent, and its computer when that
+// isn't the home (D1165).
+func UsageKey(harness, device string) string {
+	if device == "" || device == "local" {
+		return harness
+	}
+	return harness + " " + device
 }
 
 // AddSend records text the user is sending straight into a task.

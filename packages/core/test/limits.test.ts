@@ -24,7 +24,7 @@ const flush = async () => {
 
 const START = Date.parse("2026-11-17T17:40:00Z"); // 01:40 in Shanghai
 
-function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?: Candidate[]; usage?: Record<string, UsageAnswer> } = {}) {
+function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?: Candidate[]; usage?: Record<string, UsageAnswer>; deviceKey?: (d: string) => string } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = new FakeClock(o.start ?? START);
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
@@ -48,8 +48,8 @@ function setup(o: { dir?: string; start?: number; handoff?: boolean; candidates?
       return { ok: true };
     },
   };
-  const usage: AccountUsageBook = { get: async (h) => o.usage?.[h] ?? { why: "unsupported" }, seen: () => {} };
-  const limits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings: { get: () => settings as Settings }, usage, runner: () => runner, clock });
+  const usage: AccountUsageBook = { get: async (h, _fresh, device) => o.usage?.[device && device !== "local" ? `${device}:${h}` : h] ?? { why: "unsupported" }, seen: () => {} };
+  const limits = createLimitWaits({ log, tasks, waiters: work.waiters, loadout, settings: { get: () => settings as Settings }, usage, runner: () => runner, clock, ...(o.deviceKey ? { deviceKey: o.deviceKey } : {}) });
   tasks.setDecorator((x) => ({ ...work.decorate(x), waiters: work.decorate(x).waiters.map((w) => limits.decorate(w)) }));
   const prev = cleanup;
   cleanup = () => {
@@ -131,6 +131,17 @@ test("Codex says no time in its failure: the reset comes from the account's own 
   expect(Date.parse(w.at!)).toBe(Date.parse(resets) + RESET_GRACE_MS);
 });
 
+test("a task on another computer waits for that computer's account, never the home's (D1165)", async () => {
+  const spent = (hours: number): UsageAnswer => ({ usage: { harness: "codex", limited: true, windows: [{ id: "codex:primary", label: "Codex", used: 1, resetsAt: new Date(START + hours * 3_600_000).toISOString() }], at: new Date(START).toISOString() } });
+  const s = setup({ usage: { codex: spent(5), "w1:codex": spent(2) } });
+  s.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "跑完 WAL 基准测试", project: "foo", place: { kind: "none", device: "w1" }, harness: "codex", brief: "b" } });
+  s.tasks.setState("t1", "working", "hot");
+  s.hit("t1", { harness: "codex" });
+  await flush();
+  const w = s.limitWaits().at(-1)!.body as Bodies["waiter"];
+  expect(Date.parse(w.at!)).toBe(START + 2 * 3_600_000 + RESET_GRACE_MS);
+});
+
 test("several tasks on one account share one reset: a task with no time takes another's, and a later time moves the rest", async () => {
   const s = setup();
   const reset = new Date(START + 92 * 60_000).toISOString();
@@ -153,6 +164,23 @@ test("several tasks on one account share one reset: a task with no time takes an
   await flush();
   expect(s.sent.map((x) => x.taskId).sort()).toEqual(["t1", "t2", "t3"]);
   expect(s.sent.find((x) => x.taskId === "t3")!.text).toBe("Claude Code's usage limit has reset. Carry on where you left off.");
+});
+
+test("a reset is shared on its own computer only, however a place names that computer (D1165)", async () => {
+  const s = setup({ deviceKey: (d) => (d === "mini" ? "w1" : d) });
+  const at = (device: string, ...ids: string[]) => ids.forEach((id) => {
+    s.log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title: "t", place: { kind: "none", device }, harness: "claude-code", brief: "b" } } as never);
+    s.tasks.setState(id, "working", "hot");
+  });
+  const hit = async (id: string, minutes?: number) => (s.hit(id, { harness: "claude-code", ...(minutes ? { resetsAt: new Date(START + minutes * 60_000).toISOString() } : {}) }), await flush());
+  const armed = () => Object.fromEntries(s.tasks.onHand().waiters.filter((w) => w.limit && w.state === "armed").map((w) => [w.taskId, w.limit!.resetKnown && (Date.parse(w.at!) - START - RESET_GRACE_MS) / 60_000]));
+  at("local", "h1"), at("w1", "m1", "m2"), at("mini", "m3");
+  await hit("m1");
+  await hit("h1", 92); // the home's time moves nobody on mini
+  await hit("m2"); // nor does one there take it
+  expect(armed()).toEqual({ h1: 92, m1: false, m2: false });
+  await hit("m3", 25);
+  expect(armed()).toEqual({ h1: 92, m1: 25, m2: 25, m3: 25 });
 });
 
 test("no reset said and nobody else to take it: it tries again in an hour, and the partner says it once", async () => {

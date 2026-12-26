@@ -7,6 +7,7 @@ import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { readHolderCard, startHolder, type Holder } from "../src/holder.ts";
 import { createWorkerHost } from "../src/worker-host.ts";
 import { allowedByPath, countHeld, createHolders, type Holders } from "../src/holders.ts";
+import { createHomeSessions } from "../src/home-sessions.ts";
 import { toolsThroughDoor } from "../src/session-host.ts";
 
 /** An agent the test speaks for. */
@@ -19,6 +20,9 @@ function fakeAgent() {
     canSteer: true,
     working: true,
     heard: [] as string[],
+    own: undefined as { name: string }[] | undefined,
+    announced: () => a.own,
+    compact: async () => void a.heard.push("(compact)"),
     busy: () => a.working,
     say: (text: string) => (queue.push({ role: "assistant", text }), wake?.()),
     send: async (text: string) => void a.heard.push(text),
@@ -255,4 +259,48 @@ test("a commit is refused in a folder where a holder's session opens or is in a 
   await until(() => !w.holders.sessions().length);
   expect([await commit("merge", dir), host.turningOn("claude-code")]).toEqual([{ ok: true }, 0]);
   expect(done).toEqual(["openPr", "merge", "merge"]);
+});
+
+test("a home that starts while the one before it closes a session there hears of it once it has ended", async () => {
+  const one = await ducter("1.0.0");
+  one.holders.request(start("s", "h:1"));
+  await answer(one.got, "h:1");
+  let end!: () => void;
+  const a = agents[0]!;
+  const close = a.close;
+  a.close = async () => (await new Promise<void>((r) => (end = r)), close());
+  one.holders.request({ t: "req", id: "h:2", op: "close", args: { key: "s" } });
+  await until(() => end);
+  one.holders.close();
+  const two = await ducter("1.0.0");
+  two.holders.request({ t: "req", id: "h:3", op: "attach", args: { key: "s" } });
+  await Bun.sleep(50);
+  expect(two.got.filter((f) => f.id === "h:3")).toEqual([]);
+  end();
+  expect(await answer(two.got, "h:3")).toMatchObject({ ok: true });
+});
+
+test("the home's own session in a holder compacts and says its agent's commands, also after the home restarts (D1165)", async () => {
+  const home = () => createHomeSessions({ dataDir: dir, local: { available: async () => [] } as never, open: ({ lost }) => {
+    const h = createHolders({ root: root(), version: "1.0.0", start: (at) => begin(at), lost, stays: () => false });
+    open.push(h);
+    return h;
+  } });
+  const one = home();
+  const s = await one.harness.start({ harness: "claude-code", cwd: dir, mcp: [] } as never);
+  await s.compact!();
+  expect(agents[0]!.heard).toEqual(["(compact)"]);
+  expect(s.older).toBeUndefined();
+  expect(s.announced!()).toBeUndefined();
+  agents[0]!.own = [{ name: "ship" }];
+  agents[0]!.say("hello");
+  await until(() => s.announced!()?.length);
+  expect(s.announced!()).toEqual([{ name: "ship" }]);
+  one.close();
+  const two = home();
+  await two.find(new Set([s.linkKey!]));
+  const back = (await two.harness.attach!(s.linkKey!, 0))!.session;
+  expect(back.announced!()).toEqual([{ name: "ship" }]);
+  await back.compact!();
+  expect(agents[0]!.heard).toEqual(["(compact)", "(compact)"]);
 });

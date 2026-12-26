@@ -159,7 +159,7 @@ export function startProblem(message: string): { why: StartWhy; path: string; do
   // in there, update that computer's Ducter), so "other" is what is truly unknown.
   if (/\bis not installed\b|command not found|spawn \S+ ENOENT|not found on PATH|needs node or the \S+ command on PATH/i.test(message)) return { why: "not_installed", path: "" };
   if (/not (?:signed|logged) in|please (?:sign|log) ?in|\b(?:sign|log) ?in (?:required|again|first)|unauthori[sz]ed|\b401\b|invalid (?:api key|credentials)|authentication (?:failed|required)|credentials? (?:expired|missing)/i.test(message)) return { why: "signed_out", path: "" };
-  if (/unknown op \w+|needs a newer Ducter|unknown harness|harness \S+ is not supported/i.test(message)) return { why: "old", path: "" };
+  if (/unknown op \w+|runs an older Ducter|needs a newer Ducter|unknown harness|harness \S+ is not supported/i.test(message)) return { why: "old", path: "" };
   if (/session|harness|exited as it started|not installed|command not found|ENOENT|spawn|signed? in|log ?in|auth|api key|quota|rate.?limit/i.test(message)) return { why: "agent", path: "" };
   return { why: "other", path: "" };
 }

@@ -2469,7 +2469,7 @@ export type ClientFrame =
   // D288: an agent's account usage limits, for a task's context card (answered by account_usage;
   // read at most every few minutes; fresh: true reads again now). D820: harness may be an
   // account key (`claude-code@2`, harnesses.ts accountKey) for an extra account on the home.
-  | { t: "account_usage"; harness: string; fresh?: boolean }
+  | { t: "account_usage"; harness: string; /** D1165: the computer the task runs on, when not the home; echoed. A home from before it answers for its own. */ device?: string; fresh?: boolean }
   | { t: "task_switch"; taskId: string; harness: TaskAgentId; model?: string; effort?: string; device?: string } // device (D157): continue on another computer; effort (D282): the same agent keeps its session
   // D157: 合上之前搬走 / Move before closing, from a computer's card: one decision (close_result answers;
   // none = nothing runs there, close it whenever).
@@ -2985,7 +2985,7 @@ export type ServerFrame =
   | { t: "partners"; partners: import("./partners.ts").PartnerInfo[]; shown: string; figures?: import("./partners.ts").CustomFigureInfo[]; clientId?: string; error?: "empty" | "long" | "taken" | "full" | "unknown" }
   | { t: "candidates"; taskId: string; candidates: Candidate[] }
   // D288: no usage: the agent doesn't share it (unsupported), isn't signed in, or the read failed.
-  | { t: "account_usage"; harness: string; usage?: AccountUsage; why?: "unsupported" | "signed_out" | "unavailable" }
+  | { t: "account_usage"; harness: string; device?: string; usage?: AccountUsage; why?: "unsupported" | "signed_out" | "unavailable" }
   | { t: "connections"; connections: ConnectionView[]; oo: OoDetect; ownPhone?: OwnPhoneView }
   // D218: an own-number step the home refused (number: not a full number; key: not a key; busy: a call is on).
   | { t: "own_phone_result"; ok: false; action: string; reason?: string }

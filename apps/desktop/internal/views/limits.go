@@ -91,9 +91,11 @@ func (a *App) limitCard(c *ui.Context, w *protocol.Waiter) {
 	})
 }
 
-// limitGroup is waiting tasks on one agent's limit, two or more (D297).
+// limitGroup is waiting tasks on one account's limit (the agent, on its
+// computer, D1165), two or more (D297).
 type limitGroup struct {
 	harness string
+	device  string
 	tasks   []*store.Task
 	w       *protocol.Waiter
 }
@@ -108,11 +110,13 @@ func (a *App) groupLimits(tasks []*store.Task) []limitGroup {
 		if w == nil || w.Limit == nil {
 			continue
 		}
-		g := by[w.Limit.Harness]
+		device := x.Place().Device
+		key := store.UsageKey(w.Limit.Harness, device)
+		g := by[key]
 		if g == nil {
-			g = &limitGroup{harness: w.Limit.Harness, w: w}
-			by[w.Limit.Harness] = g
-			order = append(order, w.Limit.Harness)
+			g = &limitGroup{harness: w.Limit.Harness, device: device, w: w}
+			by[key] = g
+			order = append(order, key)
 		}
 		g.tasks = append(g.tasks, x)
 		if w.Limit.ResetKnown && !g.w.Limit.ResetKnown {
@@ -133,12 +137,21 @@ func (a *App) groupLimits(tasks []*store.Task) []limitGroup {
 func (a *App) limitGroupHead(c *ui.Context, g limitGroup) {
 	t := a.T
 	name := harnessName(g.harness)
-	words := a.L.T("limit.group.unknown", name)
-	if at := a.limitAt(g.w); g.w.Limit.ResetKnown && at.After(a.Now()) {
+	at := a.limitAt(g.w)
+	known := g.w.Limit.ResetKnown && at.After(a.Now())
+	var words string
+	switch there := store.UsageKey(g.harness, g.device) != g.harness; {
+	case there && known:
+		words = a.L.T("limit.group.on", name, a.computerName(g.device), a.soon(at))
+	case there:
+		words = a.L.T("limit.group.unknown.on", name, a.computerName(g.device))
+	case known:
 		words = a.L.T("limit.group", name, a.soon(at))
+	default:
+		words = a.L.T("limit.group.unknown", name)
 	}
 	_, f := a.limitNext(g.w)
-	ui.Row(c.Key("limithead:"+g.harness)).Gap(6).AlignItems(ui.Center).Padding(6, 14).Children(func() {
+	ui.Row(c.Key("limithead:"+store.UsageKey(g.harness, g.device))).Gap(6).AlignItems(ui.Center).Padding(6, 14).Children(func() {
 		ui.Box(c.Key("ring")).Size(12, 12).Shrink(0).AccessHidden(true).Draw(drawRing(t.InkMuted.Alpha(0.5), t.Waiting.Ink, f))
 		uiText(c, words).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").SingleLine()
 		ui.Box(c).Grow(1)

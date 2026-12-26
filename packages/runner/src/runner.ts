@@ -3,39 +3,37 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
-import { isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { ADOPTED, carriedOn, APPS_HEADING, handedNote, outsideOver, NUDGE, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
-import { autoFreshClone, cwdOf, expandHome, moveProblem, planMove, planPlace, provisionPlace, startProblem, withOwnCopy, type Provisioned, type ResolvedPlace } from "./places.ts";
+import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
 import { warmWords } from "./warm-copy.ts";
 import { keepAwake } from "./awake.ts";
 import { RESUME_OPEN_MS, slowOpen } from "./open-wait.ts";
 import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyFacts, type TaskTidyFacts, type TidyPlan, type TidyRow, type TidyVerdict, type TidyWhy, type TidyWindows } from "@ducter/protocol/src/tidy.ts";
-import { browserSidecar, codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
-import { checkEvidence } from "./evidence.ts";
+import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
-import { copiesBack, tidyHere, copiesNote, type CopiesBack } from "./copy-tidy.ts";
-import { tidyScratch } from "./scratch-tidy.ts";
-import { refuse } from "@ducter/protocol/src/refusals.ts";
-import { archiveWorktree, copyFacts, branchChanges, mergeTaskBranch, markPrReady, readPrNow, type PrNow, openDraftPr, pushForMove, remoteBranchAt, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
-import { pushFromClone, type CloneAt } from "./clone-push.ts";
-import { branchRules, nameBranch } from "./branch-name.ts";
-import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, localFolderOps, remoteOps, type PlaceOps } from "./remote.ts";
+import { copiesNote, type CopiesBack } from "./copy-tidy.ts";
+import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
+import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
+import type { CloneAt } from "./clone-push.ts";
+import { nameBranch } from "./branch-name.ts";
+import { createPlaceHost } from "./place-host.ts";
+import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, remoteOps, type PlaceOps } from "./remote.ts";
 import { createFolderStore, type CantKeep } from "./folder.ts";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync } from "node:fs";
-import { readShown, shownCode } from "./shown.ts";
+import { shownCode } from "./shown.ts";
 import { limitHit, mergeLimits, type FailedOutcome } from "./limit-hit.ts";
 import { carrySession } from "./account-carry.ts";
 import { CARRIES, CARRY_TEXT_TOKENS, fit, recordHead, recordText, stepsOf, writeSession } from "./carry.ts";
-import { carryHost } from "./carry-host.ts";
 import { asksIt, inLineOrder, owedFrom, OWED_KEYS, SAID_MAX, wordsOf, type Owed } from "./owed.ts";
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
-import { wbHost, WbFail } from "./workbench.ts";
+import { WbFail } from "./workbench.ts";
 import { userEditsNote } from "./brief.ts";
 import { ducterDenyRules } from "./ducter-boundary.ts";
 import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
@@ -76,6 +74,8 @@ function dataDirFromCwd(cwd: string, taskId: string): string | undefined {
 export const asleepReason = (device: string) => `device:asleep:${device}`;
 /** D538: heavy work waits for room on that computer (its memory free, its heavy tasks under its share). */
 export const roomReason = (device: string) => `device:room:${device}`;
+/** D1165: its last session is still open on that computer ("local": the home), and nothing opens beside it. */
+export const closingReason = (device: string) => `device:closing:${device}`;
 /** D538: how often a task waiting for room looks again. */
 export const ROOM_LOOK_MS = 15_000;
 
@@ -126,6 +126,10 @@ export interface RunnerOptions {
   heldWaitMs?: number;
   /** D1161: how long a start waits for the task's last session to close before it lets go and goes on later (tests). */
   closeWaitMs?: number;
+  /** Between two questions to a computer that didn't say whether a session there has ended (tests). */
+  closeAskMs?: number;
+  /** The same for a cancelled task (tests). */
+  closeAskSeldomMs?: number;
   /**
    * The archive horizon: a finished task idle this long is archived (focus-window-states,
    * default 3 days, D514; env DUCTER_ARCHIVE_IDLE_MS). 0 = never. Checked at start and every
@@ -251,16 +255,22 @@ class LentError extends Error {
 }
 /** The longest a session waits for the one before it to close. */
 const CLOSE_WAITS_MS = 60_000;
+/** Between two questions to a computer that didn't say whether a session there has ended. */
+const CLOSE_ASK_MS = 5_000;
+/** For a cancelled task, which nothing waits for. */
+const CLOSE_ASK_SELDOM_MS = 5 * 60_000;
+/** Known to be still closing: how long whoever asks again waits for the answer. */
+const CLOSE_AGAIN_MS = 10_000;
 /** codex-cli 0.180: "thread … already has an active writer". */
 const WRITTEN_ELSEWHERE = /already has an active writer/i;
 const HELD_TRIES = 5;
 const HELD_WAIT_MS = 1_000;
 const isLentError = (err: unknown): boolean => (err as { lent?: unknown } | undefined)?.lent === true;
 /** D1161: its last session is still closing after CLOSE_WAITS_MS: nothing opens, and what waits goes once it has (closedAtLast). */
-class ClosingError extends Error {
+class ClosingError extends RefusedError {
   readonly closing = true;
-  constructor() {
-    super("its last session is still closing");
+  constructor(device: string | undefined) {
+    super(refuse(device ? "session_open" : "session_open_here", device ? { device } : undefined).refusal);
   }
 }
 const isClosing = (err: unknown): boolean => (err as { closing?: unknown } | undefined)?.closing === true;
@@ -278,9 +288,11 @@ interface TaskRt {
   /** D1161: session starts asked for and not answered; sessions on their way out; those whose computer hasn't said they ended. */
   starting?: number;
   shutting?: Set<Promise<void>>;
-  unshut?: Set<HarnessSession>;
+  unshut?: Set<Pick<HarnessSession, "shut" | "linkKey">>;
+  /** Asks now, rather than at the next look, whether its last session has ended. */
+  askNow?: Set<() => void>;
   /** Its close is watched past CLOSE_WAITS_MS; goesOn: what it says to go on with then, when work of its own was to. */
-  closeWatched?: boolean;
+  closeWatched?: Promise<void>;
   goesOn?: string;
   lettingGo?: ReturnType<NonNullable<Runner["letGo"]>>;
   /** D1040: a Ducter tool call this turn failed in the harness's own MCP link (its client gave the
@@ -717,7 +729,6 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   sweepFolders();
   // D214: the workbench for the tasks on this machine; what the user changed in each task's files
   // since its last turn, said to it with the next one.
-  const bench = wbHost({ dataDir: core.dataDir, folders: { changes: (id, o) => folders.changes(id, o), undo: (id, o) => folders.undo(id, o) } });
   // D813: the sessions a task's agent ran in (its live one, the ones before a switch), newest
   // first; for a task the runner holds no state of, from its Log's "session started" lines.
   const agentSessions = (taskId: string, t: TaskRt | undefined): { harness: string; id: string }[] => {
@@ -755,32 +766,18 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const harnessFor = (t: TaskRt): HarnessPort => (home && !t.ops.device && t.card.place?.kind !== "browser" ? home.harness : t.ops.harness);
   /** The computer whose numbered journal keeps this task's session: a worker, or this one. */
   const keptOn = (t: TaskRt): string | undefined => t.ops.device?.id ?? (harnessFor(t).attach ? HOME : undefined);
-  const localOps: PlaceOps = {
-    plan: async (at, id, title, move) => {
-      const place = await withOwnCopy(at, async (address) => core.places?.ownCopy?.(address));
-      return move ? planMove(place!, id, title, core.dataDir, move) : planPlace(place, id, title, core.dataDir);
-    },
-    provision: (r) => provisionPlace({ ...r, dataDir: r.dataDir ?? core.dataDir }),
+  const here = createPlaceHost({
+    dataDir: core.dataDir,
     harness,
-    merge: (place, how) => opts.integrate?.("merge") ?? mergeTaskBranch(place, { gh: opts.gh, ...how }),
-    push: (place, o) => pushForMove(place, o),
-    carry: carryHost({ dataDir: core.dataDir, sessions: !!harness.nativeSessions, ...(opts.accountHome ? { homeOf: opts.accountHome } : {}) }),
-    remoteBranch: (place, branch) => remoteBranchAt(place, branch),
-    openPr: (place, pr) => opts.integrate?.("openPr") ?? openDraftPr(place, { gh: opts.gh, ...pr }),
-    changes: (place) => branchChanges(place),
-    archive: (place, o) => archiveWorktree(place, core.dataDir, o),
-    copyFacts: (place) => copyFacts(place, core.dataDir),
-    copiesTidy: (o) => tidyHere(core.dataDir, o),
-    copiesBack: (taskId) => copiesBack(core.dataDir, taskId),
-    scratchTidy: async (taskId, since, idleMs) => tidyScratch(core.dataDir, taskId, since, undefined, idleMs),
-    branchRules: async (place) => (place.kind === "repo" ? branchRules(expandHome(place.repoPath)) : undefined),
-    folder: localFolderOps(folders),
-    shown: async (a) => readShown(a, { dataDir: core.dataDir }),
-    wb: (a) => bench.op(a),
-  };
-  /** D157: a browser place's browser, on the computer the place is on (a worker builds its own). */
-  const sidecarFor = async (ops: PlaceOps, input: SidecarInput): Promise<BrowserSidecar | undefined> =>
-    input.place.kind !== "browser" ? undefined : ops.device && ops.browser ? ops.browser(input) : browserSidecar(input, browserOpts);
+    folders,
+    ...(opts.gh ? { gh: opts.gh } : {}),
+    ownCopy: async (address) => core.places?.ownCopy?.(address),
+    browser: browserOpts,
+    ...(opts.accountHome ? { agents: { homeOf: opts.accountHome } } : {}),
+  });
+  const localOps: PlaceOps = opts.integrate ? { ...here, merge: (place, how) => opts.integrate?.("merge") ?? here.merge(place, how), openPr: (place, pr) => opts.integrate?.("openPr") ?? here.openPr(place, pr) } : here;
+  /** D157: a browser place's browser, on the computer the place is on. */
+  const sidecarFor = async (ops: PlaceOps, input: SidecarInput): Promise<BrowserSidecar | undefined> => (input.place.kind === "browser" ? ops.browser(input) : undefined);
 
   /** A paired worker's ops when the place names one; any other name (e.g. "mac") is this machine. */
   /** The computer a task's place is on, as #386's carry names it (undefined: the home). */
@@ -949,6 +946,13 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const onWhich = new WeakMap<object, string>();
   const standsOn = (t: TaskRt) => t.ops.device?.id ?? "local";
   const besides = <T extends object>(t: TaskRt, xs: Set<T> | undefined): T[] => [...(xs ?? [])].filter((x) => (onWhich.get(x) ?? standsOn(t)) === standsOn(t));
+  /** The sessions this home is closing: by their key, or here with none. */
+  const closing = new Set<string | Promise<unknown>>();
+  /** The session its computer keeps for it, unless this home is closing that one. */
+  function stillThere(t: TaskRt) {
+    const row = links?.get(t.id);
+    return row && !closing.has(row.key) ? row : undefined;
+  }
   /** Its close, watched to its end. */
   function shutting(t: TaskRt, closed: Promise<unknown>, then?: () => Promise<void>) {
     const p: Promise<void> = closed.catch(() => {}).then(then).catch(() => {}).finally(() => t.shutting!.delete(p));
@@ -974,18 +978,50 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /** No session of a task opens beside its last one, which takes its agent up to ten seconds to close. */
   async function lastClosed(t: TaskRt) {
     if (!besides(t, t.shutting).length && !besides(t, t.unshut).length) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = opts.closeWaitMs ?? CLOSE_WAITS_MS;
     const closed = allShut(t);
-    const shut = await Promise.race([closed, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), opts.closeWaitMs ?? CLOSE_WAITS_MS)))]);
-    clearTimeout(timer);
+    askNow(t);
+    const shut = await within(closed, t.closeWatched ? Math.min(wait, CLOSE_AGAIN_MS) : wait);
     if (shut === undefined) {
-      if (!t.closeWatched) {
-        t.closeWatched = true;
-        void closed.finally(() => void setTimeout(() => void closedAtLast(t), 0)).catch(() => {});
-      }
-      throw new ClosingError();
+      if (!disposed && !t.dropped) saysClosing(t);
+      t.closeWatched ??= closed.then(() => {}, () => {}).then(() => Bun.sleep(0)).then(() => closedAtLast(t)).catch((err) => console.error(`[runner] ${t.id}: after its last session closed:`, err));
+      throw new ClosingError(t.ops.device?.name);
     }
     if (!shut) throw t.ops.device ? new DeviceOfflineError(t.ops.device.name) : new UnshutError();
+  }
+  /** What it says within `ms`; undefined: nothing yet. */
+  async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), ms)))]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const askNow = (t: TaskRt) => [...(t.askNow ?? [])].forEach((ask) => ask());
+  /** Until the next look at whether its last session has ended, or somebody asks now (`askNow`). */
+  function nextAsk(t: TaskRt): Promise<void> {
+    return new Promise((r) => {
+      const ask = () => (clearTimeout(timer), t.askNow!.delete(ask), r());
+      const timer = setTimeout(ask, t.dropped ? (opts.closeAskSeldomMs ?? CLOSE_ASK_SELDOM_MS) : (opts.closeAskMs ?? CLOSE_ASK_MS));
+      (t.askNow ??= new Set()).add(ask);
+    });
+  }
+  /** D1165: nothing works on it while its last session won't end: its card says so, and its steps once. */
+  function saysClosing(t: TaskRt) {
+    const name = t.ops.device?.name;
+    if (!t.closeWatched) logEvent(t, { role: "system", from: "runner", text: `its last session on ${name ?? "this computer"} hasn't ended yet; it goes on once that has`, raw: { closing: name ? { name } : {} } });
+    const att = currentAttention(t);
+    if (att === "working" || att === "queued" || att === "blocked" || (t.owed.length && att !== "needs_you")) setState(t, "blocked", "parked", closingReason(name ?? "local"));
+  }
+  /** Try again meanwhile: asked now. It goes on (closedAtLast), or it hasn't ended, which is said, and it goes on by itself then. */
+  async function askedAgain(t: TaskRt): Promise<void> {
+    askedToRun(t);
+    t.goesOn ??= "";
+    askNow(t);
+    if (await within(t.closeWatched!.then(() => true), Math.min(opts.closeWaitMs ?? CLOSE_WAITS_MS, CLOSE_AGAIN_MS)) || !t.closeWatched) return;
+    saysClosing(t);
+    throw new ClosingError(t.ops.device?.name);
   }
   /** It has closed: what was kept back meanwhile goes on, the words that waited and the work it was in. */
   async function closedAtLast(t: TaskRt) {
@@ -995,6 +1031,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     await t.move;
     await opened(t);
     if (disposed || t.dropped || t.session || t.starting) return;
+    // It has ended: said no more, whether or not anything goes on now.
+    if (String(core.tasks.get(t.id)?.reason ?? "").startsWith("device:closing:")) core.tasks.setState(t.id, currentAttention(t), "parked");
     if (again !== undefined && !t.stands && !sayable(t)) return resumeHere(t, true, again || undefined);
     if (again !== undefined) t.cutOff = true;
     if (t.owed.length || t.steers.length) void drain(t);
@@ -1021,7 +1059,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const waits = (why: "turn" | "background" | "away") => ({ ok: false as const, why });
     // A commit, a merge or a push of its work too, or another task's on the same copy (D1159): its session and its folder are the person's only once that is over.
     if (t.integrating || t.pushing || t.starting || t.moving || t.restarting || t.launching || underWay(t.started) || underWay(t.line) || inCritical.has(t.id)) return waits("turn");
-    if (!t.session && links?.get(t.id)) {
+    if (!t.session && stillThere(t)) {
       // Its session outlived this home's restart (D1100), or its close was never answered: taken up, to be closed.
       try {
         await attach(t);
@@ -1050,7 +1088,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       shutting(t, closed); // from this moment: whatever opens it next waits for it
       await closed.catch(() => {});
     }
-    if (!(await allShut(t))) return waits("away");
+    if (!(await lastClosed(t).then(() => true, () => false))) return waits("away");
     if (t.session || t.starting) return waits("turn");
     if (lent(t)) stayLent(t); // one that had ended by itself: nothing of it goes on either
     return { ok: true };
@@ -1558,7 +1596,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
     const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || currentAttention(t) === "working" || currentAttention(t) === "queued") };
+    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued") };
     (t.stopsAsked ??= []).push(me);
     if (me.stands) setStands(t, true);
     else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true } }); // for the words at the door
@@ -1751,7 +1789,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (!t.session && neverStarted(t) && core.places && currentAttention(t) === "failed") return startWith(t);
       const d = t.ops.device;
       // D1100: its session may still run on its computer from before this home restarted.
-      if (!t.session && (d?.online() ?? !!home) && links?.get(t.id)) await attach(t).catch(() => false);
+      if (!t.session && (d?.online() ?? !!home) && stillThere(t)) await attach(t).catch(() => false);
       if (d && !d.online()) {
         // #363: they wait for its computer, as work in flight does (D293's grace, then 等 {computer}).
         notSent(t, t.owed, new DeviceOfflineError(d.name));
@@ -2082,10 +2120,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    */
   async function sayCompact(t: TaskRt, text: string, clientId?: string): Promise<void> {
     logInput(t, text, "user", "turn", clientId);
-    const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why } });
+    const fail = (why: string, refusal?: Refusal) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why, ...(refusal ? { refusal } : {}) } });
     if (t.integrating && !(await workFree(t))) return void fail("it was stopped, or started on something else, before this could run");
     for (let again = false; ; again = true) {
-      if (!t.session && (t.ops.device?.online() ?? !!home) && links?.get(t.id)) await attach(t).catch(() => false);
+      if (!t.session && (t.ops.device?.online() ?? !!home) && stillThere(t)) await attach(t).catch(() => false);
       try {
         if (t.ops.device && !t.ops.device.online()) throw new DeviceOfflineError(t.ops.device.name);
         const { seed } = t.session ? { seed: "" } : await wake(t, true);
@@ -2104,7 +2142,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       } catch (err) {
         t.compactTurn = false;
         if (isGone(err) && !again) continue;
-        fail(preview(String((err as Error)?.message ?? err), 300) ?? "no reason given");
+        fail(preview(String((err as Error)?.message ?? err), 300) ?? "no reason given", err instanceof RefusedError ? err.refusal : undefined);
         setState(t, currentAttention(t), t.session ? "warm" : "parked");
         throw err;
       }
@@ -2364,11 +2402,32 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function attachNow(t: TaskRt): Promise<boolean> {
     const d = t.ops.device;
-    const row = links?.get(t.id);
+    const row = stillThere(t);
     if (!row || t.session) return !!t.session;
     const port = harnessFor(t);
     if (row.device !== keptOn(t) || !port.attach) return links!.drop(t.id, row.key), false;
-    const got = await port.attach(row.key, row.n);
+    const got = await port.attach(row.key, row.n).catch((err: unknown) => {
+      if (!(err instanceof UnclosedError)) throw err;
+      // Not known to be gone: it is one of its sessions on their way out, so whatever opens next waits for it
+      // (lastClosed). Its row stays until its computer says so, for the home after this one.
+      closing.add(row.key);
+      const on = standsOn(t);
+      const asks = async () => {
+        const its = () => links!.get(t.id)?.key === row.key;
+        let open = true;
+        while (!disposed && its() && (open = !(await err.shut()))) await nextAsk(t);
+        if (disposed) return;
+        closing.delete(row.key);
+        if (!open) return links!.drop(t.id, row.key);
+        // It works in another session now, on another computer. Back on this one, it is asked first (allShut).
+        const left = { shut: err.shut, linkKey: row.key };
+        onWhich.set(left, on);
+        (t.unshut ??= new Set()).add(left);
+      };
+      shutting(t, asks());
+      return "closing" as const;
+    });
+    if (got === "closing") return false;
     if (got && t.dropped && !disposed) shutting(t, got.session.close(), async () => void (await isShut(t, got.session))); // cancelled as this home came back: it stops there too
     if (disposed) return true; // its row stays: the next home takes it up
     if (!got || t.dropped) return links!.drop(t.id, row.key), false;
@@ -2404,12 +2463,18 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const close = session.close.bind(session);
     onWhich.set(session, standsOn(t));
     session.close = () => {
+      // Its row goes once its computer says it has closed: a home that starts meanwhile waits for that
+      // there (session-host attach), never opening the same one beside it.
       const row = key ? links?.get(t.id) : undefined;
-      if (key) links?.drop(t.id, key);
       const closed = close();
+      const mine = key ?? closed;
+      closing.add(mine);
       shutting(t, closed, async () => {
-        if (await isShut(t, session)) return;
-        if (row?.key === key && !links?.get(t.id)) links?.put(row!); // the next home's to close
+        const shut = await isShut(t, session);
+        closing.delete(mine);
+        if (!key || disposed) return;
+        if (shut) links?.drop(t.id, key);
+        else if (row?.key === key && !links?.get(t.id)) links?.put(row!); // the next home's to close
       });
       return closed;
     };
@@ -2600,9 +2665,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** D1146: the agent's own session file, from the computer the task leaves to the one it goes to. */
   async function bringSession(o: { harness: string; sessionId: string; account?: number; old: PlaceOps; ops: PlaceOps; cwd: string }): Promise<{ ok: true } | { ok: false; why: string }> {
     try {
-      const taken = await o.old.carry!("session_take", { harness: o.harness, sessionId: o.sessionId, ...(o.account ? { account: o.account } : {}) });
+      const taken = await o.old.carry("session_take", { harness: o.harness, sessionId: o.sessionId, ...(o.account ? { account: o.account } : {}) });
       if ("why" in taken) return { ok: false, why: taken.why === "big" ? "it is too large" : "it isn't on that computer" };
-      const put = await o.ops.carry!("session_put", { harness: o.harness, sessionId: o.sessionId, cwd: o.cwd, taken });
+      const put = await o.ops.carry("session_put", { harness: o.harness, sessionId: o.sessionId, cwd: o.cwd, taken });
       return put.ok ? { ok: true } : put;
     } catch (err) {
       return { ok: false, why: preview((err as Error).message, 200) ?? "it couldn't be read" };
@@ -2734,18 +2799,55 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * The compaction itself logs as any other (its hairline, and the brief again after it).
    */
   async function compactNow(t: TaskRt) {
-    const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why } });
-    const s = t.session;
+    const fail = (why: string, refusal?: Refusal) => logEvent(t, { role: "system", from: "runner", text: `could not compact: ${why}`, raw: { slash: "compact", failed: why, ...(refusal ? { refusal } : {}) } });
+    const no = (r: Refusal) => void fail(refusalSaid(r, "en")!, r);
+    let s = t.session;
     if (!s) return void fail("its agent isn't running now");
-    if (!s.compact) return void fail("this agent can't be asked to compact here");
+    // D1165: it is in the process an update left it in. Opened again it is in this Ducter's.
+    if (s.older && !isBusy(t)) {
+      const there = await s.older().catch((err: unknown) => err as Error);
+      if (there instanceof Error) return void fail(preview(there.message, 300) ?? "no answer");
+      if (there !== "reopen") return no(there);
+      // D1159: a commit of its work is over first.
+      if (t.integrating && !(await workFree(t)) && !isBusy(t)) return void fail("it was stopped, or started on something else, before this could run");
+      if (t.session === s && !isBusy(t)) {
+        // Looked at last, with nothing awaited after it: a job in that process would end with it, unsaid.
+        const job = jobInIt(t);
+        if (job) return no(job);
+        // Words that arrive meanwhile wait for it, as for another model.
+        const again = reopenForRetune(t).then(() => resumeOrSeed(t));
+        t.started = again.then(() => {}, () => {}); // not opened: the next words open it, and say why if they can't
+        const seed = await again.catch((err: unknown) => err as Error);
+        if (seed instanceof Error) return void fail(preview(seed.message, 300) ?? "its agent didn't start again");
+        setState(t, currentAttention(t), "warm");
+        if (seed) {
+          t.prefix.push(seed);
+          return void logEvent(t, { role: "system", from: "runner", text: "nothing to compact: its agent started a fresh session", raw: { slash: "compact", failed: "fresh session" } });
+        }
+      }
+      s = t.session;
+      if (!s) return void fail("its agent isn't running now");
+    }
+    if (!s.compact && !s.older) return void fail("this agent can't be asked to compact here");
     if (isBusy(t)) {
       t.compactAfterTurn = true;
       return;
     }
+    if (!s.compact) return void fail("this agent can't be asked to compact here");
     await s.compact().catch((err) => fail(preview(String(err), 300) ?? "compaction failed"));
   }
 
+  /** D1165: a background job runs in its session's process, or has ended and the agent hasn't heard. */
+  function jobInIt(t: TaskRt): Refusal | undefined {
+    return bgLive(t) > 0 || t.bgSettle ? refuse("job_running").refusal : undefined;
+  }
+
   async function runSlash(t: TaskRt, slash: Slash, text: string, clientId?: string): Promise<{ delivered: Delivery }> {
+    // D1165: a computer whose Ducter can't pass it on says so before it is taken, with the way on (D1159).
+    const there = slash.cmd === "compact" ? await t.session?.older?.().catch(() => undefined) : undefined;
+    if (there && there !== "reopen") throw new RefusedError(there);
+    const job = there && !isBusy(t) ? jobInIt(t) : undefined;
+    if (job) throw new RefusedError(job);
     logInput(t, text, "user", "turn", clientId);
     const fail = (why: string) => logEvent(t, { role: "system", from: "runner", text: `could not switch: ${why}`, raw: { slash: slash.cmd, failed: why } });
     if (slash.cmd === "compact") {
@@ -3223,7 +3325,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (ev.limits) {
       // D297: what the session said last, for the reset of a limit that refuses the next turn.
       t.limitsSeen = mergeLimits(t.limitsSeen, ev.limits);
-      return void core.limits?.seen(accountKey(t.base.harness, t.base.account), ev.limits);
+      return void core.limits?.seen(accountKey(t.base.harness, t.base.account), ev.limits, t.ops.device?.id);
     }
     // D135: save before the harness compacts; the brief and progress again after it.
     const compactAt = t.spec.harnessCompactAt ?? taskWindows().compactAt;
@@ -3630,30 +3732,43 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
             await s?.close().catch(() => {});
             setState(t, card.attention, "parked");
           }
-          t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+          // Its computer couldn't tell this time (it went away, it is busy): asked again at the next sweep.
+          if (c.keep !== "cant_tell") t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
           continue;
         }
       }
       // Reading the copy took time: anything that happened to the task meanwhile (a message, a
       // new turn, a wait) cancels the removal; the next sweep looks again.
-      const now2 = core.tasks.get(t.id);
-      if (!now2 || now2.updatedAt !== card.updatedAt || !taskVerdict(tidyFacts(t, now2), now().getTime(), windows).tidy) continue;
+      const untouched = () => {
+        const c = core.tasks.get(t.id);
+        return !!c && c.updatedAt === card.updatedAt && taskVerdict(tidyFacts(t, c), now().getTime(), windows).tidy && !lent(t) && !sharing(t).some((x) => atWork(x) || lent(x) || x.owed.length);
+      };
+      if (!untouched()) continue;
       clearTimeout(t.parkTimer);
       const s = t.session;
       t.session = undefined;
       t.running = false;
       await s?.close().catch(() => {});
+      // That took up to ten seconds: given to the person's terminal, or asked for something, meanwhile, it stays.
+      if (disposed) break;
+      if (!untouched()) {
+        if (!t.session && !atWork(t) && core.tasks.get(t.id)?.residency === "warm") setState(t, currentAttention(t), "parked");
+        continue;
+      }
       let a: ActionResult & { removed: boolean; bytes?: number; gone?: boolean };
+      const held = { ok: false, removed: false, message: criticalHold ?? "" };
       try {
         // Checked again where the copy is, right before it goes: uncommitted files, commits nowhere else.
-        a = await t.ops.archive(card.place);
+        // It isn't lent from here until this is over (letGoNow).
+        a = await critical(t.id, held, () => t.ops.archive(card.place));
       } catch {
         if (card.residency !== "parked") setState(t, card.attention, "parked");
         continue; // e.g. the worker dropped: try again on the next sweep
       }
       if (!a.removed && !a.ok) {
         if (card.residency !== "parked") setState(t, card.attention, "parked");
-        t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+        // Not looked at at all while an update is under way: the next sweep does, if that update failed.
+        if (a !== held) t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
         continue;
       }
       if (a.removed || a.gone) tidied(t, card.place, a, v.why);
@@ -3667,7 +3782,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   const scratchIdleAt = new Map<string, string>();
   /** D1000: past its horizon, the rebuildable folders in the task's scratch go, on its computer (an older worker: nothing). */
   async function scratchTidied(t: TaskRt, since?: string, idleMs?: number): Promise<number> {
-    const r = await t.ops.scratchTidy?.(t.id, since, idleMs).catch(() => undefined);
+    const r = await t.ops.scratchTidy(t.id, since, idleMs).catch(() => undefined);
     // Something in it is too new to go, or no answer came (its computer was updating, D1111): looked at again.
     if (!r || r.live) scratchIdleAt.delete(t.id), scratchSeen.delete(t.id);
     if (r?.removed.length) console.warn(`[tidy] ${t.id}: ${r.removed.length} build folders in its scratch went (${Math.round(r.bytes / 1048576)} MB)`);
@@ -3717,7 +3832,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     for (const [id, { ops, busy }] of at) {
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy?.({ busy, plan: on !== "on" }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
       if (!r || !r.looked) continue;
       const kept = Object.entries(r.kept).map(([k, n]) => `${k} ${n}`).join(", ");
       console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}`);
@@ -3730,7 +3845,6 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   /** D1140: what was saved out of a task's own copies goes back before it goes on, and it hears where each stands. */
   async function copiesReturned(t: TaskRt) {
-    if (!t.ops.copiesBack) return;
     const r = await t.ops.copiesBack(t.id).catch((err): CopiesBack => (isOffline(err) ? Promise.reject(err) : { back: [], failed: [], clean: [] }) as CopiesBack);
     if (!r) return;
     const note = copiesNote(r);
@@ -4253,7 +4367,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    */
   async function nameFor(place: Place | undefined, ops: PlaceOps, taskId: string, title: string, todo?: string): Promise<{ branch: string; how: "model" | "fallback"; why?: string } | undefined> {
     if (place?.kind !== "repo" || place.branch || place.worktree) return undefined;
-    const rules = ops.device && !ops.device.online() ? undefined : await ops.branchRules?.(place).catch(() => undefined);
+    const rules = ops.device && !ops.device.online() ? undefined : await ops.branchRules(place).catch(() => undefined);
     const ask = core.branchAsk ? (prompt: string) => core.branchAsk!(prompt) : undefined;
     const n = await nameBranch({ title, taskId, ...(todo ? { number: todo } : {}), ...(rules ? { rules } : {}), ...(ask ? { ask } : {}) });
     if (n.how === "fallback" && ask) console.warn(`[runner] ${taskId}: branch ${n.branch} (fallback: ${n.why})`);
@@ -4928,7 +5042,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const no = pr?.commit === undefined ? undefined : cantCommit(t);
     if (no) return no;
     const go = () => t.ops.openPr(card.place, pr);
-    return outside(t, await (pr?.commit === undefined ? go() : critical(taskId, { ok: false, message: criticalHold ?? "" }, () => integrating(t, go))), pr?.ready ? "pr" : "draft_pr");
+    return outside(t, pr?.commit === undefined ? go() : critical(taskId, { ok: false, message: criticalHold ?? "" }, () => integrating(t, go)), pr?.ready ? "pr" : "draft_pr");
   }
 
   async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1]): Promise<ActionResult> {
@@ -4943,16 +5057,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (clone && (clone.fromClone || card.place.kind !== "repo" || !card.place.branch)) {
       // On a worker the clone is checked and pushed there; a branch already on GitHub at the
       // clone's commit (the task pushed an allowed ref itself) is only given its PR (clone-push.ts).
-      const r: ActionResult = t.ops.device
-        ? t.ops.clonePush
-          ? await t.ops.clonePush(taskId, clone.at, !!clone.pr)
-          : { ok: false, message: `The Ducter on ${t.ops.device.name} can't push from a task's own clone: nothing was pushed.` }
-        : await pushFromClone(clone.at, { scratch: join(t.dataDir ?? core.dataDir, "scratch", taskId), ...(clone.pr ? { pr: {} } : {}), ...(opts.gh ? { gh: opts.gh } : {}) });
-      return outside(t, r, clone.pr ? "draft_pr" : "push");
+      return outside(t, t.ops.clonePush(taskId, clone.at, !!clone.pr), clone.pr ? "draft_pr" : "push");
     }
     if (card.place.kind !== "repo" || !card.place.branch) return { ok: false, message: "This task has no branch of its own to push. If you work in a clone in your scratch folder, ask again with its repo_dir and branch." };
     if (card.place.baseBranch && card.place.branch === card.place.baseBranch) return { ok: false, message: `${card.place.branch} is the repository's own branch, not this task's: nothing was pushed.` };
-    return outside(t, await t.ops.push(card.place), "push");
+    return outside(t, t.ops.push(card.place), "push");
   }
 
   /**
@@ -4961,14 +5070,19 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * (D973). An ok without it (an older worker, gh's words without a link) is not done:
    * it says so. A failure stays on the task, not only in a toast that fades (fresh-user QA: no origin).
    */
-  function outside(t: TaskRt, r: ActionResult, what: "push" | "draft_pr" | "pr"): ActionResult {
+  async function outside(t: TaskRt, asked: Promise<ActionResult>, what: "push" | "draft_pr" | "pr"): Promise<ActionResult> {
+    const failed = (text: string) => logEvent(t, { role: "system", from: "runner", text, raw: { failed: what === "push" ? "push" : "draft_pr" } });
+    const r = await asked.catch((err: unknown) => {
+      failed(preview(String((err as Error)?.message ?? err), 500) ?? "no reason given"); // its computer went, or what ran there broke: on the task too
+      throw err;
+    });
     const back = what === "push" ? readBack(r.sha) : prLink(r.ref);
     if (r.ok && back) {
       logEvent(t, { role: "system", from: "runner", text: r.message, raw: { effect: "outside", what, ref: r.ref, readBack: back } });
       return r;
     }
     const out: ActionResult = r.ok ? { ...r, ok: false, message: `${r.message} But Ducter couldn't read it back from GitHub, so it isn't counted as done.` } : r;
-    logEvent(t, { role: "system", from: "runner", text: out.message, raw: { failed: what === "push" ? "push" : "draft_pr" } });
+    failed(out.message);
     return out;
   }
 
@@ -5099,8 +5213,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const t = tasks.get(taskId);
       if (!t) return evidence;
       // D1150: a worker looks at its own copy; one from before can't, and the refs stay the task's word.
-      if (t.ops.device) return (await t.ops.evidence?.(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd ?? "", evidence).catch(() => undefined)) ?? evidence;
-      return checkEvidence(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd, evidence);
+      return (await t.ops.evidence(core.tasks.get(taskId)?.place ?? t.card.place, t.spec.cwd ?? "", evidence)) ?? evidence;
     },
 
     openTask: (input) => open(input, input.brief),
@@ -5229,6 +5342,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (setAside(t) === "lent") throw new Error(LENT);
       // D472: 再试一次 tapped twice (or by two clients) while it starts again is one start.
       if (t.restarting) return { delivered: "prompted" as const };
+      if (t.closeWatched && !t.dropped && !t.session) return askedAgain(t).then(() => ({ delivered: "prompted" as const }));
       await t.started.catch(() => {});
       t.dropped = false;
       askedToRun(t);
@@ -5353,8 +5467,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         let pushed: ActionResult | undefined;
         // D1146: what isn't committed goes along by itself when both computers can carry it; when
         // either can't, the push refuses as it did before.
-        const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry?.("can", {}).catch(() => undefined)));
-        const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry!("work_look", { place }).catch(() => undefined) : undefined;
+        const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry("can", {}).catch(() => undefined)));
+        const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry("work_look", { place }).catch(() => undefined) : undefined;
         if (place.kind === "repo") {
           pushed = await t.ops.push(place, loose?.files ? { open: true } : undefined).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
           if (!pushed.ok && !place.branch) return { ok: false, message: pushed.message };
@@ -5373,7 +5487,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (place.kind === "repo" && !resolved.fetch) return notMoved(`${to.name} runs an older Ducter that can't take a moved task safely; update it there, then move it`, "older");
         if (place.kind === "repo" && pushed && !pushed.ok) {
           const branch = place.branch!;
-          const onOrigin = await ops.remoteBranch?.(resolved.place, branch).catch(() => undefined);
+          const onOrigin = await ops.remoteBranch(resolved.place, branch).catch(() => undefined);
           if (!onOrigin || onOrigin.error) return { ok: false, message: `${sentence(pushed.message)} ${to.name} couldn't read ${branch} on origin either${onOrigin?.error ? ` (${onOrigin.error})` : ""}, so nothing moved.` };
           if (!onOrigin.sha) return { ok: false, message: `${sentence(pushed.message)} Origin has no ${branch}, so its work can't reach ${to.name}; nothing moved.` };
           const head = pushed.branch?.head;
@@ -5674,7 +5788,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
     async markReady(taskId, pr, head) {
       // A GitHub step, not a git one: run where Ducter is, with its gh, wherever the task works.
-      return outside(get(taskId), await markPrReady(pr, { ...(head ? { head } : {}), ...(opts.gh ? { gh: opts.gh } : {}), cwd: core.dataDir }), "pr");
+      return outside(get(taskId), markPrReady(pr, { ...(head ? { head } : {}), ...(opts.gh ? { gh: opts.gh } : {}), cwd: core.dataDir }), "pr");
     },
 
     pushBranch: async (taskId, clone) => pushing(get(taskId), () => pushBranchNow(taskId, clone)),
@@ -5728,7 +5842,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // read; its own commands are the ones it announced in this session (available_commands_update).
       // Live, so never cached; nothing announced yet (or no session open) is partial.
       if (!facts && t?.session?.commands) {
-        const commands = t.session.commands();
+        await t.session.look?.();
+        const commands = t.session?.commands?.();
         return commands ? { harness: h, commands, live: true } : { harness: h, partial: true };
       }
       const port = t?.ops.harness ?? harness;
@@ -5833,9 +5948,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         clearTimeout(t.parkTimer);
         clearTimeout(t.bgSettle);
         t.offlineOff?.();
+        askNow(t); // the look for it is over
       }
       // D1100: a session on a computer that keeps it runs on; the next home takes it up.
       await Promise.all([...tasks.values()].map((t) => (t.session && !t.session.linkKey ? t.session.close().catch(() => {}) : undefined)));
+      await Promise.all([...closing].map((x) => typeof x !== "string" && x.catch(() => {}))); // nor may one closing here outlast it
       home?.close();
     },
   };

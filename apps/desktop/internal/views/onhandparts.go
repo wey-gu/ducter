@@ -45,8 +45,8 @@ func (a *App) stoppedWait(task *store.Task) bool {
 	if a.S.WaiterFor(task.ID) != nil {
 		return false // a time, a check, an event or a limit's reset brings it back
 	}
-	if strings.HasPrefix(task.Reason(), "device:asleep:") {
-		return false // a computer that said it would sleep wakes by itself (D157)
+	if r := task.Reason(); strings.HasPrefix(r, "device:asleep:") || strings.HasPrefix(r, "device:closing:") {
+		return false // a computer that said it would sleep wakes by itself (D157), and a session still ending ends (D1165)
 	}
 	if a.S.BridgeWaitFor(task.ID) != nil {
 		return false // D656: another agent's answer will come into it

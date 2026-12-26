@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.1.297 - 2026-12-26
+## 0.1.296 - 2026-12-26
 
 <!-- whats-new
-zh: 桌面应用一打开就是上次的对话和任务，不再先空一下
-en: The desktop app opens on your last conversation and tasks, never empty first
+zh: 桌面应用一打开就是上次的对话；手机上输入框跟着键盘一起升起
+en: The desktop app opens on your last screen; phone typing follows the keyboard
 -->
 
 **The app opens where you left it**
@@ -12,13 +12,6 @@ en: The desktop app opens on your last conversation and tasks, never empty first
   new when Ducter answers. They used to open empty, with the stock figure.
 - If Ducter can't be reached, what you last saw stays there to read.
 - It starts from the second time you open the updated app: the first time, there is nothing kept yet.
-
-## 0.1.296 - 2026-12-26
-
-<!-- whats-new
-zh: 手机上点输入框，它跟着键盘一起升起来，不再跳一下
-en: On a phone, the message box now rises together with the keyboard, no jump
--->
 
 **The message box moves with the keyboard** (iPhone and Android apps; update the app for this one)
 - Tap to type and the message box and the conversation rise together with the keyboard, and come down with it.

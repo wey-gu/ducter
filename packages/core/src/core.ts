@@ -2411,6 +2411,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     waiters: work.waiters,
     loops: work.loops,
     look: (spec, taskId) => work.look(spec, taskId),
+    tell: async (taskId, text) => runner?.send(taskId, text, undefined, "partner"),
     keeps: () => keepsRef,
     clock: workClock,
     ...(opts.work?.holdingsEveryMs !== undefined ? { everyMs: opts.work.holdingsEveryMs } : process.env.NODE_ENV === "test" ? {} : { everyMs: HOLDINGS_EVERY_MS }),

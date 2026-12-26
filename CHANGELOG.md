@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.296 - 2026-12-26
+
+<!-- whats-new
+zh: 桌面应用一打开就是上次的对话；手机上输入框跟着键盘一起升起
+en: The desktop app opens on your last screen; phone typing follows the keyboard
+-->
+
+**The app opens where you left it**
+- The Mac and Windows apps show your last conversation, your tasks and your partner's own look at once, and add what is
+  new when Ducter answers. They used to open empty, with the stock figure.
+- If Ducter can't be reached, what you last saw stays there to read.
+- It starts from the second time you open the updated app: the first time, there is nothing kept yet.
+
+**The message box moves with the keyboard** (iPhone and Android apps; update the app for this one)
+- Tap to type and the message box and the conversation rise together with the keyboard, and come down with it.
+  They used to jump to their place while the keyboard was still on its way.
+
+**"Needs you" that means it**
+- A task that stopped shows why in its own words, and its page has Continue and Put down right over the message box.
+  Before, the page could have nothing to press.
+- A task that stopped to wait for a pull request hears when that pull request is merged or closed elsewhere, so it can
+  finish by itself.
+
+**Fixes**
+- Settings on the Mac: under Where it runs, the folder and GitHub lines no longer touch the card's edge.
+
 ## 0.1.295 - 2026-12-26
 
 <!-- whats-new

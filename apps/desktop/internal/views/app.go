@@ -16,6 +16,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/hints"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/lang"
+	"github.com/wey-gu/ducter/apps/desktop/internal/lastscreen"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
@@ -151,6 +152,10 @@ type App struct {
 	// DraftsDir is the app's own folder where the unsent composers are kept
 	// (#378, composer_kept.go); empty: in memory only. RestoreDrafts reads it.
 	DraftsDir string
+	// LastScreen is what the window last showed, drawn until the home answers (D1172); nil keeps none.
+	LastScreen *lastscreen.Keeper
+	// fromKept: what is drawn is the last screen, until the first replay after it is in.
+	fromKept bool
 	// FiguresDir is where the frames of the partners' own figures are kept
 	// between launches (#374, figkept.go); empty: fetched every time.
 	FiguresDir string
@@ -807,7 +812,7 @@ func (a *App) View(c *ui.Context) {
 			a.connect(c)
 		case a.setupActive():
 			a.setupView(c)
-		case !a.S.Welcomed && a.Failed:
+		case !a.shown() && a.Failed:
 			a.firstRun(c)
 		case a.Route == RouteOnHand:
 			a.onHand(c)
@@ -1461,6 +1466,10 @@ func (a *App) Welcomed() {
 // forgetShown drops everything shown from a Log: it started over, or the
 // app now talks to another Ducter.
 func (a *App) forgetShown() {
+	if a.LastScreen != nil {
+		a.LastScreen.Forget()
+	}
+	a.fromKept = false
 	a.forgetKept()
 	a.dropGoneDrafts(-1) // #378: quotes and replies named that Log's messages; the words stay
 	a.S.Reset()
@@ -1605,7 +1614,8 @@ func (a *App) Receive(f protocol.ServerFrame) {
 			a.updAllMine, a.updAllAsked = f.ID, false
 		}
 	case "on_hand":
-		a.aheadSoon() // D1068
+		a.fromKept = a.fromKept && !a.S.Welcomed // the replay is in: from here it is the home's own
+		a.aheadSoon()                            // D1068
 		// on_hand closes the replay that follows a welcome.
 		if a.inDoubt != nil {
 			a.settleInDoubt()

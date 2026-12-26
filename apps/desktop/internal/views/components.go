@@ -2381,6 +2381,24 @@ func (a *App) droppedBar(c *ui.Context, task *store.Task) {
 	})
 }
 
+// stoppedBar (D1171) says over the composer why this task counts as needing you, with the same ways
+// on as its row in Tasks: what it said it is blocked on, then 接着做 / Continue and 放下 / Put down.
+func (a *App) stoppedBar(c *ui.Context, task *store.Task) {
+	t := a.T
+	f := a.stuckFix(task)
+	why := f.clause()
+	if tr := task.Truth(); tr != nil && tr.Needs == "stopped" && strings.TrimSpace(tr.WaitsFor) != "" {
+		why = tr.WaitsFor
+	}
+	a.aboveComposerAt(c, readMeasure, func() {
+		ui.Row(c.Key("stopped-bar")).MinHeight(52).Gap(t.S3).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusMD).
+			Background(t.NeedsYou.Surface).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {
+			uiText(c, keepWords(autospace(why))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.NeedsYou.Ink).Grow(1).Shrink(1).MinWidth(0).MaxLines(3)
+			ui.Row(c.Key("do")).Shrink(0).Children(func() { a.fixButtons(c, "fix", f, t.NeedsYou.Surface, nil) })
+		})
+	})
+}
+
 // D722 — 前因后果 / How we got here: the backstory line above a needs-you card's question
 // (the web's BackstoryLine). One quiet line — the person's own words that started the subject,
 // with when, and how many steps since — and the whole line is one press that opens the timeline

@@ -113,3 +113,13 @@ object NativeFeel {
         else -> BackResult.FALLBACK_HISTORY
     }
 }
+
+/** D1170: what the page is told as the keyboard sets off (apps/web/src/kb-glide.ts `KeyboardMove`). */
+internal object KeyboardRide {
+    private const val STEPS = 32
+
+    fun script(to: Float, inset: Int, ms: Long, at: Long, curve: (Float) -> Float): String {
+        val points = (0..STEPS).joinToString(",") { String.format(java.util.Locale.ROOT, "%.4f", curve(it / STEPS.toFloat())) }
+        return "window.ducterKeyboard?window.ducterKeyboard({to:${Math.round(to)},inset:$inset,ms:$ms,at:$at,curve:[$points]}):false"
+    }
+}

@@ -301,6 +301,20 @@ export function StuckActs({ n, onRetry }: { n: BriefNeed; onRetry?: () => void }
   }
 }
 
+/** D1171: over a stopped task's composer, why it counts as needing the person, with the same ways on
+ *  as its row in Tasks. The Mac's is stoppedBar (views/components.go). */
+export function StoppedBar({ task }: { task: Task }) {
+  const n = stuckOf(task);
+  const truth = task.card?.truth;
+  const why = (truth?.needs === "stopped" && truth.waitsFor?.trim()) || stuckClause(n);
+  return (
+    <div class="stopped-bar" role="group" aria-label={why}>
+      <span class="why">{why}</span>
+      <span class="do"><StuckActs n={n} /></span>
+    </div>
+  );
+}
+
 // ---------- names said in a sentence ----------
 
 /** D471: a task named inside a sentence: its title whole when it fits, else cut at a word's end

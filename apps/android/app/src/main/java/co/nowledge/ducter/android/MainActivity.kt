@@ -32,6 +32,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -762,10 +763,54 @@ window.ducterNative=Object.freeze($info);})();"""
                 // An IME animation can report the same frame repeatedly. Apply only the latest
                 // values once per display frame; watchFold's own layout listener reports a real
                 // fold change, so an inset notification never pushes fold state by itself.
-                applyWindowInsets.request()
+                if (!riding) applyWindowInsets.request()
             }
             wi
         }
+        ViewCompat.setWindowInsetsAnimationCallback(root, rideKeyboard)
+    }
+
+    /**
+     * D1170: the page glides with the keyboard on its own curve (kb-glide.ts): up, the web view takes
+     * its new height when both are there; down, at once, under the keyboard. A page that
+     * can't (a field in a sheet, an older home) is resized at once, as before.
+     */
+    private var riding = false
+    private var ride = 0
+    private val rideKeyboard = object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        private fun mine(a: WindowInsetsAnimationCompat) = a.typeMask and WindowInsetsCompat.Type.ime() != 0
+
+        // Between here and onStart the insets listener hears where the keyboard ends up.
+        override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+            if (mine(animation) && loaded != null) riding = true
+        }
+
+        override fun onStart(animation: WindowInsetsAnimationCompat, bounds: WindowInsetsAnimationCompat.BoundsCompat): WindowInsetsAnimationCompat.BoundsCompat {
+            if (!mine(animation) || !riding) return bounds
+            val turn = ++ride
+            val up = root.height - imePx < web.height
+            val d = resources.displayMetrics.density
+            web.evaluateJavascript(KeyboardRide.script((root.height - imePx) / d, insets[2], animation.durationMillis, System.currentTimeMillis()) { animation.interpolator?.getInterpolation(it) ?: it }) { r ->
+                if (turn == ride && r != "true") land()
+            }
+            // Down: the page has the word already, so the view opens the room it glides into.
+            if (up) root.postDelayed({ if (turn == ride) land() }, animation.durationMillis + 300) else land()
+            return bounds
+        }
+
+        override fun onProgress(insets: WindowInsetsCompat, running: List<WindowInsetsAnimationCompat>) = insets
+
+        override fun onEnd(animation: WindowInsetsAnimationCompat) {
+            if (!mine(animation) || !riding) return
+            val turn = ride
+            web.evaluateJavascript("window.ducterKeyboardSet&&window.ducterKeyboardSet()") { if (turn == ride) land() }
+        }
+    }
+
+    private fun land() {
+        if (!riding) return
+        riding = false
+        applyWindowInsets.request()
     }
 
     private var lastBars = IntArray(4)

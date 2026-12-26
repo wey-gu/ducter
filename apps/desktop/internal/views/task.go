@@ -341,6 +341,8 @@ func (a *App) taskStanding(c *ui.Context, task *store.Task) {
 		state, tone = a.L.T("subject.left"), tagPlain // D1164
 	} else if a.yourTurn(task) {
 		state = a.L.T("task.your.turn")
+	} else if a.stoppedWait(task) {
+		state, tone = a.tagLabel(protocol.NeedsYou), tagNeeds // D1171: as the bar over its composer says
 	} else if stillGoing(task) {
 		state = a.L.T("going.state") // D1099
 	} else if att == protocol.Blocked {
@@ -733,6 +735,9 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 	if a.terminalShown(task) {
 		a.terminalBar(c, task) // D1161
 		return
+	}
+	if a.stoppedWait(task) && a.S.PendingDecision(task.ID) == nil {
+		a.stoppedBar(c, task) // D1171
 	}
 	draft := a.taskDrafts[task.ID]
 	tray := "task:" + task.ID

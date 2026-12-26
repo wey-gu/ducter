@@ -560,7 +560,7 @@ extension Shell: UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView === web.scrollView, scrollView.contentOffset != .zero,
               !scrollView.isDragging, !scrollView.isDecelerating,
-              let host = web.superview, web.frame.height < host.bounds.height - 1 else { return }
+              let host = web.superview as? WebShellView.Host, host.keyboardUp else { return }
         UIView.performWithoutAnimation { scrollView.contentOffset = .zero }
         for key in scrollView.layer.animationKeys() ?? [] where (scrollView.layer.animation(forKey: key) as? CAPropertyAnimation)?.keyPath == "bounds.origin" {
             scrollView.layer.removeAnimation(forKey: key)
@@ -626,16 +626,75 @@ struct WebShellView: UIViewRepresentable {
             Look.apply(to: window)
         }
 
+        /// The keyboard is up, or on its way: only a finger moves the document (`scrollViewDidScroll`).
+        var keyboardUp: Bool { keyboardTop != nil }
+        /// The page glides up with the keyboard; the web view keeps its height until it is there (D1170).
+        private var gliding = false
+        private var turn = 0
+
         @objc private func keyboard(_ n: Notification) {
             guard let end = (n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, let window else { return }
             let screen = window.screen.bounds
             // Hidden, or a hardware keyboard's bar only (an iPad's floating keyboard is not docked).
             let docked = n.name != UIResponder.keyboardWillHideNotification && end.minY < screen.maxY - 1 && end.maxY >= screen.maxY - 1 && end.width >= screen.width - 1
-            keyboardTop = docked ? convert(end, from: nil).minY : nil
+            let top = docked ? convert(end, from: nil).minY : nil
+            // Hiding is said twice (will change frame, will hide): the first one moves the page.
+            guard top != keyboardTop else { return }
+            keyboardTop = top
             let duration = (n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
             let curve = (n.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
-            UIView.animate(withDuration: duration, delay: 0, options: UIView.AnimationOptions(rawValue: curve << 16)) { self.fit() }
-            tellSafeBottom()
+            // Read here: only inside the keyboard's own notification does UIKit animate with its spring.
+            let (points, long) = KeyboardCurve.read(in: self, duration, UIView.AnimationOptions(rawValue: curve << 16))
+            gliding = true // the view keeps its height until the page has been told
+            turn += 1
+            let mine = turn
+            // The keyboard's animation starts when this turn of the run loop is committed, which can be
+            // tens of milliseconds from here the first time: its clock is read right after that.
+            let after = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { [weak self] _, _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.turn == mine else { return }
+                    self.ride(mine, points, long)
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), after, .commonModes)
+        }
+
+        /// D1170: the page is told how the keyboard moves and glides with it (kb-glide.ts): up, the view
+        /// takes its new height when both are there; down, at once, under the keyboard. A page that can't
+        /// (a field in a sheet, an older home, a page too busy to answer) is resized at once, as before.
+        private func ride(_ mine: Int, _ curve: [Double], _ long: Double) {
+            let at = Date().timeIntervalSince1970 * 1000
+            guard let web = webView, let window, long > 0 else { gliding = false; fit(); tellSafeBottom(); return }
+            let h = height
+            let bottom = convert(CGPoint(x: 0, y: h), to: window).y
+            let inset = max(0, window.safeAreaInsets.bottom - (window.bounds.height - bottom)).rounded()
+            let points = curve.map { String(format: "%.4f", $0) }.joined(separator: ",")
+            let js = "window.ducterKeyboard?window.ducterKeyboard({to:\(Int(h.rounded())),inset:\(Int(inset)),ms:\(Int(long * 1000)),at:\(at),curve:[\(points)]}):false"
+            if h >= web.frame.height {
+                gliding = false
+                web.evaluateJavaScript(js)
+                fit()
+                return
+            }
+            let now = { [weak self] in
+                guard let self, self.turn == mine, self.gliding else { return }
+                self.gliding = false
+                self.fit()
+                self.tellSafeBottom()
+            }
+            // There: the page lays itself out where it glided to, then the view follows; nothing on screen moves.
+            let there = { [weak self] in
+                guard let self, self.turn == mine, self.gliding else { return }
+                web.evaluateJavaScript("window.ducterKeyboardSet&&window.ducterKeyboardSet()") { _, _ in now() }
+            }
+            var answered = false
+            web.evaluateJavaScript(js) { r, _ in
+                answered = true
+                if (r as? Bool) != true { now() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + long) { there() }
+            // A page that never answers doesn't keep the composer under the keyboard.
+            DispatchQueue.main.asyncAfter(deadline: .now() + long + 0.3) { if !answered { now() } }
         }
 
         /// The keyboard gone, WebKit's own env(safe-area-inset-bottom) is right again: the page goes back to it.
@@ -662,15 +721,66 @@ struct WebShellView: UIViewRepresentable {
             fit()
         }
 
+        /// The height left above the keyboard.
+        private var height: CGFloat { keyboardTop.map { min(bounds.height, max(0, $0)) } ?? bounds.height }
+
         /// The only writer of the web frame: adoption, host layout and keyboard notifications all
         /// pass here; autoresizing must not apply a second, competing height.
         func fit() {
             guard let web = subviews.first(where: { $0 is WKWebView }) as? WKWebView else { return }
-            let h = keyboardTop.map { min(bounds.height, max(0, $0)) } ?? bounds.height
-            let f = CGRect(x: 0, y: 0, width: bounds.width, height: h)
+            let f = CGRect(x: 0, y: 0, width: bounds.width, height: gliding ? web.frame.height : height)
             if web.frame != f { web.frame = f }
             // Nothing for WebKit to pan: the page fits above the keyboard.
             if web.scrollView.contentOffset != .zero, keyboardTop != nil { web.scrollView.contentOffset = .zero }
+        }
+    }
+}
+
+/// D1170: the keyboard's own curve, read from an animation UIKit makes with it (a private spring on
+/// today's systems), as how far along it is at even steps of its length.
+@MainActor
+enum KeyboardCurve {
+    static func read(in host: UIView, _ duration: Double, _ options: UIView.AnimationOptions, steps: Int = 32) -> ([Double], Double) {
+        let probe = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        probe.isUserInteractionEnabled = false
+        probe.alpha = 0
+        host.addSubview(probe)
+        defer { probe.removeFromSuperview() }
+        UIView.animate(withDuration: duration, delay: 0, options: options) { probe.center.y += 100 }
+        guard let a = probe.layer.animation(forKey: "position") else { return (bezier(0.25, 0.1, 0.25, 1, steps), duration) }
+        if let s = a as? CASpringAnimation {
+            let long = s.duration > 0 ? s.duration : s.settlingDuration
+            return (spring(Double(s.mass), Double(s.stiffness), Double(s.damping), Double(s.initialVelocity), long, steps), long)
+        }
+        var p1: [Float] = [0.25, 0.1], p2: [Float] = [0.25, 1]
+        (a as? CABasicAnimation)?.timingFunction?.getControlPoint(at: 1, values: &p1)
+        (a as? CABasicAnimation)?.timingFunction?.getControlPoint(at: 2, values: &p2)
+        return (bezier(Double(p1[0]), Double(p1[1]), Double(p2[0]), Double(p2[1]), steps), a.duration > 0 ? a.duration : duration)
+    }
+
+    static func spring(_ m: Double, _ k: Double, _ c: Double, _ v0: Double, _ long: Double, _ steps: Int) -> [Double] {
+        let sub = 200
+        let dt = long / Double(steps * sub)
+        var x = 1.0, v = -v0
+        var out = [0.0]
+        for _ in 0..<steps {
+            for _ in 0..<sub {
+                v += (-k * x - c * v) / m * dt
+                x += v * dt
+            }
+            out.append(1 - x)
+        }
+        out[steps] = 1
+        return out
+    }
+
+    static func bezier(_ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ steps: Int) -> [Double] {
+        func at(_ t: Double, _ a: Double, _ b: Double) -> Double { 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t }
+        return (0...steps).map { i in
+            let x = Double(i) / Double(steps)
+            var lo = 0.0, hi = 1.0
+            for _ in 0..<24 { let mid = (lo + hi) / 2; if at(mid, x1, x2) < x { lo = mid } else { hi = mid } }
+            return at((lo + hi) / 2, y1, y2)
         }
     }
 }

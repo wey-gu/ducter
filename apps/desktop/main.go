@@ -26,6 +26,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/hints"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/imessage"
+	"github.com/wey-gu/ducter/apps/desktop/internal/lastscreen"
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
 	"github.com/wey-gu/ducter/apps/desktop/internal/macax"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -103,6 +104,12 @@ func main() {
 		app.FiguresDir = filepath.Join(hints.DataDir(), "figures")
 	}
 	app.RestoreDrafts()
+	// D1172: the first frame is the last screen, never an empty one; the home then brings what is newer.
+	if app.DraftsDir != "" {
+		app.URL, _ = target()
+		app.LastScreen = lastscreen.Open(app.DraftsDir, homeKey)
+		app.RestoreScreen()
+	}
 	app.SystemLang = system
 	app.Version, app.Commit = buildVersion()
 	app.OpenExternal = openURL
@@ -124,7 +131,12 @@ func main() {
 	// instead: registered first, so it runs before every other handler.
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { flushWindows() })
 	// #378: what typing changed in the last moment is written before the app goes.
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { app.FlushDrafts() })
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		app.FlushDrafts()
+		if app.LastScreen != nil {
+			app.LastScreen.Flush()
+		}
+	})
 
 	// The app runs the Ducter of this Mac itself, unless the window is
 	// pointed somewhere else (DUCTER_URL, or a saved remote connection).
@@ -481,6 +493,11 @@ func main() {
 				var p string
 				mygo.RunOnMain(func() { p = app.PartnerFor() })
 				return p
+			},
+			OnRaw: func(raw []byte, f protocol.ServerFrame) {
+				if app.LastScreen != nil {
+					app.LastScreen.Take(raw, f)
+				}
 			},
 			OnFrame: func(f protocol.ServerFrame) {
 				if im != nil {
@@ -1016,6 +1033,17 @@ func target() (string, string) {
 		}
 	}
 	return client.DefaultURL(), ""
+}
+
+// homeKey names the home the window is on: its key fingerprint once known (its address may change), else its address.
+func homeKey() string {
+	url, _ := target()
+	if p, err := remote.Path(); err == nil {
+		if s, err := remote.Load(p); err == nil && s != nil && s.URL == url && s.FP != "" {
+			return s.FP
+		}
+	}
+	return url
 }
 
 // desktop is the window app's hands on macOS for the views.

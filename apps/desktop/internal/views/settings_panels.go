@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
@@ -232,8 +233,7 @@ func (a *App) runPanel(c *ui.Context) {
 				}
 				a.placeRow(c, art, place, line)
 				if home := a.homeDevice(); home != nil {
-					a.folderRuleRow(c, home, false) // D611: this computer's Ducter folder
-					a.githubRow(c, home, false)     // D1145
+					a.homeRules(c, home)
 				}
 				if remoteHome && a.canWork() {
 					a.workBlock(c, "settings") // D155: Let this Mac do tasks for it
@@ -284,8 +284,7 @@ func (a *App) runPanel(c *ui.Context) {
 			}
 			a.placeRow(c, art, a.L.T("settings.where.here"), line)
 			if home := a.homeDevice(); home != nil {
-				a.folderRuleRow(c, home, false) // D611: this computer's Ducter folder
-				a.githubRow(c, home, false)     // D1145
+				a.homeRules(c, home)
 			}
 			if a.Backend.BackgroundBlocked() {
 				a.row(c, "allow", a.L.T("settings.run.allow"), "", func() {
@@ -329,6 +328,16 @@ func (a *App) runPanel(c *ui.Context) {
 
 // placeRow is the computer Ducter runs on: its clay, its name, and in
 // words what happens when the window closes.
+// homeRules is where the home keeps its folder (D611) and its GitHub sign-in (D1145). A rule row
+// brings no side padding of its own: here it takes the card's text edge and the card's one hairline.
+func (a *App) homeRules(c *ui.Context, home *protocol.DeviceView) {
+	a.sep(c)
+	ui.Column(c.Key("home-rules")).Padding(a.T.S1, a.T.S5).Children(func() {
+		a.folderRuleRow(c, home, false)
+		a.githubRow(c, home, true)
+	})
+}
+
 func (a *App) placeRow(c *ui.Context, art, place, line string) {
 	// D296: the group's first row like every other one (D289): its clay
 	// small in the tile column, the name 18/800, one line.

@@ -5558,3 +5558,5 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   *Trigger:* scrolling on a real phone still feels wrong with 0.1.295.
 - [ ] `away.tsx` and `sheetmotion.ts` keep a cancelable `touchmove` on their own row or sheet: a list inside a sheet can
   still start late on a busy page. *Trigger:* someone says a sheet sticks.
+- [ ] Draw the keyboard away with a finger, the composer under it (D1170 only rides the system's own moves); and let a
+  sheet's field ride too. *Trigger:* the author has tried 0.1.296 on a real phone and still misses it.

@@ -1,15 +1,16 @@
 // D1152: one row, one budget. What a task's row says, as a table of the shapes a board really holds:
 // its mark, its one time, its one sentence, at most three facts in the spec's order, and what went to
 // the tooltip; then the budget itself, over every shape, room and heading.
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { strings } from "../src/i18n.ts";
 import { A } from "../src/app.ts";
 import { ROW_FACTS, rowSays, rowTip, usualProject, type RowCtx, type RowSays } from "../src/row-says.ts";
 import { roundsAsOne, listShape } from "../src/onhand-list.tsx";
-import { markSeen } from "../src/seen.ts";
+import { markSeen, resetSeen } from "../src/seen.ts";
 import { Store, type Task } from "../src/store.ts";
 
-// Noon today, so "in half an hour" is never another day.
+// Noon today, so "in half an hour" is never another day. The clock stands there too: what was seen, and
+// when, is read from it, and before noon the rows below would lie in its future.
 const now = new Date(new Date().setHours(12, 0, 0, 0)).getTime();
 const MIN = 60_000;
 const iso = (ms: number) => new Date(now + ms).toISOString();
@@ -49,9 +50,11 @@ const CTX: RowCtx = { room: "board", project: ORCHARD, computer: "local", partne
 const row = (id: string, ctx: Partial<RowCtx> = {}) => rowSays(A.S.tasks.get(id)!, { ...CTX, ...ctx }, now);
 
 const had = { partners: A.partners, devices: A.devices };
-afterAll(() => void Object.assign(A, had));
+afterAll(() => (setSystemTime(), resetSeen(), void Object.assign(A, had)));
 
 beforeEach(() => {
+  setSystemTime(new Date(now));
+  resetSeen({ get: () => null, set: () => {} }, new Date(now).toISOString()); // not what an earlier file left
   A.S = new Store();
   A.L = strings("en");
   A.send = () => {};

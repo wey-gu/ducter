@@ -116,4 +116,18 @@ class NativeFeelTest {
         assertEquals(NativeFeel.BackResult.FALLBACK_HISTORY, NativeFeel.backResult(null))
         assertEquals(NativeFeel.BackResult.FALLBACK_HISTORY, NativeFeel.backResult("undefined"))
     }
+
+    // D1170: the page gets numbers it can read in any language, the curve from end to end.
+    @Test
+    fun keyboardRide() {
+        val was = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.GERMANY)
+        try {
+            val s = KeyboardRide.script(530.4f, 0, 285, 1000L) { it * it }
+            assertTrue(s, s.contains("{to:530,inset:0,ms:285,at:1000,curve:[0.0000,0.0010,"))
+            assertTrue(s, s.contains(",1.0000]})"))
+        } finally {
+            java.util.Locale.setDefault(was)
+        }
+    }
 }

@@ -36,6 +36,7 @@ import { currentSplit, onFoldChange, wideNow } from "./fold.ts";
 import { applyDensity, applyPaper, densityKey } from "./settings-more.tsx";
 import { applyThemeTokens, savedPaper, savedTheme } from "./theme.ts";
 import { keepAboveKeyboard } from "./keyboard.ts";
+import { rideKeyboard } from "./kb-glide.ts";
 import { watchTextSize } from "./text-scale.ts";
 import { holdZoom } from "./zoom.ts";
 import { BOOT_TIMEOUT_MS, BootWait, Guard, within, type BootState } from "./boot-wait.tsx";
@@ -48,6 +49,7 @@ applyPaper(); // D307: this device's own light or dark, before the first paint
 applyThemeTokens(savedTheme()); // #302 (D262): the look this device last wore, so the first frame isn't Pebble's
 applyDensity(); // D457: and its own density
 keepAboveKeyboard(); // D404: browser only; the iPhone and Android apps resize their own web view
+if (inApp()) rideKeyboard(); // D1170: and tell the page how the keyboard moves
 
 const base = baseUrl();
 const token = () => storage.get()?.token;

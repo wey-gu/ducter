@@ -148,6 +148,9 @@ describe("D661: one state per task, derived once", () => {
     expect(t.needs).toBe("stopped");
     expect(t.waitsFor).toBe("它停下了，没说在等什么。"); // the time is the row's right edge, never twice
     expect(t.waitsFor).not.toContain("停下吗");
+    // D1171: its report said why it stopped: that is the fact, never "didn't say".
+    const why = truthOf({ now, card: { ...old, lastReport: { taskId: old.taskId, state: "blocked", summary: "复审通过，但这里没有合并权限，请维护者合并。细节在报告里。", questions: [], evidence: [] } as never } });
+    expect(why.waitsFor).toBe("复审通过，但这里没有合并权限，请维护者合并。");
   });
 
   test("issue #293: a task put down or superseded is an ending, never a rest, and counts nowhere", () => {

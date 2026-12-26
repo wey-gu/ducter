@@ -79,6 +79,27 @@ const INFO = {
   en: { pr: "PR #{n} merged", issue: "#{n} closed" },
 } as const;
 
+/** D1171: what a task that stopped on a PR it doesn't hold hears when that PR ends. Whether that was all it waited for is its call. */
+const CITED = {
+  zh: {
+    merged: "你上次汇报卡住时提到的 {ref} 现在已经合并了。等的就是它的话，用 report_to_main 报 done；还有别的要做就接着做；还卡着，就说清现在在等什么。",
+    closed: "你上次汇报卡住时提到的 {ref} 现在已经关闭了。等的就是它的话，用 report_to_main 报 done；还有别的要做就接着做；还卡着，就说清现在在等什么。",
+  },
+  en: {
+    merged: "{ref}, which you named when you last reported being blocked, has merged. If that was what you waited for, report done with report_to_main; if there is more to do, go on; if you are still blocked, say what you wait for now.",
+    closed: "{ref}, which you named when you last reported being blocked, is closed. If that was what you waited for, report done with report_to_main; if there is more to do, go on; if you are still blocked, say what you wait for now.",
+  },
+} as const;
+
+/** The PRs a report names in full (a link or owner/repo#n), in its words or its evidence. */
+export function prsCited(r: Pick<Bodies["report"], "summary" | "evidence">): string[] {
+  const s = [r.summary ?? "", ...(r.evidence ?? []).map((e) => e.ref ?? "")].join("\n");
+  const out = new Set<string>();
+  for (const m of s.matchAll(/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g)) out.add(`${m[1]}#${m[2]}`.toLowerCase());
+  for (const m of s.matchAll(/(?<![\w./-])([\w.-]+\/[\w.-]+)#(\d+)/g)) out.add(`${m[1]}#${m[2]}`.toLowerCase());
+  return [...out];
+}
+
 const num = (ref: string) => ref.split("#")[1] ?? ref;
 
 /** Every ref a check reads (the structured command, never the words around it). */
@@ -115,6 +136,8 @@ export function createHoldings(o: {
   /** One read-only look where a task works (work.look); no task: this home. */
   look: (spec: CheckSpec, taskId: string) => Promise<CheckResult>;
   clock?: Clock;
+  /** D1171: words to a resting task, as its next turn (owned.ts's own way in). */
+  tell?: (taskId: string, text: string) => Promise<unknown>;
   /** 0 or undefined: no start read and no timer (tests call sweep themselves). */
   everyMs?: number;
   onChange?: () => void;
@@ -167,7 +190,32 @@ export function createHoldings(o: {
       if (pr) firstLook(b.taskId, pr, known.get(pr));
     }
   };
-  for (const e of o.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["owned_news", "checkpoint"] })) {
+  // D1171: the PRs a task's newest blocked report names that were open as it said so. D934 stands: a
+  // cited PR never ends a task; its ending is only told to it, once, while it still rests on that report.
+  const cited = new Map<string, Set<string>>();
+  const noteReport = (b: Bodies["report"]) => {
+    cited.delete(b.taskId);
+    if (b.state !== "blocked" || b.questions?.length) return;
+    const open = prsCited(b).filter((r) => known.get(r) === "open");
+    if (open.length) cited.set(b.taskId, new Set(open));
+  };
+  const tellCited = (ref: string, state: State) => {
+    if (stopped || state === "open" || !o.tell) return;
+    for (const [taskId, refs] of cited) {
+      if (!refs.has(ref)) continue;
+      const c = o.tasks.get(taskId);
+      if (!c || c.attention !== "blocked" || c.lastReport?.state !== "blocked") continue;
+      refs.delete(ref);
+      if (o.waiters.views().some((w) => w.taskId === taskId && w.state === "armed")) continue; // its own wait brings it back
+      const text = fill(words(CITED, langOf([c.title]))[state === "merged" ? "merged" : "closed"], { ref });
+      void o.tell(taskId, text).catch((err) => console.warn(`[holdings] could not tell ${taskId} about ${ref}: ${(err as Error).message}`));
+    }
+  };
+  for (const e of o.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["owned_news", "checkpoint", "report"] })) {
+    if (e.kind === "report") {
+      noteReport(e.body as Bodies["report"]);
+      continue;
+    }
     if (e.kind === "checkpoint") {
       noteOwns(e.body as Bodies["checkpoint"]);
       noteDeclared(e.body as Bodies["checkpoint"]);
@@ -177,6 +225,7 @@ export function createHoldings(o: {
     if (!b?.pr || !b.seen?.state || b.seen.state === "not_ours") continue;
     known.set(b.pr.toLowerCase(), b.seen.state);
     firstLook(b.taskId, b.pr.toLowerCase(), b.seen.state);
+    if (b.seen.state !== "open") for (const refs of cited.values()) refs.delete(b.pr.toLowerCase()); // it was told then
   }
 
   const langOf = (titles: (string | undefined)[]): LangTag => (detect(titles.filter(Boolean).join(" "))?.lang ?? "en") as LangTag;
@@ -423,12 +472,18 @@ export function createHoldings(o: {
       noteDeclared(e.body as Bodies["checkpoint"]);
       return;
     }
+    if (e.kind === "report") {
+      noteReport(e.body as Bodies["report"]);
+      return;
+    }
     if (e.kind === "owned_news") {
       const b = e.body as Bodies["owned_news"];
       if (!b?.pr || !b.seen?.state || b.seen.state === "not_ours") return;
       known.set(b.pr.toLowerCase(), b.seen.state);
       firstLook(b.taskId, b.pr.toLowerCase(), b.seen.state);
       if (b.seen.state === "open") return;
+      // After the holders: one that also holds it is settled by then, and hears nothing twice.
+      queueMicrotask(() => tellCited(b.pr.toLowerCase(), b.seen.state as State));
       const h = collect().get(`pr:${b.pr.toLowerCase()}`);
       if (h && settleRef(h.r, b.seen.state, h)) {
         const k = `pr:${b.pr.toLowerCase()}`;

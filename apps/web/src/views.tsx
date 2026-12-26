@@ -128,7 +128,8 @@ import { draftRedrawsApp, gapOf, type Hand, handDone, handOn, shiftUnder, stillF
 import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TASK_JUMP_GAP, taskPlaceEpoch, type TaskPlace, type TaskScrollBridge } from "./task-place.ts";
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, storyOf, taskNext } from "./onhand.tsx";
+import { StoppedBar } from "./onhand-brief.tsx";
+import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -2761,6 +2762,7 @@ export function Composer({ taskId }: { taskId?: string }) {
         </div>
       )}
       {task && lent && <TerminalBar task={task} />}
+      {task && !gone && !lent && stoppedWait(task) && !A.S.pendingDecision(task.id) && <StoppedBar task={task} />}
       {task && !gone && !lent && <HeldChips task={task} busy={busy} steers={steers} agent={agent} />}
       {!gone && !lent && <ComposerBox
         id={taskId ? (focused ? "composer-task" : `composer-task-${taskId}`) : "composer"}
@@ -3557,6 +3559,7 @@ const stateWordOf = (task: Task): string => {
   if (leftStopped(task)) return t("subject.left"); // D1164
   // Waiting on you with nothing to answer: its turn (D152).
   if (yourTurn(task, !!A.S.pendingDecision(task.id))) return t("task.your.turn");
+  if (stoppedWait(task)) return tagLabel("needs_you"); // D1171: as the bar over its composer says
   return (a === "blocked" && backWords(A.S.waiterFor(task.id))) || (isGoing(task) ? t("going.state") : tagLabel(a));
 };
 /** D484: where it stands in one sentence, as Share sends it: what it waits for, else its state. */
@@ -3874,7 +3877,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
             <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
-            <TaskMeta task={task} stateLabel={stateWord} placed={placed} />
+            <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or

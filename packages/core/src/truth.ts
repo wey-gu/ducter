@@ -18,6 +18,7 @@ import { detect, fill, words, type LangTag } from "@ducter/protocol/src/lang.ts"
 import type { SubjectState } from "@ducter/protocol/src/subject.ts";
 import { leftStopped } from "@ducter/protocol/src/truth.ts";
 import { questionFor, stalledWords } from "@ducter/protocol/src/turn-end.ts";
+import { firstSentence } from "./round-now.ts";
 
 /** D467: a rest with nothing to bring it back is said as stopped after this quiet. */
 export const STOPPED_AFTER_MS = 30 * 60_000;
@@ -153,8 +154,10 @@ function namedQuestion(q: string, card: TaskCard, lang: LangTag, keepName?: stri
   return fill(words(W, lang).namedAsk, { object, q: s });
 }
 
-/** The fact a stopped task says, never a bare question: how long and that it did not say. */
+/** The fact a stopped task says, never a bare question: what its report said it is blocked on (D1171), else that it did not say. */
 function stoppedLine(card: TaskCard, now: number, lang: LangTag, w: (typeof W)["zh"] | (typeof W)["en"]): string {
+  const said = card.lastReport?.state === "blocked" ? firstSentence(card.lastReport.summary ?? "", 120) : "";
+  if (said) return said;
   const at = Date.parse(card.updatedAt || card.openedAt);
   // How long is the row's right edge (D471); the line says only the fact, never the time twice.
   return Number.isFinite(at) && now - at >= 60_000 ? w.stopAgo : w.stopJust;

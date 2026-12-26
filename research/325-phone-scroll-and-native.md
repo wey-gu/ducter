@@ -51,4 +51,11 @@ nor can stop one; `touch-action` in CSS does stop one and delays nothing.
 2. MyGo on phones changes research 32's "not today". It is the one native way that would not add a third set of views:
    worth a small trial if a real phone still feels wrong after D1169.
 
+## MyGo 1.x (measured 2026-12-26)
+
+- INFERRED from both trees: the phone backend is in the fork we pin (0.11.2 plus two patches of ours), so a trial needs no bump; its further work goes into 1.x.
+- DOCUMENTED: 1.0 is another engine, still in beta (v1.0.0-beta.16). A view runs once and holds signals; ours run every frame with a context. 2,308 commits apart, with a 1,442-line migration guide that lists changes that compile and behave differently.
+- VERIFIED: our Mac app compiled against it gives 13,540 errors in 234 files (views: 124,000 lines, and 101,000 of tests). MyGo's own converter wasn't run.
+- So a bump is a rewrite of the Mac app's views, not a way to a better phone. Worth sizing with the converter once 1.0 is out of beta.
+
 **Not verified:** a real iPhone, an iPad or an Android phone; 120 Hz; a page made busy by real work, not a loop.

@@ -297,3 +297,42 @@ describe("hel, 2026-12-08, replayed", () => {
     expect(woke[0]!.text).toContain("CI");
   });
 });
+
+// D1171. hel, 2026-12-26: a review task reported blocked ("ready, but I may not merge; a maintainer
+// has to"), the PR it named was merged three minutes later by the task that held it, and half an hour
+// on the review task was "1 needs you", saying it hadn't said what it waited for.
+describe("a task blocked on a PR it doesn't hold", () => {
+  const news = (core: Core, state: "open" | "merged") => core.log.append({ stream: "task:owner", origin: "system", kind: "owned_news", body: { taskId: "owner", pr: A, news: [], seen: { since: "2026-12-08T08:26:00Z", state } } });
+  const blocked = (core: Core, summary: string, questions: { text: string; blocking: boolean }[] = []) =>
+    core.log.append({ stream: "task:review", origin: "task", kind: "report", body: { taskId: "review", state: "blocked", summary, questions, evidence: [{ kind: "url", label: "PR", ref: "https://github.com/nowledge-co/mem/pull/12952" }] } as unknown as Bodies["report"] });
+
+  test("hears once that it merged, and is never set done from outside", async () => {
+    const { core, told } = boot(tempDir().dir, ghOf(A));
+    seed(core, "owner", "修好同步");
+    seed(core, "review", "复审同步的改动");
+    news(core, "open");
+    blocked(core, "复审通过，但这里没有合并权限，请维护者合并。");
+    news(core, "merged");
+    news(core, "merged");
+    await sleep();
+    const mine = told.filter((x) => x.taskId === "review");
+    expect(mine.length).toBe(1);
+    expect(mine[0]!.text).toContain("nowledge-co/mem#12952");
+    expect(core.tasks.get("review")!.attention).toBe("blocked");
+  });
+
+  test("a PR that had merged before it reported is context: nothing is said; nor after it went on", async () => {
+    const { core, told } = boot(tempDir().dir, ghOf(A));
+    seed(core, "owner", "修好同步");
+    seed(core, "review", "复审同步的改动");
+    news(core, "merged");
+    blocked(core, "基于 #12952，等机器。");
+    news(core, "merged");
+    news(core, "open");
+    blocked(core, "等合并。");
+    core.log.append({ stream: "task:review", origin: "task", kind: "report", body: { taskId: "review", state: "progress", summary: "接着看另一处。" } as unknown as Bodies["report"] });
+    news(core, "merged");
+    await sleep();
+    expect(told.filter((x) => x.taskId === "review")).toEqual([]);
+  });
+});

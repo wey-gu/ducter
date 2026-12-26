@@ -984,7 +984,12 @@ and `TestEveryWindowRemembersItsPlace` (apps/desktop), `TestDialogsCloseWithCmdW
 - **The page never moves under a finger (D1132).** While a finger or a wheel moves a list, nothing else
   writes its place: the first move up lets go of the end. In Safari, too, the header stays with the
   keyboard up, and a drag begun on something that doesn't scroll moves nothing.
-- iOS: the keyboard moves the page once (D877). While the page is fitted above the
+- **The composer rides the keyboard (D1170).** In the iPhone and Android apps the page is laid out once and glides
+  the difference as a transform on the keyboard's own curve (`kb-glide.ts`); a sheet's field, reduced motion and Safari
+  take the new size at once.
+- **A task that needs you has something to press (D1171).** With no question to answer, its page says over the
+  composer why it stopped, on the needs-you surface, with 接着做 / Continue and 放下 / Put down.
+- iOS: the page's layout changes once for the keyboard (D877). While the page is fitted above the
   keyboard nothing but a finger scrolls the document (WebKit's focus reveal is undone in the same
   frame), and the app hands the page its bottom inset with its new size (`--native-safe-bottom`,
   preferred by `--safe-bottom`), so the header never moves and the composer never hops. Every

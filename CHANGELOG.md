@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.296 - 2026-12-26
+
+<!-- whats-new
+zh: 手机上点输入框，它跟着键盘一起升起来，不再跳一下
+en: On a phone, the message box now rises together with the keyboard, no jump
+-->
+
+**The message box moves with the keyboard** (iPhone and Android apps; update the app for this one)
+- Tap to type and the message box and the conversation rise together with the keyboard, and come down with it.
+  They used to jump to their place while the keyboard was still on its way.
+
+**"Needs you" that means it**
+- A task that stopped shows why in its own words, and its page has Continue and Put down right over the message box.
+  Before, the page could have nothing to press.
+- A task that stopped to wait for a pull request hears when that pull request is merged or closed elsewhere, so it can
+  finish by itself.
+
+**Fixes**
+- Settings on the Mac: under Where it runs, the folder and GitHub lines no longer touch the card's edge.
+
 ## 0.1.295 - 2026-12-26
 
 <!-- whats-new

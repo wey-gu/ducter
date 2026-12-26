@@ -123,7 +123,7 @@ func (a *App) folderWhy(f *protocol.ServerFrame) string {
 	return a.L.T("settings.folder.err.failed", "")
 }
 
-// folderRow is one computer's Ducter folder row. last: no hairline under it.
+// folderRuleRow is one computer's Ducter folder row. last: no hairline under it.
 func (a *App) folderRuleRow(c *ui.Context, dv *protocol.DeviceView, last bool) {
 	a.drainFolder()
 	st := a.folderState(dv.ID)

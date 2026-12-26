@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.291 - 2026-12-26
+
+<!-- whats-new
+zh: 任务在别的电脑上，也能压缩上下文、用它自己的命令
+en: On another computer too: compact a task and use its own commands
+-->
+
+**A task on another computer works like one at home**
+- **Compact now** and the agent's own commands in the `/` list work there too, and on a home that runs as a server.
+- Usage limits are kept for each computer's own account, so a task waits for the right one to reset.
+- When that computer doesn't answer, Ducter says it isn't known whether a push or merge was done, instead of saying it
+  wasn't. When its Ducter is too old, there is a button to update it.
+
+**Also**
+- Compact now never cuts off a job still running in the background: it says so and waits for you.
+- A task whose last session is slow to end says what it waits for, and carries on by itself.
+- Restarting Ducter while a session is still ending no longer opens it twice.
+
 ## 0.1.290 - 2026-12-26
 
 <!-- whats-new

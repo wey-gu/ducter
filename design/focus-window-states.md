@@ -129,6 +129,8 @@ not known to, after `backgroundSettleMs` (60 s). Harness-facts `background.ownTu
 A Codex background terminal is a tool call still open when its turn completed (D515).
 Each start and end is a step of the opened task. A background task the harness has said
 nothing of for 12 h (`DUCTER_BACKGROUND_CEILING_MS`) stops counting, said once in the task.
+Jobs under way when the process went (a restart, a death) went unheard: the next process's first turn
+names them, once, and the Log closes them (D1203).
 
 ## Residency
 

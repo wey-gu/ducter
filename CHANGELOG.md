@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.319 - 2026-12-28
+
+<!-- whats-new
+zh: 重启后，任务不会再空等已经中断的检查。
+en: After a restart, a task no longer waits for a check that was cut off.
+-->
+
+**A restart no longer leaves a task waiting for nothing**
+
+When Ducter restarts, or a task's agent quits, whatever the task had running in the background goes with it. The task now hears exactly what was cut off when it carries on, so it looks again or starts it over. Before, it could keep waiting for a check that would never come back, and tell you it was still running.
+
 ## 0.1.318 - 2026-12-28
 
 <!-- whats-new

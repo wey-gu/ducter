@@ -105,17 +105,17 @@ modes; chars, estimated tokens in brackets: chars / 4, a CJK character one):
 
 | Harness | Instructions | They ride in | Task tools (tools/list) | First turn | Mem context (D417, at its cap) | Total |
 |---|---|---|---|---|---|---|
-| claude-code | 12.1K (3.0K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| codex | 12.8K (3.2K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 31.1K (7.8K) |
-| pi | 12.1K (3.0K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| deepseek-harness | 12.1K (3.0K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| antigravity | 12.2K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 32.2K (8.0K) | 62.6K (15.7K) |
-| cursor | 12.2K (3.1K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 32.2K (8.0K) | 62.6K (15.7K) |
-| devin | 12.1K (3.0K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| kimi | 12.1K (3.0K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| opencode | 12.1K (3.0K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| dim | 12.1K (3.0K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
-| bub | 12.1K (3.0K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.4K (7.6K) |
+| claude-code | 12.5K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| codex | 13.2K (3.3K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 31.5K (7.9K) |
+| pi | 12.5K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| deepseek-harness | 12.5K (3.1K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| antigravity | 12.6K (3.2K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 32.2K (8.0K) | 63.1K (15.8K) |
+| cursor | 12.6K (3.2K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 32.2K (8.0K) | 63.1K (15.8K) |
+| devin | 12.5K (3.1K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| kimi | 12.5K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| opencode | 12.5K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| dim | 12.5K (3.1K) | first message | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
+| bub | 12.5K (3.1K) | system prompt | 16.5K (4.2K) | 1.8K (0.4K) | 0 | 30.8K (7.7K) |
 
 | Section only some tasks get | Adds |
 |---|---|

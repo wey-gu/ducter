@@ -17,3 +17,14 @@ test("only for a task Ducter carries messages for", () => {
   expect(taskBrief({ ...base, agents: true })).toContain("## The user's other agents");
   expect(taskBrief(base)).not.toContain("agent_message");
 });
+
+// D1202: the person said the result must be in their folder: their call on the branch, made once for the task.
+test("a task in a copy of a repository is told when to merge by itself; other people's words, an Auto's file and a plain folder never are", () => {
+  const place = { kind: "repo", device: "local", repoPath: "/w/hall", worktree: "/d/hall/x", branch: "ducter/x", baseBranch: "main" } as const;
+  const said = "their own words say what's done must be in their folder (/w/hall)";
+  expect(taskBrief({ ...base, place })).toContain(said);
+  expect(taskBrief({ ...base, place })).toContain("merge your branch into main there (local, never a push)");
+  expect(taskBrief({ ...base, place, untrusted: { from: ["page"] } as never })).not.toContain(said);
+  expect(taskBrief({ ...base, place, autoRun: { title: "a", repo: "o/r", files: ["SKILL.md"], commit: "abc" } as never })).not.toContain(said);
+  expect(taskBrief(base)).not.toContain("They made that call already");
+});

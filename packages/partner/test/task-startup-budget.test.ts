@@ -17,15 +17,16 @@ type Ceiling = { instructions: number; tools: number; firstTurn: number; memCont
 // D1077: + a question's form (0.34K tools: four field kinds, named and typed for Gemini) and its brief line, so a task asks a few settings as one card (#675).
 // D1175: + pass_on (0.8K tools) and its brief line (0.3K).
 // D1198: + whose words are whose (0.2K): the user's own words and the partner's note never read as one.
-const SHARED: Ceiling = { instructions: 12_250, tools: 16_650, firstTurn: 1_950, memContext: 1, total: 30_450 };
+// D1202: + where what's done ends up when the person said so (0.45K).
+const SHARED: Ceiling = { instructions: 12_700, tools: 16_650, firstTurn: 1_950, memContext: 1, total: 30_900 };
 /** D917: D417's Mem context bundle at its cap (CONTEXT_MAX 32,000 + its wrapper: 32.18K), and the brief's line saying so (0.26K). */
-const MEM_STEPS: Ceiling = { instructions: 12_500, tools: 16_650, firstTurn: 1_950, memContext: 33_000, total: 62_800 };
+const MEM_STEPS: Ceiling = { instructions: 12_950, tools: 16_650, firstTurn: 1_950, memContext: 33_000, total: 63_250 };
 const CEILING: Record<Harness, Ceiling> = {
   // D907: 10.30K instructions, 13.22K tools, 1.78K first turn, 25.30K in all (2026-12-08,
   // after the brief's `show` bullet left what report_to_main.show already says to the tool, -0.32K; 10.62K before)
   "claude-code": SHARED,
   // the same, plus Codex's Computer Use rules (codexComputerBrief, 0.70K): 11.00K instructions, 25.99K in all
-  codex: { ...SHARED, instructions: 12_950, total: 31_200 },
+  codex: { ...SHARED, instructions: 13_400, total: 31_650 },
   // the same as Claude Code (pi's project files are the person's own, not counted)
   pi: SHARED,
   // D917 (2026-12-08): the same brief on every other agent, riding where its runtime

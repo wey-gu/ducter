@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.319 - 2026-12-28
+
+<!-- whats-new
+zh: 你说了要放进哪个文件夹，做完就真的在那里
+en: Say the result goes in your folder, and that's where it ends up
+-->
+
+**It ends up where you said**
+- Tell a task that what's done should be in your folder, and it now puts each finished, checked piece there itself, for
+  as long as the task lasts. Before, it could copy a few files over, keep the rest to itself and ask you to merge.
+- It stays on your computer: nothing is pushed. If your folder has changes of your own in the way, it leaves them alone
+  and tells you. If you didn't say where the result goes, it still asks before merging.
+
 ## 0.1.318 - 2026-12-28
 
 <!-- whats-new

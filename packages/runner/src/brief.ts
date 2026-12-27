@@ -228,6 +228,17 @@ export function timeLine(zone: string | undefined, plain = false): string {
   return `- **Times:** a time the user reads (${plain ? "your reply" : "in \`summary\`, a question, \`wait_for\`'s \`reason\` and \`unmetSays\`"}) is in ${where}, like "15:13" or "明天 9:00", or relative ("in 45 minutes", "45 分钟后"); never "UTC", an offset or an ISO timestamp, though the clock you run on and your tools may give UTC. Your checkpoints may keep any form.`;
 }
 
+/**
+ * D1202: the person said the result must end up in their own folder. That is their call on the branch, made
+ * once for the whole task. Not for work that began with other people's words, nor for a run of an Auto whose rules are in a repository.
+ */
+function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown }): string {
+  const p = b.place;
+  if (p.kind !== "repo" || !p.branch || !p.baseBranch || b.untrusted || b.autoRun) return "";
+  return `
+- They made that call already if their own words say what's done must be in their folder (${p.repoPath}). It holds for the whole task: whenever a piece is finished and checked, merge your branch into ${p.baseBranch} there (local, never a push), build there, and say it is there instead of offering the merge. Copied files won't do: the next build there undoes them. If that folder is on another branch or has changes the merge would touch, leave it and say so.`;
+}
+
 function placeLine(p: Place, cwd: string, noReportTool = false): string {
   switch (p.kind) {
     case "repo":
@@ -314,7 +325,7 @@ Your own folders on this computer: scratch ${b.folders.scratch}; evidence ${b.fo
 ## Out of scope
 
 - Anything the brief does not ask for. Note follow-ups in your report instead of doing them.
-- Files outside your working place, pushing to remotes, merging into the base branch, opening a PR, publishing, deleting user data, or spending money, unless the brief says so explicitly. Integrating your branch is the user's call; offer it in your report, don't ask before committing.
+- Files outside your working place, pushing to remotes, merging into the base branch, opening a PR, publishing, deleting user data, or spending money, unless the brief says so explicitly. Integrating your branch is the user's call; offer it in your report, don't ask before committing.${endsUpThere(b)}
 ${b.ducterDir ? `${ducterDirLine(b.ducterDir, b.noReportTool)}\n` : ""}${b.noReportTool ? `- The user's own phone is reached only through Ducter's \`phone_*\` tools. This session has none: if the work needs a phone, say plainly in your reply what you would do on it; ${b.partnerName} offers the user the way to lend it.` : deviceRule(b.partnerName)}
 ${b.noReportTool ? "" : b.goes?.length ? goesBrief(b.goes) : ""}${b.untrusted ? untrustedBrief(b.untrusted, s, b.noReportTool, b.pushAllow) : ""}${b.autoRun ? autoRunBrief(b.autoRun, b.noReportTool) : ""}
 ## How you report (required)

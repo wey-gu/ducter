@@ -228,15 +228,11 @@ export function timeLine(zone: string | undefined, plain = false): string {
   return `- **Times:** a time the user reads (${plain ? "your reply" : "in \`summary\`, a question, \`wait_for\`'s \`reason\` and \`unmetSays\`"}) is in ${where}, like "15:13" or "明天 9:00", or relative ("in 45 minutes", "45 分钟后"); never "UTC", an offset or an ISO timestamp, though the clock you run on and your tools may give UTC. Your checkpoints may keep any form.`;
 }
 
-/**
- * D1202: the person said the result must end up in their own folder. That is their call on the branch, made
- * once for the whole task. Not for work that began with other people's words, nor for a run of an Auto whose rules are in a repository.
- */
-function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown }): string {
+/** D1202: the person said what's done goes in their folder. Ducter checks the words and merges; the task never does it by hand. */
+function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown; noReportTool?: boolean }): string {
   const p = b.place;
-  if (p.kind !== "repo" || !p.branch || !p.baseBranch || b.untrusted || b.autoRun) return "";
-  return `
-- They made that call already if their own words say what's done must be in their folder (${p.repoPath}). It holds for the whole task: whenever a piece is finished and checked, merge your branch into ${p.baseBranch} there (local, never a push), build there, and say it is there instead of offering the merge. Copied files won't do: the next build there undoes them. If that folder is on another branch or has changes the merge would touch, leave it and say so.`;
+  if (p.kind !== "repo" || !p.branch || !p.baseBranch || b.untrusted || b.autoRun || b.noReportTool) return "";
+  return ` If their own words say what's done must end up in their folder, that holds for the whole task: call \`put_in_folder\` after each finished, checked piece. Never merge or copy files there by hand.`;
 }
 
 function placeLine(p: Place, cwd: string, noReportTool = false): string {

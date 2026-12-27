@@ -1467,7 +1467,7 @@ export interface Runner {
   undrop?(taskId: string): Promise<{ ok: boolean; message: string; ref?: string }>;
   /** D514: every working copy Ducter made, what goes when and what stays and why (`ducter worktrees`); changes nothing. */
   tidyPlan?(): Promise<import("./tidy.ts").TidyPlan>;
-  merge?(taskId: string, how?: { /** D1159: what is uncommitted goes in under this title. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
+  merge?(taskId: string, how?: { /** D1202: the task asked, in its own turn. */ byTask?: true; /** D1159: what is uncommitted goes in under this title. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D596: pr: the title, body and ready-for-review of a PR opened under the person's standing go. */
   openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D780: push the task's own branch to origin (never the base, never --force), as Ducter, in its own environment. D939: `clone`, the task's own clone in its scratch folder its question named (and, with pr, a draft PR too). */

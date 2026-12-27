@@ -14,12 +14,12 @@ export interface Watched extends HarnessPort {
  * none is, and no session can be resumed.
  */
 export function watch(real: HarnessPort, t: Trace, now: () => number, model: string, roleOf: (s: SessionSpec) => Role, o: { keep?: boolean; onText?: (text: string) => void } = {}): Watched {
-  const live = new Map<string, { role: Role; busy: () => boolean; used: boolean }>();
+  const live = new Map<string, { role: Role; busy: () => boolean; /** What it left running behind its turn: a check by another agent, a command. */ behind: () => number; used: boolean }>();
   let n = 0;
   return {
     available: () => real.available(),
     atWork: () => [...live.values()].some((s) => s.role === "maker" && s.used && s.busy()),
-    busy: (role) => [...live.values()].some((s) => s.role === role && s.busy()),
+    busy: (role) => [...live.values()].some((s) => s.role === role && (s.busy() || s.behind() > 0)),
     async start(spec) {
       const role = roleOf(spec);
       const keep = o.keep && role !== "look";
@@ -27,7 +27,7 @@ export function watch(real: HarnessPort, t: Trace, now: () => number, model: str
       const { resumeSessionId, ...rest } = spec;
       const s = await real.start({ ...rest, model, ...(keep ? (resumeSessionId ? { resumeSessionId } : {}) : { launchArgs: [...(spec.launchArgs ?? []), "--no-session-persistence"] }) });
       const id = `${role}-${t.stops.length + 1}.${++n}`;
-      const me = { role, busy: () => s.busy(), used: false };
+      const me = { role, busy: () => s.busy(), behind: () => (s as { backgroundLive?(): number }).backgroundLive?.() ?? 0, used: false };
       live.set(id, me);
       if (role === "maker" && !resumeSessionId) t.makers++;
       const mine: { inputId: string; row: Trace["sent"][number] }[] = [];
@@ -47,7 +47,7 @@ export function watch(real: HarnessPort, t: Trace, now: () => number, model: str
         if (role !== "maker") return;
         if (raw?.kind === "user_echo") for (const m of mine) if (m.inputId === raw.inputId) m.row.read ??= now();
         // One event for each finished call: its time is all since the last thing it did, the writing of it too.
-        if (e.tool && e.tool.ok !== undefined) t.tools.push({ at: since, ms: now() - since, maker: id, name: e.tool.name, what: JSON.stringify(e.tool.input ?? "").slice(0, 1_500) });
+        if (e.tool && e.tool.ok !== undefined) t.tools.push({ at: since, ms: now() - since, maker: id, name: e.tool.name, what: JSON.stringify(e.tool.input ?? "").slice(0, 1_500), ...(!e.tool.ok || /"ok":\s*false/.test(e.tool.output ?? "") ? { refused: (e.tool.output ?? "").slice(0, 400) } : {}) });
         if ((e.tool && e.tool.ok !== undefined) || e.text || raw?.kind === "user_echo") since = now();
         if (e.tool && mine.every((m) => m.row.read !== undefined)) me.used = true;
         if (e.role === "assistant" && e.text) o.onText?.(e.text);
@@ -68,7 +68,9 @@ export function watch(real: HarnessPort, t: Trace, now: () => number, model: str
           yield e;
         }
       };
-      const close: HarnessSession["close"] = () => (live.delete(id), s.close());
+      // Its own close, taken now: the runner puts one of its own over it (hold), which lands on `s` and would call this again.
+      const shut = s.close.bind(s);
+      const close: HarnessSession["close"] = () => (live.delete(id), shut());
       return new Proxy(s, {
         get(target, key) {
           if (key === "send") return send;

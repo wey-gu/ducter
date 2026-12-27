@@ -87,8 +87,9 @@ export const ducter: Start = async (w) => {
     places: () => [w.repo, ...core.tasks.list().map((t) => (t.place as { worktree?: string }).worktree).filter((x): x is string => !!x && existsSync(x))],
     async stop() {
       reader?.rest();
-      await partner.close().catch(() => {});
-      await runner.dispose().catch(() => {});
+      // Said, never swallowed: a stop that fails leaves the old session at work beside the new one.
+      await partner.close().catch((e) => console.error("[one-work] the partner didn't stop:", e));
+      await runner.dispose().catch((e) => console.error("[one-work] the tasks didn't stop:", e));
       await core.stop();
     },
   };

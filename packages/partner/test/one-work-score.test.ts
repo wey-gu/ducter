@@ -1,6 +1,7 @@
 // design/one-work.md §9's proof: the score reads a run right, and the scripted person says a job's
 // things at their moments to any arm. No model here: made-up runs and a scripted arm.
 import { expect, test } from "bun:test";
+import { watch } from "../eval/one-work/port.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -168,4 +169,17 @@ test("when a change is there, pulls and what was given up are read from the run"
   expect(s.reached[4]).toMatchObject({ heard: 1, told: { at: 3, by: "maker" } });
   expect(s.unasked).toEqual([{ what: "TypeScript", tries: 1, seconds: 4 }]);
   expect(added([s], [{ ...s, reached: s.reached.map((r) => ({ ...r, seen: 1 })) }])[3]).toMatchObject({ seen: 6 });
+});
+
+// 2026-12-28: the runner puts a close of its own over the session's. The watcher called itself for ever, the stop
+// failed unseen, and the old agent went on beside the new one in the same transcript: runs "lost" what was said.
+test("a watched session really closes when the runner has put its own close over it", async () => {
+  let closed = 0;
+  const real = { id: "s", canSteer: false, busy: () => false, send: async () => {}, interrupt: async () => {}, close: async () => void closed++, events: async function* () {} };
+  const port = watch({ available: async () => [], start: async () => real } as never, emptyTrace("ducter", "haiku", "hall"), () => 0, "haiku", () => "maker");
+  const s = await port.start({ cwd: "/w" } as never);
+  const own = s.close.bind(s);
+  s.close = () => own();
+  await s.close();
+  expect(closed).toBe(1);
 });

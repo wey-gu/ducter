@@ -27,7 +27,7 @@ export interface Trace {
   /** Tokens of every session, by whom it was for. `input` leaves out what was read from or written to a cache. */
   used: Record<Role, { input: number; output: number; cacheRead: number; cacheWrite: number }>;
   /** Each finished use of a tool by a maker: `ms` is all the time since the thing it did before. */
-  tools: { at: number; ms: number; maker: string; name: string; what: string }[];
+  tools: { at: number; ms: number; maker: string; name: string; what: string; /** What it was told when it didn't go through. */ refused?: string }[];
   /** The work at each rest, built afresh from a copy: how many steps had been said by then. */
   looks: { at: number; steps: number; made: Made }[];
   /** Between rests, each time a file changed: what was still missing, in the person's folder and where the work was furthest. */

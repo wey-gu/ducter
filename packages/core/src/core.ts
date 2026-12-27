@@ -4979,9 +4979,13 @@ export function startCore(opts: CoreOptions = {}): Core {
       const upTo = said.at(-1)?.seq ?? 0;
       let read = folderSaid.get(taskId);
       if (read?.upTo !== upTo || read.quote !== quote) {
-        const r = await decide(folderQuestion({ folder: at.folder, base: at.base, said: said.map((s) => s.text), sentence: quote }));
+        const q = folderQuestion({ folder: at.folder, base: at.base, said: said.map((s) => s.text), sentence: quote });
+        let r = await decide(q);
+        if (r.fell) r = await decide(q);
+        // Nobody read it: not a no, so the task isn't told their words don't say it.
+        if (r.fell) return { ok: false, error: "Their words couldn't be checked just now, and nothing was merged. Call this once more before you report; if it still can't, offer the merge in your report." };
         read = { upTo, quote, yes: r.pick === IN_FOLDER };
-        if (!r.fell) folderSaid.set(taskId, read);
+        folderSaid.set(taskId, read);
       }
       if (!read.yes) return { ok: false, error: `That sentence doesn't plainly say the finished work goes there, or a later one takes it back. If another sentence of theirs says it, name that one; else: ${offer}` };
       if (!runner?.merge) return { ok: false, error: `Merging isn't available right now. ${offer}` };

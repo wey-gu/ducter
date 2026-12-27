@@ -92,3 +92,12 @@ test("too much said: the newest words are the ones read", () => {
   expect(q.state).toContain("no, wait");
   expect(q.state).not.toContain("aaaa");
 });
+
+test("a read that nobody answered is asked once more, and is never told as a no", async () => {
+  const b = boot({ pick: "perhaps" }); // no such answer: it falls back
+  const r = await b.call(SAID);
+  expect(b.reads).toHaveLength(2);
+  expect(r.error).toContain("couldn't be checked just now");
+  b.pick.now = "yes";
+  expect((await b.call(SAID)).ok).toBe(true);
+});

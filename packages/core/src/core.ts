@@ -138,6 +138,7 @@ import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts"
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
 import { helperQuestions } from "@ducter/protocol/src/handoff.ts";
+import { keepWordsAsk } from "./auto-words.ts";
 import { createKeeps, dutyOf, keepBriefAsk, keepEndAsk, keepGoOnAsk, keepMovingAsk, keepOverAsk, keepRoundAsk, keepRulesAsk, nextRoundLine, registerKeepTools, type Keeps } from "./keeps.ts";
 import { keepExampleJudge, keepExamplePicker } from "./keep-examples.ts";
 import { createKeepSpecs, ghSpecReader } from "./keep-specs.ts";
@@ -519,7 +520,7 @@ export interface CoreOptions {
   loanAsk?: (prompt: string) => Promise<{ text: string }>;
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
-  keeps?: { endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; goOnAsk?: import("./keeps.ts").KeepGoOnAsk; overAsk?: import("./keeps.ts").KeepOverAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
+  keeps?: { endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; goOnAsk?: import("./keeps.ts").KeepGoOnAsk; overAsk?: import("./keeps.ts").KeepOverAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
   /** D661 (private research, 2026-11-27 §3.3 rule 4): the cheap model's one line per report (tests and demos pass a fake). */
   gists?: { ask?: import("./gists.ts").TaskGistAsk };
   /** D661 demo/test seam: false leaves the old board (no derived truth, no gists), for a before shot. */
@@ -3227,6 +3228,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); } }));
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
   // migration: their own records stay as they are), and whatever becomes one later is kept at once.
+  /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
+  const tellTask = (taskId: string, text: string): Promise<boolean> => (runner ? runner.send(taskId, text, undefined, "ducter").then(() => true) : Promise.resolve(false));
   const keeps = (keepsRef = createKeeps({
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
@@ -3283,6 +3286,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     onChange: () => (onHandChanged(), wsUp && ws.ongoingChanged()),
     // D540: a one-off ask while a round is under way reaches it now.
     tell: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "partner", undefined, undefined, { keep: true }).then(() => true) : Promise.resolve(false)),
+    tellTask,
     // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
     hand: ({ keep, helper, text, from, partner, outside }) => {
       // D837: a teammate's ask in a chat-app thread is never a Go: code guards it (a rule for
@@ -3735,6 +3739,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   if (opts.keeps?.overAsk) keeps.setOverAsk(opts.keeps.overAsk);
   if (opts.keeps?.rulesAsk) keeps.setRulesAsk(opts.keeps.rulesAsk);
   if (opts.keeps?.briefAsk) keeps.setBriefAsk(opts.keeps.briefAsk);
+  if (opts.keeps?.wordsAsk) keeps.setWordsAsk(opts.keeps.wordsAsk);
   if (opts.keeps?.exampleJudge) keeps.setExampleJudge(opts.keeps.exampleJudge);
   // D533: a round of a Keep the person changed hears its rules as they are now.
   // D1120: an Auto whose reviewed PRs may leave draft: its rounds hear it with their rules, edited or not.
@@ -3799,6 +3804,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D837: 以后 {name} 交来的都接 / Whatever {name} hands it (one rule per teammate + Auto).
     // D893: 把 #报销 交给报销核对 (the person's own words only).
     connectChannel: (keepId, channel) => chatGroups.connect(keepId, { name: channel }),
+    disconnectChannel: (keepId, channel) => chatGroups.removeNamed(keepId, channel),
+    // D1221: what an Auto is told, changed by their word (auto-words.ts).
+    words: {
+      log,
+      lang: () => langNow(),
+      task: (id) => tasks.get(id),
+      mineStream: (s) => {
+        const p = partnerOfStream(s);
+        return p !== undefined && isOf(p, actingPersona() ?? persona.id);
+      },
+      open: (path, taskId) => (runner?.fileOpen ? runner.fileOpen(path, taskId, true) : Promise.reject(new Error("files can't be read here"))),
+      path: (id) => mediaRef.store?.path(id),
+      known: () => (skillAutosRef?.list() ?? []).flatMap((s) => s.text ?? []),
+      tell: tellTask,
+    },
     takesFrom: {
       list: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],
       add: (keepId, chat, who) => teamHandsRef?.addRule(keepId, chat, who) ?? { error: "not available here." },
@@ -5491,6 +5511,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       // the next round does what the new words say (a file's words are code's, never here).
       if (!opts.keeps?.briefAsk)
         keepsRef?.setBriefAsk(keepBriefAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-brief", timeoutMs: 30_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+      // D1221: whether their words are about a change to what an Auto is told, and what in it lets it do more.
+      if (!opts.keeps?.wordsAsk && process.env.NODE_ENV !== "test")
+        keepsRef?.setWordsAsk(keepWordsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-words", timeoutMs: 45_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
       // D846 §7: a Keep's examples replayed against a rule change, dry, on the cheapest model; past 8
       // examples one cheap picker call chooses the relevant ones (research/277 round 3). autos.examples only.
       if (!opts.keeps?.exampleJudge && process.env.NODE_ENV !== "test" && settings.get().autos?.examples === true) {

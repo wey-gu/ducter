@@ -224,6 +224,10 @@ function renderReport(r: Bodies["report"], title?: string, told?: string[], undo
   // D340: what the user said in the task itself since its last report: their own ask, not the task's idea.
   for (const l of toldLines(told, 300)) lines.push(`  ${l} (in the task's own box, since its last report: this is what they asked; never call it unrequested, undo it or steer against it)`);
   for (const ev of r.evidence ?? []) lines.push(`  evidence (${ev.kind}): ${ev.label} -> ${ev.ref}${ev.check === "verified" ? " [Ducter checked: there]" : ev.check === "missing" ? " [Ducter checked: NOT there; not done until it is]" : ""}`);
+  // D1221: a file that is an Auto's new text goes in now, by the partner; whether they said so is keep_change's to find.
+  for (const ev of r.evidence ?? [])
+    if (ev.auto && ev.kind === "file" && ev.check !== "missing")
+      lines.push(`  (That file is the whole new text of what the Auto "${clip(ev.auto, 80)}" is told, and is NOT in yet. Put it in this turn, before any words: keep_change with that Auto's id from [keeps] and words {task: "${r.taskId}", file: ${JSON.stringify(ev.ref.split(/[\\/]/).at(-1))}}. Don't ask first: keep_change finds what the user already said, and shows them a card only if their yes is still needed. Then say in one line what it goes by now; never ask them to paste, open a page or say yes.)`);
   for (const q of r.questions ?? []) {
     lines.push(
       `  question ${q.id}${q.blocking ? " (blocking)" : ""}: ${q.text}` +

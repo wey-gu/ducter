@@ -80,6 +80,7 @@ export const reportToMainSchema = {
           kind: { type: "string", enum: EVIDENCE_KINDS },
           label: { type: "string" },
           ref: { type: "string" },
+          auto: { type: "string", description: "that Auto" },
         },
         required: ["kind", "label", "ref"],
       },
@@ -256,6 +257,7 @@ export function normalizeReport(taskId: string, raw: any, o: { seenPicks?: Reado
         kind: EVIDENCE_KINDS.includes(e?.kind) ? e.kind : "log",
         label: cut(String(e?.label ?? ""), B.label),
         ref: cut(String(e?.ref ?? ""), B.ref),
+        ...(e?.kind === "file" && typeof e.auto === "string" && e.auto.trim() ? { auto: cut(e.auto.replace(/\s+/g, " ").trim(), B.label) } : {}),
         // never the task's own `check`: only Ducter sets it
       }))
     : [];

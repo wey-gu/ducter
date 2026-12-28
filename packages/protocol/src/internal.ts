@@ -1575,7 +1575,7 @@ export interface Runner {
   // computer the task works on from its own folders (D206's shown rules) and kept in the home's
   // media for the viewer. taskId: the task the link was shown in (a hint; the path decides).
   // Throws an Error whose `code` is a FileOpenError.
-  fileOpen?(path: string, taskId?: string): Promise<import("./media.ts").MediaRef>;
+  fileOpen?(path: string, taskId?: string, /** D1221: only this task's own folders, no other task's. */ only?: boolean): Promise<import("./media.ts").MediaRef>;
   /** D1094: files the words name, brought to the home before anybody taps them: only those on another computer, small ones, one after the other. */
   filesAhead?(paths: string[], taskId?: string): Promise<void>;
 }

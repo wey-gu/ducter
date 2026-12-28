@@ -900,6 +900,12 @@ test("D1094: a linked file on a worker is sent once, gzipped, and small ones com
   expect(readFileSync((core as any).media.path(ref.id), "utf8")).toBe(page);
   expect(calls[1]!.r).toEqual({ name: "letter.html", data: "", same: true });
 
+  // D1221: asked as one task's own file, another task's folder is never looked in.
+  const n0 = calls.length;
+  await expect(runner.fileOpen!(join(at, "letter.html"), "tsk_other", true)).rejects.toThrow();
+  expect(calls.length).toBe(n0);
+  expect((await runner.fileOpen!(join(at, "letter.html"), card.taskId, true)).id).toBe(ref.id);
+
   // Changed since: the new bytes, never the kept ones.
   await Bun.write(join(at, "letter.html"), `${page}more`);
   const again = await runner.fileOpen!(join(at, "letter.html"));

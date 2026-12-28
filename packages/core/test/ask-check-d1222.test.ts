@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner } from "@ducter/protocol";
 import type { CoreApi } from "@ducter/protocol/src/internal.ts";
+import { askOpen } from "@ducter/protocol/src/open-asks.ts";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { registerTaskTools } from "@ducter/runner/src/tools.ts";
 import { ASK_READ_MS, createAskDoor, type AskDoorDeps } from "../src/ask-door.ts";
@@ -207,6 +208,14 @@ test("A5: under \"ask me first\" the stand-in answers nothing, and no Go goes by
   await h.report("needs_input", "Two are fixed.", "继续修第三个吗？");
   expect(asked).toBe(before);
   expect(h.cards()[1]!.defaultAt).toBeUndefined();
+  // The clients hide a card whose own time has passed, so that time is taken off it.
+  const late = () => h.clock.now() + 60 * 24 * 3_600_000;
+  const open = () => h.core.tasks.get("t1")?.pendingDecision as never;
+  expect(askOpen(h.cards()[0]!, { now: late() })).toBe(false);
+  expect(askOpen(open(), { now: late() })).toBe(true);
+  expect(h.core.log.read({ kinds: ["decision_seen"], limit: 9 }).map((e) => e.body)).toEqual([{ decisionId: h.cards()[0]!.decisionId, defaultAt: "" }]);
+  // Taken back, its old time doesn't come true at once either.
+  h.core.standing.revoke(h.core.standing.list().find((x) => x.action === "ask_first")!.id);
   h.clock.advance(30 * 24 * 3_600_000);
   for (let i = 0; i < 20; i++) await tick();
   expect(h.core.log.read({ kinds: ["decision_resolved"], limit: 9 })).toHaveLength(0);

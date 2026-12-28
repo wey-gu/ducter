@@ -85,6 +85,8 @@ export interface Decisions {
   takeUnforwarded(): { taskId: string; text: string; decisionId: string; from: "user" | "ducter"; logged?: number }[];
   /** D481: every question open now (On hand's openAsks: the one source of truth for "open"). */
   openIds(): string[];
+  /** D1222: they said "ask me first": cards whose Go would go by itself lose that, and wait. */
+  holdDefaults(): void;
   /** D481: the Log seqs that make a question what it is: its decision event, then its later/back/seen and its resolution. */
   seqsOf(decisionId: string): number[];
   /** D481: the resolution of a question, once it has one. */
@@ -367,7 +369,15 @@ export function createDecisions(opts: {
   // after that ran it again.
   const dropped = (taskId: string | undefined) => !!taskId && tasks.get(taskId)?.attention === "dropped";
 
-  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !(d.defaultOption === "go" && opts.asksFirst?.(d.taskId));
+  /** D1222: a Go that would go by itself, while they said to ask first; or its countdown was taken off for that ("" kept). */
+  const heldGo = (d: Bodies["decision"]) => d.defaultOption === "go" && (restarted.get(d.decisionId) === "" || !!opts.asksFirst?.(d.taskId));
+  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !heldGo(d);
+  /** "Ask me first" said: every open card it covers loses its countdown, for every client, and stays until answered. */
+  const holdDefaults = () => {
+    for (const d of all.values())
+      if (!resolved.has(d.decisionId) && settlesAlone(d) && d.defaultOption === "go" && restarted.get(d.decisionId) !== "" && opts.asksFirst?.(d.taskId))
+        log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: d.decisionId, defaultAt: "" } });
+  };
   const schedule = (d0: Bodies["decision"]) => {
     const r = restarted.get(d0.decisionId);
     const d = r ? { ...d0, defaultAt: r } : d0;
@@ -684,7 +694,7 @@ export function createDecisions(opts: {
   /** Its countdown again, as long as it was first given (no countdown, none). */
   const restartAt = (id: string): string | undefined => {
     const d = all.get(id);
-    if (!d?.reversible || !d.defaultAt) return undefined;
+    if (!d?.reversible || !d.defaultAt || heldGo(d)) return undefined;
     if (d.defaultOption === "go" && !goMayApplyItself(d)) return undefined;
     const asked = askedTs.get(id);
     const len = asked !== undefined && Number.isFinite(asked) ? Math.max(60_000, Date.parse(d.defaultAt) - asked) : delay();
@@ -699,7 +709,7 @@ export function createDecisions(opts: {
   /** Its countdown, once it needs one, from the first read past its return. */
   const counts = (id: string) => {
     const d = all.get(id);
-    return !!d?.reversible && !!d.defaultAt && (d.defaultOption !== "go" || goMayApplyItself(d));
+    return !!d?.reversible && !!d.defaultAt && !heldGo(d) && (d.defaultOption !== "go" || goMayApplyItself(d));
   };
   const seen = () => {
     for (const [id, seq] of [...unseen]) {
@@ -878,6 +888,7 @@ export function createDecisions(opts: {
 
   // D382: put-off questions wait for their time again (one past it while down comes back now).
   queueMicrotask(() => {
+    holdDefaults(); // said just before the home went down
     for (const id of [...laterAt.keys()]) armWake(id);
     seen(); // read past its return while down (the countdown was never logged): it runs from now
     // D481: a task that finished with a question still open (before D481 nothing closed it): closed now.
@@ -966,6 +977,7 @@ export function createDecisions(opts: {
     // and one put off for later; what it does not include is a default already due, which the home
     // settles at that time (the count and every list read `askOpen`, which excludes offers too).
     openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !(settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now())).map((d) => d.decisionId),
+    holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),
     resolution: (id) => answers.get(id),
     close(decisionId) {

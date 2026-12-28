@@ -111,7 +111,7 @@ with no such Go asks every time.
 - **Settings › Partner:** a switch, **在你交代的事里直接做 / Goes ahead inside what you handed over**.
 - **"先问我" / "ask me first"**, about one task or everything, holds at once and stays until taken back. It
   also stops every kept permission it covers, an Auto's kept mark-ready, the stand-in, and a card whose Go
-  would go by itself. Only the person ends it, never a task's state. It stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
+  would go by itself (its countdown is taken off, and it waits). Only the person ends it, never a task's state. It stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
   first, even about what I let go**.
 
 ## What it can still get wrong

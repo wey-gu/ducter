@@ -1154,6 +1154,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     roundOf: (id) => routineOfRound(id),
     lifted: (routineId, action) => liftedToRoutine(routineId, action),
   }));
+  standing.onChange(() => decisions.holdDefaults()); // D1222: "ask me first", or its end
   // D444: 别记这个, said right after the partner noted something, takes it back the moment it lands.
   const takeBack = takeBackAtOnce({ log, undo: (seq) => settings.undo(seq) });
   try {

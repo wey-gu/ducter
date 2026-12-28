@@ -1014,7 +1014,7 @@ export class Life {
         if (s.picks) stopBackups(g.dir), await this.setUp(g, dirname(f.root));
         else await this.night(g);
         // Written down there last: whoever wakes it has that one, and it may take out the older one the other came back with.
-        if (g.words && g.words !== this.passwords.get(f.root) && this.opens(f, g.words)) this.passwords.set(f.root, g.words);
+        if (g.words && this.olds.indexOf(g.words) > this.olds.indexOf(this.passwords.get(f.root)!) && this.opens(f, g.words)) this.passwords.set(f.root, g.words);
         this.count("ghosts");
         break;
       }

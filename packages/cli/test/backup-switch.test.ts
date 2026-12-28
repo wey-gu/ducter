@@ -241,7 +241,7 @@ more("a new passphrase is killed at every step: the one the person has opens it,
   if (!r.ok) throw new Error(r.why);
   for (const x of [r.passphrase, passphrase]) expect(await whole(x, folder)).toBe(40);
   confirmLock(folder);
-  expect((await killedAt(folder, { do: "settle" }, 4)).at).toBe("put key-copy.json"); // half way: the new one opens it already
+  expect((await killedAt(folder, { do: "settle" }, 5)).at).toBe("put key-copy.json"); // half way: the new one opens it already
   expect(await whole(r.passphrase, folder)).toBe(40);
   expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
   expect(await lookBack(data("x"), disk, passphrase, fast)).toEqual({ ok: false, why: "passphrase" });

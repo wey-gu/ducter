@@ -34,7 +34,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Helper } from "@ducter/protocol/src/helpers.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import { againText, ASKED, STAYS_IN, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
@@ -618,6 +618,8 @@ const AT_WORK = new Set(["working", "queued"]);
 
 export function createKeeps(o: {
   dataDir?: string;
+  /** D967: somebody else talks to that partner: nothing said there is the person's. */
+  someoneElse?: (persona: string | undefined) => boolean;
   log: LogStore;
   tasks: CoreRegistry;
   routines: Routines;
@@ -663,6 +665,7 @@ export function createKeeps(o: {
   /** D612: whether a task is a review task (D650: only its Keep keeps a review standing). */
   isReviewTask?: (taskId: string) => boolean;
 }): Keeps {
+  const theirs = ownWordsOf(o.someoneElse);
   const { log, tasks } = o;
   // D952: the channel's decisions, waits and mail read once and caught up from the Log's
   // head; a task's rounds worked out once per change of what they read (a sheet is part of every On
@@ -1360,7 +1363,7 @@ export function createKeeps(o: {
     const since = clock.now() - WORDS_MS;
     const got: { seq: number; at: string; text: string }[] = [];
     const take = (e: LogEvent) => {
-      const said = personLine(e);
+      const said = theirs.line(e, k.persona);
       if (said) got.push({ seq: e.seq, at: said.at, text: said.text.length > WORD_MAX ? `${said.text.slice(0, WORD_MAX - 1)}…` : said.text });
     };
     const chat = log.read({ kinds: ["user_msg", "decision_resolved"], limit: READ_MAX }).filter((e) => {
@@ -1554,7 +1557,7 @@ export function createKeeps(o: {
   // (the round protocol now lets it report done with evidence); the ask is once, never a nag.
   const asksUnsubscribe = log.subscribe((e) => {
     // D1130: a new word of the person's may answer a card still open.
-    if (personLine(e)) {
+    if (theirs.line(e)) {
       wordSeq = e.seq;
       if ([...asksOpen.values()].some((a) => a.ask === "rule" && a.decisionId !== (e.body as { decisionId?: string }).decisionId)) queueMicrotask(() => !stopped && askMoving());
     }

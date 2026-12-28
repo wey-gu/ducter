@@ -7,6 +7,9 @@
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import { partnerOfStream } from "@ducter/protocol/src/partners.ts";
 
+/** The one reading of whose words a line holds. */
+export type OwnWords = ReturnType<typeof ownWordsOf>;
+
 export function personLine(e: LogEvent): { text: string; at: string } | undefined {
   const line = (text: string | undefined, at = e.ts) => (text?.trim() ? { text: text.trim(), at } : undefined);
   if (e.kind === "user_msg") {

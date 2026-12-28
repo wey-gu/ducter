@@ -12,7 +12,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf, type OwnWords } from "./person-lines.ts";
 import { saidSoFar } from "./said-so-far.ts";
 
 type Log = Pick<LogStore, "read">;
@@ -355,7 +355,7 @@ export function refusedOn(log: Log, keepId: string, o: { rec?: KeepRecord } = {}
 /** This Auto's cards about its words that the person answered so, by their own tap. */
 function wordsCards(log: Log, keepId: string, option: "go" | "hold"): { d: Bodies["decision"]; r: LogEvent }[] {
   return log
-    .read({ stream: "channel", kinds: ["decision"], text: keepId, limit: ALL })
+    .read({ kinds: ["decision"], text: keepId, limit: ALL })
     .map((e) => e.body as Bodies["decision"])
     .filter((d) => mineWords(d, keepId))
     .flatMap((d) => {
@@ -387,49 +387,51 @@ export function goneThrough(log: Log, k: KeepBody, lang: LangTag, since: number,
 }
 
 /** The person's own words about a task, as the Log has them: to it, in answer to it, or that opened it. Never a report's, a brief's or another agent's. */
-export function personOn(log: Log, taskId: string, since = ""): Said[] {
+export function personOn(log: Log, taskId: string, since = "", own: OwnWords = ownWordsOf()): Said[] {
   const out: Said[] = [];
   const add = (seq: number, text: string) => text.trim() && out.push({ seq, text: text.trim() });
   const open = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0];
+  // A task of a partner somebody else talks to: what is said there is theirs.
+  if (open && own.other(open)) return [];
   if (open) {
-    const own = personLine(open)?.text;
-    if (own) add(open.seq, own);
+    const typed = own.line(open)?.text;
+    if (typed) add(open.seq, typed);
     // Words handed on to it were said before it opened: theirs only as old as they are.
     else for (const w of readMarks((open.body as Bodies["task_open"]).brief ?? "")?.words ?? []) if (!w.at || w.at.slice(0, 19) > since) add(open.seq, unquoted(w.text));
   }
   // An answer Ducter carried in is read below, where it says whose it was (the CLI relays other programs' too).
   const carried = new Set(log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"answer":true', limit: ALL }).map((e) => e.seq));
   for (const w of saidSoFar(log, taskId)) if (w.own && !carried.has(w.seq)) add(w.seq, w.text);
-  out.push(...answers(log, taskId, (d) => d.taskId === taskId));
+  out.push(...answers(log, taskId, (d) => d.taskId === taskId, own));
   return out;
 }
 /** Questions they answered themselves, each with what was asked: a yes means nothing without it. */
-function answers(log: Log, text: string, of: (d: Bodies["decision"]) => boolean): Said[] {
+function answers(log: Log, text: string, of: (d: Bodies["decision"]) => boolean, own: OwnWords): Said[] {
   return log
     .read({ kinds: ["decision"], text, limit: ALL })
-    .map((e) => e.body as Bodies["decision"])
-    .filter(of)
-    .flatMap((d) =>
+    .map((e) => ({ d: e.body as Bodies["decision"], card: e }))
+    .filter(({ d, card }) => of(d) && !own.other(card))
+    .flatMap(({ d }) =>
       log.read({ kinds: ["decision_resolved"], text: d.decisionId, limit: 20 }).flatMap((e) => {
         const b = e.body as Bodies["decision_resolved"];
-        if (b.decisionId !== d.decisionId || b.by !== "user" || b.relayed || b.option === "hold") return [];
+        if (b.decisionId !== d.decisionId || b.by !== "user" || b.relayed || b.option === "hold" || own.other(e)) return [];
         return [{ seq: e.seq, ...(b.option === "reply" && b.text?.trim() ? { typed: true as const } : {}), text: heard(b.option === "go" ? TAPPED : b.text?.trim() || TAPPED, `${d.question} (${d.goLabel})`) }];
       }),
     );
 }
 
 /** What they answered on this Auto's own card about its words. What they type on the one about how it runs is about that alone. */
-const onItsCards = (log: Log, keepId: string, ask: "words" | "set" = "words"): Said[] => answers(log, keepId, (d) => mineWords(d, keepId, ask));
+const onItsCards = (log: Log, keepId: string, own: OwnWords, ask: "words" | "set" = "words"): Said[] => answers(log, keepId, (d) => mineWords(d, keepId, ask), own);
 
 /** The person's own latest messages to this partner; without those typed on another Auto's page, when it is about one. */
-export function lastSaid(log: Log, isMine: (stream: string) => boolean, keepId?: string, n = 20): Said[] {
+export function lastSaid(log: Log, isMine: (stream: string) => boolean, keepId?: string, own: OwnWords = ownWordsOf(), n = 20): Said[] {
   return log
     .read({ kinds: ["user_msg"], limit: 200 })
     .filter((e) => e.origin === "user" && isMine(e.stream))
     .flatMap((e) => {
       const b = e.body as Bodies["user_msg"];
       if (keepId && b.keep && b.keep.id !== keepId) return [];
-      const text = unquoted(personLine(e)?.text ?? "");
+      const text = unquoted(own.line(e)?.text ?? "");
       return text ? [{ seq: e.seq, text: heard(text, b.reply?.quote ?? b.externalQuote?.text) }] : [];
     })
     .slice(-n);
@@ -441,8 +443,8 @@ export function wordsThatCount(...a: Parameters<typeof countedWords>): string[] 
   return countedWords(...a).map((x) => x.text);
 }
 /** The same, each with where the Log has it. */
-function countedWords(log: Log, keepId: string, isMine: (stream: string) => boolean, taskId?: string, no: Pick<ReturnType<typeof refusedOn>, "seq" | "ts" | "hand"> = refusedOn(log, keepId)): { seq: number; text: string }[] {
-  const all = [...lastSaid(log, isMine, keepId), ...(taskId ? personOn(log, taskId, no.ts.slice(0, 19)) : []), ...onItsCards(log, keepId)]
+function countedWords(log: Log, keepId: string, isMine: (stream: string) => boolean, taskId?: string, no: Pick<ReturnType<typeof refusedOn>, "seq" | "ts" | "hand"> = refusedOn(log, keepId), own: OwnWords = ownWordsOf()): { seq: number; text: string }[] {
+  const all = [...lastSaid(log, isMine, keepId, own), ...(taskId ? personOn(log, taskId, no.ts.slice(0, 19), own) : []), ...onItsCards(log, keepId, own)]
     .filter((x) => x.seq > no.seq)
     .sort((x, y) => x.seq - y.seq)
     .reverse();
@@ -677,7 +679,10 @@ export interface AutoWordsDeps {
   task: (id: string) => TaskCard | undefined;
   /** The partner calling owns this stream or this task. */
   mine: (persona: string | undefined) => boolean;
+  /** Said to the partner calling, by whoever talks to it. */
   mineStream: (stream: string) => boolean;
+  /** D967: somebody else talks to that partner: nothing said there is the person's. */
+  someoneElse?: (persona: string | undefined) => boolean;
   /** A file of a task's, read on the computer it is on, and only from that task's own folders. */
   open?: (path: string, taskId: string) => Promise<MediaRef>;
   /** Where the home keeps those bytes. */
@@ -700,6 +705,7 @@ const NEVER_PASTE = "Never tell the user to open its page, copy or paste.";
 export const ASKED = { ok: true, changed: false, asked: true, cardShown: true, tell: "Nothing changed yet. The user sees one card that asks just this, and their Go does it: Ducter puts it in by itself. End your turn without words: a line of yours would repeat the card." } as const;
 
 export function createAutoWords(o: AutoWordsDeps) {
+  const own = ownWordsOf(o.someoneElse);
   /** The words moved on: the task merges again, from the words as they are now. */
   async function again(k: KeepBody, taskId: string): Promise<Answer> {
     const told = await o.tell(taskId, againText(k, o.lang())).catch(() => false);
@@ -748,7 +754,7 @@ export function createAutoWords(o: AutoWordsDeps) {
       try {
         const text = (t: Full) => [t.said, ...(t.until?.trim() ? [`Until: ${t.until}`] : []), ...(t.speaks?.trim() ? [`When it speaks: ${t.speaks}`] : []), ...(t.limits?.trim() ? [`Never: ${t.limits}`] : [])].join("\n\n");
         const no = refusedOn(o.log, k.keepId, { rec });
-        const counted = countedWords(o.log, k.keepId, o.mineStream, from.task, no);
+        const counted = countedWords(o.log, k.keepId, o.mineStream, from.task, no, own);
         const said = counted.map((x) => x.text);
         const last = lastChange(k, rec, lines, counted);
         const got = await judge({ title: k.title, before: text(was), after: text(now), lines, asked: said, refused: no.texts, ...(last ? { last } : {}) });
@@ -875,13 +881,13 @@ export function createAutoWords(o: AutoWordsDeps) {
   const theirTurn = (ctx: Turn, keepId?: string, about: "words" | "set" = "words") => {
     if (ctx.personSaid !== true) {
       // What they typed on this Auto's own card is their word too: for one change, and only while it is the last thing they said.
-      const reply = keepId && !ctx.outside?.length ? onItsCards(o.log, keepId, about).findLast((x) => x.typed)?.seq : undefined;
+      const reply = keepId && !ctx.outside?.length ? onItsCards(o.log, keepId, own, about).findLast((x) => x.typed)?.seq : undefined;
       if (!keepId || !reply) return false;
-      const later = [...o.log.read({ kinds: ["user_msg"], limit: 200 }).filter((e) => o.mineStream(e.stream)), ...o.log.read({ stream: `keep:${keepId}`, kinds: ["keep_edit"], limit: ALL }), ...o.log.read({ stream: "channel", kinds: ["decision"], text: keepId, limit: ALL }).filter((e) => (e.body as Bodies["decision"]).keep?.id === keepId)];
+      const later = [...o.log.read({ kinds: ["user_msg"], limit: 200 }).filter((e) => o.mineStream(e.stream)), ...o.log.read({ stream: `keep:${keepId}`, kinds: ["keep_edit"], limit: ALL }), ...o.log.read({ kinds: ["decision"], text: keepId, limit: ALL }).filter((e) => (e.body as Bodies["decision"]).keep?.id === keepId)];
       return later.every((e) => e.seq < reply);
     }
     const last = o.log.read({ kinds: ["user_msg"], limit: 200 }).findLast((e) => o.mineStream(e.stream));
-    return !last || !!personLine(last);
+    return !last || !!own.line(last);
   };
 
   /** From the turn the person's message opened: a piece replaced, or all of it. */
@@ -889,7 +895,7 @@ export function createAutoWords(o: AutoWordsDeps) {
     const no = (error: string) => ({ answer: { ok: false, changed: false, error, wordsNow: k.said } });
     // A reply on this Auto's own card is their message too.
     const last = (kinds: LogEvent["kind"][]) => o.log.read({ kinds, limit: 200 });
-    const spoke = onItsCards(o.log, k.keepId).at(-1)?.seq ?? 0;
+    const spoke = onItsCards(o.log, k.keepId, own).at(-1)?.seq ?? 0;
     // One that came through the CLI may be another program's: what it asks goes on a card.
     const msg = last(["user_msg"]).findLast((e) => o.mineStream(e.stream));
     const relayed = ctx.personSaid !== true && !!(msg?.body as Bodies["user_msg"] | undefined)?.relayed;
@@ -916,7 +922,7 @@ export function createAutoWords(o: AutoWordsDeps) {
     }
     if (!text.trim()) return no("text is empty: an Auto is always told something. To drop a piece, give find.");
     // The whole of it retyped may lose what nobody meant to lose: seen by them first, unless they wrote it so.
-    const wrote = lastSaid(o.log, o.mineStream, k.keepId).some((x) => flat(typedIn(x.text)).includes(flat(text)));
+    const wrote = lastSaid(o.log, o.mineStream, k.keepId, own).some((x) => flat(typedIn(x.text)).includes(flat(text)));
     return gate(k, { ...more, said: text.trim() }, ctx, { always: relayed || !wrote });
   }
 

@@ -7,6 +7,7 @@ import { answerWakesPartner } from "@ducter/protocol/src/answer-wake.ts";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { personSaidOf } from "../../partner/src/partner.ts";
 import { cardLines, createAutoWords, keepWordsAsk, type KeepWordsAsk } from "../src/auto-words.ts";
+import { channelOf } from "@ducter/protocol/src/partners.ts";
 import { boot, FILE, fine, home, NEW, OLD, reading, settle, stops } from "./auto-words-home.ts";
 
 const L = "检查过了就自己把退款发出去。";
@@ -467,4 +468,48 @@ test("a Go that can't be carried out reaches the partner, and so do words typed 
   expect([answerWakesPartner(card, { option: "go" }), answerWakesPartner(card, { option: "hold" })]).toEqual([false, false]);
   // Their words on it are their message: the partner may do what they say now.
   expect(await b.call({ id: k.keepId, words: { find: "缺货的先记下来。", text: "缺货的先记下来，附上书号。" } })).toMatchObject({ ok: true, added: expect.anything() });
+});
+
+// D967: a partner somebody else talks to. What they type there is not the person's, for its Autos too.
+test("words of somebody else who talks to that partner are never the person's for its Autos", async () => {
+  const run = async (talks?: "other") => {
+    const seen: Parameters<KeepWordsAsk>[0][] = [];
+    const b = boot(home(), reading({ seen }));
+    const id = (b.core as unknown as { partners: { add(i: object): { partner: { id: string } } } }).partners.add({ name: "Home", ...(talks ? { talks } : {}) }).partner.id;
+    const m = await b.core.keeps!.make({ title: "书店订单", said: OLD, brief: "Look at the orders.", wake: { at: { kind: "time", every: "day", time: "08:00", zone: "world", tz: "UTC" } }, persona: id });
+    if (!m.ok) throw new Error(m.error);
+    const text = "以后周五多看一遍。";
+    b.core.log.append({ stream: channelOf(id), persona: id, origin: "user", kind: "user_msg", body: { text } });
+    b.hub.setTurnPersonSaid(id, true);
+    const call = (args: object) => b.hub.call({ role: "partner", persona: id }, "keep_change", { id: m.keep.keepId, ...args }) as Promise<Record<string, any>>;
+    const also = await call({ also: text });
+    return { b, id: m.keep.keepId, seen, also, call };
+  };
+  const mine = await run();
+  expect(mine.seen[0]!.asked).toEqual(["以后周五多看一遍。"]);
+  expect(mine.also).toMatchObject({ ok: true, changed: expect.anything() });
+  expect(mine.b.cards()).toHaveLength(0);
+  const other = await run("other");
+  expect(other.seen[0]!.asked).toEqual([]);
+  expect(other.also).toMatchObject({ asked: true });
+  expect(other.b.now(other.id).said).toBe(OLD);
+  expect(other.b.core.log.read({ kinds: ["decision"], text: other.id, limit: 9 })).toHaveLength(1);
+  // Nor do they put back what the person changed.
+  await other.b.core.keeps!.change(other.id, { also: "新的一条。" }, { by: "you" });
+  expect(await other.call({ words: { undo: true } })).toMatchObject({ ok: false, error: expect.stringContaining("own words") });
+});
+
+test("a Not now on the card of a second partner's Auto counts as one", async () => {
+  const seen: Parameters<KeepWordsAsk>[0][] = [];
+  const b = boot(home(), reading({ wide: "退款", seen }));
+  const id = (b.core as unknown as { partners: { add(i: object): { partner: { id: string } } } }).partners.add({ name: "Second" }).partner.id;
+  const m = await b.core.keeps!.make({ title: "书店订单", said: OLD, brief: "Look at the orders.", wake: { at: { kind: "time", every: "day", time: "08:00", zone: "world", tz: "UTC" } }, persona: id });
+  if (!m.ok) throw new Error(m.error);
+  const call = () => b.hub.call({ role: "partner", persona: id }, "keep_change", { id: m.keep.keepId, also: L });
+  await call();
+  const card = b.core.log.read({ kinds: ["decision"], text: m.keep.keepId, limit: 9 }).at(-1)!;
+  b.core.log.append({ stream: card.stream, persona: id, origin: "user", kind: "decision_resolved", body: { decisionId: (card.body as Bodies["decision"]).decisionId, option: "hold", by: "user" } });
+  await wait(60);
+  await call();
+  expect(seen.at(-1)!.refused.join("\n")).toContain(L);
 });

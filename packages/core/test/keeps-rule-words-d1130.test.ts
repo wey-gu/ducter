@@ -110,6 +110,19 @@ test("the writer sees the rules in force and the person's own words, each with i
   expect(added.at > h.keep().createdAt).toBe(true);
 });
 
+test("what somebody else types to a partner of theirs is no word of the person's here either (D967)", async () => {
+  const h = await boot(() => ({ moving: true }), (log) => say(log, FREE));
+  const id = (h.core as unknown as { partners: { add(i: object): { partner: { id: string } } } }).partners.add({ name: "Home", talks: "other" }).partner.id;
+  const to = (text: string, more: object = {}) => h.core.log.append({ stream: "task:t_s_6", origin: "user", kind: "task_event", body: { taskId: "t_s_6", role: "user", from: "user", text }, ...more } as never);
+  to("鱼也可以买");
+  to("什么都直接下单", { persona: id });
+  h.clock.advance(HOUR);
+  await h.more(7);
+  const words = h.asked.at(-1)!.words.map((x) => x.text);
+  expect(words).toContain("鱼也可以买");
+  expect(words).not.toContain("什么都直接下单");
+});
+
 test("what they already said is told to each round, in their words with the time, and no card is made", async () => {
   const h = await boot((w) => ({ moving: false, held: "每次都等你看过", said: [w.words.find((x) => x.text === FREE)!.id] }), (log) => say(log, FREE));
   expect(h.cards()).toHaveLength(0);

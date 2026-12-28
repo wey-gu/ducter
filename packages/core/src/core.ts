@@ -3334,6 +3334,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const keeps = (keepsRef = createKeeps({
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
+    someoneElse: elsesPartner,
     dataDir,
     log,
     tasks,
@@ -3948,6 +3949,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         const p = partnerOfStream(s);
         return p !== undefined && isOf(p, actingPersona() ?? persona.id);
       },
+      someoneElse: elsesPartner,
       open: (path, taskId) => (runner?.fileOpen ? runner.fileOpen(path, taskId, true) : Promise.reject(new Error("files can't be read here"))),
       path: (id) => mediaRef.store?.path(id),
       tell: tellTask,

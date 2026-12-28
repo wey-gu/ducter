@@ -723,14 +723,19 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
  * not in its base (local or origin's). null: git couldn't tell (then the copy stays).
  */
 export async function unpushedCommits(wt: string, branch: string, base?: string): Promise<number | null> {
+  const r = await onlyHere(wt, branch, base, ["rev-list", "--count"]);
+  const n = r === undefined ? NaN : Number(r);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** What git says of the commits that are only in this copy, through `cmd`; undefined: it couldn't tell. */
+async function onlyHere(wt: string, branch: string, base: string | undefined, cmd: string[]): Promise<string | undefined> {
   const has = async (ref: string) => (await git(wt, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])).ok;
   const tips = ["HEAD", ...((await has(`refs/heads/${branch}`)) ? [`refs/heads/${branch}`] : [])];
   const bases: string[] = [];
   if (base && !asOption(base)) for (const b of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) if (await has(b)) bases.push(b);
-  const r = await git(wt, ["rev-list", "--count", ...tips, "--not", "--remotes", ...bases]);
-  if (!r.ok) return null;
-  const n = Number(r.out.trim());
-  return Number.isFinite(n) ? n : null;
+  const r = await git(wt, [...cmd, ...tips, "--not", "--remotes", ...bases]);
+  return r.ok ? r.out.trim() : undefined;
 }
 
 /** A folder's size on disk in bytes (`du -sk`), undefined when it can't be read. */
@@ -787,7 +792,7 @@ async function dropRecord(repoPath: string, wt: string): Promise<boolean> {
  * D514: what the computer that holds a copy says of it, right before a tidy decides: Ducter's or
  * not, there or not, files changed, commits nowhere else, its size. Read-only.
  */
-export async function copyFacts(place: Place, dataDir: string): Promise<CopyFacts | undefined> {
+export async function copyFacts(place: Place, dataDir: string, brief?: boolean): Promise<CopyFacts | undefined> {
   const p = repoOf(place);
   if (!p) return undefined;
   const wt = resolve(p.worktree!);
@@ -798,8 +803,10 @@ export async function copyFacts(place: Place, dataDir: string): Promise<CopyFact
   const g = await copyGuards(wt, p.branch!);
   const dirty = status.out.split("\n").filter(Boolean).length + g.hidden;
   const unpushed = await unpushedCommits(wt, p.branch!, p.baseBranch);
-  const bytes = await sizeOnDisk(wt);
-  return { ours: true, exists: true, dirty, unpushed, ...(g.busy ? { busy: true } : {}), ...(g.otherBranch ? { otherBranch: g.otherBranch } : {}), ...(bytes !== undefined ? { bytes } : {}) };
+  // D1214: a brief look is taken when a task stops: which commits, and no walk of the folder for its size.
+  const commits = brief && unpushed ? (await onlyHere(wt, p.branch!, p.baseBranch, ["log", "-n", "6", "--format=%cd %s", "--date=format:%H:%M"]))?.split("\n").filter(Boolean) : undefined;
+  const bytes = brief ? undefined : await sizeOnDisk(wt);
+  return { ours: true, exists: true, dirty, unpushed, ...(commits?.length ? { commits } : {}), ...(g.busy ? { busy: true } : {}), ...(g.otherBranch ? { otherBranch: g.otherBranch } : {}), ...(bytes !== undefined ? { bytes } : {}) };
 }
 
 /**

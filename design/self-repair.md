@@ -235,9 +235,49 @@ that never reaches it (hel, task b7gw6r2e, 6 h 22 min, research/208). Four invar
   brief, and the person hears only what the task reports. The first look comes 30 s after a PR is
   declared; news held for a turn goes a minute after it.
 
+- **What matters reaches it in the middle of its turn (D1214).** Another task's report that names its PR, and
+  a conflict on it (once for each head), go into a running turn after 5 seconds, at most every 4 minutes, never over an open
+  question. Everything else still waits for the turn's end.
+
 A resume refused because the session store spells the folder differently (agy lists a workspace
 URI, percent-encoded) is a start that lost its session; the directory's identity now holds every
 spelling (raw, percent-encoded, a file URI, NFC/NFD), in a patch to OAR until OAR has it.
+
+## The next step, and whose it is (D1214)
+
+Everything above watches for one kind of stop. None says where the work stands, so work could rest with every watcher
+content: said done, its pull request open, the person's yes the only thing left and never asked for (research/337).
+The rule: **work that isn't finished never rests without one next step and who takes it.**
+
+Who meets it: anyone who handed something over and went away. Before, they come back to push it; after, it is done, or the one
+question that needs them is waiting. There is nothing to turn on.
+
+**When.** A task leaves its turn, 30 seconds pass (most stops go on by themselves), and it still holds open work: a pull request it
+looks after, a wait, commits nobody else has, or a last report that isn't done. Not when a question of its is open, a goal drives it, it is
+paused, the person has it in a terminal, or its agent's limit holds it.
+
+**What is read** (`next-ask.ts`): what was asked, what the person said since and answered, its last three reports, each pull request
+as GitHub has it, commits and files only in its own copy, other tasks on the same pull request, what it waits for. The answer is the
+steps left, each with whose it is, or that this is standing work. It assumes no stop: D1215 may ask it in the middle of a turn.
+
+| Whose | What happens |
+|---|---|
+| its own, finished and only not out | told to send that piece first, on its own, within what it may already do; where it may not, to ask |
+| its own | told to carry on, when nothing but its own timer more than ten minutes off would wake it; not a round of an Auto's clock (that clock asks the same reading) |
+| the person's | told to ask them now, one question: what is done, what Go does, the link |
+| another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
+| nobody's | nothing is said; for an Auto that says done, this is its end |
+
+**Guards, in code** (`next-step.ts`). The same facts are read once, also after a restart (`next_step` in the Log). One reading per task in
+ten minutes. What happens while it is read wins. The person's step is told once for the same pull request facts and words of theirs.
+Two messages while nothing moved outside; a new report of the same thing is no move. Then the partner looks, once. Every
+message says it may be wrong and needs no answer.
+
+**What it never does.** Give a permission or loosen a gate or a mark (a marked task still can't push or pass its words on: D780); ask to
+end or pause anything (D1141, D1182); write the person's card itself, since the task's own question already goes through every gate.
+
+**What it took away.** Two readings that did part of this for Autos only: `keepGoOnAsk` (D1115) and `keepOverAsk` (D1141). And the timer
+rounds that only looked again at a pull request Ducter watches.
 
 ## The partner's own robustness
 

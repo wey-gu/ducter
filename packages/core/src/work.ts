@@ -93,6 +93,8 @@ export interface WorkOptions {
   /** D854: a task in rounds' Auto's `when.check`, run by code before its timed round (no model). */
   /** D982: whether a task waits on a person now (its own plain timers are held, quiet-wait.ts). */
   waitsOnPerson?: (taskId: string) => boolean;
+  /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
+  waitsElsewhere?: (taskId: string) => boolean;
   /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   checkGate?: (taskId: string) => (() => Promise<{ go: false } | { go: true; input: string }>) | undefined;
@@ -424,7 +426,7 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.clock ? { clock: o.clock } : {}) });
   let keepRules: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined;

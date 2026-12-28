@@ -598,6 +598,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   }
   if (e.kind === "web_look") return (e.body as Bodies["web_look"]).state !== "looking"; // D380
   if (e.kind === "keep_stuck") return true; // D1182
+  if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck; // D1214
   if (e.kind === "waiter") {
     const w = e.body as Bodies["waiter"];
     if (w.routineId) return false;

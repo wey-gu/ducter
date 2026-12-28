@@ -440,6 +440,12 @@ test("what git status doesn't say: a rebase halfway, another branch, hidden chan
   expect(await copyFacts(i.p, data)).toMatchObject({ dirty: 1 });
   expect(await archiveWorktree(i.p, data)).toMatchObject({ removed: false });
   expect(existsSync(join(i.wt, "vendor", ".git"))).toBe(true);
+  // D1214: a brief look when a task stops: which commits are only here, and no walk for the size.
+  expect((await copyFacts(i.p, data, true))!.commits).toBeUndefined();
+  sh(i.wt, "commit", "-q", "--allow-empty", "-m", "Merge main, conflict solved");
+  const brief = (await copyFacts(i.p, data, true))!;
+  expect(brief).toMatchObject({ unpushed: 1, commits: [expect.stringMatching(/^\d\d:\d\d Merge main, conflict solved$/)] });
+  expect(brief.bytes).toBeUndefined();
 });
 
 test("on a worker: the facts and the removal run there over the worker protocol; an older worker that can't say keeps its copies", async () => {

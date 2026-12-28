@@ -5382,6 +5382,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     sweepArchive,
     diskLook: () => diskRoom.tick(),
     tidyPlan,
+    /** D1214: what is only in a task's own working copy. Undefined: it has none, or its computer can't say now. */
+    async onlyHere(taskId: string) {
+      const t = tasks.get(taskId);
+      const place = core.tasks.get(taskId)?.place;
+      if (!t || place?.kind !== "repo" || !place.worktree || (t.ops.device && !t.ops.device.online())) return undefined;
+      const f = await t.ops.copyFacts(place, true).catch(() => undefined);
+      return f?.ours && f.exists && f.unpushed !== null ? { unpushed: f.unpushed, dirty: f.dirty, ...(f.commits ? { commits: f.commits } : {}) } : undefined;
+    },
 
     // D206: report_to_main `show`: each file read where the task runs (only from its own folders)
     // and copied into the home's media; a file that can't be shown is a line back to the task.

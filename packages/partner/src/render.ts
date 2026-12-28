@@ -899,6 +899,16 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         ...b.reports.map((r) => `- ${hhmm(r.at)} ${r.text}`),
       ].join("\n");
     }
+    case "next_step": {
+      // D1214: like keep_stuck, nothing here is for the person as it stands.
+      const b = e.body as Bodies["next_step"];
+      const whose = { own: "its own", person: "the user's", agent: "another task's", outside: "someone or something outside" } as const;
+      return [
+        `[a task stopped short, and telling it so changed nothing: look into it] "${ctx.taskTitle(b.taskId) ?? b.taskId}" (${b.taskId}). What a quick reading says comes next, and whose step it is (it may be wrong; the task's record counts more):`,
+        ...b.steps.map((s) => `- ${whose[s.who]}: ${s.what}${s.pr ? ` (${s.pr})` : ""}`),
+        `Look at the task (task_read) and the thing itself. If you or a task can take the step within what is already allowed, do it or tell that task exactly what to do. Only what the user alone can do is asked, once, with its link and what goes on after; not if a card already asks it or they answered it. If nothing is left to do, say nothing at all. Never ask whether to stop it.`,
+      ].join("\n");
+    }
     case "mend":
       return renderMend(e.body as Bodies["mend"], ctx.taskTitle((e.body as Bodies["mend"]).taskId), ctx.taskCant?.((e.body as Bodies["mend"]).taskId), ctx.taskFacts?.((e.body as Bodies["mend"]).taskId));
     case "bridge_msg": {

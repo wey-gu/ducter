@@ -10,7 +10,7 @@ import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
 import { createMcpHub } from "../src/mcp.ts";
 import { createRegistry } from "../src/registry.ts";
-import { keepBriefAsk, keepEndAsk, keepGoOnAsk } from "../src/keeps.ts";
+import { keepBriefAsk, keepEndAsk } from "../src/keeps.ts";
 import { readsSites, SITES_BRIEF, WORK_ROUND } from "../src/routines.ts";
 import { createWork } from "../src/work.ts";
 import { openTask, tempDir, tick } from "./helpers.ts";
@@ -215,13 +215,4 @@ test("D1115: paused while it was being read stays paused", async () => {
   answer(true);
   await minutes(h, 90);
   expect(roundsOf(h.log)).toHaveLength(1);
-});
-
-test("D1115: the reading answers yes or no, or nothing", async () => {
-  const w = { title: "维护", said: "分给我的都修好", work: "都修好并合并", reports: ["a", "b"] };
-  let asked = "";
-  expect(await keepGoOnAsk(async (p) => ((asked = p), { text: 'ok {"goOn":true}' }))(w)).toBe(true);
-  expect(asked).toContain("<report>b</report>");
-  expect(await keepGoOnAsk(async () => ({ text: '{"goOn":false}' }))(w)).toBe(false);
-  await expect(keepGoOnAsk(async () => ({ text: '{"goOn":"yes"}' }))(w)).rejects.toThrow("no answer");
 });

@@ -1085,6 +1085,12 @@ export interface Bodies {
   // D1182: an Auto's rounds stay at one place and no rule would free it. To the partner, which looks into it: `held`,
   // `end` (why its wait can never come) and `told` (their words its rounds already heard) are a small model's reading.
   keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[] };
+  /**
+   * D1214: what comes next for a task's work and whose step it is, as read once when it stopped
+   * (core/src/next-step.ts). key: the facts it was read under; the same facts are never read twice.
+   * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
+   */
+  next_step: { taskId: string; key: string; steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[]; standing?: true; said?: "own" | "person"; stuck?: true };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

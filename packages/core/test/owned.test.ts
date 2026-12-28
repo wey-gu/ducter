@@ -172,6 +172,68 @@ test("another task's report naming the PR in its evidence reaches the task that 
   void gh;
 });
 
+// D1214: a reviewer wrote what was wrong with a PR's tests in its own report while the author was in one
+// long turn. The author heard it when the turn ended, 77 minutes on.
+test("another task's report about a PR reaches its owner in the middle of its turn, once, and soon; never over an open question", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  openTask(log, "maker", "open the PR");
+  openTask(log, "checker", "review the PR");
+  checkpoint(log, "maker", { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  tasks.setState("maker", "working", "hot");
+  const says = (summary: string) => log.append({ stream: "task:checker", origin: "task", kind: "report", body: { taskId: "checker", state: "progress", summary, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  gh.comments.push({ id: 9, by: "someone", at: "2026-11-22T18:50:00Z", text: "a remark that can wait" });
+  says("Two assertions look at the wrong page.");
+  clock.advance(10_000);
+  await flush();
+  expect(sent.map((x) => x.taskId)).toEqual(["maker"]);
+  expect(sent[0]!.text).toContain("Two assertions look at the wrong page.");
+  await work.owned.sweep();
+  expect(sent.length).toBe(1); // the remark still waits for the turn's end, the finding isn't said twice
+  // A second report right after goes with the next look, not as a word of its own.
+  says("And one more.");
+  clock.advance(10_000);
+  await flush();
+  expect(sent.length).toBe(1);
+  await work.owned.sweep();
+  expect(sent.length).toBe(2);
+  expect(sent[1]!.text).toContain("And one more.");
+  expect(sent[1]!.text).not.toContain("a remark that can wait");
+  tasks.setState("maker", "done", "warm");
+  await work.owned.sweep();
+  expect(sent.at(-1)!.text).toContain("a remark that can wait");
+});
+
+test("a PR that comes into conflict is news to its owner, in a turn too: once for each head", async () => {
+  const { gh, exec } = fakeGitHub();
+  let merge = "clean";
+  const exec2: Exec = async (argv, o) => {
+    const r = await exec(argv, o);
+    return /pulls\/\d+$/.test(argv[2] ?? "") ? { ...r, stdout: JSON.stringify({ ...JSON.parse(r.stdout!), merge }) } : r;
+  };
+  const { log, tasks, work, sent } = setup(exec2);
+  openTask(log, "maker", "open the PR");
+  checkpoint(log, "maker", { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  expect(sent).toEqual([]);
+  tasks.setState("maker", "working", "hot");
+  merge = "dirty";
+  await work.owned.sweep();
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.text).toContain("in conflict with its base branch");
+  expect(sent[0]!.text).toContain("on its own"); // what is solved goes out first
+  merge = "unknown"; // GitHub is working it out again
+  await work.owned.sweep();
+  merge = "dirty";
+  await work.owned.sweep();
+  expect(sent.length).toBe(1);
+  gh.head = "206fa3ff6a5057d2ce69fd4022534505f1f211e2";
+  checkpoint(log, "maker", { gitRef: gh.head });
+  await work.owned.sweep();
+  expect(sent.length).toBe(2);
+});
+
 // D496: hel, 2026-11-23. Task xfnccfi7 declared PR nowledge-co/mem#10847 at 12:56Z; a reviewer had
 // requested changes at 03:17Z the day before. The first look "only learned where it stands" (the
 // review predated `since`), so the task told the person it only needed an approval and waited a

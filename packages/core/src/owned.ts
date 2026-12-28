@@ -36,6 +36,9 @@ export const OWNED_EVERY_MS = 5 * 60_000;
 const FIRST_LOOK_MS = 30_000;
 /** D496: the next look when news waited for a turn to end. */
 const HELD_LOOK_MS = 60_000;
+/** D1214: another task's report about a PR reaches its owner this soon, in the middle of a turn too, and not more often than the gap. */
+const OTHER_SOON_MS = 5_000;
+const OTHER_GAP_MS = 4 * 60_000;
 const OUTPUT_MAX = 512 * 1024;
 const SEEN_IDS = 300;
 const GONE = new Set(["dropped", "superseded"]);
@@ -48,6 +51,10 @@ export interface Owned {
   all(): { taskId: string; refs: string[]; said?: Record<string, string> }[];
   /** D496: where each of a task's open PRs stands at the last look, in its words ("" when nothing is known). */
   standing(taskId: string): string;
+  /** D1214: each open PR a task looks after, with where it stood at the last look. */
+  standings(taskId: string): { ref: string; standing?: OwnedStanding }[];
+  /** D1214: the tasks that look after a PR. */
+  on(ref: string): string[];
   /** One look at every owned PR now (tests; the timer otherwise). */
   sweep(): Promise<void>;
   /** D650 (B10): this task reviewed these PRs; they are never its own (nor a reason to keep waiting). */
@@ -80,6 +87,7 @@ const W = {
     checks: "- {head} 上的检查：{counts}{failed}{pending}",
     pending: "，还在等：{names}",
     dirty: "- 和目标分支有冲突，现在合并不了",
+    conflict: "- 它现在和目标分支有冲突，合并不了。是你的改动的话：解好冲突就先单独推上去，别等这一轮别的改动；本来就不让你推的，照旧问用户",
     behind: "- 落后于目标分支",
     draft: "- 还是草稿",
     changeRule: "有人请求修改、还没撤回时，GitHub 不算它通过评审，等它合并就等不来。回应这些请求是这个 PR 的一部分，在你的任务范围内由你判断怎么做；做完照常 report_to_main。",
@@ -109,6 +117,7 @@ const W = {
     checks: "- checks on {head}: {counts}{failed}{pending}",
     pending: "; still pending: {names}",
     dirty: "- it conflicts with its base branch and can't merge now",
+    conflict: "- it is now in conflict with its base branch and can't merge. If the change is yours: push the solved conflict on its own, before the rest of what you are doing; where you may not push, ask the user as before",
     behind: "- it is behind its base branch",
     draft: "- it is still a draft",
     changeRule: "While a request for changes stands, GitHub doesn't count the PR as approved, so a wait for its merge can't come true. Answering these requests is part of this PR, within your brief: you judge how; then report_to_main as usual.",
@@ -282,7 +291,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   };
 
   /** One look at one PR: the news since what was told, where it stands now, and what is told after it. */
-  async function lookAt(taskId: string, pr: string, seen: OwnedSeen): Promise<{ lines: string[]; facts: OwnedFact[]; next: OwnedSeen }> {
+  async function lookAt(taskId: string, pr: string, seen: OwnedSeen): Promise<{ lines: string[]; facts: OwnedFact[]; next: OwnedSeen; /** D1214: it came into conflict on this head: said in the middle of a turn too. */ conflict?: { line: string; id: string } }> {
     const [repo, n] = pr.split("#") as [string, string];
     const w = wordsOf(taskId);
     const lines: string[] = [];
@@ -373,7 +382,10 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       ...(checks ? { checks } : {}),
       ...(head?.merge ? { merge: String(head.merge) } : {}),
     };
-    return { lines, facts, next };
+    // Once for each head: GitHub works a conflict out again whenever the base moves.
+    const id = `x:${sha}`;
+    const conflict = state === "open" && sha && head?.merge === "dirty" && seen.head && !told.has(id) ? { line: w.conflict, id } : undefined;
+    return { lines, facts, next, ...(conflict ? { conflict } : {}) };
   }
 
   /** D496: where a PR stands, in the task's words, told with every piece of news and every wake. */
@@ -430,6 +442,48 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return !!c && !!questionFor(c);
   };
 
+  const withId = (x: OwnedSeen, id: string): OwnedSeen => ({ ...x, ids: [...(x.ids ?? []), id].slice(-SEEN_IDS) });
+  /** Taken before they are sent, so a look and a word that goes by itself never say one twice. */
+  const takePending = (taskId: string, pr: string): string[] => {
+    const p = pending.get(taskId);
+    const lines = p?.get(pr) ?? [];
+    p?.delete(pr);
+    return lines;
+  };
+  const putBack = (taskId: string, pr: string, lines: string[]) => {
+    if (!lines.length) return;
+    const p = pending.get(taskId) ?? new Map<string, string[]>();
+    p.set(pr, [...lines, ...(p.get(pr) ?? [])].slice(-5));
+    pending.set(taskId, p);
+  };
+
+  /** D1214: what other tasks found about a PR (and a conflict just seen), told alone: into the turn when one runs, else as its next. */
+  const toldAt = new Map<string, number>();
+  async function tellNow(taskId: string, pr: string, seen: OwnedSeen, conflict?: { line: string; id: string }): Promise<boolean> {
+    const others = takePending(taskId, pr);
+    if (!others.length && !conflict) return false;
+    const next = conflict ? withId(seen, conflict.id) : seen;
+    toldAt.set(taskId, clock.now());
+    const ok = await tell(taskId, pr, [...(conflict ? [conflict.line] : []), ...others], others.map((): OwnedFact => ({ kind: "other" })), next, seen);
+    if (ok) owns.get(taskId)?.set(pr, next);
+    else putBack(taskId, pr, others);
+    return ok;
+  }
+  const soon = new Set<string>();
+  function tellSoon(taskId: string, pr: string) {
+    const key = `${taskId}|${pr}`;
+    // Said a moment ago: the next look takes it along.
+    if (soon.has(key) || clock.now() - (toldAt.get(taskId) ?? 0) < OTHER_GAP_MS) return;
+    soon.add(key);
+    clock.setTimeout(() => {
+      soon.delete(key);
+      const c = tasks.get(taskId);
+      const seen = owns.get(taskId)?.get(pr);
+      if (stopped || !c || GONE.has(c.attention) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
+      void tellNow(taskId, pr, seen);
+    }, OTHER_SOON_MS);
+  }
+
   /** One sweep at a time: a sweep asked for during another runs after it (its timer, a first look, a test). */
   async function sweep(): Promise<void> {
     while (running) await running;
@@ -444,9 +498,9 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       for (const [taskId, m] of owns) {
         const c = tasks.get(taskId);
         if (!c || GONE.has(c.attention)) continue;
-        for (const [pr, seen] of m) {
+        for (let [pr, seen] of m) {
           if ((seen.state && seen.state !== "open") || seen.letGo) continue; // D602: let go: never looked at again
-          let got: { lines: string[]; facts: OwnedFact[]; next: OwnedSeen };
+          let got: Awaited<ReturnType<typeof lookAt>>;
           try {
             got = await lookAt(taskId, pr, seen);
           } catch (err) {
@@ -456,8 +510,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           }
           if (stopped) return;
           if (m.get(pr)?.letGo) continue; // D602: let go while it was being read
-          const others = pending.get(taskId)?.get(pr) ?? [];
-          const lines = [...got.lines, ...others];
+          const now = [...(got.conflict ? [got.conflict.line] : []), ...(pending.get(taskId)?.get(pr) ?? [])];
+          const lines = [...got.lines, ...now];
           if (!seen.head && !lines.length) {
             // A first look with nothing for the task only learns where it stands (D496: a request
             // for changes or a failed check that stands is news on a first look too).
@@ -473,6 +527,13 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
             continue;
           }
           const busy = inTurn(taskId);
+          // D1214: a conflict and another task's finding are about the work under way: they go into the
+          // turn, alone. The rest of the news waits for its end, still untold.
+          if (busy && now.length && !awaitingDecision(taskId)) {
+            const seenNow = { ...seen, ...(got.next.standing ? { standing: got.next.standing } : {}) };
+            if (await tellNow(taskId, pr, seenNow, got.conflict)) seen = m.get(pr)!;
+            if (!got.lines.length) continue;
+          }
           // Any PR news — a check failing, a review, a merge — waits while the task has an open
           // question for the person. Delivering it would start a turn while they are deciding;
           // with the run's `conversation` rule it could never resolve their card, but it would still
@@ -490,10 +551,10 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
             }
             continue;
           }
-          if (await tell(taskId, pr, lines, [...got.facts, ...others.map((): OwnedFact => ({ kind: "other" }))], got.next, seen)) {
-            m.set(pr, got.next);
-            pending.get(taskId)?.delete(pr);
-          }
+          const others = takePending(taskId, pr);
+          const next = got.conflict ? withId(got.next, got.conflict.id) : got.next;
+          if (await tell(taskId, pr, [...got.lines, ...(got.conflict ? [got.conflict.line] : []), ...others], [...got.facts, ...others.map((): OwnedFact => ({ kind: "other" }))], next, seen)) m.set(pr, next);
+          else putBack(taskId, pr, others);
         }
       }
     } finally {
@@ -550,6 +611,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
         const p = pending.get(taskId) ?? new Map<string, string[]>();
         p.set(pr, [...(p.get(pr) ?? []), line].slice(-5));
         pending.set(taskId, p);
+        tellSoon(taskId, pr);
       }
     }
   };
@@ -597,6 +659,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
         })
         .filter(Boolean)
         .join("\n\n"),
+    standings: (taskId) => [...(owns.get(taskId)?.entries() ?? [])].filter(([, s]) => (!s.state || s.state === "open") && !s.letGo).map(([ref, s]) => ({ ref, ...(s.standing ? { standing: s.standing } : {}) })),
+    on: (ref) => [...owns].filter(([id, m]) => ((s) => !!s && !s.letGo && (!s.state || s.state === "open"))(m.get(ref)) && !GONE.has(tasks.get(id)?.attention ?? "dropped")).map(([id]) => id),
     of: (taskId) => [...(owns.get(taskId)?.entries() ?? [])].filter(([, s]) => (!s.state || s.state === "open") && !s.letGo).map(([pr]) => pr),
     reviewed,
     all: () =>

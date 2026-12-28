@@ -44,6 +44,8 @@ These pages are for using Ducter. If you want to build it or change it, start wi
   works", reminders, and what happens when an AI agent's limit runs out.
 - **[Auto](auto.md):** say it once and it keeps doing it: every Monday, whenever something changes,
   or whenever your agents hand it work.
+- **[Answered as you said](answered-as-you-said.md):** when a task asks something you've already told Ducter,
+  it answers from your own words, and you can take it back.
 - **[Auto as code, for teams](auto-as-code.md):** keep what Ducter does on its own in one repository
   your team reviews, and change it from Ducter or from git (coming soon).
 - **[Past tasks and Auto](past-tasks.md):** find any task you had before by a few words,

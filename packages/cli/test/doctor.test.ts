@@ -312,7 +312,7 @@ describe("doctor on a Linux server", () => {
   test("the clock: kept, off with nothing keeping it, off with a service nobody answers, fine without one", async () => {
     const row = async (show: string, offS?: number, tools: string[] = []) => {
       const date = offS === undefined ? { code: 6, stdout: "" } : { code: 0, stdout: `HTTP/2 200\r\ndate: ${new Date(Date.now() - offS * 1000).toUTCString()}\r\nserver: x\r\n` };
-      const r = await runDoctor(server({ tools: [...ALL, "timedatectl", "curl", ...tools] }, { ...svc("active", "yes"), "timedatectl show -p CanNTP -p NTP -p NTPSynchronized": { code: 0, stdout: show }, "curl -sI -m 5 https://api.github.com": date }), en, opts);
+      const r = await runDoctor(server({ tools: [...ALL, "timedatectl", "curl", ...tools] }, { ...svc("active", "yes"), "timedatectl show -p CanNTP -p NTP -p NTPSynchronized": { code: 0, stdout: show }, "curl -sI -m 5 https://ducter.ai": date }), en, opts);
       return r.checks.find((x) => x.id === "clock");
     };
     const is = (can: string, ntp: string, synced: string) => `CanNTP=${can}\nNTP=${ntp}\nNTPSynchronized=${synced}\n`;

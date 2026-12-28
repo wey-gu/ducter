@@ -495,7 +495,7 @@ describe("a Linux computer's clock", () => {
       sh("sudo", `echo "sudo $*" >> ${log}; exit 1`);
       sh("apt-get", "exit 1");
       if (!o.none) sh("timedatectl", `echo "$*" >> ${log}; printf 'CanNTP=${o.can ?? "yes"}\\nNTP=${o.ntp ?? "no"}\\nNTPSynchronized=${o.synced ?? "no"}\\n'`);
-      // The clock here says 1000000; GitHub's page says `off` seconds less. GNU date reads the header; this Mac's can't.
+      // The clock here says 1000000; ducter.ai says `off` seconds less. GNU date reads the header; this Mac's can't.
       sh("curl", o.off === undefined ? "exit 6" : "printf 'HTTP/2 200\\r\\ndate: Mon, 12 Jan 1970 13:46:40 GMT\\r\\n'");
       sh("date", `[ "$1" = -d ] && { [ "$2" = "Mon, 12 Jan 1970 13:46:40 GMT" ] || exit 1; echo ${1_000_000 - (o.off ?? 0)}; exit 0; }; echo 1000000`);
       const r = spawnSync("sh", [join(import.meta.dir, "install.sh"), "--from", join(d, "from"), "--prefix", join(d, "p")], {

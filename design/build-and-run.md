@@ -240,7 +240,7 @@ the person's choice (hundreds of MB; `todo.md`). `ducter check run poppler` read
 
 **The clock (D1223).** On Linux the installer and `ducter doctor`'s **Clock** row ask systemd
 (`timedatectl show`) whether the clock is synchronized. Only when it isn't do they compare it with the
-Date header of api.github.com over HTTPS (github.com answers with a time some 5 s old), and from 3 seconds say how far off it is. The person gets one line
+Date header of ducter.ai over HTTPS (GitHub answers from a cache, with a time up to a minute old), and from 3 seconds say how far off it is. The person gets one line
 to run (`timeCmd` in `pkg-line.ts` where there is no time service); nothing is set for them. A service
 that runs and gets no answer has its own words and the docs' section. `DUCTER_NO_CLOCK=1` skips it.
 

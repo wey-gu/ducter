@@ -371,7 +371,7 @@ async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Che
 
 /**
  * D1223: does something keep this server's clock right, and is it. Asked of systemd first; only a clock it
- * calls unsynchronized is compared with the Date header of api.github.com (where updates come from; github.com itself says a time 5 s old), over HTTPS, so it
+ * calls unsynchronized is compared with the Date header of ducter.ai (GitHub answers from a cache, up to a minute old), over HTTPS, so it
  * works where the time service's own way out is blocked. An unsynchronized clock that is right and has a
  * service is one just started, or kept by the computer it runs on: nothing to say.
  */
@@ -382,7 +382,7 @@ async function clockCheck(host: Host, c: Mk): Promise<Check | undefined> {
   const synced = is("NTPSynchronized");
   if (r.code !== 0 || !synced) return undefined;
   if (synced === "yes") return c("clock", "check.clock", "ok", false, "check.clock.ok");
-  const web = host.which("curl") ? await host.run(["curl", "-sI", "-m", "5", "https://api.github.com"], 6_000) : { code: 1, stdout: "" };
+  const web = host.which("curl") ? await host.run(["curl", "-sI", "-m", "5", "https://ducter.ai"], 6_000) : { code: 1, stdout: "" };
   const now = Date.now();
   const then = Date.parse(/^date:\s*(.+?)\s*$/im.exec(web.stdout)?.[1] ?? "");
   const off = Number.isFinite(then) ? Math.round((now - then) / 1000) : 0;

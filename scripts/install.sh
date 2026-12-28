@@ -259,7 +259,7 @@ poppler() {
 }
 # D1223: a server whose clock nothing keeps right puts wrong times on everything the person reads.
 # Said here with the one line that fixes it, never changed for them: it is a setting of the whole
-# computer. The time is compared with GitHub's (HTTPS), so it is seen where NTP can't get out.
+# computer. The time is compared with the one ducter.ai answers with (HTTPS), so it is seen where NTP can't get out.
 # `ducter doctor` says the same later. DUCTER_NO_CLOCK=1 leaves it out.
 clock() {
   [ "$(uname)" = Linux ] || return 0
@@ -268,7 +268,7 @@ clock() {
   T="$(timedatectl show -p CanNTP -p NTP -p NTPSynchronized 2>/dev/null || true)"
   case "$T" in *NTPSynchronized=no*) ;; *) return 0 ;; esac
   off=0
-  there="$(curl -sI -m 5 https://api.github.com 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: *//p' | head -1 || true)"
+  there="$(curl -sI -m 5 https://ducter.ai 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: *//p' | head -1 || true)"
   if [ -n "$there" ]; then
     there="$(date -d "$there" +%s 2>/dev/null || true)"
     [ -n "$there" ] && off=$(($(date +%s) - there))

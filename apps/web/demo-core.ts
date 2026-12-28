@@ -3,6 +3,8 @@
 // Mem plugin check, no real sound devices or adb (the own-number steps), no real agent sessions
 // (D299's "outside"). A demo that wants one of these passes its own fake, which wins; anything it
 // leaves out is filled with a pretend one here. scripts/demo-core.test.ts keeps every demo on it.
+// First, before anything looks at this computer: no program that would ask for a keychain (its head says why).
+import "../../scripts/test/no-keychain.ts";
 import { mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";

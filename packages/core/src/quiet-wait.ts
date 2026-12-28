@@ -15,6 +15,9 @@
 //
 // D1175: the same while a try of the task's goal is under way (until.ts): the goal opens its turns, and
 // a timer beside it only opened a second one (research/327: 50 timer rounds among 78 tries).
+//
+// D1214: the same while everything left is another's to do on a pull request Ducter already watches
+// (next-step.ts): the commit, the review or the merge wakes the task; its timer only looked again.
 import type { Bodies } from "@ducter/protocol";
 import { kindOf } from "./waiters.ts";
 
@@ -30,6 +33,8 @@ export interface QuietWait {
 export function createQuietWait(o: {
   /** Whether the task waits on a person now (state: an open card, an unanswered ask in its thread). */
   waitsOnPerson: (taskId: string) => boolean;
+  /** D1214: what is left is another's, and Ducter's own watch says when it came. */
+  elsewhere?: (taskId: string) => boolean;
   /** D1164: paused after stopping again and again without a report: not even the safety wakes. */
   paused?: (taskId: string) => boolean;
   /** D1175: a try of its goal is under way (until.ts). */
@@ -45,7 +50,7 @@ export function createQuietWait(o: {
       if (o.paused?.(w.taskId)) return MIN; // looked at again a minute on, for as long as it is
       if (o.driven?.(w.taskId)) return 5 * MIN; // the same, for as long as the goal opens its turns
       if (again) return undefined;
-      if (!o.waitsOnPerson(w.taskId)) {
+      if (!o.waitsOnPerson(w.taskId) && !o.elsewhere?.(w.taskId)) {
         steps.delete(w.taskId);
         return undefined;
       }

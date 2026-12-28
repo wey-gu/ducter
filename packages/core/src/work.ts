@@ -93,6 +93,12 @@ export interface WorkOptions {
   /** D854: a task in rounds' Auto's `when.check`, run by code before its timed round (no model). */
   /** D982: whether a task waits on a person now (its own plain timers are held, quiet-wait.ts). */
   waitsOnPerson?: (taskId: string) => boolean;
+  /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
+  waitsElsewhere?: (taskId: string) => boolean;
+  /** D1214: the person stopped it, and has said nothing to it since. */
+  stoppedByThem?: (taskId: string) => boolean;
+  /** D1214: a wait's look that ran and found it not over yet. */
+  looked?: (w: Bodies["waiter"], since?: string) => void;
   /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   checkGate?: (taskId: string) => (() => Promise<{ go: false } | { go: true; input: string }>) | undefined;
@@ -424,8 +430,8 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
-  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.clock ? { clock: o.clock } : {}) });
   let keepRules: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
@@ -456,7 +462,7 @@ export function createWork(o: WorkOptions): Work {
       return new Date(ms).toISOString().slice(11, 16);
     }
   };
-  const loops = createLoops({ log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
+  const loops = createLoops({ ...(o.stoppedByThem ? { stoppedByThem: o.stoppedByThem } : {}), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
 
   /** D483: what a wait's last looks saw (they are logged only when what they saw changed), oldest first. */
   const looksOf = (w: Bodies["waiter"]): string => {
@@ -527,7 +533,7 @@ export function createWork(o: WorkOptions): Work {
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet");
     else
-      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
+      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, loops.pressed(w.waiterId) ? { asked: true } : paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
         console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
         loops.wakeFailed(w.taskId!, (err as Error).message);
       });
@@ -762,7 +768,7 @@ export function createWork(o: WorkOptions): Work {
         note:
           (loops.get(taskId)?.state === "on"
             ? "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. End your turn now; you will be woken then, and nobody needs a report from a round that found nothing new. Ducter keeps this task going in rounds until the person says stop: a round's report never ends it."
-            : "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. End your turn now; you will be woken then, and nobody needs a report from a round that found nothing new. To repeat, call wait_for again when you wake.") +
+            : "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. This is only an alarm: if what it is for, or anything else asked of you, is work you can do now, do it now and keep the alarm for what has to come from outside. Otherwise end your turn; you will be woken then, and nobody needs a report from a round that found nothing new. To repeat, call wait_for again when you wake.") +
           (backedOff ? ` ${fill(wordsOf(reason).slowNote, { n: String(streak), every })}` : "") +
           (polling >= SHORT_TIMER_NUDGE ? ` ${fill(POLLING_NOTE, { n: String(polling) })}` : ""),
       };

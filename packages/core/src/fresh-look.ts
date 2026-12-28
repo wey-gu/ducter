@@ -309,6 +309,8 @@ export interface FreshLookApi {
   readonly heldWithDocWords: string;
   /** D450: a round waits for this task's fix (its next report is checked, never sent back again). */
   waiting(taskId: string): boolean;
+  /** D1214: a report of this task is with the look, or back with the task for its fix. */
+  busy(taskId: string): boolean;
   /** Every look and check in flight (tests). */
   idle(): Promise<void>;
   stop(): void;
@@ -490,6 +492,7 @@ export function createFreshLook(d: LookDeps): FreshLookApi {
     heldWords: HELD_WORDS,
     heldWithDocWords: HELD_WITH_DOC_WORDS,
     waiting: (taskId) => rounds.get(taskId)?.phase === "asked",
+    busy: (taskId) => rounds.has(taskId),
     take(taskId, body, also) {
       try {
         const r = rounds.get(taskId);

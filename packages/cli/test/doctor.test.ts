@@ -308,6 +308,27 @@ describe("doctor on a Linux server", () => {
     [`loginctl show-user ${user} -p Linger`]: { code: 0, stdout: `Linger=${linger}\n` },
   });
 
+  // D1223: hel ran 97 seconds fast for weeks with a time service that never got an answer.
+  test("the clock: kept, off with nothing keeping it, off with a service nobody answers, fine without one", async () => {
+    const row = async (show: string, offS?: number, tools: string[] = []) => {
+      const date = offS === undefined ? { code: 6, stdout: "" } : { code: 0, stdout: `HTTP/2 200\r\ndate: ${new Date(Date.now() - offS * 1000).toUTCString()}\r\nserver: x\r\n` };
+      const r = await runDoctor(server({ tools: [...ALL, "timedatectl", "curl", ...tools] }, { ...svc("active", "yes"), "timedatectl show -p CanNTP -p NTP -p NTPSynchronized": { code: 0, stdout: show }, "curl -sI -m 5 https://ducter.ai": date }), en, opts);
+      return r.checks.find((x) => x.id === "clock");
+    };
+    const is = (can: string, ntp: string, synced: string) => `CanNTP=${can}\nNTP=${ntp}\nNTPSynchronized=${synced}\n`;
+    expect(await row(is("yes", "yes", "yes"))).toMatchObject({ status: "ok" });
+    const far = await row(is("yes", "no", "no"), 97);
+    expect(far).toMatchObject({ status: "warn", required: false, fix: "sudo timedatectl set-ntp true" });
+    expect(far?.detail).toMatch(/^9[78] seconds fast, and nothing keeps it right$/);
+    const deaf = await row(is("yes", "yes", "no"), -40);
+    expect(deaf?.detail).toMatch(/^(39|40) seconds slow: its time service gets no answer$/);
+    expect(deaf?.fix).toBe("https://ducter.ai/docs/install#keep-the-clock-right");
+    expect(await row(is("yes", "yes", "no"), 0)).toBeUndefined();
+    expect(await row(is("yes", "yes", "no"))).toBeUndefined();
+    expect(await row(is("no", "no", "no"), 0, ["apt-get"])).toMatchObject({ status: "warn", fix: "sudo apt install systemd-timesyncd" });
+    expect(await row("")).toBeUndefined();
+  });
+
   test("logged-out harnesses get the headless commands; service and devices rows appear", async () => {
     const r = await runDoctor(
       server(

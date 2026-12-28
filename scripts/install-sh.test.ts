@@ -477,3 +477,64 @@ test("no variable is followed straight by a non-ASCII character", () => {
     expect({ name, bad: text.match(/\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7f]/g) ?? [] }).toEqual({ name, bad: [] });
   }
 });
+
+// D1223: hel's clock was 97 seconds fast for weeks: its time service ran and no answer reached it. The
+// install says so with what to do, and never sets anything itself.
+describe("a Linux computer's clock", () => {
+  const install = (o: { can?: string; ntp?: string; synced?: string; off?: number; none?: boolean; env?: Record<string, string> }) => {
+    const d = mkdtempSync(join(tmpdir(), "ducter-clock-sh-"));
+    try {
+      const fake = join(d, "fake");
+      mkdirSync(join(d, "from"), { recursive: true });
+      mkdirSync(fake, { recursive: true });
+      writeFileSync(join(d, "from/ducter"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const sh = (name: string, body: string) => writeFileSync(join(fake, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+      const log = join(d, "calls.log");
+      sh("uname", 'case "${1:-}" in -m) echo x86_64 ;; *) echo Linux ;; esac');
+      sh("id", "echo 1000");
+      sh("sudo", `echo "sudo $*" >> ${log}; exit 1`);
+      sh("apt-get", "exit 1");
+      if (!o.none) sh("timedatectl", `echo "$*" >> ${log}; printf 'CanNTP=${o.can ?? "yes"}\\nNTP=${o.ntp ?? "no"}\\nNTPSynchronized=${o.synced ?? "no"}\\n'`);
+      // The clock here says 1000000; ducter.ai says `off` seconds less. GNU date reads the header; this Mac's can't.
+      sh("curl", o.off === undefined ? "exit 6" : "printf 'HTTP/2 200\\r\\ndate: Mon, 12 Jan 1970 13:46:40 GMT\\r\\n'");
+      sh("date", `[ "$1" = -d ] && { [ "$2" = "Mon, 12 Jan 1970 13:46:40 GMT" ] || exit 1; echo ${1_000_000 - (o.off ?? 0)}; exit 0; }; echo 1000000`);
+      const r = spawnSync("sh", [join(import.meta.dir, "install.sh"), "--from", join(d, "from"), "--prefix", join(d, "p")], {
+        env: { HOME: d, PATH: `${fake}:${join(d, "p/bin")}:/usr/bin:/bin`, DUCTER_LOCALE: "en", DUCTER_INSTALL_FOR: "worker", DUCTER_NO_POPPLER: "1", ...o.env },
+        encoding: "utf8",
+      });
+      return { status: r.status, out: r.stdout + r.stderr, calls: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  };
+
+  test("off and nothing keeps it: how far, and the one line; nothing is set", () => {
+    const r = install({ off: 97 });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("clock is 97 seconds fast, and nothing keeps it right. Recommended:\n    sudo timedatectl set-ntp true");
+    expect(r.calls).toBe("show -p CanNTP -p NTP -p NTPSynchronized\n");
+    expect(install({ off: -8, env: { DUCTER_LOCALE: "zh" } }).out).toContain("时钟慢了 8 秒，没开自动校时");
+  });
+
+  test("a time service that gets no answer is not told to turn it on", () => {
+    const r = install({ ntp: "yes", off: 97 });
+    expect(r.out).toContain("97 seconds fast: its time service gets no answer");
+    expect(r.out).toContain("https://ducter.ai/docs/install#keep-the-clock-right");
+    expect(r.out).not.toContain("set-ntp");
+  });
+
+  test("no time service at all: how to add one; no way to compare: said without a number", () => {
+    expect(install({ can: "no", off: 0 }).out).toContain("sudo apt install systemd-timesyncd");
+    const r = install({});
+    expect(r.status).toBe(0);
+    expect(r.out).toContain("can drift. Recommended:\n    sudo timedatectl set-ntp true");
+  });
+
+  test("kept right, just started, no systemd, or left out: nothing said", () => {
+    for (const o of [{ synced: "yes", ntp: "yes" }, { ntp: "yes", off: 1 }, { ntp: "yes" }, { none: true }, { off: 97, env: { DUCTER_NO_CLOCK: "1" } }]) {
+      const r = install(o);
+      expect(r.status).toBe(0);
+      expect(r.out).not.toContain("clock");
+    }
+  });
+});

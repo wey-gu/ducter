@@ -10,7 +10,8 @@ import type { Bodies, KeepBody, TaskLoopBody } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { cleanTokensUp } from "../src/routines.ts";
-import { keepEndAsk, keepOverAsk, keepRoundAsk, type KeepEndAsk, type KeepOverAsk, type KeepRoundAsk } from "../src/keeps.ts";
+import { keepEndAsk, keepRoundAsk, type KeepEndAsk, type KeepRoundAsk } from "../src/keeps.ts";
+import type { NextAsk, NextFacts } from "../src/next-ask.ts";
 import { tempDir, tick } from "./helpers.ts";
 import { HEL_ENDS, NOW, seedEnds, seedHeldLoop, seedStall } from "./fixtures/keeps-ends.ts";
 
@@ -37,7 +38,7 @@ const fakeEnd: KeepEndAsk = async (w) => {
   return { sentence: f.expected.sentence, look: f.expected.look as { kind: "pr"; ref: string; what: "merged" } };
 };
 
-function boot(dir: string, extra: { roundAsk?: KeepRoundAsk; endAsk?: KeepEndAsk; overAsk?: KeepOverAsk } = {}) {
+function boot(dir: string, extra: { roundAsk?: KeepRoundAsk; endAsk?: KeepEndAsk; nextAsk?: NextAsk } = {}) {
   // The seeded Log is written with the real clock; start from now so a round appended later is newer.
   const clock = new FakeClock(Math.max(NOW, Date.now()));
   const core: Core = startCore({
@@ -48,9 +49,9 @@ function boot(dir: string, extra: { roundAsk?: KeepRoundAsk; endAsk?: KeepEndAsk
     keeps: {
       endAsk: extra.endAsk ?? fakeEnd,
       endLook: async (ref) => lookState.get(ref) ?? "open",
-      ...(extra.overAsk ? { overAsk: extra.overAsk } : {}),
       ...(extra.roundAsk ? { roundAsk: extra.roundAsk } : {}),
     },
+    ...(extra.nextAsk ? { nextAsk: extra.nextAsk } : {}),
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "codex", installed: true, loggedIn: true }], kind: async () => "laptop" },
   });
   core.setPartner({ onTrigger: () => {} });
@@ -223,14 +224,14 @@ describe("D650: stop, the head's line, reviews and the rhythm", () => {
     stops.push(t.cleanup);
     seedEnds(t.dir);
     seedStall(t.dir, "t_done", ["看过 #11230，还在等 CI。"]);
-    let say: "over" | "more" | "standing" | "throw" = "throw";
-    const heard: Parameters<KeepOverAsk>[0][] = [];
-    const overAsk: KeepOverAsk = async (w) => {
+    let say: "over" | "more" | "none" | "standing" | "throw" = "throw";
+    const heard: NextFacts[] = [];
+    const nextAsk: NextAsk = async (w) => {
       heard.push(w);
       if (say === "throw") throw new Error("no answer");
-      return say;
+      return say === "standing" ? { steps: [], standing: true } : say === "over" ? { steps: [], over: true } : { steps: say === "none" ? [] : [{ who: "outside", what: "#11230 合并" }] };
     };
-    const { core } = boot(t.dir, { overAsk });
+    const { core } = boot(t.dir, { nextAsk });
     await flush();
     const id = keepOf(core, "loop", "t_done").keepId;
     const done = async (summary: string) => {
@@ -243,6 +244,9 @@ describe("D650: stop, the head's line, reviews and the rhythm", () => {
     say = "more";
     await done("这一步好了，#11230 还没合并。");
     expect(going()).toEqual(["on", "on"]);
+    say = "none"; // no step named, and not said to be over: that alone ends nothing
+    await done("看过了。");
+    expect(going()).toEqual(["on", "on"]);
     // Words of the person's while it is read: the round they start says for itself.
     say = "over";
     core.log.append({ stream: "task:t_done", origin: "task", kind: "report", body: { taskId: "t_done", state: "done", summary: "#11230 已合并。", questions: [], evidence: [] } });
@@ -253,8 +257,9 @@ describe("D650: stop, the head's line, reviews and the rhythm", () => {
     expect(going()).toEqual(["done", "ended"]);
     expect(core.tasks.get("t_done")!.attention).toBe("done");
     expect(core.keeps.get(id)!.met!.evidence).toBe("#11230 已合并到 main，nightly 也好了。");
-    expect(heard.at(-1)!.said).toContain("再看一眼 nightly。");
-    expect(heard.at(-1)!.reports.at(-1)).toEqual({ state: "done", text: "#11230 已合并到 main，nightly 也好了。\n不用再看了。" });
+    expect(heard.at(-1)!.said.map((x) => x.text)).toContain("再看一眼 nightly。");
+    expect(new Set(heard.map((x) => x.when))).toEqual(new Set(["over"]));
+    expect(heard.at(-1)!.reports.at(-1)).toMatchObject({ state: "done", text: "#11230 已合并到 main，nightly 也好了。\n不用再看了。" });
     expect(decisions(core).filter((x) => x.keep)).toHaveLength(0);
   });
 
@@ -268,7 +273,7 @@ describe("D650: stop, the head's line, reviews and the rhythm", () => {
     log.append({ stream: "task:t_left", origin: "task", kind: "report", body: { taskId: "t_left", state: "done", summary: "都做完了，请停止提醒。", questions: [], evidence: [] } });
     log.close?.();
     let n = 0;
-    const { core } = boot(t.dir, { overAsk: async (w) => (w.reports.at(-1)!.text.includes("停止提醒") ? "over" : (n++, "standing")) });
+    const { core } = boot(t.dir, { nextAsk: async (w) => (w.reports.at(-1)!.text.includes("停止提醒") ? { steps: [], over: true } : (n++, { steps: [], standing: true })) });
     await flush();
     expect(keepOf(core, "loop", "t_left").life).toBe("done");
     for (const s of ["第二天的看完了。", "第三天的看完了。"]) {
@@ -277,14 +282,6 @@ describe("D650: stop, the head's line, reviews and the rhythm", () => {
     }
     expect(n).toBe(1);
     expect(keepOf(core, "loop", "t_every").life).toBe("on");
-  });
-
-  test("keepOverAsk: only the three answers; anything else is no answer", async () => {
-    const w = { title: "t", asked: "a", said: [], waits: ["#1 合并"], reports: [{ state: "done", text: "x" }] };
-    let prompt = "";
-    expect(await keepOverAsk(async (p) => ((prompt = p), { text: 'ok {"state":"over"}' }))(w)).toBe("over");
-    expect(prompt).toContain("<still_waits_for>#1 合并</still_waits_for>");
-    expect(keepOverAsk(async () => ({ text: '{"state":"done"}' }))(w)).rejects.toThrow();
   });
 
   test("the head's line is the newest round's own or its report's first sentence, never an older one", async () => {

@@ -18,3 +18,12 @@ export const popplerCmd = (platform: string = process.platform, has: (tool: stri
 
 /** The two Poppler tools the document check needs: the words' boxes and the pages as pictures. */
 export const POPPLER_TOOLS = ["pdftotext", "pdftoppm"] as const;
+
+/** D1223: a time service, where a Linux computer has none (Debian and Ubuntu split systemd's own one off). */
+const TIME: Record<string, string> = {
+  "apt-get": "sudo apt install systemd-timesyncd",
+  dnf: "sudo dnf install chrony && sudo systemctl enable --now chronyd",
+  pacman: "sudo timedatectl set-ntp true",
+  zypper: "sudo zypper install chrony && sudo systemctl enable --now chronyd",
+};
+export const timeCmd = (has: (tool: string) => boolean): string => TIME[["apt-get", "dnf", "pacman", "zypper"].find(has) ?? "apt-get"]!;

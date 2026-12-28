@@ -186,6 +186,7 @@ import {
   type DecisionState,
   type Entry,
   type Task,
+  ownRun,
   yourTurn,
 } from "./store.ts";
 
@@ -2759,7 +2760,7 @@ export function Composer({ taskId }: { taskId?: string }) {
   // agent that can't steer holds it either way and says so. Stop (its pause) sits beside Send, one
   // family of clay buttons. Held words are chips over the composer.
   const task = taskId ? A.S.tasks.get(taskId) : undefined;
-  const busy = !!task && attention(task) === "working";
+  const busy = !!task && attention(task) === "working" && !ownRun(task);
   const gone = !!task && attention(task) === "dropped";
   const lent = !!task && !gone && terminalShown(task); // D1161: the person has it in their terminal
   // D706 (#294, Phase 2): the pins pointed at in the task's preview are chips in its composer and

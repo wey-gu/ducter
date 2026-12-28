@@ -3140,6 +3140,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     judge: () => finishJudgeRef,
     approve: (pr) => approvePr(pr, finishGh),
     merge: (a) => mergePr(a, { run: finishGh }),
+    notOurs: (pr) => work.owned.on(pr).forEach((id) => nextSteps?.again(id)),
     open: () => [...new Map(tasks.list().flatMap((c) => c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => [p.pr, { pr: p.pr, ...(p.standing?.head ? { head: p.standing.head } : {}), ...(p.standing?.draft ? { draft: true } : {}) }])).values()],
   });
   askDoorRef = createAskDoor({
@@ -3416,6 +3417,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1222
   }));
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;

@@ -25,7 +25,9 @@ import { fill, words } from "@ducter/protocol";
 import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
-import { prStands, type NextAsk, type NextFacts, type NextRead } from "./next-ask.ts";
+import { prNumbersIn } from "./decisions.ts";
+import { githubNames } from "./goals.ts";
+import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep } from "./next-ask.ts";
 import type { CoreRegistry } from "./registry.ts";
 
 /** Most stops go on by themselves within seconds (words that waited, a check that came): those are never read. */
@@ -76,6 +78,8 @@ export interface NextStepDeps {
   held?: (taskId: string) => boolean;
   /** Its last report is with another reader for a moment (the fresh look): looked at again when that is over. */
   busy?: (taskId: string) => boolean;
+  /** D1222: Ducter finishes this pull request itself, on the person's kept permission: nobody is told to ask for it. */
+  finishes?: (pr: string, head: string | undefined) => boolean;
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
 }
@@ -90,6 +94,8 @@ export interface NextSteps {
   read(taskId: string, more?: Partial<NextFacts>): Promise<NextRead | undefined>;
   /** The person stopped, paused or ended it, and has said nothing to it since: nobody pushes it on. */
   stoppedByThem(taskId: string): boolean;
+  /** Something outside its record changed whose step it is: looked at again, when it rests. */
+  again(taskId: string): void;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
   stop(): void;
@@ -128,6 +134,16 @@ export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; pers
   return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
 }
 
+/** D1222: why a question was kept from the person, for the reading. */
+const WHY_KEPT = {
+  go: "inside what they handed over: the agent was told to go on",
+  answer: "they answered it already: the agent was told to go on by their words",
+  own: "a choice of method: the agent was told to take its own way",
+  waiting: "the same matter is in front of them already, or Ducter is on it",
+  asked: "they answered it already and nothing is new; it gives no new permission",
+  elsewhere: "a yes couldn't be carried out by the agent or by Ducter: it was told to find who can, or to say what can't be done",
+} as const;
+
 /** A turn runs or is about to (truth.ts, D661): "working" kept by a session that is only warm is a rest. */
 const atWork = (x: { attention: string; residency: string }) => x.attention === "queued" || (x.attention === "working" && x.residency !== "warm" && x.residency !== "parked");
 const OVER = new Set(["dropped", "superseded", "failed"]);
@@ -161,7 +177,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const ofRoutine = new Map<string, number>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
-  const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine"] as const;
+  /** D1222: cards the person hasn't answered, and each task's last question that was kept from them (step: how the work stood then). */
+  const cards = new Map<string, { taskId?: string; text: string }>();
+  const kept = new Map<string, { seq: number; b: Bodies["ask_read"]; step?: string }>();
+  let live = false;
+  const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine", "ask_read"] as const;
   const stop = (taskId: string, by: string, seq: number | undefined) => {
     const m = stops.get(taskId) ?? new Map<string, number>();
     seq === undefined ? m.delete(by) : m.set(by, seq);
@@ -170,12 +190,20 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const fold = (e: LogEvent) => {
     if (e.kind === "decision") {
       const b = e.body as Bodies["decision"];
+      cards.set(b.decisionId, { ...(b.taskId ? { taskId: b.taskId } : {}), text: `${b.question}\n${b.goLabel}` });
       if (b.taskId) questions.set(b.decisionId, { taskId: b.taskId, question: b.question.slice(0, 400) });
     } else if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
       const q = questions.get(b.decisionId);
+      const card = cards.get(b.decisionId);
+      cards.delete(b.decisionId);
+      // Closed without their answer: whoever else rests on that pull request may have to ask now.
+      if (live && card?.taskId && b.by !== "user") for (const { ref } of o.prs(card.taskId)) for (const id of o.onPr(ref)) if (id !== card.taskId) again(id);
       if (q && b.by === "user") theirs.set(q.taskId, e.seq);
       if (q) answered.set(q.taskId, [...(answered.get(q.taskId) ?? []), { seq: e.seq, own: b.by === "user", at: e.ts.slice(0, 16), asked: q.question, answer: `${b.option}${b.text ? `: ${b.text.slice(0, 400)}` : ""}${b.by === "user" ? "" : ` (${b.by}, not the person)`}` }].slice(-3));
+    } else if (e.kind === "ask_read") {
+      const b = e.body as Bodies["ask_read"];
+      if (b.taskId) b.would === "ask" ? kept.delete(b.taskId) : kept.set(b.taskId, { seq: e.seq, b, ...(live ? { step: askOf(b.taskId) } : {}) });
     } else if (e.kind === "task_loop") {
       const b = e.body as Bodies["task_loop"];
       stop(b.taskId, "rounds", b.state === "paused" || (b.state === "ended" && (b.endedBy === "user" || b.endedBy === "partner")) ? e.seq : undefined);
@@ -217,15 +245,53 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return at > 0 && at > lastWord(taskId);
   };
 
+  /** D1222: that question stays kept until they say something. */
+  const keptOf = (taskId: string) => ((k) => (k && k.seq > lastWord(taskId) ? k : undefined))(kept.get(taskId));
+  /** Somebody else has this pull request in front of the person, or was told to put it there. */
+  const askedBy = (taskId: string, ref: string, head: string | undefined): string | undefined => {
+    const n = ref.split("#")[1]!;
+    const on = new Set(o.onPr(ref));
+    for (const c of cards.values()) if (c.taskId !== taskId && (c.taskId && on.has(c.taskId) ? prNumbersIn(c.text).includes(n) : githubNames(c.text).items.some((x) => x.toLowerCase() === ref.toLowerCase()))) return c.taskId ?? "";
+    for (const id of on) {
+      const a = id !== taskId ? acts.get(id) : undefined;
+      if (a?.pr === `${ref}@${head ?? ""}` && clock.now() - a.at < DAY_MS && !OVER.has(tasks.get(id)?.attention ?? "dropped") && !stoppedByThem(id)) return id;
+    }
+    return undefined;
+  };
+  /**
+   * The reading, held to what Ducter knows: a yes to a pull request it finishes by itself, one the person
+   * was already asked for, or a question kept from them, is no step of theirs.
+   */
+  const settled = (taskId: string, r: NextRead): NextRead => {
+    if (!r.steps.some((s) => s.who === "person" && s.pr)) return r;
+    const k = keptOf(taskId);
+    // "waiting" is looked up as it is now (below): what it waited for may be gone.
+    const nums = k && k.b.would !== "waiting" && k.step === askOf(taskId) ? prNumbersIn(`${k.b.question}\n${k.b.does ?? ""}`) : [];
+    const steps = r.steps.flatMap((s): NextStep[] => {
+      if (s.who !== "person" || !s.pr) return [s];
+      const head = o.prs(taskId).find((p) => p.ref === s.pr)?.standing;
+      if (!head?.draft && o.finishes?.(s.pr, head?.head)) return [{ who: "outside", what: s.what, pr: s.pr }];
+      if (nums.includes(s.pr.split("#")[1]!)) return ["go", "answer", "own"].includes(k!.b.would) && !k!.b.ref ? [{ who: "own", what: (k!.b.does || k!.b.question).slice(0, 240) }] : [];
+      const by = askedBy(taskId, s.pr, head?.head);
+      return by === undefined ? [s] : [{ who: "agent", what: s.what, pr: s.pr, ...(by ? { on: by } : {}) }];
+    });
+    return { ...r, steps };
+  };
+
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
-  const keyOf = (taskId: string) =>
-    short([
+  const keyOf = (taskId: string) => {
+    const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(!s?.draft && o.finishes?.(ref, s?.head) ? [`f:${ref}`] : []), ...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
+    const k = keptOf(taskId);
+    if (k) more.push(`k:${k.seq}`);
+    return short([
       o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, s?.merge === "dirty", s?.changes?.length ?? 0, s?.approvedBy ?? [], s?.checks?.failed ?? [], (s?.checks?.pending ?? []).length > 0]).sort(),
       lastWord(taskId),
       lastReport(taskId).at(-1)?.seq ?? 0,
       o.waits(taskId).map((w) => w.id).sort(),
+      ...(more.length ? [more] : []), // only when there is one: a task read before D1222 isn't read again for it
     ]);
+  };
   /** The person's step it would be: the pull requests by their commit, never by what flips on it (a check, a conflict that comes and goes). */
   const askOf = (taskId: string) => short([o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft]).sort(), lastWord(taskId)]);
   /** What of it anyone but its own computer has seen: a pushed commit, a review, the person's words. */
@@ -254,6 +320,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const asking = tasks.openQuestions(taskId);
     const others = prs.flatMap(({ ref }) => o.onPr(ref).filter((id) => id !== taskId).map((id) => ({ id, pr: ref, title: tasks.get(id)?.title ?? id, state: tasks.get(id)?.attention ?? "" })));
     const local = await o.local?.(taskId).catch(() => undefined);
+    const k = keptOf(taskId);
     if (local) copy.set(taskId, String(local.commits?.[0] ?? local.unpushed));
     return {
       title: c.title,
@@ -262,7 +329,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(answers.length ? { answers: answers.map(({ at, asked, answer }) => ({ at, asked, answer })) } : {}),
       ...(asking.length ? { asking } : {}),
       reports: reports.map((e) => ({ at: e.ts.slice(0, 16), state: (e.body as Bodies["report"]).state, text: (e.body as Bodies["report"]).summary })),
-      prs: prs.map((p) => ({ ref: p.ref, stands: prStands(p.standing) })),
+      prs: prs.map((p) => ({ ref: p.ref, stands: `${prStands(p.standing)}${!p.standing?.draft && o.finishes?.(p.ref, p.standing?.head) ? "; Ducter merges it by itself on the person's standing permission, so nobody is asked for a yes: the merge is outside" : ""}` })),
+      ...(k ? { notAsked: [{ asked: k.b.question, why: WHY_KEPT[k.b.would as keyof typeof WHY_KEPT] ?? k.b.why }] } : {}),
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),
       waits: o.waits(taskId).map((w) => `${w.kind}: ${w.reason}`),
@@ -343,7 +411,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
     if (!f || !(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done")) return;
     lately.set(taskId, [...read1h, clock.now()]);
-    const r = await read(taskId, f);
+    const raw = await read(taskId, f);
+    const r = raw && settled(taskId, raw);
     if (stopped || !rests(taskId)) return; // whatever happened while it was read wins
     if (!r) {
       const n = (tries.get(taskId)?.key === key ? tries.get(taskId)!.n : 0) + 1;
@@ -361,7 +430,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
     const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), day: { ...day }, handed };
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), day: { ...day }, handed };
     acts.set(taskId, next);
     const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
@@ -375,7 +444,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const tell = (text ? next.told >= HEARD_MAX || full : again) && !heard();
     const said = text && next.told < HEARD_MAX && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.told++, next.day!.told++;
-    if (said === "person") next.asked = step;
+    if (said === "person") {
+      next.asked = step;
+      const pr = r.steps.find((s) => s.who === "person")?.pr;
+      if (pr) next.pr = `${pr}@${o.prs(taskId).find((p) => p.ref === pr)?.standing?.head ?? ""}`;
+      else delete next.pr;
+    }
     if (tell) hand();
     const note = (more: Partial<Bodies["next_step"]>) => {
       const c = tasks.get(taskId);
@@ -394,6 +468,10 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     }
   }
 
+  function again(taskId: string) {
+    if (ask && !timers.has(taskId) && rests(taskId)) plan(taskId, SETTLE_MS);
+  }
+
   /** News of a pull request it looks after says each of these steps came. */
   const watched = (taskId: string, r: NextRead) => {
     const open = new Set(o.prs(taskId).map((p) => p.ref.toLowerCase()));
@@ -404,6 +482,9 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if ((FOLDED as readonly string[]).includes(e.kind) || e.kind === "waiter" || e.kind === "task_event") return fold(e);
     if (e.kind !== "task_state") return;
     const b = e.body as Bodies["task_state"];
+    // It was the one to ask: another on the same pull request may have to now.
+    const pr = OVER.has(b.attention) ? acts.get(b.taskId)?.pr?.split("@")[0] : undefined;
+    if (pr) for (const id of o.onPr(pr)) if (id !== b.taskId) again(id);
     const was = wasAtWork.get(b.taskId);
     const at = atWork(b);
     wasAtWork.set(b.taskId, at);
@@ -432,6 +513,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     let n = 0;
     for (const id of owed) if (!timers.has(id)) plan(id, SETTLE_MS + n++ * APART_MS);
   };
+  live = true;
   const unsubscribe = log.subscribe(onEvent);
 
   return {
@@ -444,9 +526,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     facts,
     read: async (taskId, more) => (more ? ((f) => f && read(taskId, { ...f, ...more }))(await facts(taskId)) : read(taskId)),
     stoppedByThem,
+    again,
     waitsElsewhere(taskId) {
       const l = reads.get(taskId);
-      return !!l && !l.read.standing && l.read.steps.length > 0 && watched(taskId, l.read) && l.key === keyOf(taskId);
+      if (!l || l.read.standing || l.key !== keyOf(taskId)) return false;
+      const r = settled(taskId, l.read);
+      return r.steps.length > 0 && watched(taskId, r);
     },
     stop() {
       stopped = true;

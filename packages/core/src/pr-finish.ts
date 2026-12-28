@@ -66,6 +66,8 @@ export type Finished = { done: PrFinishedBody } | { no: FinishNo["do"]; why: Fin
 export interface PrFinish {
   /** One pull request, now. Undefined: no kept permission covers it. */
   take(pr: string, now?: Bodies["report"]): Promise<Finished | undefined>;
+  /** Ducter is on it at this commit: reviewed by record, a permission covers it, and no read of it said it is the person's. */
+  handles(pr: string, head: string | undefined): boolean;
   /** Every open pull request a kept permission covers that has a review of its commit. */
   look(): Promise<void>;
   stop(): void;
@@ -91,18 +93,31 @@ export function createPrFinish(o: {
   merge: (a: { pr: string; head: string; base: string }) => Promise<PrMerged>;
   /** The open pull requests Ducter knows, with the commit last seen. */
   open: () => { pr: string; head?: string; draft?: boolean }[];
+  /** It isn't Ducter's to finish (any more): whoever waits for it is looked at again (next-step.ts). */
+  notOurs?: (pr: string) => void;
 }): PrFinish {
   const busy = new Map<string, Promise<Finished | undefined>>();
   /** Read and found not ready, on exactly this: not read again until something changes. */
   const read = new Map<string, Finished>();
   let stopped = false;
+  /** What came of each pull request, at the commit it was looked at. */
+  const came = new Map<string, { head: string; ours: boolean }>();
+  /** Those someone was told Ducter handles. */
+  const told = new Set<string>();
+  const handles: PrFinish["handles"] = (pr, head) => {
+    const c = came.get(pr);
+    const yes = !!head && !!o.goFor(pr) && (c?.head === head ? c.ours : !!reviewOf(o, pr, head, undefined));
+    if (yes) told.add(pr);
+    return yes;
+  };
 
-  async function one(pr: string, now?: Bodies["report"]): Promise<Finished | undefined> {
+  async function one(pr: string, now: Bodies["report"] | undefined, at_: (head: string) => void): Promise<Finished | undefined> {
     const go = o.goFor(pr);
     if (!go) return undefined;
     const repo = pr.split("#")[0]!;
     const judge = o.judge();
     const f = await o.facts(pr);
+    if (f) at_(f.head);
     if (!f || !judge) return { no: "ask", why: "unread" };
     const no = (x: FinishNo): Finished => ({ no: x.do, why: x.why });
     const way = await o.way(repo);
@@ -153,10 +168,18 @@ export function createPrFinish(o: {
   const take: PrFinish["take"] = (pr, now) => {
     const had = busy.get(pr);
     if (had) return had;
-    const p = one(pr, now)
+    let head = "";
+    const p = one(pr, now, (h) => (head = h))
       .catch((err): Finished => {
         console.warn(`[finish] ${pr}: ${(err as Error).message}`);
         return { no: "ask", why: "failed" };
+      })
+      .then((r) => {
+        const ours = !!r && ("done" in r || r.no === "wait");
+        const had = came.get(pr);
+        if (r && head) came.set(pr, { head, ours });
+        if (r && !ours && (had?.head !== head || had.ours)) told.delete(pr), o.notOurs?.(pr);
+        return r;
       })
       .finally(() => busy.delete(pr));
     busy.set(pr, p);
@@ -168,8 +191,16 @@ export function createPrFinish(o: {
       if (x.draft || !x.head || busy.has(x.pr) || !o.goFor(x.pr)) continue;
       if (reviewOf(o, x.pr, x.head, undefined)) await take(x.pr);
     }
+    // The permission was taken back, "ask me first" was said, or it is a draft again: somebody else's step now.
+    const open = new Map(o.open().map((x) => [x.pr, x]));
+    for (const pr of [...told]) {
+      const x = open.get(pr);
+      if (x && !x.draft && handles(pr, x.head)) continue;
+      told.delete(pr);
+      if (x) o.notOurs?.(pr);
+    }
   };
   const timer = setInterval(() => void look().catch((err) => console.warn(`[finish] ${(err as Error).message}`)), FINISH_LOOK_MS);
   (timer as { unref?: () => void }).unref?.();
-  return { take, look, stop: () => ((stopped = true), clearInterval(timer)) };
+  return { take, handles, look, stop: () => ((stopped = true), clearInterval(timer)) };
 }

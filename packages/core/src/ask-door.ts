@@ -89,7 +89,6 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   /** Sent back: task and matter -> times. */
   const back = new Map<string, number>();
   const went = new Map<string, number[]>();
-
   const inTime = async <T>(p: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -173,6 +172,10 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
         v = { ...v, would: "go", why: "handed", words: `rule:${f.done.standing}`, quote: clip(f.done.words, 90) };
         ref = f.done.ref;
         said = `Done by Ducter, on the user's standing words ("${clip(f.done.words, 200)}"): ${prs![0]} was ${f.done.how === "merged" ? "merged at its reviewed commit" : "approved, and its repository's bot merges it"}: ${f.done.ref}. Don't merge or approve it again. Go on with what is left.`;
+      } else if (f?.why === "over") {
+        // Another task's question, or a person, was first.
+        v = tired({ ...v, would: "elsewhere", why: "nobody" }, `${taskId}|${prs![0]}`);
+        if (v.would === "elsewhere") said = `Not sent to the user: ${prs![0]} isn't open any more: it was merged or closed already. Read how it ended, and go on with what is left.`;
       } else if (f?.no === "wait") {
         v = { ...v, would: "waiting", why: "open" };
         v = tired(v, `${taskId}|${prs![0]}`);

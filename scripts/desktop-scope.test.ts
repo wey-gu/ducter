@@ -14,6 +14,7 @@ const isUnread = (p: string) => off.some((r) => r.test(p)) && !back.some((r) => 
 test("nothing the desktop app's Go code reads outside its folder is called unread", () => {
   const read = new Set<string>();
   for (const f of new Glob("apps/desktop/**/*.go").scanSync(root)) {
+    if (f === "apps/desktop/moving_live_test.go") continue; // runs a real CLI, by hand only (DUCTER_MOVE_LIVE): never in CI
     const src = readFileSync(join(root, f), "utf8").replace(/^\s*\/\/.*$/gm, "");
     const at = (p: string) => {
       const full = resolve(root, dirname(f), p);

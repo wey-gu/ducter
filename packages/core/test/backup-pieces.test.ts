@@ -227,13 +227,33 @@ test("a list the place shows only later: nothing it needs goes for a month, and 
   for (const x of await m.store.list("p/")) expect((await readPiece(m.store, key, x.name)).includes(secret.slice(1, -1))).toBe(false);
 });
 
+test("a stretch that forgetting took, named by a list that shows up after everything that knew what became of it: made again from this Log, without the words", async () => {
+  const [m, h] = [memory(), home(20)];
+  const old = await write(m, h);
+  const [was, secret] = [old.backup.log.parts[0]!, h.rows[4]![6]];
+  // As it is once the backups that replaced it are gone too.
+  h.rows[4] = row(5, "{}");
+  h.changed.push(5);
+  m.all.delete(was.piece);
+  await check(await work(m, h));
+  const r = await back(m, old.name);
+  expect([r.rows.length, r.rows[4]![6]]).toEqual([20, "{}"]);
+  for (const x of await m.store.list("p/")) expect((await readPiece(m.store, key, x.name)).includes(secret.slice(1, -1))).toBe(false);
+  // Of another way than this Log's, nothing is made up: it stays bad.
+  const two = await write(m, h);
+  h.rows.splice(0, 20, ...h.rows.map((x) => row(x[0], "{}", "2026-12-29T00:00:00Z")));
+  for (const p of two.backup.log.parts) m.all.delete(p.piece);
+  const w = await work(m, h);
+  await check(w);
+  expect(Object.keys(m.seen.bad)).toEqual(expect.arrayContaining(two.backup.log.parts.map((p) => p.piece)));
+});
+
 test("pieces that aren't there yet cost no backup: said after three days, whole again when they come", async () => {
   const [m, h] = [memory({ at: 30 * DAY }), home(20)];
   const first = await write(m, h);
   const [piece, photo] = [first.backup.log.parts[0]!.piece, first.backup.files.find((f) => f.path === "media/a.jpg")!.pieces[0]!];
   h.files.clear();
-  h.rows[0] = row(1, "{}"); // so neither can be made again from here
-  h.changed.push(1);
+  h.rows.splice(0, 20, ...h.rows.map((x) => row(x[0], "{}", "2026-12-29T00:00:00Z"))); // another way since: neither can be made again from here
   const away = [piece, photo].map((n) => [n, m.all.get(n)!] as const);
   for (const [n] of away) m.all.delete(n);
   let r;

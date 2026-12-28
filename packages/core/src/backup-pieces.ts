@@ -744,6 +744,27 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
     return undefined;
   };
 
+  /**
+   * A stretch whose own bytes nobody has any more, in a backup of this Log's past: the same entries as they are now,
+   * without what was forgotten since. So also when forgetting took it, and the place hadn't shown that it was still needed.
+   */
+  const rewrite = async (name: string): Promise<boolean> => {
+    const of = shelf.lists.filter(({ b }) => b.log.parts.some((p) => p.piece === name));
+    if (!of.every(({ b }) => isPast(b, source.log))) return false;
+    for (const { name: list, b } of of) {
+      for (const p of b.log.parts) {
+        if (p.piece !== name) continue;
+        const now = Buffer.from(linesOf(source.log.rows, p.from, p.to, Infinity).lines.join("\n"));
+        const piece = pieceName(shelf.key, now);
+        const bytes = seal(shelf.key, piece, now);
+        if (seen.bad[piece] || shelf.known(piece, () => bytes.length) === undefined) await shelf.put(piece, bytes), delete seen.bad[piece];
+        Object.assign(p, { piece, sealed: bytes.length, was: [...new Set([...(p.was ?? []), name])] });
+      }
+      await shelf.putList(list, b);
+    }
+    return true;
+  };
+
   const last = (it: Item) => ((t) => (t > now ? 0 : t))(seen.read[it.name] ?? 0);
   const must = (it: Item) => Boolean(seen.bad[it.name] || (it.name.startsWith("p/") && !shelf.fits(it.name)));
   const due = [...items.values()].filter((it) => !shelf.fresh.has(it.name) || must(it)).sort((a, b) => Number(must(b)) - Number(must(a)) || last(a) - last(b) || Number(Boolean(b.log)) - Number(Boolean(a.log)));
@@ -759,6 +780,12 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
       if (!ok) await shelf.putList(it.name, list.b), mended++;
     } else if (!(await isGood(shelf.store, shelf.key, it.name))) {
       const plain = await remake(it);
+      if (!plain && it.parts.length && (await rewrite(it.name))) {
+        mended++;
+        delete seen.bad[it.name];
+        await o.rest?.();
+        continue;
+      }
       if (!plain) {
         bad(it.name);
         await o.rest?.();

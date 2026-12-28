@@ -61,7 +61,14 @@
   what waits. More often, more pieces a day, another agent or computer in a turn that isn't theirs is a
   card of its own. Words changed after the task
   began are never written over: it is handed them and merges again. The change is recorded with the
-  words it replaced before anything waits, so 改回去 puts those back whole. Whoever changes the
+  words it replaced before anything waits, so 改回去 puts those back whole. **Nothing goes round the
+  reading to save a tap.** Taking back the last change, by 改回去 or by naming the line, is read like any
+  other change; the reading is given one fact, what that change was, by whom, and what else changed
+  since, and for those lines only what the person said after it counts. When something of another kind
+  changed since, 改回去 asks which they mean. Any change by their own hand ends an older yes, one letter
+  or not. What they type on the card about how it runs counts for how it runs alone. A line taken off a
+  waiting card puts back the line it stood in for; what is left is read and asked again, and nothing left
+  closes the card. Whoever changes the
   words, a round under way or each piece a helper holds hears them whole.
 - **Every round goes by the Keep first (D593, D1220).** A round's wake is one line naming the Keep (the transcript and
   the keeper read it as a wake), then **「{title}」现在的要求**: the list the session was given of what the person said that

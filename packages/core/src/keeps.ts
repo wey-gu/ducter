@@ -3708,7 +3708,7 @@ export function registerKeepTools(
         ...(at ? { at } : {}),
       };
       // D1221: how it runs, widened in a turn their own message didn't open, is asked before anything else here changes.
-      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}, k.keepId) ? keeps.askSettings(k.keepId, runs) : [];
+      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}, k.keepId, "set") ? keeps.askSettings(k.keepId, runs) : [];
       if (wide.length) {
         const NAME: Record<string, string> = { everyMinutes: "action", afterRound: "action", at: "at", cap: "cap", where: "computer", agent: "agent" };
         const rest = Object.keys(a).filter((x) => !["id", "minutes", "after_round", "keep_anyway", ...wide.map((f) => NAME[f])].includes(x) && a[x as keyof typeof a] !== undefined);
@@ -3794,6 +3794,7 @@ export function registerKeepTools(
           added: w.added.slice(0, 8),
           removed: w.removed.slice(0, 8),
           ...(w.undo ? { undone: true } : {}),
+          ...(w.cardGone ? { offTheCard: w.offTheCard, cardGone: true } : {}),
           tell: w.undo
             ? "Done: what it is told is back as it was before, whole. Say so in one line."
             : `Done: it is told this from now on; work under way has heard it, and work that rests hears it when it wakes. ${w.fileMoved ? "The file changed after the task handed it in, and its text as it is now is what went in: say that too. " : ""}Say in one line what is new in it (from added and removed), never the whole text; they can say 改回去 / put it back. There is nothing left for them to do.`,

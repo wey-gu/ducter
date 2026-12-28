@@ -156,13 +156,13 @@ test("whatever the edit, the old text and the lines shown give the new text", ()
 test("an undo that brings lines back is read against what they said since, and asked when the turn read outside words", async () => {
   const seen: WordsReading[] = [];
   let back = false;
-  const b = boot(home(), async (w) => (seen.push(w), { theirs: w.undo ? back : true, wider: [] }));
+  const b = boot(home(), async (w) => (seen.push(w), { theirs: w.last ? back : true, wider: [] }));
   const k = await b.make(`${OLD}\n\n${L}`);
   b.say("把退款那条去掉");
   await b.call({ id: k.keepId, words: { find: L, text: "" } }, true);
   b.say("把周报那份文档改回去");
   expect(await b.call({ id: k.keepId, words: { undo: true } }, true)).toMatchObject({ asked: true });
-  expect(seen.at(-1)).toMatchObject({ undo: true, asked: ["把周报那份文档改回去"] });
+  expect(seen.at(-1)).toMatchObject({ last: { removed: [L], by: "the helper's AI", said: ["把周报那份文档改回去"], back: ["A1"] } });
   back = true;
   b.hub.setTurnOutside("", () => [{ kind: "page", what: "example.com" }] as never);
   b.press(b.cards().at(-1)!.decisionId, "reply", { text: "等等" });
@@ -175,7 +175,7 @@ test("an undo that brings lines back is read against what they said since, and a
   expect(b.edits(k.keepId).at(-1)).toMatchObject({ undo: true });
 });
 
-test("an undo of what their own hand took out is their own tap; one that only takes lines out needs their word alone", async () => {
+test("an undo of what their own hand took out is their own tap; one that only takes lines out is read too", async () => {
   const b = boot(home());
   const k = await b.make(`${OLD}\n\n${L}`);
   await b.core.keeps!.change(k.keepId, { said: OLD }, { by: "you" });
@@ -189,7 +189,8 @@ test("an undo of what their own hand took out is their own tap; one that only ta
   await c.call({ id: j.keepId, also: L }, true);
   c.core.keeps!.setWordsAsk(async () => Promise.reject(new Error("no model")));
   c.say("改回去");
-  expect(await c.call({ id: j.keepId, words: { undo: true } }, true)).toMatchObject({ undone: true });
+  expect(await c.call({ id: j.keepId, words: { undo: true } }, true)).toMatchObject({ asked: true });
+  expect(c.now(j.keepId).said).toContain(L);
 });
 
 // ---------- 6: not the person's words ----------

@@ -64,30 +64,7 @@ test("a limit added by hand ends an older Go that never went in", async () => {
   expect(b.now(k.keepId).said).not.toContain(REFUND);
 });
 
-test("taking out the last thing they had put in needs no card; an older limit, or words about something else, still does", async () => {
-  // The ordinary reading finds a limit going and nobody asking for just that, as the real one did two times in three.
-  const judge = (plain: boolean): KeepWordsAsk => async (w) => (w.undo ? { theirs: plain && w.asked.join() === "算了，把刚才那条去掉", wider: [] } : { theirs: true, wider: w.lines.filter((l) => l.removed).map((l) => ({ id: l.id, asked: false })) });
-  const CHECK = "发货前先让用户看一眼。";
-  const with1 = async (say: string, plain = true) => {
-    const b = boot(home());
-    const k = await b.make();
-    b.say("加一条，发货前先让我看一眼");
-    await b.call({ id: k.keepId, also: CHECK }, true);
-    b.core.keeps!.setWordsAsk(judge(plain));
-    b.say(say);
-    return { b, k };
-  };
-  const { b, k } = await with1("算了，把刚才那条去掉");
-  expect(await b.call({ id: k.keepId, words: { find: CHECK, text: "" } }, true)).toMatchObject({ ok: true, undone: true });
-  expect(b.now(k.keepId).said).toBe(OLD);
-  expect(b.cards()).toHaveLength(0);
-  const o = await with1("今天有几单？");
-  expect(await o.b.call({ id: o.k.keepId, words: { find: CHECK, text: "" } }, true)).toMatchObject({ asked: true });
-  const p = await with1("算了，把刚才那条去掉");
-  expect(await p.b.call({ id: p.k.keepId, words: { find: "私下的一条：周末不要发消息。", text: "" } }, true)).toMatchObject({ asked: true });
-});
-
-test("what they type on the settings card is their word for one change, as on the words card", async () => {
+test("what they type on the settings card is their word for one change of how it runs, and for nothing it is told", async () => {
   const b = boot(home());
   const k = await b.make();
   expect(await b.call({ id: k.keepId, action: "every", minutes: 30 })).toMatchObject({ asked: true });
@@ -95,7 +72,7 @@ test("what they type on the settings card is their word for one change, as on th
   b.press(setCards(b).at(-1)!.decisionId, "reply", { text: "半小时太勤了，每两小时一次" });
   expect(await b.call({ id: k.keepId, action: "every", minutes: 120 })).toMatchObject({ ok: true, changed: [expect.objectContaining({ field: "every" })] });
   expect(setCards(b)).toHaveLength(1);
-  expect(wordsThatCount(b.core.log, k.keepId, () => true).join()).toContain("They answered: 半小时太勤了");
+  expect(wordsThatCount(b.core.log, k.keepId, () => true)).toEqual([]);
   // Once: the next one, in a turn they didn't open, is asked.
   expect(await b.call({ id: k.keepId, action: "every", minutes: 60 })).toMatchObject({ asked: true });
   // Nor does another program's answer count.
@@ -153,26 +130,13 @@ test("a card answered while the next change is read: that one is asked over what
   }
 });
 
-test("a slip put right by hand cancels nothing they said; a small word that turns a line round does, for that line", async () => {
+test("any change by their own hand ends an older yes, however small it is", async () => {
   const b = boot(home());
   const k = await b.make();
   b.say("退款也自己发");
   await b.core.keeps!.change(k.keepId, { said: OLD.replace("先记下来", "先记下") }, { by: "you" });
-  expect(wordsThatCount(b.core.log, k.keepId, () => true)).toEqual(["退款也自己发"]);
-  expect(refusedOn(b.core.log, k.keepId)).toMatchObject({ hand: 0, texts: [] });
-
-  const YES = "五十元以内的退款可以自己发。";
-  const NO = "五十元以内的退款不可以自己发。";
-  const seen: Parameters<KeepWordsAsk>[0][] = [];
-  const c = boot(home(), async (w) => (seen.push(w), { theirs: true, wider: w.lines.filter((l) => l.line.includes("自己发")).map((l) => ({ id: l.id, asked: w.asked.includes("五十元以内的退款你自己发") })) }));
-  const j = await c.make(`${OLD}\n\n${YES}`);
-  c.say("五十元以内的退款你自己发");
-  await c.core.keeps!.change(j.keepId, { said: `${OLD}\n\n${NO}` }, { by: "you" });
-  c.task("t1"), c.answered("t1"), c.report("t1", FILE, `${OLD}\n\n${YES}`);
-  expect(await c.call({ id: j.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ asked: true });
-  expect(seen.at(-1)!.refused).toEqual([YES]);
-  expect(seen.at(-1)!.asked).not.toContain("五十元以内的退款你自己发");
-  expect(c.now(j.keepId).said).toContain(NO);
+  expect(wordsThatCount(b.core.log, k.keepId, () => true)).toEqual([]);
+  expect(refusedOn(b.core.log, k.keepId)).toMatchObject({ hand: expect.any(Number), texts: ["缺货的先记下来。"] });
 });
 
 test("put it back never reaches past a newer change of another kind: it says which that was", async () => {

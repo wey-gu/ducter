@@ -140,6 +140,42 @@ describe("D1217: work opened on the Go to an agent's request keeps that agent's 
       expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
     });
 
+  for (const [name, second] of [["answered in words", "reply"], ["a second question about it", "go"]] as const)
+    test(name, async () => {
+      const ids: string[] = [];
+      const outside: unknown[] = [];
+      let of: () => unknown = () => undefined;
+      const rig = setup(async (_i, s, n) => {
+        if (n === 0 || (second === "go" && n === 1)) ids.push((await rig.fc.callTool("ask", { question: n ? "On which computer?" : "Take it?", goLabel: "Open", default: "hold", reversible: false }) as any).decisionId);
+        else if (!rig.fr.opened.length) {
+          outside.push(of()); // what a hand-off made in this turn (keep_change hand) carries
+          await rig.fc.callTool("task_open", { title: "Fix the tests", brief: "as they asked" });
+        }
+        s.end();
+      });
+      (rig.fc.core.mcp as any).setTurnOutside = (_p: string, fn: () => unknown) => (of = fn);
+      await rig.partner.checkBridge();
+      await rig.partner.idle();
+      for (let i = 0; i < (second === "go" ? 2 : 1); i++) {
+        rig.partner.onTrigger(rig.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: ids[i]!, option: second, ...(second === "reply" ? { text: "行，做吧" } : {}), by: "user" } }));
+        await rig.partner.idle();
+      }
+      expect(rig.fr.opened).toHaveLength(1);
+      expect(rig.fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+      expect(outside).toEqual([["agent"]]);
+    });
+
+  test("the message can't be found any more: still not the person's", async () => {
+    const { partner, fc, fr } = setup(async (_i, s) => {
+      await fc.callTool("task_open", { title: "Fix the tests", brief: "as they asked" });
+      s.end();
+    });
+    fc.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "Take it?", goLabel: "Open", defaultOption: "hold", reversible: false, askedOf: ["long-gone"] } } as never);
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go", by: "user" } }));
+    await partner.idle();
+    expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+  });
+
   test("a restart between the question and its Go", async () => {
     let asked: any;
     const a = setup(async (_i, s) => {

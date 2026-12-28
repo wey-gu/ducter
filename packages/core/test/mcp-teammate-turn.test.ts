@@ -37,3 +37,20 @@ test("read_first: no answer to another person's agent before the team's knowledg
   hub.setTurnTeammate!("default", false); // the person's own turn: no read needed
   expect(await hub.call({ role: "partner" }, "bridge_reply", {})).toEqual({ ok: true });
 });
+
+// D1217: these were the default partner's only: a second partner's hub had none of them, silently.
+test("a second partner's turn is held to the same, and says whose words it holds", async () => {
+  const hub = createMcpHub({ secret: "s" });
+  const own = hub.forPersona("p2") as unknown as typeof hub;
+  let seen: unknown;
+  own.register("partner", "keep_change", "", { type: "object", properties: {} }, async (_a: unknown, ctx: unknown) => ((seen = ctx), { ok: true }));
+  own.setTurnTeammate!("p2", true);
+  expect(await hub.call({ role: "partner", persona: "p2" }, "keep_change", {})).toMatchObject({ refused: "teammate_turn" });
+  own.setTurnTeammate!("p2", false);
+  own.setTurnPersonSaid("p2", true);
+  own.setTurnOutside("p2", () => ["account"]);
+  expect(await hub.call({ role: "partner", persona: "p2" }, "keep_change", {})).toEqual({ ok: true });
+  expect(seen).toMatchObject({ personSaid: true, outside: ["account"] });
+  await hub.call({ role: "partner" }, "keep_change", {}).catch(() => {});
+  expect(seen).toMatchObject({ persona: "p2" }); // never the default partner's
+});

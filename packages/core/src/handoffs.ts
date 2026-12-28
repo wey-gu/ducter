@@ -349,7 +349,7 @@ export function createHandoffs(o: {
         : b.binding
           ? { agent: b.agent ?? b.from ?? "Slack", name: b.binding.who, binding: b.binding.conversation }
           : { agent: b.agent ?? b.from ?? "agent", ...(b.from ? { name: b.from } : {}), ...(b.space ? { space: b.space } : {}), ...(b.spaceLabel ? { spaceLabel: b.spaceLabel } : {}) };
-      return items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: b.text ?? "", messageId: b.messageId, at: a.at, outside: b.mine ? (b.outside ?? []) : ["agent"], ...(a.persona ? { persona: a.persona } : {}) }).handoff)[0];
+      return items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: b.text ?? "", messageId: b.messageId, at: a.at, outside: b.binding ? (b.binding.owner ? [] : ["chat"]) : b.mine ? (b.outside ?? []) : ["agent"], ...(a.persona ? { persona: a.persona } : {}) }).handoff)[0];
     },
     claim(messageId, taskId, at) {
       // D924: every record the message is the arrival of (one per PR it linked).

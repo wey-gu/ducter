@@ -36,7 +36,7 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   const last = { at: hour(3, 12), sent: 3.1 * 1024 ** 2 };
   const SIZE = Math.round(1.31 * GB);
   const off = (): BackupView => ({ backup: { at: "off", offers: offers(zh) } });
-  const on = (place = drive, more: Partial<Extract<Backing, { at: "on" }>> = {}): BackupView => ({ backup: { at: "on", place, last, ...more } });
+  const on = (place = drive, more: Partial<Extract<Backing, { at: "on" }>> = {}): BackupView => ({ backup: { at: "on", place, last, offers: offers(zh), ...more } });
   const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "failed"];
   const about = (w: BackupWhy) => (["unreachable", "key_refused", "no_bucket", "clock", "bad_place"].includes(w) ? bucket : w === "not_there" || w === "another" ? disk : drive);
 

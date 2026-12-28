@@ -97,9 +97,9 @@ export type Backing =
    *  device, or Ducter started over) the page offers a new one. `anew`: a new one for backups that already go on. The first backup is under way meanwhile. */
   | { at: "passphrase"; place: BackupPlace; passphrase?: string; anew?: boolean }
   /** No backup is there yet. `going` absent: about to start, or waiting for the next try (`trouble`). */
-  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble }
+  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble; /** As while off, for a change of place. */ offers?: PlaceOffer[] }
   /** `trouble`: since the last one. `going`: one is being made now. */
-  | { at: "on"; place: BackupPlace; last: Backed; going?: Going; trouble?: Trouble };
+  | { at: "on"; place: BackupPlace; last: Backed; going?: Going; trouble?: Trouble; offers?: PlaceOffer[] };
 
 export interface BackupView {
   backup: Backing;

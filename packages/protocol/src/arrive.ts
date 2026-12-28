@@ -73,7 +73,7 @@ export interface MoveView {
    *  on the old computer; until the right one, or a new code. */
   arriving?: Arriving;
   leaving?: Leaving;
-  broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[] };
+  broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[]; /** From a backup: the place it is about, so a page opened later says it there. */ place?: BackupPlace };
 }
 
 export type MoveVerb =

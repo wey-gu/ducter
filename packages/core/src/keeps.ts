@@ -36,7 +36,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
-import { againText, ASKED, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
+import { againText, ASKED, STAYS_IN, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
 import type { NextSteps } from "./next-step.ts";
 import { beganText, changedKeys, goneOfOpening, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, ruleOfWord, saidSoFar, saidText, wordId, wordsOfKeep, type Rule, type SaidWord } from "./said-so-far.ts";
@@ -3794,10 +3794,10 @@ export function registerKeepTools(
           added: w.added.slice(0, 8),
           removed: w.removed.slice(0, 8),
           ...(w.undo ? { undone: true } : {}),
-          ...(w.cardGone ? { offTheCard: w.offTheCard, cardGone: true } : {}),
-          tell: w.undo
+          ...(w.cardGone ? { offTheCard: w.offTheCard, cardGone: true, ...(w.staysIn ? { staysIn: w.staysIn } : {}) } : {}),
+          tell: (w.undo
             ? "Done: what it is told is back as it was before, whole. Say so in one line."
-            : `Done: it is told this from now on; work under way has heard it, and work that rests hears it when it wakes. ${w.fileMoved ? "The file changed after the task handed it in, and its text as it is now is what went in: say that too. " : ""}Say in one line what is new in it (from added and removed), never the whole text; they can say 改回去 / put it back. There is nothing left for them to do.`,
+            : `Done: it is told this from now on; work under way has heard it, and work that rests hears it when it wakes. ${w.fileMoved ? "The file changed after the task handed it in, and its text as it is now is what went in: say that too. " : ""}Say in one line what is new in it (from added and removed), never the whole text; they can say 改回去 / put it back. There is nothing left for them to do.`) + (w.staysIn ? STAYS_IN : ""),
         };
       return { ok: true, life: r.keep.life, ...(s?.nextAt ? { nextAt: s.nextAt } : {}), ...(r.edits.length ? { changed: r.edits } : {}), say: keeps.say(k.keepId) };
     },

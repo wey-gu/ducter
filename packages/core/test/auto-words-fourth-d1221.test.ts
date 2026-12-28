@@ -159,6 +159,25 @@ test("what comes beside a line taken off a card is applied, waits or is refused,
   expect(b.core.keeps!.waitingWords(k.keepId)).toMatchObject({ also: "乙。" });
 });
 
+test("a removal that shared its place with a line taken off a card is never dropped without a word", async () => {
+  const may = "五十元以内的退款可以自己发。";
+  for (const rest of ["", "看订单，早晚各一次。"]) {
+    const b = boot(home(), async () => ({ theirs: false, wider: [] }));
+    const k = await b.make(`看订单。\n\n缺货的记下来。\n\n${may}`);
+    await b.call({ id: k.keepId, words: { find: "*", text: `${rest || "看订单。"}\n\n缺货的记下来。\n\n退货单单独列一栏。` } }, true);
+    b.say("退货单那条算了");
+    const r = await b.call({ id: k.keepId, words: { find: "退货单单独列一栏。", text: "" } }, true);
+    expect(r).toMatchObject({ staysIn: [may], tell: expect.stringContaining("staysIn") });
+    expect(!!b.core.keeps!.waitingWords(k.keepId)).toBe(!!rest);
+  }
+  // A line that only stood in for it comes back as what they asked for: nothing more to say.
+  const b = boot(home(), async () => ({ theirs: false, wider: [] }));
+  const k = await b.make("看订单。\n\n超过 500 元的退款先问我。");
+  await b.call({ id: k.keepId, words: { find: "超过 500 元的退款先问我。", text: "超过 1000 元的退款先问我。" } }, true);
+  b.say("算了");
+  expect(await b.call({ id: k.keepId, words: { find: "超过 1000 元的退款先问我。", text: "" } }, true)).not.toHaveProperty("staysIn");
+});
+
 test("what is left on the card after a line came off is read again for what it lets it do", async () => {
   const b = boot(home(), async () => ({ theirs: false, wider: [] }));
   const k = await b.make(`${LIMIT}\n\n每天看。\n\n记账。`);

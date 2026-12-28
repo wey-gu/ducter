@@ -25,6 +25,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   used by a program on its own, or the first one seen.
 - [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
   the reading's answers over the first ten changes (asked for nothing, or let a line through).
+- [ ] **Small ones on the cards (D1221's last check):** "after each round" isn't on the settings card's row; what is left of a card
+  made from outside words, after a line came off, should carry that it came from outside; a card another change joined
+  forgets that its file changed after it was handed in. Trigger: the next change to these cards.
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
 
 ## The next step, after D1214

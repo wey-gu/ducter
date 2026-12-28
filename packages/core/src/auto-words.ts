@@ -664,7 +664,10 @@ export interface WordsAsked {
   wide: string[];
   fileMoved?: true;
 }
-export type WordsReady = { change: WordChange; was: Full; task?: string; undo?: true; byFile?: true; fileMoved?: true; added: string[]; removed: string[]; /** A line taken off its waiting card, which was all that card asked. */ offTheCard?: string; cardGone?: boolean };
+/** What the partner is told when a line taken off a card brings back one the card would have taken out. */
+export const STAYS_IN =
+  " The card would also have taken out staysIn, and now it does not: say that too, and if the user still wants it out, make that change now with find and an empty text.";
+export type WordsReady = { change: WordChange; was: Full; task?: string; undo?: true; byFile?: true; fileMoved?: true; added: string[]; removed: string[]; /** A line taken off its waiting card, which was all that card asked. */ offTheCard?: string; cardGone?: boolean; /** Lines that card would have taken out as well, which now stay. */ staysIn?: string[] };
 type Answer = { ok: boolean; [k: string]: unknown };
 type Turn = { personSaid?: boolean; outside?: readonly UntrustedFrom[] };
 
@@ -838,18 +841,23 @@ export function createAutoWords(o: AutoWordsDeps) {
     const had = new Set(heldLines(held, k).map(lineKey));
     const lines = wordsLines(was, after(was, c), o.lang());
     if (lines.some((l) => !had.has(lineKey(l)))) return undefined;
+    // An old line that comes back though nothing taken off reads like it: its removal was asked too, so it is said.
+    const left = new Set(lines.map(lineKey));
+    const back = heldLines(held, k).filter((l) => l.removed && !left.has(lineKey(l)) && !linesOf(p).some((x) => alike(x, l.line) >= 0.5)).map((l) => l.line.trim());
+    const kept = back.length ? { staysIn: back } : {};
+    const sayKept = back.length ? STAYS_IN : "";
     if (!lines.length) {
       const beside = Object.values(more).some((v) => v !== undefined);
       const cant = beside ? o.cant(k, more) : undefined;
       if (cant) return { answer: { ok: false, changed: false, error: cant, tell: "Nothing changed, and the card still waits as it was." } };
       o.drop(k.keepId);
-      const gone = { offTheCard: p, cardGone: true };
+      const gone = { offTheCard: p, cardGone: true, ...kept };
       if (beside) return gate(k, more, ctx).then((r) => ("answer" in r ? { answer: { ...r.answer, ...gone } } : { ...r, ...gone }));
-      return { answer: { ok: true, changed: false, offTheCard: p, tell: "That was all the waiting card asked, so the card is gone and nothing changed. Say so in one line." } };
+      return { answer: { ok: true, changed: false, offTheCard: p, ...kept, tell: `The card is gone and nothing changed. Say so in one line.${sayKept}` } };
     }
     const r = await gate(k, { ...c, ...more }, ctx, { instead: true, ...(task ? { task } : {}), ...(fileMoved ? { fileMoved } : {}) });
     if (!("answer" in r) || !r.answer.asked) return r;
-    return { answer: { ...r.answer, offTheCard: p, tell: "Nothing changed. That is off the waiting card, which still asks the rest, with anything you gave beside it. Say in one line that it is off; nothing of the rest." } };
+    return { answer: { ...r.answer, offTheCard: p, ...kept, tell: `Nothing changed. That is off the waiting card, which still asks the rest, with anything you gave beside it. Say in one line that it is off; nothing of the rest.${sayKept}` } };
   }
 
   /** The change that waits and this one, as one; undefined when both can't stand in one text. */

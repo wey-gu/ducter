@@ -89,6 +89,8 @@ test("words that answer an older want differently end it, by its own piece only;
   expect(record(b)).not.toContain(WANT);
   expect(record(b)).toContain("不坐红眼航班。");
   expect(record(b)).toContain(later);
+  // It doesn't go without a word: where to read it is said.
+  expect(record(b)).toMatch(/另有 1 句里有被后来的话取代的.*fromSeq 分别是 \d+。/);
   // The session that has the old list hears what changed, and by what.
   expect(b.core.keeps.recordFor(T, { since: { rules: [], changed: [] } }).news).toContain("以后说的为准");
   hear(b, `${WANT}顺便问下天气。不坐红眼航班。`);
@@ -131,6 +133,9 @@ test("only a clear no to keeping both ends an older want, and what belongs is re
   expect(await three({ ...o, cannot: '{"cannot":[2]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]], over: [{ word: "w1", part: 0 }] });
   for (const cannot of ['{"cannot":[]}', "not sure", '{"cannot":[3]}', undefined]) expect(await three({ ...o, cannot }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
   expect(await three({ ...o, over: "not sure", cannot: '{"cannot":[1]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
+  let n = 0;
+  const torn = holdsAsk(async (p) => ({ text: p.includes("<earlier n=") ? (n++ ? '{"cannot":[1]}' : '{"cannot":[1,2]}') : p.includes("<list>") ? o.over : o.belong }));
+  expect((await torn(f)).over).toEqual([{ word: "w0", part: 0 }]);
   const usual = three({ ...o, over: '{"over":[]}' });
   await usual.ask(f);
   expect(usual.asked).toEqual(["belong", "over"]);
@@ -220,6 +225,17 @@ test("what doesn't fit is counted with where to read it; the newest, the person'
   expect(text).toMatch(/log_read stream "task:ttrip001" limit 1, fromSeq [\d, ]*36, 37\./);
   expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 2_000);
   expect(whatHolds(said)).toHaveLength(40);
+});
+
+test("over the room, the longest are shortened to one length before any is left out", () => {
+  const w = (n: number, size: number): SaidWord => ({ seq: n, taskId: T, at: `2026-12-20T00:${String(n).padStart(2, "0")}:00Z`, text: `第${n}句${"字".repeat(size)}尾${n}`, own: false, pieces: [{ part: 0, text: `第${n}句${"字".repeat(size)}尾${n}` }] });
+  const said = Array.from({ length: 30 }, (_, i) => w(30 - i, 30 - i <= 10 ? 1_100 : 60));
+  const text = saidText(said, "en", (at) => at);
+  for (let n = 1; n <= 30; n++) expect(text).toContain(`第${n}句`);
+  for (let n = 11; n <= 30; n++) expect(text).toContain(`尾${n}”`);
+  expect(text).not.toContain("尾1”");
+  expect(text).not.toContain("more still hold");
+  expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 2_000);
 });
 
 test("the pictures they gave are named where they are, and one that isn't there is left out", async () => {

@@ -224,19 +224,19 @@ test("the newest is whole, older ones are shortened with where to read them, and
   const b = boot();
   open(b);
   const long = (n: number) => `第${n}条：${"花".repeat(OLDER_CHARS + 200)}尾${n}`;
-  for (let n = 1; n <= 20; n++) passed(b, long(n));
+  for (let n = 1; n <= 60; n++) passed(b, long(n));
   const said = saidSoFar(b.core.log, T);
   const text = saidText(said, "zh", (at) => at);
-  expect(text).toContain(long(20));
-  expect(text).toContain("第19条");
-  expect(text).not.toContain("尾19");
+  expect(text).toContain(long(60));
+  expect(text).toContain("第59条");
+  expect(text).not.toContain("尾59");
   expect(text).toContain(`log_read stream "task:${T}" fromSeq ${said[1]!.seq} limit 1`);
   const shown = [...text.matchAll(/第(\d+)条/g)].length;
-  expect(shown).toBeLessThan(20);
-  expect(text).toContain(`还有 ${20 - shown} 句也算数`);
+  expect(shown).toBeLessThan(60);
+  expect(text).toContain(`还有 ${60 - shown} 句也算数`);
   expect(text).toMatch(new RegExp(`fromSeq 分别是 [\\d, ]*${said[3]!.seq}。`));
   expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 2_000);
-  expect(saidText(said, "en", (at) => at)).toContain(`${20 - shown} more still hold and don't fit here`);
+  expect(saidText(said, "en", (at) => at)).toContain(`${60 - shown} more still hold and don't fit here`);
 });
 
 test("the goal's judge and the fresh look read the same words", async () => {

@@ -127,7 +127,7 @@ with what changed since you last looked; the talk, and the box. Pressing a part 
 | Group as "one piece of work" (D360, D385) | A task with parts. The group's line, order and hand-over stay as its mechanics |
 | Group as a layout (D1154) | Stays, and is only a layout. Side by side says how you look; parts say what belongs together. Dragging *beside* and dragging *onto* are different |
 | Project = repository (D654) | Stays. It is a fact about a task and a filter |
-| D1135's goal, D1175's parts, D1192's words | The record |
+| D1135's goal, D1175's parts, D1192's words (kept by what holds, D1220) | The record |
 | The partner rewriting a request into a brief | The person's words, the record, and a marked note |
 
 This withdraws the proposal of the same day to give 项目 to the piece of work and rename repositories. A second kind

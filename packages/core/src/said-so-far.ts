@@ -249,6 +249,7 @@ const W = {
     newsGone: "不再有这一条：「{said}」",
     newsChanged: "{at} 说的「{said}」，{by} 又说的话改了它，以后说的为准",
     more: "还有 {n} 句也算数，这里放不下，用到时去读：log_read stream \"task:{task}\" limit 1，fromSeq 分别是 {seqs}。",
+    ended: "另有 {n} 句里有被后来的话取代的，没列在这里；拿不准是不是真取代了，就去读：log_read stream \"task:{task}\" limit 1，fromSeq 分别是 {seqs}。",
     began: "这件事最初是这样交代的（{at}），和上面不一样的地方以上面为准：「{said}」",
   },
   en: {
@@ -263,12 +264,14 @@ const W = {
     newsGone: "no longer there: “{said}”",
     newsChanged: "what was said {at}, “{said}”, was changed by what was said {by}: the later words hold",
     more: '{n} more still hold and don\'t fit here; read them when the work touches them: log_read stream "task:{task}" limit 1, fromSeq {seqs}.',
+    ended: '{n} earlier ones had something that later words replaced, not shown here; when you doubt that it was, read them: log_read stream "task:{task}" limit 1, fromSeq {seqs}.',
     began: "How this work began ({at}); where it differs from the above, the above holds: “{said}”",
   },
 };
 
-/** One message's part of the list. The newest is said whole. */
+/** One message's part of the list at most; less where they don't all fit, and never under the second. The newest is said whole. */
 export const OLDER_CHARS = 1_200;
+export const LEAST_CHARS = 240;
 /**
  * The room for the older ones together, in tokens as Codex counts them (UTF-8 bytes over four): about 8,000
  * characters of Chinese or 24,000 of English. What passes it is counted, with where it is.
@@ -286,17 +289,21 @@ export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => 
   const cut = (x: SaidWord, max: number) => (x.text.length > max ? x.text.slice(0, max).trimEnd() + fill(w.cut, { task: x.taskId, seq: x.seq }) : x.text);
   const lines = new Map<SaidWord, string>();
   const holds = whatHolds(said);
-  // Where there isn't room for all: the newest few, then what was read and holds before what nobody has read
+  // Where there isn't room for all, the longest are shortened first, all to one length, before any is left
+  // out: a long message says where its rest is, and one left out can't be known to matter. Then: the newest few, then what was read and holds before what nobody has read
   // yet, and of each the person's own before what was passed on. Then the oldest first: what was said lately
   // is the likeliest to be in the agent's own memory still, and what the work began from the least.
   let room = OLDER_ROOM;
+  const older = holds.filter((x) => x !== holds[0] && !x.keep);
+  let most = OLDER_CHARS;
+  while (most > LEAST_CHARS && older.reduce((n, x) => n + tokensOf(cut(x, most)), 0) > room) most -= 60;
   const newest = whole(said);
   const first = (x: SaidWord) => (newest.has(x) ? -1 : (x.pieces ? 0 : 2) + (x.own ? 0 : 1));
   for (const x of [...holds].reverse().sort((a, b) => first(a) - first(b))) {
     // What is in the Auto can be read nowhere else: always here (its words have their own ceiling).
     if (x === holds[0] || x.keep) lines.set(x, line(x, x.text));
     else {
-      const text = cut(x, OLDER_CHARS);
+      const text = cut(x, most);
       if (tokensOf(text) > room) left.push(x);
       else (room -= tokensOf(text)), lines.set(x, line(x, text));
     }
@@ -313,10 +320,14 @@ export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => 
   const place = new Map(said.map((x, i) => [`${x.seq} ${x.at} ${!!x.note}`, i]));
   const at = (x: SaidWord) => place.get(`${x.seq} ${x.at} ${!!x.note}`)!;
   const out = [...lines].sort(([a], [b]) => at(a) - at(b)).map(([, l]) => l);
-  for (const task of new Set(left.map((x) => x.taskId))) {
-    const of = left.filter((x) => x.taskId === task).map((x) => x.seq).sort((a, b) => a - b);
-    out.push(fill(w.more, { n: of.length, task, seqs: of.join(", ") }));
-  }
+  const where = (xs: SaidWord[], words: string) => {
+    for (const task of new Set(xs.map((x) => x.taskId))) {
+      const of = xs.filter((x) => x.taskId === task).map((x) => x.seq).sort((a, b) => a - b);
+      out.push(fill(words, { n: of.length, task, seqs: of.join(", ") }));
+    }
+  };
+  where(left, w.more);
+  where(said.filter((x) => x.changed?.length), w.ended);
   return `${w.head}\n${out.join("\n")}`;
 }
 

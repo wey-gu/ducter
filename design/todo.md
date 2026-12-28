@@ -34,6 +34,16 @@ line.
 - [ ] **An Auto's words are full at 6,000 characters**, and a correction is then refused with an ask to drop some. Now that
   every correction lasts, that may come sooner. Trigger: the first one refused.
 
+## What holds, and told once, after D1220
+
+- [ ] **Which service a Codex session uses** isn't known, so Ducter relies on 15,000 tokens of what it said staying, where
+  48,000 would do with OpenAI's own (in the model of research/338, half the lists again). Trigger: the provider in OAR's
+  session facts, or the first context reading after a compaction shown to tell the two apart.
+- [ ] **A Codex session kept for days fills with its own old messages** up to 64,000 tokens, whatever Ducter stops
+  repeating. Only a fresh session clears them, and a round's is skipped while a background job runs. Trigger: a median
+  window that starts above 80K after two weeks of D1220.
+- [ ] **Count again two weeks after it ships:** wants ended, wants left out for room, and corrections said a second time.
+
 ## Home and worker, after D1163
 
 - [ ] **The partner's line on usage limits and the ranking of computers read the home's accounts only**

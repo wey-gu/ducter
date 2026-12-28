@@ -339,8 +339,8 @@ const BUILD = typeof DUCTER_COMMIT === "string" ? DUCTER_COMMIT : "dev";
 const PICTURES_MAX = 6;
 const PICTURES_BYTES = 12 * 1024 * 1024;
 const PICTURES = {
-  zh: "对方给过的图都在这台电脑上，新的在后，做到相关的地方就重新打开看，别凭记忆：",
-  en: "The pictures the person gave are on this computer. Open them again when the work touches what they show; don't go by memory:",
+  zh: { head: "对方给过的图都在这台电脑上，新的在后，做到相关的地方就重新打开看，别凭记忆：" },
+  en: { head: "The pictures the person gave are on this computer. Open them again when the work touches what they show; don't go by memory:" },
 };
 const ANYWHERE_ASK = {
   zh: {
@@ -3802,7 +3802,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const pics = picturesOf(log, taskId, got.said).flatMap(({ at, ref }) => ((path) => (path ? [{ at, bytes: ref.bytes, file: { path, name: ref.name ?? basename(path) } }] : []))(media.named(ref.id) ?? media.path(ref.id)));
     let room = PICTURES_BYTES;
     const shown = pics.slice(0, PICTURES_MAX).filter((x) => (room -= x.bytes) >= 0).sort((a, b) => a.at.localeCompare(b.at));
-    return { text: got.text, news: got.news, mark: got.mark, files: shown.map((x) => x.file), pictures: shown.length ? `${(langNow() === "zh" ? PICTURES.zh : PICTURES.en)}\n${shown.map((x) => `- ${x.at.slice(0, 16).replace("T", " ")} UTC: ${x.file.path}`).join("\n")}` : "" };
+    return { text: got.text, news: got.news, mark: got.mark, files: shown.map((x) => x.file), pictures: shown.length ? `${words(PICTURES, langNow()).head}\n${shown.map((x) => `- ${x.at.slice(0, 16).replace("T", " ")} UTC: ${x.file.path}`).join("\n")}` : "" };
   };
   api.taskSaid = (taskId, text, end) => straight.said(taskId, text, end);
   api.straightMove = (msgSeq, taskId) => straight.move(msgSeq, taskId);

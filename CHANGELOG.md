@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.333 - 2026-12-29
+
+<!-- whats-new
+zh: 要让 Auto 多做一些事，会先给你看清楚再问你
+en: Before an Auto may do more by itself, you see exactly what changes and decide
+-->
+
+**An Auto does more only when you say so**
+- When your partner changes what an Auto is told, Ducter first compares the change with what you asked for. What you
+  asked for goes in at once. If it would let the Auto do more by itself than you said, you get a card first.
+- The card starts with what the Auto may now do, then the limits that go, struck through. The rest of the change is one
+  tap away. It stands in the conversation, on the Auto's page and on the task that wrote the text.
+- If nobody answers, nothing changes. If the Auto was changed after the card was shown, your yes never overwrites the
+  newer words.
+- When a task writes the new text, Ducter puts it in from the file. You no longer copy and paste it.
+- Running more often, taking more a day, or moving to another computer or agent asks the same way when you didn't ask
+  for it yourself.
+- **In your words** on an Auto's page now shows headings and lists as they are meant to look.
+
 ## 0.1.332 - 2026-12-29
 
 <!-- whats-new

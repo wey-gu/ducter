@@ -155,7 +155,7 @@ export async function printPdf(chrome: string, html: string, out: string): Promi
   try {
     const src = join(dir, "draft.html");
     writeFileSync(src, html);
-    const p = Bun.spawn([chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--no-pdf-header-footer", `--user-data-dir=${join(dir, "profile")}`, `--print-to-pdf=${out}`, `file://${src}`], { stdout: "ignore", stderr: "ignore" });
+    const p = Bun.spawn([chrome, "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--no-pdf-header-footer", `--user-data-dir=${join(dir, "profile")}`, `--print-to-pdf=${out}`, `file://${src}`], { stdout: "ignore", stderr: "ignore" });
     // Chrome sometimes lingers after writing: the file, once its size holds still, is the print.
     let last = -1;
     for (let i = 0; i < 300; i++) {

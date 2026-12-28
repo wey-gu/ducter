@@ -27,7 +27,7 @@ async function shot(w: number, lang: "zh" | "en", dark: boolean, state: State) {
   const dir = join(tmpdir(), `ducter-convfind-${process.pid}-${Math.random().toString(36).slice(2)}`);
   mkdirSync(dir, { recursive: true });
   const port = 9800 + Math.floor(Math.random() * 500);
-  const proc = Bun.spawn([chrome, "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, "about:blank"], { stdout: "ignore", stderr: "ignore" });
+  const proc = Bun.spawn([chrome, "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, "about:blank"], { stdout: "ignore", stderr: "ignore" });
   let ws: WebSocket | undefined;
   try {
     let list: { webSocketDebuggerUrl: string }[] = [];

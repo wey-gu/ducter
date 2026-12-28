@@ -46,7 +46,7 @@ export async function withChrome<T>(fn: (tab: Tab) => Promise<T>, o: { args?: st
   const dir = mkdtempSync(join(tmpdir(), "ducter-chrome-probe-"));
   const profile = join(dir, "profile");
   const proc = spawn(CHROME, [
-    "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run",
+    "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run",
     "--no-default-browser-check", "--hide-scrollbars", ...(o.args ?? []),
     "--remote-debugging-port=0", `--user-data-dir=${profile}`, "about:blank",
   ], { stdio: "ignore" });

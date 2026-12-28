@@ -35,7 +35,7 @@ async function startDemo(lang: "zh" | "en", port: number) {
 async function session(lang: "zh" | "en", dark: boolean, port: number, before: boolean) {
   const profile = mkdtempSync(join(tmpdir(), "native-feel-cdp-"));
   const dport = 9200 + Math.floor(Math.random() * 600);
-  const chrome = spawn(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${dport}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${dport}`, "about:blank"], { stdio: "ignore" });
   let list: { webSocketDebuggerUrl: string; type: string }[] = [];
   for (let i = 0; i < 80 && !list.length; i++) {
     try {

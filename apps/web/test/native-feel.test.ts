@@ -109,7 +109,7 @@ describe("chrome is not text, content is", () => {
       `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="${VIEWPORT}"><style>${css}</style></head><body><div id="app"></div><script type="module" src="probe.js"></script></body></html>`,
     );
     const proc = spawn(CHROME_BIN, [
-      "--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check",
+      "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check",
       "--allow-file-access-from-files", "--remote-debugging-port=0", `--user-data-dir=${join(dir, "profile")}`, "about:blank",
     ], { stdio: "ignore" });
     try {

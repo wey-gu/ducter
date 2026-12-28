@@ -1549,7 +1549,7 @@ class AppState {
       this.memBusy = undefined; // D652: the socket that was waiting for Mem is gone; a fresh page asks again
       // D532: the home answered this device: pin its key if pairing didn't, and end an old home's run of 401s.
       if (f.fp) pinFp(f.fp);
-      if (f.move) this.onMove?.(); // D1211: a move began, or ended, on another screen
+      if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
       heard(this.linkMemo);
       this.onLinkHeard?.();

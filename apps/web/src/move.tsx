@@ -168,17 +168,23 @@ const count = (n: number) => new Intl.NumberFormat(A.L.style.intl).format(n);
 
 // ---------- the frame ----------
 
-/** The figure, the title, and what is under it, each in its place in every state. */
-function Frame(p: { face: Face; title: string; body: string; busy?: boolean; back?: () => void; children: ComponentChildren }) {
+let titled: string | undefined;
+/** What had the focus went with its screen: the new one is read from its title. The first one shown leaves it be. */
+function useTitle(body: string) {
   const h1 = useRef<HTMLHeadingElement>(null);
-  const was = useRef(p.body);
   useEffect(() => {
-    if (was.current === p.body) return;
-    was.current = p.body;
-    // What had the focus went with its screen: the new one is read from its title.
+    const was = titled;
+    titled = body;
+    if (was === undefined || was === body) return;
     if (!document.activeElement || document.activeElement === document.body) h1.current?.focus({ preventScroll: true });
     h1.current?.closest(".mv")?.scrollTo({ top: 0 });
-  }, [p.body]);
+  }, [body]);
+  return h1;
+}
+
+/** The figure, the title, and what is under it, each in its place in every state. */
+function Frame(p: { face: Face; title: string; body: string; busy?: boolean; back?: () => void; children: ComponentChildren }) {
+  const h1 = useTitle(p.body);
   return (
     <main class="mv" aria-busy={p.busy}>
       {p.back && (
@@ -236,10 +242,11 @@ const busy = (d: MoveVerb["do"]) => client?.doing === d;
 // ---------- the new computer ----------
 
 function Choose({ copies }: { copies: boolean }) {
+  const h1 = useTitle("choose");
   return (
     <main class="mv" data-doing={client?.doing}>
       <div class="mv-col choose">
-        <h1 class="mv-title">{t("arr.hello")}</h1>
+        <h1 ref={h1} tabIndex={-1} class="mv-title">{t("arr.hello")}</h1>
         <div class="mv-body">
           <Lead>{t("arr.how")}</Lead>
           <div class="lend-kinds">

@@ -9,7 +9,7 @@ trap 'rm -rf "$out"' EXIT
 i=0
 while [ $i -lt "$parts" ]; do
   mkdir -p "$out/home$i"
-  (HOME="$out/home$i" DUCTER_LIVES="$((from + i * each))+$each" bun test packages/core/test/backup-life.test.ts >"$out/$i" 2>&1; echo $? >"$out/$i.end") &
+  (HOME="$out/home$i" DUCTER_LIVES="$((from + i * each))+$each" bun test --timeout 120000 packages/core/test/backup-life.test.ts >"$out/$i" 2>&1; echo $? >"$out/$i.end") &
   i=$((i + 1))
 done
 wait

@@ -486,7 +486,7 @@ more("the person stays, at every point before it let go", async () => {
     const v = await door("old", { do: "go", address: w.address, code: w.code });
     expect(v.broke).toBeUndefined();
     if (point === "finishing") expect(v.leaving).toEqual({ at: "finishing", running: ["soak t1"] });
-    if (point === "packing") await door("old", { do: "go_now" });
+    if (point !== "finishing") await door("old", { do: "go_now" }); // the task was stopped in the middle, and goes on each time
     if (point !== "finishing") await until(point, async () => [point, "sending"].includes((await stage("old"))!));
     // The Ducter that was asked may be the one stopping: a page asks again until it is answered.
     await until("it stays", async () => (await door("old", { do: "stay" })).leaving?.at === "idle");

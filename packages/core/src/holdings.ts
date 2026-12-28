@@ -297,6 +297,22 @@ export function createHoldings(o: {
    * whether anything changed, so the person hears only real news. Idempotent; re-entrant calls from
    * our own writes are dropped by `busy`.
    */
+  /**
+   * D1213: this ref's end was on the task's record already, and the person or the partner gave the task work
+   * since. That work is what it does now: the old end, read again by every sweep, never ends it (hel,
+   * 2026-12-28: a pull request handed on and closed days before ended a task's new work under its timer).
+   */
+  function goneOnSince(taskId: string, ref: string): boolean {
+    let ended = false;
+    for (const e of o.log.read({ stream: `task:${taskId}`, kinds: ["owned_news", "task_event"], limit: Number.MAX_SAFE_INTEGER })) {
+      const b = e.body as Partial<Bodies["owned_news"]> & Partial<Bodies["task_event"]>;
+      const past = (b.raw as { settled?: { ref?: string } } | undefined)?.settled?.ref;
+      if (e.kind === "owned_news" ? b.pr?.toLowerCase() === ref && (b.seen?.state === "merged" || b.seen?.state === "closed") : past?.toLowerCase() === ref) ended = true;
+      else if (ended && e.kind === "task_event" && b.role === "user" && (b.from === "user" || b.from === "partner")) return true;
+    }
+    return false;
+  }
+
   function settleRef(r: Ref, state: State, holders: Holders): boolean {
     if (stopped || state === "open" || busy.has(key(r))) return false;
     busy.add(key(r));
@@ -317,6 +333,7 @@ export function createHoldings(o: {
         if (!c || c.attention === "dropped" || c.attention === "superseded") continue;
         const armed = o.waiters.views().filter((w) => w.taskId === taskId && w.state === "armed");
         const names = (s: string) => s.includes(r.ref) || new RegExp(`(^|[^0-9])#${num(r.ref)}([^0-9]|$)`).test(s);
+        const past = c.attention !== "done" && goneOnSince(taskId, r.ref);
         const about = armed.filter((w) => refsInCheck(w.check).some((x) => x.ref === r.ref) || names(String(w.reason ?? "")));
         // A task that gave this ref away waits for that hand-off: its timers are about it.
         const gave = c.handoff?.item.ref.toLowerCase() === r.ref;
@@ -327,6 +344,7 @@ export function createHoldings(o: {
         const taken = took.some((h) => h.item.ref.toLowerCase() === r.ref);
         const holds = (c.prs ?? []).some((p) => p.pr === r.ref) || (latestOwns.get(taskId) ?? []).includes(r.ref) || taken;
         if (!holds && !gave && !about.length) continue;
+        if (past && !about.length) continue;
         // Already merged or closed when the task was first seen holding it: built on, never waited for.
         if (holds && !taken && !gave && !about.length && firstEnded.has(`${taskId}|${r.ref}`)) continue;
         if (r.kind === "pr" && holds) {
@@ -340,7 +358,7 @@ export function createHoldings(o: {
         const itsWork = holds || gave || about.length > 0;
         // An inbox Auto's item (a task that took a hand-off) ends only when the item ends: its own
         // report, or the person. A merged PR ends it only when that PR is what it was handed.
-        const mayEnd = took.length ? taken : !firstEnded.has(`${taskId}|${r.ref}`) || gave || about.length > 0;
+        const mayEnd = past ? false : took.length ? taken : !firstEnded.has(`${taskId}|${r.ref}`) || gave || about.length > 0;
         // D924: one ref ending settles only that ref. The task's work is over only
         // when nothing else is open: no other PR it carries, none in its latest `owns` that is not
         // known merged or closed, no hand-off it took about something else, no rounds loop or

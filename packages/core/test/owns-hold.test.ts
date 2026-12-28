@@ -336,3 +336,49 @@ describe("a task blocked on a PR it doesn't hold", () => {
     expect(told.filter((x) => x.taskId === "review")).toEqual([]);
   });
 });
+
+// D1213. hel, 2026-12-28: a task gave #15231 to an Auto weeks before; it closed. Asked for new work, the task
+// rested on a timer for its tests, and the hourly sweep read #15231 closed once more: the timer was cancelled,
+// the task set done, and the two waits it set after that were cancelled too. It stood still for three hours.
+describe("an old end never ends new work", () => {
+  const asked = (core: Core, taskId: string, text: string) => core.log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "user", from: "user", text } });
+  const closed = (core: Core) => core.log.append({ stream: "task:t", origin: "system", kind: "owned_news", body: { taskId: "t", pr: A, news: [], seen: { since: "2026-12-08T08:26:00Z", state: "merged" } } });
+  const rest = (core: Core) => core.waiters!.arm({ reason: "测试跑完", taskId: "t", at: new Date(Date.parse("2026-12-08T09:00:00Z")).toISOString(), wakes: "task" });
+  const armed = (core: Core) => core.waiters!.views().filter((w) => w.taskId === "t" && w.state === "armed").length;
+
+  test("the same end read again leaves the work given since, its timer and its state alone", async () => {
+    const { core } = boot(tempDir().dir, ghOf(A));
+    seed(core, "t", "打磨来信");
+    core.log.append({ stream: "task:t", origin: "system", kind: "owned_news", body: { taskId: "t", pr: A, news: [], seen: { since: "2026-12-08T08:26:00Z", state: "open" } } });
+    core.tasks.setState("t", "blocked", "warm");
+    const given = { handoffId: "ho_1", key: `task:t|helper:pr-babysitter|${A}`, from: { task: "t", name: "打磨来信" }, to: { helper: "pr-babysitter" }, item: { kind: "pr", ref: A }, said: "请接手", state: "taken", givenAt: "2026-12-08T08:26:00Z", at: "2026-12-08T08:26:00Z" };
+    core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: given as unknown as Bodies["handoff"] });
+    closed(core);
+    await sleep();
+    expect(core.tasks.get("t")!.attention).toBe("done"); // its one pull request merged: that work is over
+    asked(core, "t", "再改一下字体");
+    core.tasks.setState("t", "blocked", "hot");
+    rest(core);
+    expect(armed(core)).toBe(1);
+    closed(core);
+    await sleep();
+    expect(armed(core)).toBe(1);
+    expect(core.tasks.get("t")!.attention).toBe("blocked");
+  });
+
+  test("a wait a finished task sets is its word that it goes on: its session resting doesn't cancel it, nor does a restart", async () => {
+    const dir = tempDir().dir;
+    const { core } = boot(dir, ghOf(A));
+    seed(core, "t", "打磨来信");
+    core.tasks.setState("t", "done", "hot");
+    rest(core);
+    core.tasks.setState("t", "done", "warm");
+    expect(armed(core)).toBe(1);
+    await core.stop();
+    const again = boot(dir, ghOf(A)).core;
+    expect(armed(again)).toBe(1);
+    again.tasks.setState("t", "working", "hot");
+    again.tasks.setState("t", "done", "warm");
+    expect(armed(again)).toBe(0); // finished again: over
+  });
+});

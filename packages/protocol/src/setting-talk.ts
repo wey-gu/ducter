@@ -94,6 +94,8 @@ export const SETTING_TALK: Record<string, TalkEntry> = {
   // 你的设备 / Your devices, 更新和关于 / Updates and about
   autoupdate: { how: "set" },
   versions: { how: "settings", why: "view" },
+  move: { how: "settings", why: "device" }, // D1211: to another computer, with its own page and code
+  bring: { how: "settings", why: "device" },
   folder: { how: "settings", why: "device" },
   devices: { how: "settings", why: "pairing" },
   lend: { how: "settings", why: "pairing" },

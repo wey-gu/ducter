@@ -307,6 +307,7 @@ row under the head line; the section heads are h2 under the page's h1.
    **The way in names the one (D915).** With one item, the conversation's line says
    **「{name}」在等你 / “{name}” is waiting on you** (the task, group or Auto's name, cut at 18) and
    lands on its card in 任务 / Tasks, found and lit (D535); with more, the count as before.
+   A task that stopped asks nothing, so it reads **「{name}」停下了 / “{name}” has stopped** (D1213).
    **Each needs-you card carries its own before (D722).** Above the question, one quiet
    backstory line from the Log: the person's own words that started the subject, with when, cut at a
    word's end, and how many steps happened since as its own element; a press opens the short

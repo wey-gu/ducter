@@ -109,6 +109,10 @@ describe("D915: 等你 draws the count's items", () => {
       expect(looseNeeds[0]!.line).toBe(why);
       // One item left: the door names it.
       expect(o.doorLineWords([looseNeeds[0]!])).toBe(lang === "zh" ? "「PR Babysitter」在等你" : "“PR Babysitter” is waiting on you");
+      // D1213: a task that stopped says so; "waiting on you" is a question they owe.
+      const words = (id: string) => o.doorLineWords([items.find((i) => i.key === `t:${id}`)!]);
+      expect(words("stop3d")).toContain(lang === "zh" ? "」停下了" : "” has stopped");
+      expect(words("asks")).toContain(lang === "zh" ? "」在等你" : "” is waiting on you");
       expect(o.doorLineWords(items)).toBe(A.L.t("door.line", 3));
     });
   }

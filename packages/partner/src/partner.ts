@@ -1296,7 +1296,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const dev = "device" in c.place && c.place.device ? c.place.device : "local";
       const b = core.places?.boundOf?.(id);
       const nameOf = (d: string) => core.places?.nameOf?.(d) ?? d;
-      const stall = core.log.read({ stream: `task:${id}`, kinds: ["task_event"], limit: 200 }).reverse().map((e) => (e.body as Bodies["task_event"]).raw as { stall?: boolean; facts?: { ranMs?: number; toolCalls?: number; lastWords?: string } } | undefined).find((r) => r?.stall)?.facts;
+      const stall = core.log.read({ stream: `task:${id}`, kinds: ["task_event"], limit: 200 }).reverse().map((e) => (e.body as Bodies["task_event"]).raw as { stall?: boolean; facts?: { ranMs?: number; toolCalls?: number; lastWords?: string; error?: string } } | undefined).find((r) => r?.stall)?.facts;
       return {
         ...(c.harness ? { agent: harnessName(c.harness) } : {}),
         ...(c.place.kind !== "none" ? { computer: nameOf(dev) } : {}),

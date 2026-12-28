@@ -5592,3 +5592,4 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   sheet's field ride too. *Trigger:* the author has tried 0.1.296 on a real phone and still misses it.
 - **The Mac app notices a hole in the conversation too (D1183).** The home already says `events.prev`; the Mac ignores it.
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
+- **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.

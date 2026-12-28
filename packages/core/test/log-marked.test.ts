@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openLog, type SqliteLog } from "../src/log.ts";
+import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
 
 // D1178: what a start looks for among the task events comes from an index of just the marked ones.
 const dirs: string[] = [];
@@ -88,4 +88,36 @@ test("reads by kind come whole from the facts index: same events, same order, sa
   const plan = (db.query("EXPLAIN QUERY PLAN SELECT * FROM events INDEXED BY events_facts WHERE kind IN (?) AND kind <> 'task_event' ORDER BY seq").all("user_msg") as { detail: string }[]).map((r) => r.detail).join(" ");
   db.close();
   expect(plan).toContain("COVERING INDEX events_facts");
+});
+
+// D1205: a start's reads of the channel's whole history come from there too; a task's own and a bounded read don't change.
+test("the channel's whole history of a kind is the same from the facts index", () => {
+  const log = openLog({ path: at(), persona: "p" });
+  const say = (stream: string, text: string) => log.append({ stream, origin: "user", kind: "user_msg", body: { text } as never }).seq;
+  const a = say("channel", "one");
+  const t = say("task:a", "elsewhere");
+  const b = say("channel", "two");
+  const whole = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["user_msg"] as ["user_msg"] };
+  expect(seqs(log.read({ ...whole, stream: "channel" }))).toEqual([a, b]);
+  expect(seqs(log.read({ ...whole, stream: "task:a" }))).toEqual([t]);
+  expect(seqs(log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 }))).toEqual([b]);
+  log.close();
+});
+
+test("reading ahead reads all of it while the Log is written, stops when its time is up, and never throws", () => {
+  const path = at();
+  expect(readAhead(path)).toEqual({ steps: 0, all: false });
+  const log = openLog({ path, persona: "p" });
+  ev(log, "a", { sessionId: "s1" });
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "one" } as never });
+  // One kind, the marked events, the rows.
+  expect(readAhead(path)).toEqual({ steps: 3, all: true });
+  let t = 0;
+  expect(readAhead(path, 10, () => (t += 20))).toEqual({ steps: 1, all: false });
+  expect(log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "two" } as never }).seq).toBe(3);
+  log.close();
+  const db = new Database(path);
+  db.exec("DROP INDEX events_facts");
+  db.close();
+  expect(readAhead(path)).toEqual({ steps: 0, all: false });
 });

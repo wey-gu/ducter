@@ -11,9 +11,11 @@ exactly what it will and won't do. This page lists it.
 
 ## What Ducter never does by itself
 
-- **It never merges your code by itself.** A finished coding task offers **Merge into main** or
+- **It never merges your code unless you said to.** A finished coding task offers **Merge into main** or
   **Open draft PR**, and **Merge PR** once it has a pull request. Nothing lands in your main branch until
-  you choose; **Merge PR** and **Merge when it's ready** merge only the commit you saw, into the branch you
+  you choose. If you told a task that the result should end up in your folder, that is your choice, for that task: it
+  puts each finished piece into the folder's main branch itself, only on your computer, and **Done for you** shows it
+  with your words. **Merge PR** and **Merge when it's ready** merge only the commit you saw, into the branch you
   saw, and only once GitHub's own rules allow it; if somebody points the pull request at another branch in
   the very moment it merges, the task tells you where it went. Ducter does that waiting itself, while it is running, and
   never turns on GitHub's auto-merge; **Stop waiting** works even when GitHub can't be reached. It never
@@ -26,7 +28,8 @@ exactly what it will and won't do. This page lists it.
   and the branch or pull request goes out only when you tap Go. Your standing "go ahead"
   doesn't cover it.
 - **It never works in your own checkout.** Each coding task works in its own copy of the project,
-  on its own branch (`ducter/…`). Your checkout changes only when you choose **Merge into main**.
+  on its own branch (`ducter/…`). Your checkout changes only when you choose **Merge into main**, or when you told the
+  task that its result should end up in your folder.
 - **It never works in Ducter's own data.** The hidden folder where Ducter keeps its history and
   settings (`~/.ducter`) is never a task's place, on any computer: a task that needs no folder of
   its own gets an empty one of its own instead.

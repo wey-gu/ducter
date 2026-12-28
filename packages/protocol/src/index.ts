@@ -1777,6 +1777,8 @@ export interface CantStart {
    * is 换谁来做 / the partner's task_switch, which keeps its progress and the answer it holds.
    */
   resume?: boolean;
+  /** D1206, with resume: it broke off in the middle of its own work (its sign-in ran out), nothing it was sent waits. */
+  midway?: boolean;
   /**
    * D985: its agent came up without Ducter's own tools (report_to_main, the thread's
    * reply), twice: the session was refused rather than run blind. An Auto's thread hears it once.

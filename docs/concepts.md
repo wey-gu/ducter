@@ -70,7 +70,7 @@ your **Go**, and **[Done for you](done-for-you.md)** lists all of it afterwards.
 | **Go, Hold and Reply…** | Your answers to a decision. Go takes the suggested default, Hold says "not yet", Reply lets you say it in your own words. |
 | **Ask me later** | Puts a decision off to a time you pick. It leaves what needs you, nothing happens meanwhile, and it asks you again once at that time. |
 | **How I know** | The proof under a finished result: tests that ran, checks, the changes. |
-| **Merge into main** | How a finished coding task's changes reach your project. Only you choose it. |
+| **Merge into main** | How a finished coding task's changes reach your project. Only you choose it: with a tap, or by telling the task its result should end up in your folder. |
 | **Done for you** | Everything Ducter sent, paid, called or changed for you, day by day. |
 | **Devices** | The computers (and phone) Ducter can use: **Awake**, **Asleep**, or **Can't reach**. |
 | **Partner and Settings** | Partner is about the one you talk to (name, language, notifications, memory); Settings is about the app. |

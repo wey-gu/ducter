@@ -35,6 +35,7 @@ import { cmdReach } from "./reach-cmd.ts";
 import { cmdWorker, pickWay } from "./worker.ts";
 import { sayImageReady } from "./image-log.ts";
 import { cmdUpdate } from "./update.ts";
+import { startOver } from "./start-over.ts";
 import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./uninstall.ts";
 import { moveStand } from "@ducter/core/src/move-state.ts";
 import { cmdMove, standText } from "./move.ts";
@@ -597,8 +598,7 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
     // over as the one that says where it went, with nothing of the home left in it.
     stoodDown: () => {
       try {
-        const self = selfCommand(ctx.host.compiled);
-        (process as unknown as { execve(file: string, argv: string[], env: NodeJS.ProcessEnv): void }).execve(self[0]!, [...self, "up", "--headless", "--no-desktop"], process.env);
+        startOver([...selfCommand(ctx.host.compiled), "up", "--headless", "--no-desktop"]);
       } catch (e) {
         console.error("[ducter]", (e as Error).message);
       }

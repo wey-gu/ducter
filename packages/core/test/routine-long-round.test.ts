@@ -137,3 +137,41 @@ test("once the run's task is dropped, the next firing opens a fresh run", async 
   expect(s.started()).toHaveLength(2);
   expect(s.work.routines.get(v.routineId)!.running).toBe(s.task(2));
 });
+
+// D1206: the author's daily Auto (2026-12-25): its round stopped on an expired sign-in with nothing
+// running, and three mornings were skipped behind it before anyone heard.
+const DAILY: RoutineTrigger = { kind: "time", every: "day", time: "11:00", zone: "world", tz: "Asia/Shanghai" };
+test("a round that stopped with nothing running is looked at when the next one is due, not three rounds later", async () => {
+  const s = setup();
+  await s.work.routines.make({ name: "晨报", trigger: DAILY, brief: "Write the notes.", reports: "on_change", effect: "read_only" });
+  await flush();
+  await hours(s, 1);
+  expect(s.started()).toHaveLength(1);
+  s.tasks.setState(s.task(1), "blocked", "warm");
+  await hours(s, 24);
+  expect(s.mends(s.task(1))).toHaveLength(1);
+  expect(s.mends(s.task(1))[0]).toMatchObject({ cls: "round", rung: "rethink" });
+});
+
+test("a daily round still at work the next day is left alone, as before", async () => {
+  const s = setup();
+  await s.work.routines.make({ name: "晨报", trigger: DAILY, brief: "Write the notes.", reports: "on_change", effect: "read_only" });
+  await flush();
+  await hours(s, 25);
+  expect(s.mends(s.task(1))).toHaveLength(0);
+});
+
+test("a sign-in that comes back runs the held round at once, not at its next try", async () => {
+  const s = setup();
+  const v = await s.work.routines.make({ name: "晨报", trigger: DAILY, brief: "Write the notes.", reports: "on_change", effect: "read_only" });
+  await flush();
+  await hours(s, 1);
+  s.tasks.setState(s.task(1), "failed", "parked", "Claude Code's sign-in ran out", { why: "signed_out", harness: "claude-code", device: "local", resume: true, midway: true });
+  await flush();
+  expect(s.runs().at(-1)).toMatchObject({ state: "failed" });
+  expect(s.work.routines.get(v.routineId)?.backoff).toMatchObject({ trouble: "signin" });
+  s.work.routines.signedBack();
+  s.clock.advance(MIN);
+  await flush();
+  expect(s.started()).toHaveLength(2);
+});

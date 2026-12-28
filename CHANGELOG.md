@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.322 - 2026-12-28
+
+<!-- whats-new
+zh: 助手的登录过期了会告诉你，登录好就自己接着做
+en: If an agent's sign-in runs out, you hear about it, and work goes on after
+-->
+
+**A lost sign-in no longer stops work in silence**
+- When Claude Code or another agent is signed out in the middle of a task, the task says so with a button to sign in,
+  and your partner tries to carry it on with another agent. Before, it could just stop, and an Auto could miss days.
+- Once you sign in again, what had stopped carries on by itself, and an Auto that missed its time runs then.
+- When a task breaks off on some other error, it checks what it had done and goes on. If it happens again, your partner
+  looks into it.
+
+**Shorter restarts on a busy server**
+- An update now reads what it needs before the old Ducter stops, so the new one should be back sooner.
+
 ## 0.1.321 - 2026-12-28
 
 <!-- whats-new

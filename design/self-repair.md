@@ -34,6 +34,11 @@ out yet), which rungs apply, and who acts at each.
 Outward actions are never in a retry: D61's floor and D106's write-ahead outbox hold for every
 rung. A rung that would repeat a send is not a rung.
 
+**A turn that fails on its own (D1206)** is mid-run too. Its agent signed out: `cant` signed_out with `resume`
+and `midway`, handed to the partner to carry on elsewhere, and carried on by itself when the sign-in is back
+(`core/src/signed-back.ts`). Any other error: the session is told once and goes on; twice is a stop (the
+stall rung) with the error among its facts. Before, all of these rested at `blocked` and nobody was told.
+
 ## The ladder
 
 Cheapest first; each rung is one `mend` event on the task's stream, logged before it is tried

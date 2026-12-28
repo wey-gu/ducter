@@ -72,3 +72,11 @@ test("D1127: a download that broke off: the connection is the cause, not the age
   expect(s).toContain("Still possible: haswell has a copy");
   expect(s).not.toContain("something went wrong");
 });
+
+test("D1206: an agent that lost its sign-in in the middle of its work: hand it on, and say the one thing that is theirs", () => {
+  const s = renderMend({ taskId: "t9", cls: "start", rung: "rethink", attempt: 1, tried: [], state: "ok", why: "signed_out" } as never, "Morning notes", { why: "signed_out", computer: "server", harness: "claude-code", device: "local", resume: true, midway: true, detail: "Failed to authenticate: this login reached its time limit" });
+  expect(s).toContain("broke off in the middle of its work on server");
+  expect(s).toContain("task_switch this same task");
+  expect(s).toContain("sign in again");
+  expect(s).not.toContain("answer"); // nobody's answer is waiting
+});

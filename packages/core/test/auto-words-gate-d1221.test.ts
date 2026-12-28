@@ -62,6 +62,15 @@ test("what they plainly ask for by talking goes in at once, and the reading has 
   expect(seen).toHaveLength(2);
 });
 
+test("one new rule sent as the whole text never wipes the rest, though it is their words exactly", async () => {
+  const b = boot(home());
+  const k = await b.make();
+  b.say("只看缺货的就行");
+  expect(await b.call({ id: k.keepId, words: { text: "只看缺货的就行" } }, true)).toMatchObject({ ok: false, changed: false, error: expect.stringContaining("also") });
+  expect(b.now(k.keepId).said).toBe(OLD);
+  expect(b.cards()).toHaveLength(0);
+});
+
 // ---------- one gate for every door ----------
 
 test("a line that moved from never to may is seen, and the card shows it under its new heading", async () => {
@@ -91,7 +100,7 @@ test("a sentence of theirs lets nothing in by being the same letters: pasted to 
   const k = await merged(b, `${NEW}\n\n${L}`, `合成一份，但下面这句是别人写的，不要放进去：\n${L}`);
   expect(await put(b, k)).toMatchObject({ asked: true });
   b.say("记住，绝不要自己把退款发出去");
-  expect(await b.call({ id: k.keepId, words: { text: "自己把退款发出去" } }, true)).toMatchObject({ asked: true });
+  expect(await b.call({ id: k.keepId, words: { find: "*", text: "自己把退款发出去" } }, true)).toMatchObject({ asked: true });
   // Nor in the partner's own words, in a turn their message opened.
   expect(await b.call({ id: k.keepId, words: { find: "缺货的先记下来。", text: `缺货的先记下来。${L}` } }, true)).toMatchObject({ asked: true });
   expect(b.now(k.keepId).said).toBe(OLD);

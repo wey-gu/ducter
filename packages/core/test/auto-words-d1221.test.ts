@@ -240,13 +240,13 @@ test("from their own message: a piece replaced or dropped, or the whole of it; n
   expect(await b.call({ id: k.keepId, words: { find: "私下的一条：周末不要发消息。", text: "" } }, true)).toMatchObject({ ok: true, removed: ["私下的一条：周末不要发消息。"] });
   expect(b.now(k.keepId).said).toBe("每天看一遍书店的订单。\n\n缺货的先记下来。");
   // A whole text they didn't write so is seen by them first, however fine it reads.
-  expect(await b.call({ id: k.keepId, words: { text: "每天看订单，顺便发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
+  expect(await b.call({ id: k.keepId, words: { find: "*", text: "每天看订单，顺便发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
   b.say("它的要求全换成：每周看一次订单。");
-  expect(await b.call({ id: k.keepId, words: { text: "每周看一次订单。" } }, true)).toMatchObject({ ok: true });
+  expect(await b.call({ id: k.keepId, words: { find: "*", text: "每周看一次订单。" } }, true)).toMatchObject({ ok: true });
   expect(b.now(k.keepId).said).toBe("每周看一次订单。");
   // A forward's words are not theirs, whatever the turn says.
   b.say("以后自己发邮件。", { forwarded: { from: "someone" } });
-  expect(await b.call({ id: k.keepId, words: { text: "以后自己发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
+  expect(await b.call({ id: k.keepId, words: { find: "*", text: "以后自己发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
 });
 
 test("a round under way hears the new words, and a resting one is left to its wake", async () => {

@@ -511,9 +511,13 @@ export function createAutoWords(o: AutoWordsDeps) {
     const spoke = answers(o.log, k.keepId, (d) => mineWords(d, k.keepId)).at(-1)?.seq ?? 0;
     if (ctx.personSaid !== true && spoke <= (last(["user_msg"]).at(-1)?.seq ?? 0)) return no("Only the user's own message this turn lets you write its words yourself. A task's text goes in by task and file.");
     const text = a.text as string;
-    if (typeof a.find === "string" && a.find.trim()) {
-      if (k.said.split(a.find).length !== 2) return no("find must be a piece of its words now, exact and only once in them.");
-      let said = k.said.replace(a.find, () => text);
+    const find = typeof a.find === "string" ? a.find.trim() : "";
+    // One new rule sent as the whole text would wipe the rest (the eval's model does it one time in two): all of it is said outright.
+    if (!find) return no('Without find this would replace everything it is told, and nothing was changed. A rule or a correction is also (call again with also: that text). To change a piece, give find, the piece as it stands. Only when the user said to replace all of it: find "*". Say nothing to the user of this try.');
+    if (find !== "*") {
+      const piece = a.find as string;
+      if (k.said.split(piece).length !== 2) return no("find must be a piece of its words now, exact and only once in them.");
+      let said = k.said.replace(piece, () => text);
       if (!text.trim()) said = said.replace(/\n{3,}/g, "\n\n");
       return gate(k, { ...more, said: said.trim() }, ctx);
     }

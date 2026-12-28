@@ -332,6 +332,8 @@ func (a *App) moveMoving(c *ui.Context, l *move.Leaving, here string) movePageIs
 		lines[1] = a.L.T("mv.step.pack.line")
 	case l.At == "checking":
 		lines[2] = a.L.T("mv.step.send.check")
+	case at == 2 && l.Quiet:
+		lines[2] = a.L.T("mv.step.send.quiet")
 	case at == 2:
 		lines[2] = a.L.T("mv.step.send.line", moveSize(l.Sent), moveSize(l.Size))
 	case at == 3:

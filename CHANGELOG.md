@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.326 - 2026-12-28
+
+<!-- whats-new
+zh: 换电脑，在设置里点几下就能把 Ducter 搬过去
+en: Move Ducter to another computer from Settings, no commands
+-->
+
+**Move to another computer, from Settings**
+- A new Ducter asks how you want to start: fresh, or by bringing yours over. On the old one, find Move to another
+  computer in Settings and enter the address and code the new one shows. It works in the Mac app, on the web, on your
+  phone, and with Ducter in a container.
+- Both screens show each step, and what you can do if it breaks off: send it again, or stay where you are. You can move
+  back the same way.
+- The old Mac or server goes on doing tasks for you after the move, with your code, and your apps find the new one
+  by themselves.
+
+**Moving, safer and lighter**
+- Tasks at work carry on after the move where they were, on the computer their files are on.
+- After moving back, only files that really differ are kept beside, not a second copy of everything.
+
 ## 0.1.325 - 2026-12-28
 
 <!-- whats-new

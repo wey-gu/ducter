@@ -30,7 +30,7 @@ export type MoveScreen =
   | { id: "sure"; from: string; asOf: string; copy: boolean }
   | { id: "runs"; from: string; copy: boolean }
   | { id: "arrived"; from: string; entries: number; redo: MoveRedo[] }
-  | { id: "leaving"; step: 1 | 2 | 3 | 4; running: string[]; sent?: number; size?: number; checking?: boolean }
+  | { id: "leaving"; step: 1 | 2 | 3 | 4; running: string[]; sent?: number; size?: number; checking?: boolean; quiet?: boolean }
   | { id: "held"; why?: MoveBroke; need?: number; free?: number; address?: string }
   | { id: "untaken"; code: string }
   | { id: "gone"; address?: string }
@@ -78,11 +78,11 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
       case "packing":
         return { id: "leaving", step: 2, running: [] };
       case "sending":
-        return { id: "leaving", step: 3, running: [], sent: l.sent, size: l.size };
+        return { id: "leaving", step: 3, running: [], sent: l.sent, size: l.size, ...(l.quiet ? { quiet: true } : {}) };
       case "checking":
         return { id: "leaving", step: 3, running: [], checking: true };
       case "held":
-        return { id: "held", ...(b ? { why: b.why } : {}), ...(b?.need !== undefined ? { need: b.need } : {}), ...(b?.free !== undefined ? { free: b.free } : {}), ...(b?.address ? { address: b.address } : {}) };
+        return { id: "held", ...(b ? { why: b.why } : {}), ...(b?.need !== undefined ? { need: b.need } : {}), ...(b?.free !== undefined ? { free: b.free } : {}), ...(b?.address || l.address ? { address: b?.address ?? l.address! } : {}) };
       case "gone":
         if (ask.back) return { id: "back" };
         if (b?.why === "other_runs") return { id: "newruns", ...(b.address || l.address ? { address: b.address ?? l.address! } : {}) };

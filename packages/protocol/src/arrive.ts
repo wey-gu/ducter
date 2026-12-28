@@ -44,7 +44,8 @@ export type Leaving =
   /** Ten minutes at most: then it goes on by itself, as `go_now` does. */
   | { at: "finishing"; running: string[] }
   | { at: "packing" }
-  | { at: "sending"; sent: number; size: number }
+  /** `quiet`: no answer for a while. It keeps trying, and stops by itself after two minutes. */
+  | { at: "sending"; sent: number; size: number; quiet?: boolean }
   | { at: "checking" }
   /** Stopped, and not let go: send it again, or stay. `address`: where it was being sent. */
   | { at: "held"; address?: string }

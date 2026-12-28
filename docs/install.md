@@ -376,7 +376,8 @@ services:
 1. **Read the code.** `docker compose logs ducter` (or the container's log on your NAS) says Ducter is ready
    and shows a code. Each code works once, for 10 minutes; while no device is connected, a new one follows.
 2. **Connect.** On your phone or computer, in the same network, open `http://<the NAS's address>:7777` and
-   enter the code.
+   enter the code. If you already have a Ducter on another computer, choose **Bring my Ducter here** and
+   [move it over](move.md#move-it).
 3. **Sign in an AI agent.** The conversation shows a card that installs one and signs you in, or takes an API
    key.
 

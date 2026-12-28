@@ -28,6 +28,8 @@ export const DOOR_ENV = "DUCTER_MOVE_DOOR";
 const WRONG_MAX = 10;
 const WRONG_MS = 10 * 60_000;
 const LINGER_MS = 10 * 60_000;
+/** A part takes seconds even on a slow line (move-wire.ts makes it smaller), so this long without one is said. */
+const QUIET_MS = 15_000;
 
 /** What a send ran into, as the door says it. */
 export function brokeOf(r: { error: MoveSendError; detail?: string; need?: number; free?: number }): Broke {
@@ -197,7 +199,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     }
     const p = sending(dataDir) ? readProgress(dataDir) : undefined;
     if (p && p.at !== "ended") {
-      if (p.at === "sending") return { at: "sending", sent: p.sent ?? 0, size: p.size ?? 0 };
+      if (p.at === "sending") return { at: "sending", sent: p.sent ?? 0, size: p.size ?? 0, ...(p.when && Date.now() - Date.parse(p.when) > QUIET_MS ? { quiet: true } : {}) };
       if (p.at === "packing" || p.at === "checking") return { at: p.at };
       if (stand === "home") return { at: "finishing", running: p.running ?? [] };
       return { at: "packing" };

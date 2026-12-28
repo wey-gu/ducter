@@ -162,7 +162,7 @@ export const oldName = () => {
 /** The moment something was made, as a person says it. */
 export function whenSaid(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(+d) ? "" : new Intl.DateTimeFormat(A.L.style.intl, { month: A.L.lang === "zh" ? "long" : "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return Number.isNaN(+d) ? "" : new Intl.DateTimeFormat(A.L.style.intl, { month: A.L.style.spaced ? "short" : "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 }
 const count = (n: number) => new Intl.NumberFormat(A.L.style.intl).format(n);
 
@@ -538,7 +538,7 @@ function LeavingBody({ s }: { s: LeavingS }) {
     i !== s.step ? undefined
     : i === 1 ? (s.running.length ? t("mv.s1.line", s.running.length) : t("mv.s1.line.none"))
     : i === 2 ? t("mv.s2.line")
-    : i === 3 ? (s.checking ? t("mv.s3.check") : t("mv.s3.line", tidySize(s.sent ?? 0), tidySize(s.size ?? 0)))
+    : i === 3 ? (s.checking ? t("mv.s3.check") : s.quiet ? t("mv.s3.quiet") : t("mv.s3.line", tidySize(s.sent ?? 0), tidySize(s.size ?? 0)))
     : t("mv.s4.line");
   return (
     <>

@@ -310,6 +310,9 @@ test("go: what the command says is the answer; a killed one leaves the Ducter he
   expect(existsSync(join(dir, "move-now"))).toBe(true);
   sayProgress(dir, { at: "sending", sent: 5, size: 9 });
   expect(d.door.view()).toEqual({ leaving: { at: "sending", sent: 5, size: 9 } });
+  // Nothing got through for a while: said, while it still tries.
+  writeFileSync(join(dir, "move-progress.json"), JSON.stringify({ at: "sending", sent: 5, size: 9, when: new Date(Date.now() - 20_000).toISOString() }));
+  expect(d.door.view()).toEqual({ leaving: { at: "sending", sent: 5, size: 9, quiet: true } });
   rmSync(lock); // killed
   await until(() => !frozen);
   expect(d.door.view()).toEqual({ leaving: { at: "idle" }, broke: { why: "failed" } });

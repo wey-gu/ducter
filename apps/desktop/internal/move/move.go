@@ -62,6 +62,7 @@ type Leaving struct {
 	Running []string `json:"running"`
 	Sent    int64    `json:"sent"`
 	Size    int64    `json:"size"`
+	Quiet   bool     `json:"quiet"`
 	Address string   `json:"address"`
 	Taken   bool     `json:"taken"`
 	Code    string   `json:"code"`

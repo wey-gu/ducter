@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { keepClauses } from "../src/format.ts";
 import { arriveWords } from "../src/i18n-arrive.ts";
 
-const css = readFileSync(join(import.meta.dir, "../static/app.css"), "utf8");
+// The app's own fonts, so a line wraps the same on every computer.
+const css = readFileSync(join(import.meta.dir, "../static/app.css"), "utf8").replace(/url\("((?:fonts\/)?[\w-]+\.woff2?)"\)/g, (_, f) => `url("file://${join(import.meta.dir, "../static", f)}")`);
 const NAMES = { zh: "小雨的 MacBook Pro 16 英寸", en: "Ada's MacBook Air (upstairs)" };
 
 function pages(l: "zh" | "en"): Record<string, string> {
@@ -45,6 +46,8 @@ function pages(l: "zh" | "en"): Record<string, string> {
 const PHONES = ([320, 390, 744] as const).flatMap((w) => (["zh", "en"] as const).flatMap((l) => Object.entries(pages(l)).map(([id, html]) => `<div class="phone" lang="${l}" data-id="${w} ${l} ${id}" style="width:${w}px;height:700px;display:flex;overflow:hidden">${html}</div>`)));
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}
 html,body{height:auto!important;overflow:visible!important;position:static!important}*{animation:none!important;transition:none!important}</style></head><body>${PHONES.join("")}<pre id="result"></pre><script>
+document.body.offsetHeight; // asks for the fonts
+document.fonts.ready.then(() => {
 const bad = [], tops = {};
 const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); const by = {}; for (const q of r.getClientRects()) if (q.width) by[Math.round(q.top)] = (by[Math.round(q.top)] ?? 0) + q.width; return Object.values(by); };
 for (const p of document.querySelectorAll(".phone")) {
@@ -61,7 +64,8 @@ for (const p of document.querySelectorAll(".phone")) {
     if (e.matches("button, input") && r.height < 43.9) bad.push(id + ": " + Math.round(r.height) + " px to press: " + e.textContent);
   }
 }
-document.getElementById("result").textContent = JSON.stringify({ bad, tops });
+document.getElementById("result").textContent = JSON.stringify({ bad, tops, fonts: [...document.fonts].filter((f) => f.status === "loaded").length });
+});
 </script></body></html>`;
 
 const browser = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((p) => p && existsSync(p));
@@ -76,7 +80,8 @@ const browser = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Conte
     );
     const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(run.stdout ?? "");
     if (!m) throw new Error(`Chrome drew no result (status ${run.status}): ${run.stderr?.slice(-800)}`);
-    const got = JSON.parse(m[1]!.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) as { bad: string[]; tops: Record<string, (number | null)[]> };
+    const got = JSON.parse(m[1]!.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) as { bad: string[]; tops: Record<string, (number | null)[]>; fonts: number };
+    expect(got.fonts).toBe(3);
     expect(Object.keys(got.tops)).toHaveLength(PHONES.length);
     expect(got.bad).toEqual([]);
     // One height for the figure and the title, whatever the state, the language or the width.

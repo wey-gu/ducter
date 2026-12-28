@@ -53,7 +53,7 @@ export interface MoveView {
   /** Where the asked one stands; exactly one of the two. */
   arriving?: Arriving;
   leaving?: Leaving;
-  broke?: { why: MoveBroke; need?: number; free?: number; version?: string; address?: string; tasks?: string[] };
+  broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[] };
 }
 
 export type MoveVerb =
@@ -61,7 +61,7 @@ export type MoveVerb =
   | { do: "fresh" }
   | { do: "choose" }
   /** `address`: the one this page was opened by, which is the one the old computer types. */
-  | { do: "wait"; address: string }
+  | { do: "wait"; address: string; /** Say exactly this one, also when only this computer can open it (the command line's own `--at`, `--host`). */ exact?: boolean }
   | { do: "copy"; name: string; passphrase: string }
   /** The release, typed by hand. */
   | { do: "let_in"; code: string }

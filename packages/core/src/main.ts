@@ -113,6 +113,8 @@ export function stubPartner(core: CoreApi): Partner {
 export interface BootModules {
   runner?: Record<string, any>;
   partner?: Record<string, any>;
+  /** D1211: how this program is started again (`[execPath, …]`). */
+  self?: string[];
   /** D1210: this Ducter is stopping to be sent to another computer: what else here must stop with it. */
   stopSessions?(): Promise<void>;
   /** D1210: it has stopped for that. What the process does then (absent: it ends). */
@@ -133,7 +135,7 @@ export async function main(mods: BootModules = {}) {
   let core: Core;
   try {
     // D204: the projects in this computer's Ducter folder are offered on the New task card (core.ts).
-    core = startCore({ persona, firstWords: {} });
+    core = startCore({ persona, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
   } catch (err) {
     // A move's own reason is not a port clash (D621); say it alone.
     const received = /(from|to) another computer/.test((err as Error).message);

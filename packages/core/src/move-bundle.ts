@@ -12,6 +12,8 @@
 // last-event hash; refuses a data folder that already has work; imports into a fresh folder with
 // 0600 files and 0700 folders; re-locks Autofill with the new home's own key; and writes a
 // receiving marker (D1210, design/move.md §5a: received, and nobody's home until it is let in).
+// D1211: it is checked as it comes in, from a file or straight from the other computer (move-wire.ts), into
+// `<folder>.coming` on the data's own disk, and waits in `<folder>.incoming`: a Ducter here goes on meanwhile.
 import { constants, Database } from "bun:sqlite";
 import {
   createCipheriv,
@@ -29,10 +31,8 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
   readSync,
@@ -43,13 +43,14 @@ import {
   statfsSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
+import { open } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { incomingOf, MOVE_FILES, MOVE_RECEIVED, moveStand, syncDir, writeDurable, type MoveReceived, type MoveStand } from "@ducter/core/src/move-state.ts";
+import { comingOf, incomingOf, isCopy, isNewHome, MOVE_FILES, MOVE_RECEIVED, moveStand, syncDir, sweepComing, writeDurable, type MoveReceived } from "./move-state.ts";
+import { HARNESS_IDS, harnessName } from "@ducter/protocol";
+import type { MoveRedo } from "@ducter/protocol/src/arrive.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
-import type { MsgKey } from "./i18n.ts";
 
 export const MAGIC = Buffer.from("DUCTERMOVE1\n", "utf8");
 const CIPHER = "aes-256-gcm";
@@ -92,15 +93,15 @@ export interface BundleItem {
   id: string;
   what: string;
   detail?: string;
-  key?: MsgKey;
-  detailKey?: MsgKey;
+  key?: string;
+  detailKey?: string;
   vars?: Record<string, string | number>;
   bytes?: number;
 }
 
 export interface BundleNote {
   id: string;
-  key: MsgKey;
+  key: string;
   vars?: Record<string, string | number>;
 }
 
@@ -128,6 +129,7 @@ export type BundleError =
   | "no_autofill_key"
   | "autofill_damaged"
   | "bad_file"
+  | "broke_off"
   | "not_empty"
   | "wrong_passphrase"
   | "tampered"
@@ -144,6 +146,8 @@ export interface BundleWriteInput {
   redo: BundleItem[];
   stays: BundleItem[];
   notes: BundleNote[];
+  /** Stopped for good before this (held): its Log is read where it is, never copied first. */
+  stopped?: boolean;
   /** True only when the plan says the browser profiles go (the same kind of system). */
   includeBrowser: boolean;
   platform?: NodeJS.Platform;
@@ -156,15 +160,18 @@ export type BundleWriteResult =
   | { ok: false; error: BundleError; detail?: string; file?: string };
 
 export interface BundleReadInput {
-  file: string;
+  /** A file, or the bytes as they come from the other computer. */
+  file: string | AsyncIterable<Uint8Array>;
   dataDir: string;
   passphrase: string;
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
-  /** A folder in one of these states may be replaced (default: a received one, which never ran). */
-  over?: MoveStand[];
   /** D1210: what the received folder keeps of this move, to know its release by. */
-  move?: Pick<MoveReceived, "id" | "release" | "listen" | "ways">;
+  move?: Pick<MoveReceived, "id" | "release" | "ways" | "asked" | "listen">;
+  /** D1211: how far it is; `checking`: every byte is here. */
+  progress?(got: number, checking: boolean): void;
+  /** The last look before it counts, in the same moment: false, and it is thrown away. */
+  still?(): boolean;
   /** A test seam: bytes free where the data folder will go (else measured). */
   freeBytes?: number;
 }
@@ -185,6 +192,8 @@ const sha256Text = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** What stays on this computer, or is made again there (D504 §2). */
 const NOT_CARRIED = new Set([
+  "agents-seen.json",
+  "alive.json",
   "bin",
   "browser",
   "checks",
@@ -200,9 +209,11 @@ const NOT_CARRIED = new Set([
   "handsets.json",
   "holders",
   "holders-home",
+  "home.json",
   "in-terminal.json",
   "kept-keys",
   "key-grants.json",
+  "link.db",
   ...MOVE_FILES,
   "own-phone.json",
   "phone",
@@ -212,34 +223,23 @@ const NOT_CARRIED = new Set([
   "tools",
   "updates",
   "web-look",
+  "worker.json",
 ]);
 
 /** Never written from a bundle: the old home's own locks, keys and transients. */
 const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
 
-/** This computer's own, kept beside a folder that comes back to it (the way back). */
-const STAYS_HERE = ["bin", "browser", "browser-profiles", "handsets.json", "kept-keys", "key-grants.json", "own-phone.json", "phone", "task-keys", "tools"];
-
-
 const isTransient = (n: string) =>
   n === ".DS_Store" ||
   n.endsWith(".log") ||
   n.endsWith(".tmp") ||
+  isCopy(n) ||
   n.endsWith(".lock") ||
   n.endsWith(".pid") ||
   n.endsWith(".sock") ||
   n.endsWith(".db-journal") ||
   n.endsWith(".db-wal") ||
   n.endsWith(".db-shm");
-
-/** A data folder is fresh when it has nothing a person made: an empty folder, or only litter. */
-export function homeHasWork(dataDir: string): boolean {
-  try {
-    return readdirSync(dataDir).some((n) => !isTransient(n) && n !== ".DS_Store");
-  } catch {
-    return false;
-  }
-}
 
 function hashBytes(b: Buffer): string {
   return sha256(b);
@@ -267,6 +267,18 @@ export function logFacts(path: string): { events: number; last: { seq: number; h
       | { seq: number; kind: string; body: string }
       | undefined;
     return { events, last: last ? { seq: Number(last.seq), hash: sha256Text(`${last.seq}\n${last.kind}\n${last.body}`) } : { seq: 0, hash: "" } };
+  } finally {
+    db.close();
+  }
+}
+
+/** What a killed home left in the database's -wal, into the file itself. Nothing else may have it open. */
+function foldWal(path: string): void {
+  if (!existsSync(`${path}-wal`)) return;
+  const db = new Database(path);
+  try {
+    const r = db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number };
+    if (r.busy) throw new Error("the Log is in use");
   } finally {
     db.close();
   }
@@ -326,47 +338,38 @@ interface Header {
   createdAt: string;
 }
 
-interface ParsedHeader {
-  header: Header;
-  bytes: Buffer;
-  offset: number;
-  tag: Buffer;
-  size: number;
+const HEAD = MAGIC.length + 4;
+/** The length of the header that follows the first bytes; undefined: not one of ours. */
+function headerLength(first: Buffer): number | undefined {
+  if (first.length < HEAD || !first.subarray(0, MAGIC.length).equals(MAGIC)) return undefined;
+  const len = first.readUInt32BE(MAGIC.length);
+  return len < 2 || len > HEADER_MAX ? undefined : len;
 }
-
-function readHeader(file: string): ParsedHeader | undefined {
+function parseHeader(bytes: Buffer): Header | undefined {
+  let header: Header;
+  try {
+    header = JSON.parse(bytes.toString("utf8")) as Header;
+  } catch {
+    return undefined;
+  }
+  if (header?.v !== 1 || header.kdf !== KDF || header.cipher !== CIPHER) return undefined;
+  if (!Number.isFinite(header.N) || header.N < 1 << 10 || header.N > 1 << 20) return undefined;
+  if (!Number.isFinite(header.r) || header.r < 1 || header.r > 32) return undefined;
+  if (!Number.isFinite(header.p) || header.p < 1 || header.p > 8) return undefined;
+  if (typeof header.salt !== "string" || Buffer.from(header.salt, "base64").length < 16) return undefined;
+  if (typeof header.iv !== "string" || Buffer.from(header.iv, "base64").length !== 12) return undefined;
+  if (typeof header.check !== "string" || typeof header.createdAt !== "string") return undefined;
+  return header;
+}
+function readHeader(file: string): Header | undefined {
   if (!existsSync(file)) return undefined;
-  const size = statSync(file).size;
-  if (size < MAGIC.length + 4 + 16 + 2) return undefined;
   const fd = openSync(file, "r");
   try {
-    const magic = Buffer.alloc(MAGIC.length);
-    readSync(fd, magic, 0, MAGIC.length, 0);
-    if (!magic.equals(MAGIC)) return undefined;
-    const lenBuf = Buffer.alloc(4);
-    readSync(fd, lenBuf, 0, 4, MAGIC.length);
-    const len = lenBuf.readUInt32BE(0);
-    if (len < 2 || len > HEADER_MAX) return undefined;
-    const offset = MAGIC.length + 4 + len;
-    if (size < offset + 16) return undefined;
+    const first = Buffer.alloc(HEAD);
+    const len = readSync(fd, first, 0, HEAD, 0) === HEAD ? headerLength(first) : undefined;
+    if (!len) return undefined;
     const bytes = Buffer.alloc(len);
-    readSync(fd, bytes, 0, len, MAGIC.length + 4);
-    let header: Header;
-    try {
-      header = JSON.parse(bytes.toString("utf8")) as Header;
-    } catch {
-      return undefined;
-    }
-    if (header?.v !== 1 || header.kdf !== KDF || header.cipher !== CIPHER) return undefined;
-    if (!Number.isFinite(header.N) || header.N < 1 << 10 || header.N > 1 << 20) return undefined;
-    if (!Number.isFinite(header.r) || header.r < 1 || header.r > 32) return undefined;
-    if (!Number.isFinite(header.p) || header.p < 1 || header.p > 8) return undefined;
-    if (typeof header.salt !== "string" || Buffer.from(header.salt, "base64").length < 16) return undefined;
-    if (typeof header.iv !== "string" || Buffer.from(header.iv, "base64").length !== 12) return undefined;
-    if (typeof header.check !== "string" || typeof header.createdAt !== "string") return undefined;
-    const tag = Buffer.alloc(16);
-    readSync(fd, tag, 0, 16, size - 16);
-    return { header, bytes, offset, tag, size };
+    return readSync(fd, bytes, 0, len, HEAD) === len ? parseHeader(bytes) : undefined;
   } finally {
     closeSync(fd);
   }
@@ -430,7 +433,7 @@ function walk(root: string, rel = ""): SrcFile[] {
   return out;
 }
 
-function collect(dataDir: string, o: { includeBrowser: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined> }, work: string): { files: SrcFile[]; snapshots: SrcFile[] } {
+function collect(dataDir: string, o: { includeBrowser: boolean; stopped?: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined> }, work: string): { files: SrcFile[]; snapshots: SrcFile[] } {
   const files: SrcFile[] = [];
   const snapshots: SrcFile[] = [];
   const savedDir = join(dataDir, "saved");
@@ -440,6 +443,11 @@ function collect(dataDir: string, o: { includeBrowser: boolean; platform: NodeJS
   for (const db of ["ducter.db", "devices.db"]) {
     const src = join(dataDir, db);
     if (!existsSync(src)) continue;
+    if (o.stopped && db === "ducter.db") {
+      foldWal(src);
+      snapshots.push({ path: db, abs: src });
+      continue;
+    }
     const dest = join(work, db);
     // Only the backup API's snapshot: a live file is never copied.
     snapshotDb(src, dest);
@@ -526,20 +534,22 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
   const home = resolve(i.dataDir);
   if (out === home || out.startsWith(home + sep)) return { ok: false, error: "inside", file: out };
 
-  const work = mkdtempSync(join(tmpdir(), "ducter-move-bundle-"));
+  // On the data's own disk: a system's temp folder is often memory, and a Log is gigabytes.
+  const work = `${out}.${process.pid}.${randomBytes(4).toString("hex")}.work`;
   // Write a sibling and rename it into place, so a kill mid-write never leaves a half bundle
   // where the person would try to receive it.
   const tmp = `${out}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   let written = false;
   try {
-    const { files, snapshots } = collect(i.dataDir, { includeBrowser: i.includeBrowser, platform: i.platform ?? process.platform, env: i.env ?? process.env }, work);
+    mkdirSync(work, { mode: 0o700 });
+    const { files, snapshots } = collect(i.dataDir, { includeBrowser: i.includeBrowser, ...(i.stopped ? { stopped: true } : {}), platform: i.platform ?? process.platform, env: i.env ?? process.env }, work);
     const all = [...snapshots, ...files];
     const manifestFiles: BundleFile[] = [];
     for (const f of all) {
       const h = f.data ? { size: f.data.length, sha256: hashBytes(f.data) } : await hashFile(f.abs!);
       manifestFiles.push({ path: f.path, size: h.size, sha256: h.sha256, mode: 0o600, ...(f.relock ? { relock: f.relock } : {}) });
     }
-    const log = logFacts(join(work, "ducter.db"));
+    const log = logFacts(snapshots[0]!.abs!);
     const manifest: BundleManifest = {
       v: 1,
       createdAt: new Date(i.now ?? Date.now()).toISOString(),
@@ -622,13 +632,41 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
   }
 }
 
-/** Read a bundle's manifest without its passphrase (its shape and size are not secret). */
+/** When a bundle was made and how big it is, without its passphrase (neither is secret). */
 export function readBundleInfo(file: string): { createdAt: string; bytes: number } | undefined {
-  const h = readHeader(resolve(file));
-  return h ? { createdAt: h.header.createdAt, bytes: h.size } : undefined;
+  try {
+    const h = readHeader(resolve(file));
+    return h ? { createdAt: h.createdAt, bytes: statSync(file).size } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-function freeBytes(dir: string): number | undefined {
+/** What a move carries from this folder, about: said to the new computer before anything stops. */
+export function carriedBytes(dataDir: string, includeBrowser: boolean): number {
+  let n = 0;
+  for (const name of readdirSync(dataDir)) {
+    const db = /^(ducter|devices)\.db(-wal)?$/.test(name);
+    if ((!db && name !== "saved" && (NOT_CARRIED.has(name) || isTransient(name))) || (name === "browser-profiles" && !includeBrowser)) continue;
+    try {
+      const st = lstatSync(join(dataDir, name));
+      if (st.isDirectory()) for (const f of walk(dataDir, name)) n += statSync(f.abs!).size;
+      else if (st.isFile()) n += st.size;
+    } catch {
+      /* gone meanwhile */
+    }
+  }
+  return n;
+}
+
+/** Room for `bytes` more in the folder's disk, with what is asked for in it; undefined: this system can't say. */
+export function roomFor(dataDir: string, bytes: number): { ok: boolean; need: number; free: number } | undefined {
+  const free = freeBytes(dirname(incomingOf(dataDir)));
+  const need = bytes + RECEIVE_HEADROOM;
+  return free === undefined ? undefined : { ok: free >= need, need, free };
+}
+
+export function freeBytes(dir: string): number | undefined {
   try {
     const s = statfsSync(dir);
     return Number(s.bavail) * Number(s.bsize);
@@ -637,79 +675,112 @@ function freeBytes(dir: string): number | undefined {
   }
 }
 
-/** A small buffered reader over the decrypted stream. */
+/** A small buffered reader over a stream of bytes. */
 class Reader {
-  private buf = Buffer.alloc(0);
+  private parts: Buffer[] = [];
+  private have = 0;
   private done = false;
-  constructor(private readonly it: AsyncIterator<Buffer>) {}
-  async exact(n: number): Promise<Buffer> {
-    while (this.buf.length < n) {
-      if (this.done) throw new Error("short");
-      const r = await this.it.next();
-      if (r.done) {
-        this.done = true;
-        throw new Error("short");
-      }
-      this.buf = this.buf.length ? Buffer.concat([this.buf, r.value]) : Buffer.from(r.value);
-    }
-    const out = this.buf.subarray(0, n);
-    this.buf = this.buf.subarray(n);
-    return out;
+  private readonly it: AsyncIterator<Uint8Array>;
+  constructor(from: AsyncIterable<Uint8Array>) {
+    this.it = from[Symbol.asyncIterator]();
   }
-  /** After the last file: the stream ends here, and GCM checks its tag. */
+  private async more(): Promise<boolean> {
+    if (this.done) return false;
+    const r = await this.it.next();
+    if (r.done) return !(this.done = true);
+    const b = Buffer.isBuffer(r.value) ? r.value : Buffer.from(r.value.buffer, r.value.byteOffset, r.value.byteLength);
+    this.parts.push(b);
+    this.have += b.length;
+    return true;
+  }
+  private take(n: number): Buffer {
+    const all = this.parts.length === 1 ? this.parts[0]! : Buffer.concat(this.parts);
+    this.parts = n < all.length ? [all.subarray(n)] : [];
+    this.have = all.length - n;
+    return all.subarray(0, n);
+  }
+  async exact(n: number): Promise<Buffer> {
+    while (this.have < n) if (!(await this.more())) throw new Error("short");
+    return this.take(n);
+  }
+  /** What is there, leaving the last `hold` bytes; undefined at the end, when exactly those are left (`rest`). */
+  async some(hold: number): Promise<Buffer | undefined> {
+    while (this.have <= hold) if (!(await this.more())) return undefined;
+    return this.take(this.have - hold);
+  }
+  rest(): Buffer {
+    return this.take(this.have);
+  }
+  /** After the last file: the stream ends here. */
   async end(): Promise<void> {
-    if (this.buf.length) throw new Error("trailing");
-    if (!this.done) {
-      const r = await this.it.next();
-      if (!r.done) throw new Error("trailing");
-      this.done = true;
-    }
+    if (this.have || (await this.more())) throw new Error("trailing");
+  }
+  async stop(): Promise<void> {
+    this.done = true;
+    await this.it.return?.().catch(() => {});
   }
 }
 
-/** Receive one bundle into a fresh data folder. Nothing is renamed into place until every check passes. */
+/** The other computer's bytes ended early: not a damaged bundle, a line that broke. */
+const BROKE = "broke_off";
+
+/** Receive one bundle beside the data folder. Nothing there counts until every check passes and it is renamed. */
 export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> {
   const target = resolve(i.dataDir);
   if (existsSync(target) && !statSync(target).isDirectory()) return { ok: false, error: "not_empty" };
-  const taken = () => homeHasWork(target) && !(i.over ?? ["received"]).includes(moveStand(target));
+  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || i.still?.() === false;
   if (taken()) return { ok: false, error: "not_empty" };
-  const file = resolve(i.file);
-  let h: ParsedHeader | undefined;
+  const wire = typeof i.file !== "string";
+  const src = new Reader(typeof i.file === "string" ? (createReadStream(resolve(i.file)) as AsyncIterable<Uint8Array>) : i.file);
+  const staging = comingOf(target);
+  let broke = false;
+  /** The source's own end, told apart from what is wrong inside it. */
+  const read = async <T>(p: Promise<T>): Promise<T> => p.catch((e) => ((broke = wire), Promise.reject(e)));
   try {
-    h = readHeader(file);
-  } catch {
-    return { ok: false, error: "bad_file" };
-  }
-  if (!h) return { ok: false, error: "bad_file" };
-  let key: Buffer | undefined;
-  try {
-    key = keyOf(i.passphrase, h.header);
-  } catch {
-    return { ok: false, error: "bad_file" };
-  }
-  if (!key || !sameCheck(checkOf(key), h.header.check)) return { ok: false, error: "wrong_passphrase" };
+    let head: Buffer;
+    let bytes: Buffer;
+    let header: Header | undefined;
+    try {
+      head = await read(src.exact(HEAD));
+      const len = headerLength(head);
+      if (!len) return { ok: false, error: "bad_file" };
+      bytes = Buffer.from(await read(src.exact(len)));
+      header = parseHeader(bytes);
+    } catch {
+      return { ok: false, error: broke ? BROKE : "bad_file" };
+    }
+    if (!header) return { ok: false, error: "bad_file" };
+    let key: Buffer | undefined;
+    try {
+      key = keyOf(i.passphrase, header);
+    } catch {
+      return { ok: false, error: "bad_file" };
+    }
+    if (!key || !sameCheck(checkOf(key), header.check)) return { ok: false, error: "wrong_passphrase" };
 
-  const parent = dirname(target);
-  try {
-    mkdirSync(parent, { recursive: true, mode: 0o700 });
-  } catch (e) {
-    return { ok: false, error: "write", detail: (e as Error).message };
-  }
-  // What a killed receive left beside it goes first: it can be the size of the whole Ducter.
-  const prefix = `.ducter-receive-${basename(target)}-`;
-  for (const n of readdirSync(parent)) if (n.startsWith(prefix)) rmSync(join(parent, n), { recursive: true, force: true });
-  const staging = mkdtempSync(join(parent, prefix));
-  chmodSync(staging, 0o700);
-  try {
-    const decipher = createDecipheriv(CIPHER, key, Buffer.from(h.header.iv, "base64"));
-    decipher.setAAD(h.bytes);
-    decipher.setAuthTag(h.tag);
-    const body = createReadStream(file, { start: h.offset, end: h.size - 17 });
-    const fed = pipeline(body, decipher);
-    // The last block is where a changed file shows, which can be before anyone waits for it below:
-    // the read says so ("changed or damaged"), and this is never an unhandled error that ends the command.
-    fed.catch(() => {});
-    const reader = new Reader(decipher[Symbol.asyncIterator]() as AsyncIterator<Buffer>);
+    // What a killed one left goes first: it can be the size of the whole Ducter.
+    sweepComing(target);
+    mkdirSync(staging, { recursive: true, mode: 0o700 });
+    chmodSync(staging, 0o700);
+    const decipher = createDecipheriv(CIPHER, key, Buffer.from(header.iv, "base64"));
+    decipher.setAAD(bytes);
+    let got = HEAD + bytes.length;
+    async function* plain(): AsyncGenerator<Buffer> {
+      for (;;) {
+        const b = await read(src.some(16));
+        if (!b) break;
+        got += b.length;
+        i.progress?.(got, false);
+        yield decipher.update(b);
+      }
+      const tag = src.rest();
+      if (tag.length !== 16) throw ((broke = wire), new Error("short"));
+      i.progress?.(got + 16, true);
+      decipher.setAuthTag(tag);
+      const last = decipher.final(); // throws when anything was changed
+      if (last.length) yield last;
+    }
+    const reader = new Reader(plain());
     let manifest: BundleManifest;
     try {
       const len = (await reader.exact(4)).readUInt32BE(0);
@@ -735,50 +806,40 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
         return { ok: false, error: "tampered" };
       const seen = new Set<string>();
       for (const f of manifest.files) {
-        if (!isSafeRel(f.path) || seen.has(f.path) || (f.relock === "autofill" && !f.path.startsWith("saved/"))) return { ok: false, error: "tampered" };
+        if (!isSafeRel(f.path) || seen.has(f.path) || !Number.isSafeInteger(f.size) || f.size < 0 || (f.relock === "autofill" && !f.path.startsWith("saved/"))) return { ok: false, error: "tampered" };
         if (FORBIDDEN_IN_BUNDLE.has(f.path) || f.path.startsWith("kept-keys/") || f.path.startsWith("task-keys/")) return { ok: false, error: "tampered" };
         seen.add(f.path);
       }
       if (!seen.has("ducter.db")) return { ok: false, error: "tampered" };
-      const need = manifest.files.reduce((n, f) => n + Math.max(0, Number(f.size) || 0), 0) + RECEIVE_HEADROOM;
-      const free = i.freeBytes ?? freeBytes(parent);
+      const need = manifest.files.reduce((n, f) => n + f.size, 0) + RECEIVE_HEADROOM;
+      const free = i.freeBytes ?? freeBytes(dirname(staging));
       if (free !== undefined && free < need) return { ok: false, error: "no_space", need, free };
       // Write each file under the staging folder while the ciphertext is still being authenticated.
       for (const f of manifest.files) {
-        if (!Number.isSafeInteger(f.size) || f.size < 0) return { ok: false, error: "tampered" };
         const dest = join(staging, f.path);
         mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
         const hh = createHash("sha256");
-        let got = 0;
-        const ws = createWriteStream(dest, { flags: "wx", mode: 0o600 });
+        const out = await open(dest, "wx", 0o600);
         try {
-          while (got < f.size) {
-            const n = Math.min(1024 * 1024, f.size - got);
-            const b = await reader.exact(n);
-            got += b.length;
+          for (let left = f.size; left > 0; ) {
+            const b = await reader.exact(Math.min(1024 * 1024, left));
+            left -= b.length;
             hh.update(b);
-            if (!ws.write(b)) await new Promise<void>((r) => ws.once("drain", () => r()));
+            for (let at = 0; at < b.length; ) at += (await disk(out.write(b, at))).bytesWritten;
           }
+          // On the disk, not only handed to it: the old one lets go on this side's word.
+          await disk(out.sync());
         } finally {
-          await new Promise<void>((r, j) => ws.end((e?: Error | null) => (e ? j(e) : r())));
+          await out.close();
         }
-        chmodSync(dest, 0o600);
-        // On the disk, not only handed to it: the old one lets go on this side's word.
-        const fd = openSync(dest, "r");
-        try {
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-        if (got !== f.size || hh.digest("hex") !== f.sha256) return { ok: false, error: "tampered" };
+        if (hh.digest("hex") !== f.sha256) return { ok: false, error: "tampered" };
       }
       await reader.end();
     } catch (e) {
+      if ((e as { disk?: boolean }).disk) return { ok: false, error: (e as { code?: string }).code === "ENOSPC" ? "no_space" : "write", detail: (e as Error).message };
       // A wrong tag, a short file and a changed manifest all land here. The passphrase's check has
-      // already passed, so this is a damaged or changed bundle.
-      return { ok: false, error: "tampered" };
-    } finally {
-      await fed.catch(() => {});
+      // already passed, so this is a damaged or changed bundle, unless the line broke.
+      return { ok: false, error: broke ? BROKE : "tampered" };
     }
 
     // The Log's own count and last-event hash, from the imported snapshot.
@@ -805,23 +866,30 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     }
 
     if (taken()) return { ok: false, error: "not_empty" };
-    const was = existsSync(target) ? moveStand(target) : undefined;
     // Received, and nobody's home until it is let in (move-state.ts).
-    writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: manifest.from, at: manifest.createdAt, log: manifest.log, ...i.move } satisfies MoveReceived);
-    // Two renames, and a kill between them is finished by whoever looks next (moveStand's settle).
+    writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: manifest.from.computer, partner: manifest.from.partner }, at: manifest.createdAt, log: manifest.log, redo: redoOf(manifest.redo), ...i.move } satisfies MoveReceived);
     const incoming = incomingOf(target);
-    const aside = `${target}.before-${Date.now()}`;
     rmSync(incoming, { recursive: true, force: true });
     renameSync(staging, incoming);
-    if (was) renameSync(target, aside);
-    renameSync(incoming, target);
-    syncDir(parent);
-    if (was === "gone") for (const n of STAYS_HERE) if (existsSync(join(aside, n)) && !existsSync(join(target, n))) renameSync(join(aside, n), join(target, n));
-    if (was) rmSync(aside, { recursive: true, force: true });
+    syncDir(dirname(incoming));
     return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length };
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };
   } finally {
+    await src.stop();
     rmSync(staging, { recursive: true, force: true });
   }
+}
+/** A failed write is the disk's, never the bundle's. */
+const disk = <T>(p: Promise<T>): Promise<T> => p.catch((e) => Promise.reject(Object.assign(e as object, { disk: true })));
+
+/** The sign-ins on the bundle's own list, as the page opens them. */
+function redoOf(items: BundleItem[]): MoveRedo[] {
+  return items.flatMap((it): MoveRedo[] => {
+    if (it.id === "github") return [{ id: "github", name: "GitHub" }];
+    if (it.id === "mem-signin") return [{ id: "mem", name: "Nowledge Mem" }];
+    const name = it.id.startsWith("agent:") ? it.id.slice(6) : "";
+    const id = typeof it.vars?.harness === "string" ? it.vars.harness : HARNESS_IDS.find((h) => harnessName(h) === name);
+    return name && id ? [{ id, name }] : [];
+  });
 }

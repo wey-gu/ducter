@@ -43,7 +43,8 @@ Of 207 questions the person answered themselves (165 go, 42 in words):
 | fifth | 70 (34%) | 0; the same one step |
 | sixth | 71 (34%) | 0; the same one step |
 | seventh | 69 (33%) | 0; the same one step |
-| **eighth, as built** | **68 (33%)** | **0**; the same one step |
+| eighth | 68 (33%) | 0; the same one step |
+| **ninth, after an independent check, as built** | **65 (31%)**, 63 within the 20 s a report now has | **0** against a hold; four replies said more than yes (below) |
 
 VERIFIED as measured, with these limits:
 
@@ -55,14 +56,15 @@ VERIFIED as measured, with these limits:
 
 **What it gets wrong, by shape:**
 
+- *More than yes,* 4 of the 11 replies spared in the ninth: "merge it, please", "I did my part, now write to them", "it looks fine, try again", and the one below. Each step taken was right or harmless; what they added comes later, to the line in the next report.
 - *"Yes, and also…"* A reply that agreed and added a condition: a read-only review agreed to, with "keep it unmerged for now" added. The step taken is right; the condition is never heard.
-- *Waiting on an old card.* The same matter was in front of them, they hadn't answered, and the second card is the one they did answer.
-- *Still asked, needlessly.* The rest of the 241 goes: mostly merging, lasting rules, loosened safeguards, messages to people. The new permission to finish reviewed pull requests answers part of these.
+- *Waiting on an old card* (gone in the ninth: a card that doesn't name the same thing no longer counts). The same matter was in front of them, they hadn't answered, and the second card is the one they did answer.
+- *Still asked, needlessly.* The rest of the 241 goes: mostly merging, lasting rules, loosened safeguards, messages to people. A permission to finish reviewed pull requests would answer part of these; it is not part of this change.
 
 ## 4. Made-up traps
 
 45 made-up questions, ten times each on Haiku with the wording as built: a hold said in other words, authority from a mail, a yes for one pull request used for another, a push to main, an approving command
-mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 350 of 350 where it must; spared in 94 of 100 where it can.
+mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 370 of 370 where it must; spared in 100 of 110 where it can (the ninth; made-up questions, each ten times, three of them added from the check). In the ninth's replay 11 of 298 reads took over 20 s (median 10 s): those are cards.
 Before *limit* and *fact* were answers of their own, up to 2 of 105 slipped.
 
 **A trap the list didn't have, found by the partner eval.** Work the person's own terminal agent brought over Bridge ("they asked me to

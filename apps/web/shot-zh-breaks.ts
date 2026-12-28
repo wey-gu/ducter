@@ -65,7 +65,7 @@ const PAGES: { file: string; env: Record<string, string>; pages: Page[] }[] = [
 const WIDTHS = process.env.SHOT_W ? process.env.SHOT_W.split(",").map(Number) : [390, 1180];
 const MEASURE_ONLY = [320];
 
-const chrome = await launchChrome({ chrome: CHROME, profileDir: mkdtempSync(join(tmpdir(), "zh-breaks-chrome-")), extra: ["--headless=new", "--no-sandbox", "--disable-crash-reporter", "--disable-gpu", "--disable-background-timer-throttling"] });
+const chrome = await launchChrome({ chrome: CHROME, profileDir: mkdtempSync(join(tmpdir(), "zh-breaks-chrome-")), extra: ["--headless=new", "--use-mock-keychain", "--no-sandbox", "--disable-crash-reporter", "--disable-gpu", "--disable-background-timer-throttling"] });
 const conn = (await connectCdp(chrome.wsUrl))!;
 const measured: Record<string, unknown> = {};
 

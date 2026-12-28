@@ -107,7 +107,7 @@ if (!browser) {
       const run = spawnSync(
         browser,
         [
-          "--headless=new",
+          "--headless=new", "--use-mock-keychain",
           "--disable-gpu",
           "--no-sandbox",
           "--disable-crash-reporter",

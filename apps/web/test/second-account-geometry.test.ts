@@ -66,7 +66,7 @@ test.skipIf(!CHROME)("the offer's ＋ centres on the coin and its title starts o
       for (const lang of ["zh", "en"] as const) {
         const f = join(dir, `p-${w}-${lang}.html`);
         writeFileSync(f, probe(w, lang));
-        const out = spawnSync(CHROME!, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${join(dir, "u")}`, `--window-size=${w},900`, "--virtual-time-budget=2000", "--dump-dom", `file://${f}`], { encoding: "utf8", timeout: 30_000 });
+        const out = spawnSync(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-first-run", `--user-data-dir=${join(dir, "u")}`, `--window-size=${w},900`, "--virtual-time-budget=2000", "--dump-dom", `file://${f}`], { encoding: "utf8", timeout: 30_000 });
         const m = /<pre id="out">([^<]+)<\/pre>/.exec(out.stdout);
         expect(m, `${w} ${lang}: the probe ran`).toBeTruthy();
         const g = JSON.parse(m![1]!.replace(/&quot;/g, '"')) as { coin: number; plus: number; title: number; offer: number };

@@ -3,7 +3,7 @@
 //   DUCTER_PORT=7797 DEMO_LANG=zh DEMO_MOVE=idle DEMO_BACKUP=off bun apps/web/demo-move.ts
 // `/backup/demo?scene=<name>` goes to another scene, `/backup/demo` lists them, &still=1 stays there. The happy way
 // walks by itself. A bucket's secret "wrong" is refused; the offer "Backup Disk" holds another Ducter's backups.
-import { BACKUP_PATH, type Backing, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
+import { BACKUP_PATH, type Backing, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Flaws, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
 
 const GB = 1024 ** 3;
 export const offers = (zh: boolean): PlaceOffer[] => [
@@ -37,8 +37,18 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   const SIZE = Math.round(1.31 * GB);
   const off = (): BackupView => ({ backup: { at: "off", offers: offers(zh) } });
   const on = (place = drive, more: Partial<Extract<Backing, { at: "on" }>> = {}): BackupView => ({ backup: { at: "on", place, last, offers: offers(zh), ...more } });
-  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "failed"];
+  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "no_space", "failed"];
   const about = (w: BackupWhy) => (["unreachable", "key_refused", "no_bucket", "clock", "bad_place"].includes(w) ? bucket : w === "not_there" || w === "another" ? disk : drive);
+
+  const secret = zh ? "私人/体检报告.pdf" : "Private/check-up.pdf";
+  const FLAWS: Record<string, Flaws> = {
+    skipped: { skipped: { n: 1, some: [secret] } },
+    lost: { lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] } },
+    gone: { gone: [hour(3, 12, 24)] },
+    kept: { kept: hour(3, 12, 4) },
+    kept_bucket: { kept: hour(3, 12, 4) },
+    all: { skipped: { n: 12, some: [secret, "apps/trip/", "media/2026-12/scan.png"] }, lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, gone: [hour(3, 12, 24), hour(3, 12, 31)], kept: hour(3, 12, 4) },
+  };
 
   const SCENES: Record<string, () => BackupView> = {
     off,
@@ -61,6 +71,9 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     ...Object.fromEntries(WHYS.map((w) => [`failing_${w}`, () => on(about(w), { last: { ...last, at: hour(3, 12, 2) }, trouble: { why: w, since: hour(3, 10, 1) } })])),
     ...Object.fromEntries(WHYS.map((w) => [`failing_long_${w}`, () => on(about(w), { last: { ...last, at: hour(3, 12, 9) }, trouble: { why: w, since: hour(3, 10, 8), long: true } })])),
     ...Object.fromEntries(WHYS.map((w) => [`broke_${w}`, () => ({ ...off(), broke: { why: w, place: about(w), ...(w === "another" ? { last: hour(4, 2, 1) } : {}) } })])),
+    ...Object.fromEntries(Object.entries(FLAWS).map(([k, flaws]) => [`flaws_${k}`, () => on(k === "kept_bucket" ? bucket : k === "kept" ? disk : drive, { flaws })])),
+    broke_anew: () => ({ ...on(), broke: { why: "unreachable", place: bucket } }),
+    broke_region: () => ({ ...off(), broke: { why: "no_bucket", place: bucket } }),
     broke_change: () => ({ ...on(), broke: { why: "key_refused", place: bucket } }),
   };
   const start = o.first ?? "off";
@@ -87,15 +100,15 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   };
   const done = (place: BackupPlace) => on(place, { last: { at: new Date().toISOString(), sent: 106 * 1024 ** 2 } });
 
-  function verb(v: BackupVerb): void {
+  function verb(v: BackupVerb, view0: BackupView): void {
     const b = view.backup;
     const now = b.at === "on" ? b.place : undefined;
     switch (v.do) {
       case "use": {
-        const place = placeOf(v.place, zh);
+        const place = v.place ? placeOf(v.place, zh) : (view0.broke?.place ?? ("place" in b ? b.place : disk));
         const back = view;
         to({ backup: { at: "checking", place, ...(now ? { was: now } : {}) } });
-        if ("bucket" in v.place && v.place.bucket.secret === "wrong") return walk(() => to({ ...back, broke: { why: "key_refused", place } }));
+        if (v.place && "bucket" in v.place && v.place.bucket.secret === "wrong") return walk(() => to({ ...back, broke: { why: "key_refused", place } }));
         if (place.kind === "disk" && !v.beside) return walk(() => to({ ...back, broke: { why: "another", place, last: hour(4, 2, 1) } }));
         return walk(() => to(now ? done(place) : { backup: { at: "passphrase", place, passphrase: words[0]! } }));
       }
@@ -126,8 +139,9 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     }
     if (url.pathname !== BACKUP_PATH) return undefined;
     if (req.method === "POST") {
+      const before = view;
       view = { backup: view.backup }; // what broke belongs to the last try
-      verb((await req.json()) as BackupVerb);
+      verb((await req.json()) as BackupVerb, before);
     }
     return Response.json(view, { headers: { "cache-control": "no-store" } });
   };

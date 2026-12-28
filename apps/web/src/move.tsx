@@ -5,13 +5,13 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { MoveBroke, MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
-import type { BackupPlace } from "@ducter/protocol/src/backup.ts";
+import type { BackupPlace, Some } from "@ducter/protocol/src/backup.ts";
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { AgentRow } from "./agent-setup.tsx";
 import { agentRowLook } from "./agent-setup-view.ts";
 import { A, morph } from "./app.ts";
-import { BucketHelp, homeFacts, PlaceFields, Places, PlaceTile, useHome } from "./backup-places.tsx";
-import { emptyForm, fieldOf, formPick, sent, whySaid, type PlaceForm } from "./backup-words.ts";
+import { BucketHelp, homeFacts, PlaceFields, Places, PlaceTile, useHome, WhichOnes } from "./backup-places.tsx";
+import { count as few, emptyForm, fieldOf, formPick, namesSaid, sent, whySaid, type PlaceForm } from "./backup-words.ts";
 import { BrandTile } from "./brand.tsx";
 import { BackRow, Btn, ClockMark, CodeToCopy, LinkBtn, Notice, SelectRow, SetupStep } from "./controls.tsx";
 import { Coin } from "./coin.tsx";
@@ -378,12 +378,19 @@ function Sure({ s }: { s: Extract<MoveScreen, { id: "sure" }> }) {
       <Lead>
         <K s={t("arr.sure.why")} />
       </Lead>
+      {s.without && <Less without={s.without} />}
       <Acts>
         <Btn kind="primary" size="lg" two label={t("arr.sure.yes")} busy={busy("other_gone")} onClick={() => say({ do: "other_gone" })} />
         <Btn kind="text" two label={t(s.copy ? "arr.sure.move" : "arr.sure.wait")} onClick={() => (s.copy ? bring() : ask({}))} />
       </Acts>
     </>
   );
+}
+
+/** What couldn't be brought back, how much of it, and where it may still be; which ones, on demand. */
+function Less({ without }: { without: Some }) {
+  const title = few(A.L, "arr.sure.less", without.n, without.n);
+  return <Notice class="mv-less" title={keepClauses(title)} body={keepClauses(t("arr.sure.less.how"))} more={<WhichOnes names={namesSaid(A.L, without)} about={title} />} />;
 }
 
 function Runs({ s }: { s: Extract<MoveScreen, { id: "runs" }> }) {
@@ -518,7 +525,12 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
 const OWN: Partial<Record<MoveBroke, string>> = { no_space: "arr.file.no_space", older: "arr.file.older", damaged: "arr.from.damaged", broke_off: "arr.from.damaged" };
 type PlaceWhy = Parameters<typeof whySaid>[1];
 const isBackupWhy = (w: MoveBroke): w is MoveBroke & PlaceWhy => !OWN[w];
-const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (w === "passphrase" ? { how: t("arr.from.passphrase") } : isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), true) : { how: t(OWN[w]!) });
+const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (w === "passphrase" ? { how: t("arr.from.passphrase") } : w === "no_space" ? { how: spaceSaid() } : isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), true) : { how: t(OWN[w]!) });
+/** How much it needs and how much there is, where the door knows. */
+function spaceSaid() {
+  const b = client?.view?.broke;
+  return b?.need !== undefined && b.free !== undefined ? t("arr.from.space", tidySize(b.need), tidySize(b.free)) : t(OWN.no_space!);
+}
 
 /** Which ones can't be used: the door says so, or this page tried them itself. The only one there is the one that was tried. */
 function badHere(s: Extract<MoveScreen, { id: "found" }>) {
@@ -539,10 +551,15 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
   const at = s.err === "damaged" ? Math.max(tried, 0) : tried - 1;
   const on = good.find((x) => x.id === id) ?? good.find((x) => s.backups.indexOf(x) > at) ?? good[0];
   const why = s.err && (s.err === "damaged" ? { title: undefined, how: t(on ? "arr.found.damaged" : "arr.found.none") } : fromWhy(s.err));
+  // A newer one that can't be read: the first here is the latest that can.
+  const latest = t(s.unread ? "arr.found.latest.read" : "arr.found.latest");
+  const less = on?.without ?? 0;
+  const more = less > 0 && s.backups.slice(s.backups.indexOf(on!) + 1).some((x) => !bad(x) && (x.without ?? 0) < less);
   const facts = (x: (typeof s.backups)[number]) => (
     <span class="mv-facts">
       {!bad(x) && <small>{tidySize(x.bytes)}</small>}
-      {x === s.backups[0] && all && <small>{t("arr.found.latest")}</small>}
+      {!bad(x) && !!x.without && <small>{few(A.L, "arr.found.less", x.without, x.without)}</small>}
+      {x === s.backups[0] && all && <small>{latest}</small>}
       {bad(x) && <small class="bad">{t("arr.found.bad")}</small>}
     </span>
   );
@@ -552,6 +569,7 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
         <K s={t("arr.found.how", s.from)} />
       </Lead>
       {why && <Notice tone="alert" title={why.title && keepClauses(why.title)} body={keepClauses(why.how)} sub={t("arr.from.safe")} />}
+      {!why && s.unread && <Notice title={keepClauses(t("arr.found.unread"))} body={keepClauses(t("arr.found.unread.how", whenSaid(s.unread)))} sub={s.place.kind === "drive" ? keepClauses(t("arr.found.unread.drive")) : undefined} />}
       <Group label={t("arr.found.which")} class={`mv-copies${all ? " all" : ""}`}>
         {all ? (
           <div role="radiogroup" aria-label={t("arr.found.which")}>
@@ -566,13 +584,14 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
           <div class="chat-row tiled one-line">
             <Tile art="app/art/set_folders.webp" />
             <span class="grow">
-              <small>{t("arr.found.latest")}</small>
+              <small>{latest}</small>
               <b>{whenSaid(s.backups[0]!.at)}</b>
               {facts(s.backups[0]!)}
             </span>
           </div>
         )}
       </Group>
+      {less > 0 && <Small s={`${t("arr.found.less.how")}${more ? `${A.L.style.spaced ? " " : ""}${t("arr.found.less.earlier")}` : ""}`} />}
       <Acts>
         {on && <Btn kind="primary" size="lg" two label={t("arr.found.go")} busy={busy("bring")} onClick={() => ((MV.tried = on.id), say({ do: "bring", id: on.id }))} />}
         {!all && s.backups.length > 1 && <Btn kind="text" two label={t("arr.found.earlier")} onClick={() => setAll(true)} />}

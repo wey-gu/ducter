@@ -1,7 +1,7 @@
 # Backups
 
 > 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212).** Phase 1's engine, doors and command line are built and
-> tested on made-up data ("As built" below); its screens for the web and the phone too; the Mac app's come after. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
@@ -30,8 +30,8 @@ no dashboard; trustworthy, locked before it leaves and quiet only while it's tru
 
 ## What the person sees
 
-One row. No history, sizes or progress there. The web and phone screens are built with these words (`apps/web/src/i18n-backup.ts`
-holds all of them, every reason included); the Mac's come from the same.
+One row. No history, sizes or progress there. The web, the phone and the Mac app are built with these words (`apps/web/src/i18n-backup.ts`
+holds all of them, every reason included; `apps/desktop/internal/i18n/backup.go` is held equal to it).
 
 | Where | 中文 | English |
 |---|---|---|
@@ -49,11 +49,21 @@ holds all of them, every reason included); the Mac's come from the same.
 | Its button | **抄好了** | **I've written it down** |
 | Opened, on | 每天夜里备份，只传新的。 · {place} · **上一次** {time} | Every night, only what's new. · {place} · **Last one** {time} |
 | Its actions | **现在备份** · **换一个口令** · **换个地方** · **停止备份** | **Back up now** · **New passphrase** · **Change place** · **Stop backing up** |
+| Asked before a new passphrase, and over the new one | 以后用新的，旧的打不开现在的备份了。 | The new one opens every backup. The old one is no longer in use. |
+| Under the question, for a leak | 口令被别人看到了，换一个不够：把备份放到别人进不去的新地方，再删掉旧地方的。 | If someone else saw it, a new one isn't enough: move backups to a new place they can't get into, and delete what's in the old one. |
+| Under a drive's card | 已放进 {computer} 上的 {place} 文件夹，由 {place} 自己传上去。（第一份还没好时：会放进…） | It's in the {place} folder on {computer}. {place}'s own app sends it up from there. (Before the first one is made: It goes into…) |
+| A region, asked only after a store said there is no such bucket | **区域** · 你的存储服务写明了区域才要填，名字没错却连不上时多半是它。 | **Region** · Only if your provider names one. When the bucket's name is right and it still can't be found, this is usually why. |
+| A file here it can't read: a quiet line, never a failure | 有 {n} 样没能备份 · 我在 {computer} 上读不了，备份里没有，或者还是以前的样子。能读了，下一份就有。 | {n} things couldn't be backed up · I can't read them on {computer}, so the backup has them as they were before, or not at all. Once I can, the next one has them. |
+| Files lost for good: said like a loss | 旧的备份里少了 {n} 个文件 · 它们在 {place} 里坏了，{computer} 上也已经没有了。其余的都好。再有坏的，就换个地方放。 | Older backups are missing {n} files · They went bad in {place} and are no longer on {computer} either. Everything else is fine. If more goes bad, choose another place. |
+| Backups lost for good | 有 {n} 份旧的备份用不了了 · 它们在 {place} 里坏了，补不回来。其余的都好。 | {n} older backups can't be used any more · They went bad in {place} and can't be made again. The others are fine. |
+| Something forgotten that can't be deleted there | 有让我忘掉的内容，还留在旧的备份里 · and what to look at: a lock and the key's rights on a bucket, locked files elsewhere | Something you had me forget is still in older backups |
+| Which ones, behind one tap | **看看是哪些** · the first few names or dates, 还有 {n} 样 | **See which** · and {n} more |
+| The row, after a real loss only | 昨晚 3:12 · 有旧备份坏了 | Last night, 3:12 · Some older ones are damaged |
 | Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
 | Stopping, asked in the row under its title | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
 | Seven days without one, said once by the partner | 已经 7 天没备份成了：{why}。 | I haven't managed a backup for 7 days: {why}. |
 | {why} | 连不上 {place} · 找不到 {place} · 那块硬盘没接上 · {place} 不认这把钥匙了 · {place} 这个存储桶不在了 · {place} 满了 · 这台电脑的时间不对，{place} 不收 · 这台电脑不让我进 {place} · {place} 里现在是另一个 Ducter 的备份 · {place} 里有更新版本的 Ducter 做的备份，要先更新 · 这台电脑的硬盘满了 · 备份时出了错 | I can't reach {place} · I can't find {place} · the disk isn't plugged in · {place} no longer takes the key · the bucket {place} isn't there any more · {place} is full · this computer's clock is wrong, so {place} refuses it · this computer doesn't let me into {place} · {place} now holds another Ducter's backups · {place} has backups made by a newer Ducter, so this one has to be updated first · this computer's disk is full · something went wrong while making it |
-| Another Ducter's | 这里放的是另一个 Ducter 的备份。换个地方，它的不会动。 | These are another Ducter's backups. Choose another place; I won't touch them. |
+| Another Ducter's, when choosing and when found in the night | 这里放的是另一个 Ducter 的备份 · 它的不会动。我可以在旁边另开一个文件夹。 · **放在旁边** | These are another Ducter's backups · I won't touch them. I can keep mine next to them, in a folder of my own. · **Keep mine next to them** |
 | Where something is forgotten, with backups on | 备份里的今晚也会去掉。网盘自己还会把删掉的文件留一阵。 | Tonight it leaves the backups too. A cloud drive keeps deleted files for a while longer. |
 
 **When it speaks.** Never that a backup went well. Never at the first failure: a laptop shut for a weekend or a disk in a drawer is
@@ -64,6 +74,9 @@ thing to do. The row says the same until it works again. It isn't a card: nothin
 
 The arrival page's second choice, 把我的 Ducter 搬到这里 / Bring my Ducter here, already takes a backup file. It gains one line under the two
 choices, **原来的电脑不在了，我有备份 / The old computer is gone, I have a backup**: the place, the passphrase, then **最近一份：{time} / The latest one: {time}** with **用更早的 / Use an earlier one** folded.
+What is missing is said before anything is chosen and again after: **少 {n} 个文件 / {n} files missing** beside its size; a newer one that can't be read
+(**有一份更新的，但读不出来 / There's a newer one, but it can't be read**, about when, and for a drive to let it finish downloading), under which the first one is **读得出来的最近一份 / The
+latest that can be read**; and with the one question, **有 {n} 个文件没能带回来 / {n} files couldn't be brought back**, by name on demand.
 
 From there it's D1210 and D1211 as they are: the pieces are read into `<folder>.incoming` beside a Ducter that goes on running; every
 piece, the numbers without a hole, the count and the last entry are checked; the one question is asked (will the other one
@@ -139,7 +152,8 @@ place that offers forgetting says the first and the last.
   `key.json`. So nightly backups never ask for it, and **a person who lost it makes a new one while Ducter still runs**, with nothing sent again.
   With the computer gone and the passphrase gone, nobody can open it. That is said plainly, once.
 - **What a new passphrase does:** the old one opens nothing with the `key.json` that is there now. Someone who has the old one *and* an older copy of `key.json` (their own, or a drive's or bucket's version
-  history) can open everything there, later backups too, as long as they can read the place. After a real leak: a new place, a new key. So the words are "no longer in use", never "locked out".
+  history) can open everything there, later backups too, as long as they can read the place. After a real leak: a new place they can't get into, and the old one's folder deleted. (A new
+  *key* is not made today: `setUpBackup` goes on with the one the home has, whatever the place; [todo.md](todo.md).) So the words are "no longer in use", never "locked out".
 - The key is synced to this disk before anything in the place is locked with it.
 - **The bucket's key** lives in `keys.env` like every key (D102): not shown again, never given to a task or a model, never in a log.
 - **What the store's owner learns:** when backups happen, how many pieces and how large. Not names, kinds, words, or whether a file they know is in it.
@@ -206,7 +220,7 @@ work with it and not with ours.
 | Its own process | `backup-job.ts`: `ducter backup job`, what to do on stdin with its secrets, how it goes on stdout. It ends when the Ducter that started it does |
 | The door and the nights | `backup-door.ts` (`/backup`), `move-door.ts` (`/move`: looking, found) |
 | The terminal | `packages/cli/src/backup-cmd.ts` |
-| The screens, web and phone | `backup-settings.tsx` (Settings › Your devices), `move.tsx` (from a backup), `backup-places.tsx`, the words in `i18n-backup.ts` |
+| The screens, web and phone (the Mac's: `views/backup*.go`, `views/mv_backup.go`) | `backup-settings.tsx` (Settings › Your devices), `move.tsx` (from a backup), `backup-places.tsx`, the words in `i18n-backup.ts` |
 
 Decided while building:
 
@@ -234,6 +248,11 @@ home. Before the reading back, on 251,000 entries and 52 MB of files, Ducter's o
   place that is killed, cut short, late, full, or changes what it holds. After every night five things must hold: every backup offered is that night's, minus what was forgotten; what can't come back is known in 30 days; nothing of anybody else's and no good
   backup is deleted; forgotten words are gone or it is said; every job ends in an outcome. A failure prints its seed and the fewest steps that repeat it. The engine it was first run on had been reviewed twice, and it still found six
   ways to go wrong (each now a test of its own). Eight known bugs put back in, one at a time, are each found within a minute.
+
+**The Mac app** says the web's words (`i18n/backup.go`, held equal by `words.test.ts`) on its own controls, with three differences. *Another folder* opens the system's folder panel when Ducter runs on this
+very Mac, so a folder's trouble stands over the places, not under a typed path; for any other computer the path is typed, and this Mac's folders are never offered. On a new Mac, *I have a backup* starts its
+Ducter first, which then says which places there are. Walked end to end against real homes on scratch folders (`TestBackupLive`, `TestBackupLiveFlaws`), as the web was: a folder, a night, a new
+passphrase, a file that can't be read, a piece and a file gone for good, a newest backup that can't be read, and back on a new home.
 
 **Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real sleep, a real home.
 

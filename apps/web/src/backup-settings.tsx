@@ -7,8 +7,8 @@ import type { Backing, BackupPlace, BackupVerb, PlacePick } from "@ducter/protoc
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
-import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, emptyForm, formPick, pickOf, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type PlaceForm } from "./backup-words.ts";
+import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, WhichOnes } from "./backup-places.tsx";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, driveSaid, emptyForm, flawsSaid, formPick, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -16,8 +16,8 @@ import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 export const BACKUP_PANE = "backup";
 
-/** On this page only, and gone when it closes: what is being typed, and the place asked for last. */
-const fresh = () => ({ ask: {} as BackupAsk, form: emptyForm(), pick: undefined as PlacePick | undefined, sure: "" as "" | "new" | "stop" });
+/** On this page only, and gone when it closes: what is being typed or asked. */
+const fresh = () => ({ ask: {} as BackupAsk, form: emptyForm(), sure: "" as "" | "new" | "stop" });
 export let BK = fresh();
 const put = (x: Partial<typeof BK>) => (Object.assign(BK, x), A.changed());
 
@@ -54,15 +54,18 @@ const useBackup = () => (useEffect(() => client?.watch(), []), client);
 const say = async (v: BackupVerb) => (await client?.do(v)) ?? false;
 const busy = (d: BackupVerb["do"]) => client?.doing === d;
 
-async function use(place: PlacePick, beside?: boolean) {
-  if (client?.doing) return;
-  BK.pick = place;
-  if (!(await say({ do: "use", place, ...(beside ? { beside } : {}) }))) return;
+async function use(place: PlacePick) {
+  if (client?.doing || !(await say({ do: "use", place }))) return;
   if ("bucket" in place) sent(BK.form);
   // A key that was refused is never offered again.
   if (client?.view?.broke?.why === "key_refused") BK.form.held = undefined;
   put({ ask: {} });
 }
+
+/** Next to another Ducter's: the door knows which place it just refused, or found taken in the night. */
+const beside = async () => void ((await say({ do: "use", beside: true })) && put({ ask: {} }));
+const Beside = () => <Btn kind="secondary" size="sm" label={t("bk.another.beside")} busy={busy("use")} onClick={beside} />;
+const anew = () => (put({ sure: "", ask: { anew: true } }), void say({ do: "new_passphrase" }));
 
 /** The row in Your devices: where backups stand, in one line. */
 export function BackupRow({ open }: { open: () => void }) {
@@ -145,7 +148,6 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
       </form>
     );
   }
-  const again = w?.why === "another" ? (BK.pick ?? pickOf(w.place, offers)) : undefined;
   const why = w && whySaid(A.L, w.why, w.place, homeFacts(), true);
   const left = b.at === "off" ? b.left : undefined;
   return (
@@ -158,7 +160,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
           title={keepClauses(why.title)}
           body={keepClauses(why.how)}
           sub={w!.last ? t("bk.another.last", backupWhenIn(A.L, w!.last)) : undefined}
-          actions={again && <Btn kind="secondary" size="sm" label={t("bk.another.beside")} busy={busy("use")} onClick={() => void use(again, true)} />}
+          actions={w!.why === "another" && <Beside />}
         />
       )}
       {left && !why && <Lead s={left.last ? t("bk.left", left.place.name, backupWhenIn(A.L, left.last)) : t("bk.left.none", left.place.name)} />}
@@ -206,22 +208,30 @@ function Checking({ b }: { b: Extract<Backing, { at: "checking" }> }) {
   );
 }
 
-function Pass({ b }: { b: Extract<Backing, { at: "passphrase" }> }) {
+type Ended = Extract<BackupScreen, { id: "pass" | "status" }>["broke"];
+/** A new passphrase that didn't come to be: said where it was asked for. */
+function NotAnew({ w }: { w: Ended }) {
+  const why = w && whySaid(A.L, w.why, w.place, homeFacts());
+  return why ? <Notice tone="alert" title={keepClauses(t("bk.new.no"))} body={keepClauses(t("bk.err", why.title, why.how))} /> : null;
+}
+
+function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: Ended }) {
   const { computer } = homeFacts();
   const written = () => void say({ do: "written" });
   if (!b.passphrase)
     return (
       <>
         <Lead s={t("bk.pass.else.how")} />
+        <NotAnew w={broke} />
         <Foot>
-          <Btn kind="primary" label={t("bk.pass.new")} busy={busy("new_passphrase")} onClick={() => void say({ do: "new_passphrase" })} />
+          <Btn kind="primary" label={t("bk.pass.new")} busy={busy("new_passphrase")} onClick={anew} />
           <Btn kind="text" label={t("bk.pass.done")} busy={busy("written")} onClick={written} />
         </Foot>
       </>
     );
   return (
     <>
-      <Lead s={t(b.anew ? "bk.pass.anew.how" : "bk.pass.how")} />
+      <Lead s={t(b.anew ? "bk.new.ask" : "bk.pass.how")} />
       <section class="set-card mv-carry long bkp-pass">
         <div class="mv-field">
           <span class="k">{t("bk.pass.label")}</span>
@@ -244,7 +254,24 @@ function Pass({ b }: { b: Extract<Backing, { at: "passphrase" }> }) {
   );
 }
 
-function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
+/** One thing that isn't as it should be, under the last backup: what, how much and what helps; which ones, on demand. */
+function Flaw({ x }: { x: FlawSaid }) {
+  return (
+    <div class={`chat-row bkp-flaw${x.loud ? "" : " quiet"}`}>
+      <span class="grow">
+        <b>
+          <Kept s={x.title} />
+        </b>
+        <small>
+          <Kept s={x.how} />
+        </small>
+        {x.names && <WhichOnes names={x.names} about={x.title} />}
+      </span>
+    </div>
+  );
+}
+
+function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; broke: Ended }) {
   const f = homeFacts();
   const first = b.at === "first";
   const going = b.going;
@@ -282,14 +309,24 @@ function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
                 <Kept s={t("bk.since", backupWhenIn(A.L, bad!.since))} />
               </small>
             </span>
-            {refused ? <Btn kind="secondary" size="sm" label={t("bk.rekey")} onClick={() => put({ ask: { open: "bucket" }, form: { ...emptyForm(), address: b.place.at, bucket: b.place.name } })} /> : now("secondary", "bk.again")}
+            {bad!.why === "another" ? <Beside /> : refused ? <Btn kind="secondary" size="sm" label={t("bk.rekey")} onClick={() => put({ ask: { open: "bucket" }, form: { ...emptyForm(), address: b.place.at, bucket: b.place.name } })} /> : now("secondary", "bk.again")}
           </div>
         )}
+        {b.at === "on" && flawsSaid(A.L, b.flaws, b.place, f).map((x) => <Flaw key={x.id} x={x} />)}
       </Group>
+      {/* 昨晚 / Last night means its folder here: from there on it is the drive's own app. */}
+      {b.place.kind === "drive" && !why && (
+        <div class="bkp-what">
+          <p>
+            <Kept s={driveSaid(A.L, first, b.place.name, f.computer)} />
+          </p>
+        </div>
+      )}
+      <NotAnew w={broke} />
       {b.place.here && <Notice body={keepClauses(t("bk.here", f.computer))} />}
       <Group label={t("bk.row")} class="bkp-acts">
         {BK.sure === "new" ? (
-          <GConfirm title={t("bk.new")} ask={t("bk.new.ask")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "" }), void say({ do: "new_passphrase" }))} />
+          <GConfirm title={t("bk.new")} ask={t("bk.new.ask")} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
         ) : (
           <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}
@@ -346,7 +383,7 @@ export function BackupSettings({ close }: { close: () => void }) {
         {title}
       </h2>
       <div class="bkp-body" key={s.id === "checking" ? "status" : s.id}>
-        {"change" in s ? <Pick s={s} /> : b.at === "checking" ? <Checking b={b} /> : b.at === "passphrase" ? <Pass b={b} /> : b.at !== "off" ? <Status b={b} /> : null}
+        {"change" in s ? <Pick s={s} /> : b.at === "checking" ? <Checking b={b} /> : b.at === "passphrase" ? <Pass b={b} broke={"broke" in s ? s.broke : undefined} /> : b.at !== "off" ? <Status b={b} broke={"broke" in s ? s.broke : undefined} /> : null}
       </div>
       {(c.quiet || c.missed) && (
         <p class="bkp-heard" role="status">

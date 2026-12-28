@@ -30,8 +30,12 @@ const ARRIVE: Record<string, MoveView> = {
   not_allowed: { arriving: choose, broke: { why: "not_allowed", place: drive } },
   looking: { arriving: { at: "looking", place: drive } },
   looking_asks: { arriving: { at: "looking", place: drive, asks: true } },
-  found: { arriving: { at: "found", from: NAME, backups: days } },
-  found_damaged: { arriving: { at: "found", from: NAME, backups: days.map((d, i) => (i ? d : { ...d, damaged: true })) }, broke: { why: "damaged" } },
+  found: { arriving: { at: "found", place: drive, from: NAME, backups: days } },
+  found_less: { arriving: { at: "found", place: drive, from: NAME, backups: days.map((d, i) => (i ? d : { ...d, without: 3 })) } },
+  found_unread: { arriving: { at: "found", place: drive, from: NAME, backups: days, unread: days[0]!.at } },
+  found_no_space: { arriving: { at: "found", place: drive, from: NAME, backups: days }, broke: { why: "no_space", need: 2.6 * 1024 ** 3, free: 0.4 * 1024 ** 3 } },
+  received_less: { arriving: { at: "received", from: NAME, asOf: days[1]!.at, entries: 48_213, copy: true, without: { n: 5, some: ["media/2026-10/beach.jpg", "saved/logins.json"] } } },
+  found_damaged: { arriving: { at: "found", place: drive, from: NAME, backups: days.map((d, i) => (i ? d : { ...d, damaged: true })) }, broke: { why: "damaged" } },
   receiving: { arriving: { at: "receiving", got: 1023.9 * 1024 ** 2, size: 12.8 * 1024 ** 3, copy: true } },
 } as never;
 const base = new URL("http://127.0.0.1:1/");

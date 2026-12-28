@@ -11,9 +11,10 @@ const web = join(import.meta.dir, "..");
 const css = readFileSync(join(web, "static/app.css"), "utf8").replace(/url\("((?:fonts\/)?[\w-]+\.woff2?)"\)/g, (_, f) => `url("file://${join(web, "static", f)}")`);
 const SETTINGS = [
   "off", "off_no_places", "off_stopped", "checking", "checking_asks", "checking_change", "passphrase", "passphrase_here", "passphrase_anew", "passphrase_elsewhere", "first_starting", "first", "first_waiting", "on", "on_bucket", "on_here", "on_now",
+  "flaws_skipped", "flaws_lost", "flaws_gone", "flaws_kept", "flaws_kept_bucket", "flaws_all", "failing_no_space", "failing_another", "broke_region", "broke_no_space",
   "failing_not_allowed", "failing_long_key_refused", "failing_long_not_there", "failing_clock", "broke_another", "broke_not_allowed", "broke_no_bucket", "broke_key_refused", "broke_change",
 ];
-const ARRIVE = ["bare", "from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "receiving"];
+const ARRIVE = ["bare", "from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "found_less", "found_unread", "found_no_space", "received_less", "receiving"];
 type Got = { bad: string[]; y: Record<"title" | "card" | "row" | "acts" | "bar", number | null>; fonts: number; w: number };
 
 describe.skipIf(!CHROME)("D1212 backups, drawn", () => {

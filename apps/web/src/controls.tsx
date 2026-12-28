@@ -1361,7 +1361,7 @@ export function TrayRow(p: { mark?: ComponentChildren; markAbout?: string; words
  * just above the composer, a sunken tint (done, alert: their own surfaces), a drawn glyph at its
  * start, 13/12px words, small buttons at its end.
  */
-export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; actions?: ComponentChildren; class?: string }) {
+export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; /** D1212: what opens under its words (which ones). */ more?: ComponentChildren; actions?: ComponentChildren; class?: string }) {
   return (
     <div class={`notice ${p.tone ?? "info"}${p.class ? ` ${p.class}` : ""}`} role={p.tone === "alert" ? "alert" : "status"}>
       {p.glyph === "pebble" && (
@@ -1375,6 +1375,7 @@ export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; 
         {p.title && <b>{p.title}</b>}
         {p.body && <span>{p.body}</span>}
         {p.sub && <small>{p.sub}</small>}
+        {p.more}
       </div>
       {p.actions && <div class="notice-a">{p.actions}</div>}
     </div>

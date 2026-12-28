@@ -31309,6 +31309,11 @@ html.kb body { touch-action: none; }
 .bkp-now.going b small { flex: none; font-weight: 500; }
 .bkp-now .mv-bar { width: 100%; max-width: none; height: 6px; margin: calc((1.5 * var(--sm) - 6px) / 2) 0; }
 .bkp-bad.long b { color: var(--failed-ink); }
+/* What isn't as it should be: a loss in the title's own weight, a file that can't be read as a quiet line. */
+.bkp-flaw.quiet b { font-weight: 500; color: var(--ink-soft); }
+/* Its words are what is seen: the room to press under them is the row's own air. */
+.bkp-which:last-child { margin-bottom: calc(-1 * var(--s2)); }
+.bkp-names { list-style: none; margin: 0 0 var(--s1); padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); overflow-wrap: anywhere; user-select: text; }
 /* The passphrase is read off the screen: it keeps one whole line, and Copy goes under it when both do not fit. */
 @container (max-width: 300px) { .bkp-pass .otc { flex-direction: column; align-items: stretch; gap: var(--s3); } }
 .bkp-acts { --chat-col: 0px; }
@@ -31319,6 +31324,10 @@ html.kb body { touch-action: none; }
 .bkp-set .dc-fold-row { padding-inline: var(--set-in, var(--s4)); }
 .mv .bkp-lead .btn { margin-inline: auto; }
 .mv .notice { margin: 0; border-radius: var(--r-md); }
+.mv-less { text-align: start; }
+.mv-less .bkp-which { align-self: flex-start; }
+/* Under what is said over them, with the button still in sight. */
+.mv .notice ~ .mv-copies.all > div { max-height: calc(3.5 * var(--copy-h)); }
 /* Many of them scroll in the card, so what uses one stays in sight. */
 .mv-copies.all > div { max-height: calc(5.5 * var(--copy-h)); overflow-y: auto; overscroll-behavior: contain; }
 .mv-copies { --copy-h: 57px; }

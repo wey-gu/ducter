@@ -1025,7 +1025,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const persist = opts.persistState ?? true;
   const ackWaitMs = opts.ackWaitMs ?? 250;
   const settleMs = opts.settleMs ?? 1500;
-  const onError = opts.onError ?? ((err) => console.error("[partner]", err));
+  const onError = opts.onError ?? ((err) => {
+    // No agent yet is where everyone starts, and the first log a container's owner reads (D1208): a line, no stack.
+    const said = err instanceof Error && /^harness \S+ is not installed$/.test(err.message);
+    console.error("[partner]", said ? "no AI agent on this computer yet: the conversation offers to install one" : err);
+  });
   const memoryBase = opts.memory ?? (process.env.DUCTER_MEMORY === "off" ? noMemory : createNmemClient({ identity: () => core.persona.mem }));
   // D329: a save while Mem is down waits in an outbox and goes in when Mem answers again.
   const outbox = memoryBase === noMemory ? undefined : withOutbox(memoryBase, { file: join(opts.dir ?? join(core.dataDir, "partner"), "mem-outbox.json"), onChange: () => core.settings?.memChanged?.(), ...(opts.outboxEveryMs !== undefined ? { everyMs: opts.outboxEveryMs } : {}) });

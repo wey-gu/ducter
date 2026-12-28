@@ -289,6 +289,12 @@ func (a *App) aboutSaysCurrent() bool {
 	if len(a.needsOf(TabAbout)) > 0 || a.S.UpdateAll == nil {
 		return false
 	}
+	// One that updates another way (a container, a checkout) isn't in the plan, and still is behind.
+	for i := range a.S.Devices {
+		if u := a.S.Devices[i].Update; u != nil && u.Available {
+			return false
+		}
+	}
 	n, running := a.updatesWaiting()
 	return n == 0 && !running
 }

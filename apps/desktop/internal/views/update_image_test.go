@@ -27,6 +27,9 @@ func TestImageUpdateSaysTheLine(t *testing.T) {
 				t.Errorf("%s: no %q in %q", lg, w, tt.Texts())
 			}
 		}
+		if hasText(tt, app.L.T("say.about.ok")) {
+			t.Errorf("%s: says it is up to date with a new version out", lg)
+		}
 		if hasText(tt, app.L.T("upall.notnow.other", "NAS")) {
 			t.Errorf("%s: said a second time", lg)
 		}

@@ -408,15 +408,17 @@ func (a *App) updAllOrder() string {
 		}
 	}
 	// D329: the note names Nowledge Mem when it is a step.
-	mem := ""
+	// The home comes first only when its own Ducter is a step here (never one in a container, D1208).
+	mem, first := "", false
 	if ua := a.S.UpdateAll; ua != nil {
 		for i := range ua.Offer {
+			first = first || ua.Offer[i].Kind == "ducter" && ua.Offer[i].Device == "local"
 			if ua.Offer[i].Kind == "mem" {
 				mem = ".mem"
 			}
 		}
 	}
-	if computers <= 1 || home == "" {
+	if computers <= 1 || home == "" || !first {
 		return a.L.T("upall.order.solo" + mem)
 	}
 	return a.L.T("upall.order"+mem, home)

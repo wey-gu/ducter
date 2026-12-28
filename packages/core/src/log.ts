@@ -74,6 +74,34 @@ const markedKeys: ReadonlySet<string> = new Set(MARKED_KEYS);
 const FACTS = "kind <> 'task_event'";
 const FACTS_INDEX = `CREATE INDEX events_facts ON events(kind, seq, ts, persona, stream, origin, body, supersedes) WHERE ${FACTS}`;
 
+/**
+ * D1205: reads what a start reads, so the file's pages are in the machine's memory when the next process opens it. Run
+ * by the update's helper while the old Ducter still serves, so its time is nobody's wait. Read only, in short steps
+ * (none holds back the Log's own writing), and over after `ms`. Whatever goes wrong, the start only reads for itself.
+ */
+export function readAhead(path: string, ms = 40_000, now: () => number = Date.now): { steps: number; all: boolean } {
+  let steps = 0;
+  let db: Database | undefined;
+  try {
+    if (!existsSync(path)) return { steps, all: false };
+    db = new Database(path, { readonly: true });
+    const end = now() + ms;
+    const step = (sql: string, ...args: (string | number)[]) => (db!.query(sql).get(...args), steps++, now() < end);
+    const kinds = (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
+    for (const k of kinds) if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ?`, k)) return { steps, all: false };
+    if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
+    // One task's own reads go row by row: the rows themselves, newest first.
+    const by = 5000;
+    for (let h = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h; h > 0; h -= by)
+      if (!step(`SELECT sum(length(body)) FROM events WHERE seq > ? AND seq <= ? AND ${FACTS}`, h - by, h)) return { steps, all: false };
+    return { steps, all: true };
+  } catch {
+    return { steps, all: false };
+  } finally {
+    db?.close();
+  }
+}
+
 /** The index as this version means it: made once, made again when the marks change. False: read without it. */
 function ownIndex(db: Database, name: string, sql: string): boolean {
   try {
@@ -241,7 +269,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       // D1178: every task's events at once, for marks the index holds. One task's own go by its stream.
       const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
       if (marked) where.push(MARKED);
-      const facts = hasFacts && !stream && !!kinds?.length && !kinds.includes("task_event");
+      // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
+      // and by the stream's own index each row is its own trip to the disk.
+      const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
+      const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
       if (facts) where.push(FACTS);
       const from = marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events";
       const cond = where.length ? `WHERE ${where.join(" AND ")}` : "";

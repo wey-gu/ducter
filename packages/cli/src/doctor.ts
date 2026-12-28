@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, wri
 import { basename, join } from "node:path";
 import type { MsgKey, T } from "./i18n.ts";
 import { probeHarnesses } from "@ducter/core/src/harness-probe.ts";
-import { POPPLER_TOOLS, popplerCmd } from "@ducter/core/src/pkg-line.ts";
+import { POPPLER_TOOLS, popplerCmd, timeCmd } from "@ducter/core/src/pkg-line.ts";
 import { CLAUDE_TOKEN_ENV, HARNESS_KEYS, harnessName } from "@ducter/protocol";
 import { HARNESS_FACTS, versionStanding } from "@ducter/protocol/src/harness-facts.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
@@ -57,7 +57,7 @@ export interface Host {
 const CUA_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 const CUA_TOOLS = ["browser_prepare", "get_browser_state", "browser_navigate"];
 
-export type CheckId = "bun" | "git" | "claude" | "codex" | "pi" | "dsh" | "nmem" | "cua" | "port" | "data" | "service" | "devices" | "facts" | "home" | "cli" | "pdf" | "memory" | "user";
+export type CheckId = "bun" | "git" | "claude" | "codex" | "pi" | "dsh" | "nmem" | "cua" | "port" | "data" | "service" | "devices" | "facts" | "home" | "cli" | "pdf" | "memory" | "user" | "clock";
 export type CheckStatus = "ok" | "missing" | "warn";
 
 export interface Check {
@@ -130,6 +130,7 @@ export const SERVER_FIX = {
   service: "ducter service install",
   linger: (u: string) => `sudo loginctl enable-linger ${u}`,
   devices: "ducter pair",
+  clock: "sudo timedatectl set-ntp true",
 };
 
 /** D684 (#270): Windows' own install lines. PowerShell runs the downloaded script as a string
@@ -146,6 +147,11 @@ export const WINDOWS_FIX = {
 
 /** D549: the way off root: the install line run as root makes an ordinary user and installs there. */
 export const ROOT_FIX = "https://ducter.ai/docs/install#signed-in-as-root";
+
+/** D1223: a time service that runs and gets no answer has no one command. */
+export const CLOCK_FIX = "https://ducter.ai/docs/install#keep-the-clock-right";
+/** Seconds a clock may be off before it is said: a Date header is whole seconds, plus the way here. */
+const CLOCK_OFF_S = 3;
 
 /** Compares dotted versions numerically; non-numeric parts count as 0. */
 export function versionAtLeast(have: string, min: string): boolean {
@@ -359,7 +365,32 @@ async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Che
   const uid = host.uid?.();
   const who = process.env.USER || "";
   const runsAs = uid === undefined ? [] : [uid === 0 ? c("user", "check.user", "warn", false, "check.user.root", {}, ROOT_FIX) : c("user", "check.user", "ok", false, "check.user.ok", { user: who || String(uid) })];
-  return [...runsAs, ...(service ? [service] : []), devices, pdf, await memoryCheck(host, c, opts)];
+  const clock = host.image ? undefined : await clockCheck(host, c); // a container has the clock of its computer
+  return [...runsAs, ...(service ? [service] : []), devices, pdf, ...(clock ? [clock] : []), await memoryCheck(host, c, opts)];
+}
+
+/**
+ * D1223: does something keep this server's clock right, and is it. Asked of systemd first; only a clock it
+ * calls unsynchronized is compared with the Date header of api.github.com (where updates come from; github.com itself says a time 5 s old), over HTTPS, so it
+ * works where the time service's own way out is blocked. An unsynchronized clock that is right and has a
+ * service is one just started, or kept by the computer it runs on: nothing to say.
+ */
+async function clockCheck(host: Host, c: Mk): Promise<Check | undefined> {
+  if (!host.which("timedatectl")) return undefined;
+  const r = await host.run(["timedatectl", "show", "-p", "CanNTP", "-p", "NTP", "-p", "NTPSynchronized"], 5_000);
+  const is = (k: string) => /^(yes|no)$/m.exec(r.stdout.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1] ?? "")?.[1];
+  const synced = is("NTPSynchronized");
+  if (r.code !== 0 || !synced) return undefined;
+  if (synced === "yes") return c("clock", "check.clock", "ok", false, "check.clock.ok");
+  const web = host.which("curl") ? await host.run(["curl", "-sI", "-m", "5", "https://api.github.com"], 6_000) : { code: 1, stdout: "" };
+  const now = Date.now();
+  const then = Date.parse(/^date:\s*(.+?)\s*$/im.exec(web.stdout)?.[1] ?? "");
+  const off = Number.isFinite(then) ? Math.round((now - then) / 1000) : 0;
+  const kept = is("NTP") === "yes";
+  const far = Math.abs(off) >= CLOCK_OFF_S;
+  const fix = kept ? CLOCK_FIX : is("CanNTP") === "no" ? timeCmd((x) => !!host.which(x)) : SERVER_FIX.clock;
+  if (far) return c("clock", "check.clock", "warn", false, off > 0 ? (kept ? "check.clock.fastKept" : "check.clock.fast") : kept ? "check.clock.slowKept" : "check.clock.slow", { n: Math.abs(off) }, fix);
+  return kept ? undefined : c("clock", "check.clock", "warn", false, "check.clock.unkept", {}, fix);
 }
 
 /** D524: the home brought an older unit's settings up to date in the last week (unit-refresh.ts). */

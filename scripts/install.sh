@@ -257,6 +257,45 @@ poppler() {
   m "  · 没有 Poppler，PDF 的版面问题多半看不出来。装上它：" "  · No Poppler here, so most layout mistakes in a PDF go unseen. To add it:"
   printf '    %s\n' "$line"
 }
+# D1223: a server whose clock nothing keeps right puts wrong times on everything the person reads.
+# Said here with the one line that fixes it, never changed for them: it is a setting of the whole
+# computer. The time is compared with GitHub's (HTTPS), so it is seen where NTP can't get out.
+# `ducter doctor` says the same later. DUCTER_NO_CLOCK=1 leaves it out.
+clock() {
+  [ "$(uname)" = Linux ] || return 0
+  [ "${DUCTER_NO_CLOCK:-}" = 1 ] && return 0
+  command -v timedatectl >/dev/null 2>&1 || return 0
+  T="$(timedatectl show -p CanNTP -p NTP -p NTPSynchronized 2>/dev/null || true)"
+  case "$T" in *NTPSynchronized=no*) ;; *) return 0 ;; esac
+  off=0
+  there="$(curl -sI -m 5 https://api.github.com 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: *//p' | head -1 || true)"
+  if [ -n "$there" ]; then
+    there="$(date -d "$there" +%s 2>/dev/null || true)"
+    [ -n "$there" ] && off=$(($(date +%s) - there))
+  fi
+  zh=""; en=""
+  if [ "$off" -ge 3 ]; then zh="快了 $off 秒"; en="$off seconds fast"
+  elif [ "$off" -le -3 ]; then zh="慢了 $((-off)) 秒"; en="$((-off)) seconds slow"; fi
+  case "$(printf '%s\n' "$T" | grep '^NTP=')" in
+    NTP=yes)
+      [ -n "$en" ] || return 0 # just started, or its host keeps it
+      m "  · 这台电脑的时钟${zh}：自动校时开着，但连不上时间服务器。怎么办：" "  · This computer's clock is $en: its time service gets no answer. What to do:"
+      printf '    %s\n' "https://ducter.ai/docs/install#keep-the-clock-right"
+      return 0 ;;
+  esac
+  if [ -n "$en" ]; then
+    m "  · 这台电脑的时钟${zh}，没开自动校时。建议打开：" "  · This computer's clock is $en, and nothing keeps it right. Recommended:"
+  else
+    m "  · 这台电脑没开自动校时，你在 Ducter 里看到的时间会慢慢不准。建议打开：" "  · Nothing keeps this computer's clock right, so the times you see in Ducter can drift. Recommended:"
+  fi
+  line="sudo timedatectl set-ntp true"
+  case "$T" in *CanNTP=no*)
+    if command -v apt-get >/dev/null 2>&1; then line="sudo apt install systemd-timesyncd"
+    elif command -v dnf >/dev/null 2>&1; then line="sudo dnf install chrony && sudo systemctl enable --now chronyd"
+    elif command -v zypper >/dev/null 2>&1; then line="sudo zypper install chrony && sudo systemctl enable --now chronyd"; fi ;;
+  esac
+  printf '    %s\n' "$line"
+}
 # D549: a fresh server is often logged into as root (Hetzner's default). Ducter isn't installed
 # for root there: Claude Code refuses to run as root, and a task that runs as root can change the
 # whole computer. The ordinary user it runs as: the one who came with sudo, else DUCTER_USER, else
@@ -289,6 +328,7 @@ as_user() {
   m "  （Claude Code 不肯以 root 身份运行，而且以 root 运行的任务能改动整台电脑。要照旧装给 root：加 --as-root）" \
     "  (Claude Code won't run as root, and a task running as root can change the whole computer. To install for root anyway: --as-root)"
   poppler
+  clock
   # Its service starts at boot and outlives every login: linger, and its user manager up now.
   if command -v loginctl >/dev/null 2>&1; then
     loginctl enable-linger "$U" 2>/dev/null && ok "$U 的服务开机就启动（linger）" "$U's service starts at boot (linger)"
@@ -303,7 +343,7 @@ as_user() {
   set --
   [ "$SERVICE" = 1 ] && set -- --service
   [ -n "$PREFIX_SAID" ] && set -- "$@" --prefix "$PREFIX_SAID"
-  ENV="HOME=$UHOME USER=$U LOGNAME=$U SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR=/run/user/$UUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UUID/bus DUCTER_NO_POPPLER=1 DUCTER_INSTALL_USER=$U"
+  ENV="HOME=$UHOME USER=$U LOGNAME=$U SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR=/run/user/$UUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UUID/bus DUCTER_NO_POPPLER=1 DUCTER_NO_CLOCK=1 DUCTER_INSTALL_USER=$U"
   for v in DUCTER_LOCALE LANG LC_ALL DUCTER_INSTALL_FOR DUCTER_PORT DUCTER_HOST; do
     eval "val=\${$v:-}"
     if [ -n "$val" ]; then ENV="$ENV $v=$val"; fi
@@ -367,6 +407,7 @@ if [ "$ON_PATH" = 0 ]; then
 fi
 
 poppler
+clock
 
 if [ "$SERVICE" = 1 ]; then
   if [ "$(uname)" = "Linux" ]; then

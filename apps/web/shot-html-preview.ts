@@ -36,7 +36,7 @@ async function demo(lang: "zh" | "en", port: number) {
 
 async function session() {
   const prof = mkdtempSync(join(tmpdir(), "html-preview-cdp-"));
-  const chrome = spawn(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--no-first-run", "--hide-scrollbars", "--remote-debugging-port=0", `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
   let wsUrl = "";
   for (let i = 0; i < 300 && !wsUrl; i++) {
     try {

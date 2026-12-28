@@ -39,7 +39,7 @@ o.textContent = "@@" + JSON.stringify([...document.querySelectorAll("[data-w]")]
 })) + "@@";
 </script>`,
     );
-    const run = spawnSync(chrome!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--window-size=1100,1400", `--user-data-dir=${join(dir, "p")}`, "--dump-dom", `file://${join(dir, "a.html")}`], { encoding: "utf8", timeout: 40_000 });
+    const run = spawnSync(chrome!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--window-size=1100,1400", `--user-data-dir=${join(dir, "p")}`, "--dump-dom", `file://${join(dir, "a.html")}`], { encoding: "utf8", timeout: 40_000 });
     const got = JSON.parse(run.stdout.split("@@").find((x) => x.startsWith("[{"))!.replace(/&quot;/g, '"')) as { w: string; left: number; right: number; send: number; words: number }[];
     expect(got).toHaveLength(6);
     for (const g of got) {

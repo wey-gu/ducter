@@ -46,7 +46,7 @@ async function run(lang: "zh" | "en"): Promise<Row[]> {
     writeFileSync(join(dir, "probe.html"), `<!doctype html><html lang="${lang === "zh" ? "zh-CN" : "en"}"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><div id="app"></div><script type="module">${js}</script></body></html>`);
     const r = spawnSync(
       CHROME!,
-      ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=5000", "--window-size=1400,900", "--dump-dom", `file://${join(dir, "probe.html")}#${lang}`],
+      ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=5000", "--window-size=1400,900", "--dump-dom", `file://${join(dir, "probe.html")}#${lang}`],
       { encoding: "utf8", timeout: 90000, maxBuffer: 64 * 1024 * 1024 },
     );
     const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(r.stdout ?? "");

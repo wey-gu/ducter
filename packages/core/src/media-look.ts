@@ -69,7 +69,7 @@ export async function shootPage(chrome: string, html: Uint8Array, ms = 20_000): 
     const shot = join(dir, "page.webp");
     const { width, height, scale } = LOOK_VIEW;
     const args = [
-      "--headless=new", "--disable-gpu", "--disable-extensions", "--disable-crash-reporter", "--disable-background-networking", "--no-first-run", "--no-default-browser-check",
+      "--headless=new", "--use-mock-keychain", "--disable-gpu", "--disable-extensions", "--disable-crash-reporter", "--disable-background-networking", "--no-first-run", "--no-default-browser-check",
       "--hide-scrollbars", "--mute-audio", "--no-proxy-server", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
       `--host-resolver-rules=MAP ${HOST}:80 127.0.0.1:${server.port}, MAP * ~NOTFOUND`,
       `--user-data-dir=${join(dir, "profile")}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`,

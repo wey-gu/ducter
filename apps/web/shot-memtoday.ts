@@ -46,7 +46,7 @@ async function startDemo(lang: "zh" | "en", mode: Mode, port: number): Promise<D
 async function shoot(w: number, lang: "zh" | "en", dark: boolean, demo: Demo, mode: Mode) {
   const profile = mkdtempSync(join(tmpdir(), "memtoday-cdp-"));
   const port = 9400 + Math.floor(Math.random() * 500);
-  const chrome = spawn(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   let ws: WebSocket | undefined;
   try {
     let list: { webSocketDebuggerUrl: string }[] = [];

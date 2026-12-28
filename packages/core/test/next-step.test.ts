@@ -5,7 +5,9 @@ import type { Bodies, OwnedSeen, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { nextAsk, nextPrompt, parseNext, prStands, type NextFacts, type NextRead } from "../src/next-ask.ts";
-import { AGAIN_MS, SETTLE_MS } from "../src/next-step.ts";
+import { AGAIN_MS, HEARD_FOR_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
+import { openLog } from "../src/log.ts";
+import { join } from "node:path";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
 import { tempDir, tick } from "./helpers.ts";
 
@@ -18,11 +20,11 @@ const flush = async () => {
 };
 const PR = "acme/app#42";
 /** GitHub's side of it: what the pull request is now. */
-const gh = { merge: "clean", draft: false, changes: false };
+const gh = { merge: "clean", draft: false, changes: false, head: "aaa" };
 const exec: Exec = async (argv) => {
   const path = argv[2] ?? "";
   const out = (v: unknown) => ({ exitCode: 0, stdout: JSON.stringify(v) });
-  if (/pulls\/\d+$/.test(path)) return out({ head: "aaa", ref: "fix", base: "main", state: "open", merged: false, merge: gh.merge, draft: gh.draft });
+  if (/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: "fix", base: "main", state: "open", merged: false, merge: gh.merge, draft: gh.draft });
   if (/reviews/.test(path)) return out(gh.changes ? [{ id: 1, by: "reviewer", at: "2026-12-27T00:00:00Z", state: "CHANGES_REQUESTED", text: "fix it" }] : []);
   if (/check-runs/.test(path)) return out([{ name: "ci", status: "completed", conclusion: "success" }]);
   if (/\/status$/.test(path)) return out({ state: "success", n: 0, failed: [], pending: [] });
@@ -59,14 +61,14 @@ function boot(answer: (f: NextFacts) => NextRead | Promise<NextRead>, o: { dir?:
     },
     /** The first look at its pull request; what it hears of that is not what is tested here. */
     stands: async (now: Partial<typeof gh> = {}) => {
-      Object.assign(gh, { merge: "clean", draft: false, changes: false }, now);
+      Object.assign(gh, { merge: "clean", draft: false, changes: false, head: "aaa" }, now);
       await core.work.owned.sweep();
       sent.length = 0;
     },
     /** One turn that ends with a report. */
-    turn: async (id: string, state: Bodies["report"]["state"], summary: string, wait = SETTLE_MS) => {
+    turn: async (id: string, state: Bodies["report"]["state"], summary: string, wait = SETTLE_MS, evidence: Bodies["report"]["evidence"] = []) => {
       core.tasks.setState(id, "working", "hot");
-      say("report", id, { state, summary, questions: [], evidence: [] });
+      say("report", id, { state, summary, questions: [], evidence });
       core.tasks.setState(id, state === "done" ? "done" : "blocked", "warm");
       clock.advance(wait);
       await flush();
@@ -107,7 +109,7 @@ test("a finished piece that isn't out goes first, also while something else is w
   expect(h.facts[0]!.local).toEqual({ unpushed: 1, dirty: 4, commits: ["08:50 merge main"] });
   expect(h.facts[0]!.prs[0]!.stands).toContain("in conflict");
   // (The conflict itself is news of its pull request, a message of its own.)
-  const told = h.sent.filter((m) => m.text.startsWith("Ducter read the record"));
+  const told = h.sent.filter((m) => /^Ducter (read the record|看了一遍)/.test(m.text));
   expect(told).toHaveLength(1);
   expect(told[0]!.text).toContain("on its own first");
   expect(told[0]!.text).toContain("ask the user where you may not"); // no permission comes with it
@@ -222,6 +224,243 @@ test("the question holds for work in the middle of a turn too, and the answer ke
   expect(p).not.toContain("has stopped");
   const r = await nextAsk(async () => ({ text: 'Here: {"steps":[{"who":"own","what":"push it.","ready":true},{"who":"agent","what":"look again","on":"t8","pr":"ACME/app#42"},{"who":"person","what":"say yes","ready":true},],"standing":false}' }))(f);
   expect(r).toEqual({ steps: [{ who: "own", what: "push it", ready: true }, { who: "agent", what: "look again", pr: PR }, { who: "person", what: "say yes" }] });
+  // Two callers ask one thing more; the plain question is the same for all.
+  expect(p).not.toContain('"over"');
+  expect(nextPrompt({ ...f, when: "round" })).toContain("the person's words limit how much a round does or when it may work");
+  expect(nextPrompt({ ...f, when: "over" })).toContain("asks for its wake-ups to stop");
+  expect(parseNext('{"steps":[],"over":true}', { ...f, when: "over" })).toEqual({ steps: [], over: true });
+  expect(parseNext('{"steps":[],"over":true}', f)).toEqual({ steps: [] });
   expect(() => parseNext('{"steps":[{"who":"boss","what":"x"}]}', f)).toThrow("no answer");
   expect(() => parseNext("{}", f)).toThrow("no answer");
+});
+
+// ---- What a second reader found (2026-12-28).
+const MIN = 60_000;
+const timer = (h: ReturnType<typeof boot>, id: string, reason: string, min: number) => h.core.work.waiters.arm({ taskId: id, wakes: "task", reason, at: new Date(h.clock.now() + min * MIN).toISOString() } as never);
+const told = (h: ReturnType<typeof boot>) => h.sent.filter((m) => /^Ducter (read the record|看了一遍)/.test(m.text));
+const stuck = (h: ReturnType<typeof boot>) => h.steps().filter((s) => s.stuck).length;
+const trip = (h: ReturnType<typeof boot>, id = "t1") => h.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_open", body: { taskId: id, title: "trip", brief: "Plan it in ten parts", place: { kind: "none", device: "local" }, harness: "codex" } } as never);
+
+test("a task in rounds that says done hears its next step as one that says progress does", async () => {
+  for (const state of ["progress", "done"] as const) {
+    const a = boot(() => person("your yes to merge #42"));
+    a.open("t1");
+    await a.stands();
+    a.core.log.append({ stream: "task:t1", origin: "system", kind: "task_loop", body: { taskId: "t1", state: "on", reason: "watch #42", everyMs: 60 * MIN, rhythmBy: "task", since: new Date(a.clock.now()).toISOString(), by: "brief" } } as never);
+    await flush();
+    await a.stop();
+    const b = boot(() => person("your yes to merge #42"), { dir: a.dir, clock: new FakeClock(a.clock.now()) });
+    await flush();
+    timer(b, "t1", "watch #42", 60);
+    await b.turn("t1", state, "Reviewed and green. Not merged.", 0);
+    b.clock.advance(SETTLE_MS);
+    await flush();
+    expect([state, told(b).length]).toEqual([state, 1]);
+    // The Auto's own question of a done report: whether it is over (no answer to that, and it goes on).
+    if (state === "done") expect(b.facts.map((f) => f.when)).toEqual(["over"]);
+    expect(b.core.keeps.all().map((k) => k.life)).toEqual(["on"]);
+  }
+});
+
+test("a question it asked in its chat thread is a question", async () => {
+  const t = tempDir();
+  const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default" });
+  const mail = (origin: string, body: object) => log.append({ stream: "channel", origin, kind: "bridge_msg", body: { taskId: "t1", helper: "rel", ...body } } as never);
+  mail("system", { direction: "in", messageId: "bound-slack:C1:1.1", from: "Ann", agent: "chat", text: "Ann in #release: ship it", state: "task" });
+  mail("partner", { direction: "out", messageId: "m1", inReplyTo: "bound-slack:C1:1.1", to: "Ann", text: "Taken.", state: "sent" });
+  mail("task", { direction: "out", messageId: "m2", inReplyTo: "bound-slack:C1:1.1", to: "Ann", text: "Merge #42?", by: "task", ask: true, state: "sent" });
+  log.close?.();
+  const h = boot(() => person("your yes to merge #42"), { dir: t.dir });
+  stops.push(t.cleanup);
+  h.open("t1");
+  await h.stands();
+  timer(h, "t1", "look again", 31);
+  await h.turn("t1", "progress", "Asked in the thread whether to merge #42.");
+  expect([h.facts.length, told(h).length]).toEqual([0, 0]);
+});
+
+test("what the person stopped or paused is not pushed, by nobody, until their next words", async () => {
+  const h = boot(() => own("finish the tests"));
+  for (const id of ["t1", "t2", "t3"]) h.open(id);
+  await h.stands();
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_event", body: { taskId: "t1", role: "system", from: "runner", raw: { stands: true } } } as never);
+  h.core.log.append({ stream: "task:t2", origin: "system", kind: "task_loop", body: { taskId: "t2", state: "paused", reason: "watch #42", everyMs: 60 * MIN, rhythmBy: "task", since: "2026-12-28T08:00:00Z", by: "brief" } } as never);
+  h.core.log.append({ stream: "channel", origin: "user", kind: "waiter", body: { waiterId: "w", taskId: "t3", reason: "watch #42", state: "cancelled", wakes: "task" } } as never);
+  for (const id of ["t1", "t2", "t3"]) for (const s of ["a", "b", "c", "d"]) await h.turn(id, "progress", s, AGAIN_MS);
+  expect([told(h).length, stuck(h)]).toEqual([0, 0]);
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "go on" } });
+  await h.turn("t1", "progress", "e", AGAIN_MS);
+  expect(told(h).map((m) => m.taskId)).toEqual(["t1"]);
+});
+
+test("a timer set after the reading is held by nothing", async () => {
+  const h = boot(() => agent);
+  h.open("t1");
+  await h.stands({ changes: true });
+  await h.turn("t1", "progress", "Waiting for the author of #42.");
+  timer(h, "t1", "start the deploy", 5);
+  h.clock.advance(6 * MIN);
+  await flush();
+  expect(h.sent.filter((m) => m.text.includes("start the deploy"))).toHaveLength(1);
+});
+
+test("a reading that fails is tried again, three times at most", async () => {
+  let n = 0;
+  const h = boot(() => {
+    n++;
+    throw new Error("timeout");
+  });
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "done", "Not merged.");
+  expect(n).toBe(1);
+  for (let i = 0; i < 12; i++) h.clock.advance(AGAIN_MS), await flush();
+  expect(n).toBe(TRIES_MAX);
+});
+
+test("a stop nobody read before a restart is read after it, one after the other; an old one never", async () => {
+  const a = boot(() => person("yes"));
+  for (const id of ["old", "t1", "t2", "t3"]) a.open(id);
+  await a.stands();
+  await a.turn("old", "done", "Ready.", 1000);
+  await a.stop();
+  const clock = new FakeClock(a.clock.now() + 2 * 3_600_000);
+  const m = boot(() => person("yes"), { dir: a.dir, clock });
+  for (const id of ["t1", "t2", "t3"]) await m.turn(id, "done", "Ready.", 1000);
+  await m.stop();
+  const b = boot(() => person("yes"), { dir: a.dir, clock: new FakeClock(clock.now()) });
+  b.clock.advance(SETTLE_MS);
+  await flush();
+  expect(b.facts.map((f) => f.title)).toHaveLength(1);
+  b.clock.advance(5 * MIN);
+  await flush();
+  expect(b.facts.map((f) => f.title).sort()).toEqual(["task t1", "task t2", "task t3"]);
+  expect(told(b).map((x) => x.taskId).sort()).toEqual(["t1", "t2", "t3"]);
+});
+
+test("work without a pull request moves too: a commit in its copy, a result in its report", async () => {
+  const here = { unpushed: 1, dirty: 0, commits: ["c0"] };
+  const a = boot(() => own("the next part"), { here });
+  trip(a);
+  for (let i = 1; i <= 6; i++) (here.commits = [`c${i}`]), await a.turn("t1", "progress", `part ${i}`, AGAIN_MS);
+  expect([told(a).length, stuck(a)]).toEqual([6, 0]);
+  const b = boot(() => own("the next part"));
+  trip(b);
+  for (let i = 1; i <= 6; i++) await b.turn("t1", "progress", `part ${i}`, AGAIN_MS, [{ kind: "file", label: "part", ref: `part-${i}.md` }] as never);
+  expect([told(b).length, stuck(b)]).toEqual([6, 0]);
+});
+
+test("the same reports over again: twice, then the partner once; after some hours it counts again", async () => {
+  const h = boot(() => own("the next part"));
+  trip(h);
+  const go = async (n: number) => {
+    for (let i = 0; i < n; i++) await h.turn("t1", "progress", "still on it", AGAIN_MS);
+  };
+  await go(8);
+  expect([told(h).length, stuck(h)]).toEqual([2, 1]);
+  h.clock.advance(HEARD_FOR_MS);
+  await flush();
+  await go(8);
+  expect([told(h).length, stuck(h)]).toEqual([4, 2]);
+});
+
+test("it can't be told: the partner has it, once", async () => {
+  const h = boot(() => own("the next part"));
+  trip(h);
+  h.core.setRunner({ async send() { throw new Error("gone"); }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner);
+  await h.turn("t1", "progress", "half");
+  expect(stuck(h)).toBe(1);
+  await h.turn("t1", "progress", "half", AGAIN_MS);
+  expect(stuck(h)).toBe(1);
+});
+
+test("all that is left is someone else's and nothing would say it came: told once to set a wait or name who has it", async () => {
+  const h = boot(() => ({ steps: [{ who: "outside", what: "a maintainer's approval" }] }));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "done", "Waits for an approval.");
+  expect(told(h)).toHaveLength(1);
+  expect(told(h)[0]!.text).toContain("wait_for");
+  expect(h.steps().at(-1)!.said).toBe("wait");
+  // With a wait of its own, nothing is missing.
+  const b = boot(() => ({ steps: [{ who: "outside", what: "a maintainer's approval" }] }));
+  b.open("t1");
+  await b.stands();
+  timer(b, "t1", "look for the approval", 60);
+  await b.turn("t1", "progress", "Waits for an approval.");
+  expect(told(b)).toHaveLength(0);
+});
+
+test("the same step for the person is asked again for a new commit, never for a check or a conflict that comes and goes", async () => {
+  const h = boot(() => person("your yes to merge #42"));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "done", "Ready.");
+  for (const merge of ["behind", "clean", "dirty", "clean", "dirty", "clean"]) {
+    gh.merge = merge;
+    await h.core.work.owned.sweep();
+    await h.turn("t1", "done", `now ${merge}`, AGAIN_MS);
+  }
+  expect([told(h).length, stuck(h)]).toEqual([1, 1]);
+  gh.head = "bbb";
+  await h.core.work.owned.sweep();
+  await h.turn("t1", "done", "New commit.", AGAIN_MS);
+  expect(told(h)).toHaveLength(2);
+});
+
+test("a question that holds nothing else leaves the rest to go on with, and the reading knows of it", async () => {
+  const h = boot(() => own("the other nine"));
+  h.open("t1");
+  await h.stands();
+  h.core.tasks.setState("t1", "working", "hot");
+  h.core.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "one needs you", questions: [{ id: "q", text: "Which colour?", blocking: false }], evidence: [] } } as never);
+  await flush();
+  h.core.tasks.setState("t1", "blocked", "warm");
+  h.clock.advance(SETTLE_MS);
+  await flush();
+  expect(h.facts[0]!.asking).toEqual(["Which colour?"]);
+  expect(nextPrompt(h.facts[0]!)).toContain("<question_still_open>Which colour?");
+  expect(told(h)).toHaveLength(1);
+  expect(told(h)[0]!.text).not.toContain("report again"); // a turn that ends without a report is asked for one
+});
+
+test("readings side by side have a ceiling", async () => {
+  let now = 0;
+  let most = 0;
+  const done: (() => void)[] = [];
+  const h = boot(async () => {
+    most = Math.max(most, ++now);
+    await new Promise<void>((r) => done.push(r));
+    now--;
+    return { steps: [] };
+  });
+  for (let i = 0; i < 8; i++) trip(h, `t${i}`), await h.turn(`t${i}`, "progress", "half", 0);
+  h.clock.advance(SETTLE_MS);
+  await flush();
+  expect(most).toBe(READS_MAX);
+  while (done.length) done.splice(0).forEach((f) => f()), await flush();
+  expect([most, h.facts.length]).toEqual([READS_MAX, 8]);
+});
+
+test("an Auto's round the person stopped starts no next one by itself; not stopped, it goes on at once", async () => {
+  for (const stop of [false, true]) {
+    const h = boot((f) => (f.when === "round" ? own("fix the next bug") : { steps: [] }));
+    const sent: string[] = [];
+    let n = 0;
+    h.core.setRunner({
+      async openTask(i: { title: string }) { const id = `r${++n}`; h.open(id); h.core.tasks.setState(id, "working", "hot"); return h.core.tasks.get(id) as TaskCard; },
+      async send(id: string, text: string) { sent.push(text); return { delivered: "prompted" as const }; },
+      async interrupt() {},
+    } as unknown as Runner);
+    h.core.keeps.setEndAsk((async () => ({ none: true, work: "every assigned bug fixed" })) as never);
+    await h.core.work.routines.make({ name: "Bugs", trigger: { kind: "time", every: "hours", hours: 1, time: "10:00", zone: "world", tz: "UTC" }, brief: "Fix the assigned bugs.", reports: "on_change", effect: "local" });
+    await flush();
+    for (let i = 0; i < 30 && !n; i++) h.clock.advance(5 * MIN), await flush();
+    expect(n).toBe(1);
+    h.clock.advance(10 * MIN);
+    await flush();
+    if (stop) h.core.log.append({ stream: "task:r1", origin: "system", kind: "task_event", body: { taskId: "r1", role: "system", from: "runner", raw: { stands: true } } } as never);
+    await h.turn("r1", "done", "Fixed one of the bugs.", 2 * MIN);
+    expect([stop, sent.filter((x) => x.includes("go on now") || x.includes("接着做")).length]).toEqual([stop, stop ? 0 : 1]);
+  }
 });

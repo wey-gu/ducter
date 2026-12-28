@@ -414,8 +414,13 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     try {
       const was = new Set(before.ids ?? []);
       const stands = seen.state === "open" ? standingText(taskId, seen.standing, new Set((seen.ids ?? []).filter((id) => !was.has(id)))) : "";
+      const alone = !inTurn(taskId) && facts.length > 0 && facts.every((f) => f.kind === "other") && lines.length === facts.length;
+      if (alone) echo.set(taskId, "sent");
+      const kept = takeQuiet(taskId, pr);
+      if (kept.length) lines = [...lines, ...kept];
       await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner");
     } catch (err) {
+      echo.delete(taskId);
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);
       return false;
     }
@@ -435,6 +440,18 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   const inTurn = (taskId: string) => {
     const c = tasks.get(taskId);
     return !!c && c.residency === "hot" && (c.attention === "working" || c.attention === "queued");
+  };
+
+  /**
+   * D1214: a turn opened only by what another task found. What it reports from there is no news for that
+   * other task: two tasks on one PR would wake each other for ever. It is kept, and goes with the next real news.
+   */
+  const echo = new Map<string, "sent" | "turn">();
+  const quiet = new Map<string, Map<string, string[]>>(); // taskId -> pr -> lines that wake nobody by themselves
+  const takeQuiet = (taskId: string, pr: string): string[] => {
+    const lines = quiet.get(taskId)?.get(pr) ?? [];
+    quiet.get(taskId)?.delete(pr);
+    return lines;
   };
 
   const awaitingDecision = (taskId: string) => {
@@ -472,14 +489,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   const soon = new Set<string>();
   function tellSoon(taskId: string, pr: string) {
     const key = `${taskId}|${pr}`;
+    // Only for a turn under way, which it may change; one at rest hears it with the next look, as before.
     // Said a moment ago: the next look takes it along.
-    if (soon.has(key) || clock.now() - (toldAt.get(taskId) ?? 0) < OTHER_GAP_MS) return;
+    if (!inTurn(taskId) || soon.has(key) || clock.now() - (toldAt.get(taskId) ?? 0) < OTHER_GAP_MS) return;
     soon.add(key);
     clock.setTimeout(() => {
       soon.delete(key);
       const c = tasks.get(taskId);
       const seen = owns.get(taskId)?.get(pr);
-      if (stopped || !c || GONE.has(c.attention) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
+      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
       void tellNow(taskId, pr, seen);
     }, OTHER_SOON_MS);
   }
@@ -571,6 +589,19 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (b.seen.letGo && m?.has(b.pr)) m.set(b.pr, b.seen);
       return;
     }
+    if (e.kind === "task_state") {
+      const b = e.body as Bodies["task_state"];
+      const m = echo.get(b.taskId);
+      if (m && b.attention === "working") echo.set(b.taskId, "turn");
+      else if (m === "turn") echo.delete(b.taskId);
+      return;
+    }
+    if (e.kind === "task_event") {
+      // Someone's words came into it: it speaks for more than that news.
+      const b = e.body as Bodies["task_event"];
+      if (echo.size && b.role === "user" && (b.from === "user" || b.conversation)) echo.delete(b.taskId);
+      return;
+    }
     if (e.kind === "handoff") {
       noteHandoff(e.body as HandoffBody);
       return;
@@ -608,10 +639,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
         if (!m.has(pr)) continue;
         const w = wordsOf(taskId);
         const line = fill(w.other, { title: one(tasks.get(r.taskId)?.title ?? r.taskId, 60), id: r.taskId, text: one(r.summary, 400) });
-        const p = pending.get(taskId) ?? new Map<string, string[]>();
+        const echoed = echo.has(r.taskId);
+        const all = echoed ? quiet : pending;
+        const p = all.get(taskId) ?? new Map<string, string[]>();
         p.set(pr, [...(p.get(pr) ?? []), line].slice(-5));
-        pending.set(taskId, p);
-        tellSoon(taskId, pr);
+        all.set(taskId, p);
+        if (!echoed) tellSoon(taskId, pr);
       }
     }
   };
@@ -645,6 +678,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       m.set(pr, seen);
       owns.set(taskId, m);
       pending.get(taskId)?.delete(pr);
+      quiet.get(taskId)?.delete(pr);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen } });
     }
   }

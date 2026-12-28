@@ -253,8 +253,9 @@ Who meets it: anyone who handed something over and went away. Before, they come 
 question that needs them is waiting. There is nothing to turn on.
 
 **When.** A task leaves its turn, 30 seconds pass (most stops go on by themselves), and it still holds open work: a pull request it
-looks after, a wait, commits nobody else has, or a last report that isn't done. Not when a question of its is open, a goal drives it, it is
-paused, the person has it in a terminal, or its agent's limit holds it.
+looks after, a wait, commits nobody else has, or a last report that isn't done. Not when a question of its holds everything (on a card or in
+its chat thread), a goal drives it, the person has it in a terminal, or its agent's limit holds it. Not after the person's Stop, pause or
+end, on any route, until their next words. A question beside the work leaves the rest to be read.
 
 **What is read** (`next-ask.ts`): what was asked, what the person said since and answered, its last three reports, each pull request
 as GitHub has it, commits and files only in its own copy, other tasks on the same pull request, what it waits for. The answer is the
@@ -266,15 +267,24 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | its own | told to carry on, when nothing but its own timer more than ten minutes off would wake it; not a round of an Auto's clock (that clock asks the same reading) |
 | the person's | told to ask them now, one question: what is done, what Go does, the link |
 | another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
+| another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
 
-**Guards, in code** (`next-step.ts`). The same facts are read once, also after a restart (`next_step` in the Log). One reading per task in
-ten minutes. What happens while it is read wins. The person's step is told once for the same pull request facts and words of theirs.
-Two messages while nothing moved outside; a new report of the same thing is no move. Then the partner looks, once. Every
-message says it may be wrong and needs no answer.
+**Guards, in code** (`next-step.ts`). That the facts were read and that something was done about them are kept apart, both in the Log
+(`next_step`), so an Auto's reading of its end never hides a step. The same facts are read once; the waits are part of them, so a timer set
+later is never held by an older reading. One reading per task in ten minutes, three side by side. A reading that fails is tried again after ten
+minutes, three times at most. After a restart, a newest report under an hour old that nobody read is read then, 20 seconds apart.
+What happens while it is read wins. The person's step is told once for the same heads and words of theirs: a check or a conflict that comes and
+goes asks nothing again. Two messages while nothing moved, counted anew after four hours; a pull request, a commit in its copy, a new result
+or file in a report, and the person's words are moves, a new report of the same thing is none. Then the partner looks, once, and also when the
+message can't reach the task. Every message says it may be wrong.
+
+**Between two tasks on one pull request** (`owned.ts`). The 5 seconds are for an owner in the middle of its turn. A report from a turn that
+only another task's finding opened wakes nobody: it is kept and goes with the next real news. Two tasks that answer each other stop after one
+message; before, they went on without end.
 
 **What it never does.** Give a permission or loosen a gate or a mark (a marked task still can't push or pass its words on: D780); ask to
-end or pause anything (D1141, D1182); write the person's card itself, since the task's own question already goes through every gate.
+end or pause anything (D1141, D1182); end an Auto on an empty list (only on a plain "over"); write the person's card itself, since the task's own question already goes through every gate.
 
 **What it took away.** Two readings that did part of this for Autos only: `keepGoOnAsk` (D1115) and `keepOverAsk` (D1141). And the timer
 rounds that only looked again at a pull request Ducter watches.

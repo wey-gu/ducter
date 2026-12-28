@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { parseNeeds, renderDevices, renderLive } from "../src/partner.ts";
+import { renderTasks } from "../src/render.ts";
 import type { TaskCard } from "../../protocol/src/index.ts";
 import { resolvePlace } from "../src/place.ts";
 
@@ -85,4 +86,14 @@ test("a place on another device is taken as given: its paths live on that disk",
   expect(resolvePlace({ kind: "none", device: "cloud-1" }, ["看看 ~/dev/bar"], [], fs)).toEqual({ kind: "none", device: "cloud-1" });
   // local is unchanged
   expect(resolvePlace({ kind: "repo", device: "local", repoPath: "~/dev/foo" }, [], [], fs)).toEqual({ kind: "repo", device: "local", repoPath: "/Users/me/dev/foo" });
+});
+
+test("D1214: a task resting on its own wait, or while its own program runs, is never said to wait on the user", () => {
+  const c = (truth: object, over: object = {}) => ({ taskId: "a1", title: "Login page", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "warm", openedAt: "2026-12-28T08:00:00Z", updatedAt: "2026-12-28T08:00:00Z", truth, ...over }) as never;
+  const run = { state: "working", wait: { name: "What it started is still running, until the browser tests end" } };
+  expect(renderLive([c(run)], undefined, undefined)).toContain("at work: What it started is still running, until the browser tests end");
+  expect(renderLive([c({ state: "waiting", wait: { name: "Waiting for the review." } })], undefined, undefined)).toContain("resting on its own wait: Waiting for the review.");
+  expect(renderLive([c({ state: "needs_you" }, { attention: "needs_you" })], undefined, undefined)).toContain("waiting on the user");
+  const tasks = renderTasks([c(run)]);
+  expect(tasks).toContain("· working · What it started is still running, until the browser tests end");
 });

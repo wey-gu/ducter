@@ -1092,8 +1092,17 @@ export interface Bodies {
    * D1214: what comes next for a task's work and whose step it is, as read once when it stopped
    * (core/src/next-step.ts). key: the facts it was read under; the same facts are never read twice.
    * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
+   * act: how often it was told while the work stood so (`moved`), and for which step of the person's.
    */
-  next_step: { taskId: string; key: string; steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[]; standing?: true; said?: "own" | "person"; stuck?: true };
+  next_step: {
+    taskId: string;
+    key: string;
+    steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[];
+    standing?: true;
+    said?: "own" | "person" | "wait";
+    stuck?: true;
+    act: { key: string; at: number; moved: string; told: number; since: number; asked?: string; stuck?: string };
+  };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

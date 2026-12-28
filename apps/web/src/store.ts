@@ -209,6 +209,8 @@ const TRUTH_LANE: Record<TruthState, Attention> = {
 /** D661: core's derived state on the card, while it is still the answer: a live `task_state` that
  *  moved past the card is newer, and then the card's truth is old news. */
 export const truthNow = (t: Task): TaskTruth | undefined => (t.card?.truth && (!t.state || t.state.attention === t.card.attention) ? t.card.truth : undefined);
+/** D1214: it rests while a program it started is still running: at work, and what is running. */
+export const ownRun = (t: Task): string | undefined => ((x) => (x?.state === "working" ? x.wait?.name : undefined))(truthNow(t));
 /** D1164: the person left it stopped: its one state on every surface, from core's truth. */
 export const leftStopped = (t: Task): boolean => !!truthNow(t)?.left;
 export const attention = (t: Task): Attention => {

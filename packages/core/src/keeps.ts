@@ -1164,6 +1164,7 @@ export function createKeeps(o: {
       const said = wordsOf(taskId, { atReport: true }).filter((x) => x.seq < seq && !x.note).slice(0, 4).reverse();
       const end = endSentenceOf(k);
       const got = await next.read(taskId, {
+        when: "over",
         title: k.title,
         asked: briefOf(taskId) || k.said,
         said: [...said.map((x) => ({ at: x.at.slice(0, 16), text: x.text })), ...(end ? [{ at: k.createdAt.slice(0, 16), text: end }] : [])],
@@ -1172,7 +1173,7 @@ export function createKeeps(o: {
       const cur = byId.get(k.keepId);
       if (!got || stopped || !cur || cur.life !== "on") return;
       if (got.standing) return void put({ ...cur, standing: iso(clock.now()) });
-      if (got.steps.length) return;
+      if (!got.over || got.steps.some((s) => s.who === "own" || s.who === "person")) return; // no step named is no end by itself
       // A wake or someone's words since: that round says for itself. A question of its own is still the person's.
       if (log.read({ stream, kinds: ["task_event"], limit: READ_MAX }).some((e) => e.seq > seq && (e.body as Bodies["task_event"]).role === "user")) return;
       if (tasks.pendingDecisions(taskId).length) return;
@@ -3183,7 +3184,7 @@ export function createKeeps(o: {
       // Only work carried on item after item (D1113), never a look that waits for something to come true.
       if (!next || !k || k.life !== "on" || !k.end?.work || openAsksOfKeep(k).length) return false;
       const at = iso(clock.now()).slice(0, 16);
-      const r = await next.ask({ title: k.title, asked: `${saidNow(k)}\nWhat it works toward: ${k.end.work}`, said: [], reports: reports.map((text) => ({ at, state: "done", text })), prs: [], waits: [] });
+      const r = await next.ask({ when: "round", title: k.title, asked: `${saidNow(k)}\nWhat it works toward: ${k.end.work}`, said: [], reports: reports.map((text) => ({ at, state: "done", text })), prs: [], waits: [] });
       return r.steps.some((s) => s.who === "own");
     },
     goalFor(of) {

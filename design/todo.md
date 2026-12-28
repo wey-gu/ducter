@@ -13,6 +13,8 @@ line.
 
 - [ ] **Count again two weeks after it is out** (the author's server, counts only): rests of half an hour or more with nobody's step (20 in four
   days before), questions it led to and their answers, messages that changed nothing, readings a day and their cost (research/337 has the before).
+- [ ] **The words' index on a large Log** (`events_words`): made once at the first start, about 2 s for 700,000 made-up events on a Mac; the
+  server's own time is unmeasured. Look at the first start after the update.
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194

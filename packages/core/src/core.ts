@@ -3314,13 +3314,15 @@ export function startCore(opts: CoreOptions = {}): Core {
     clock: workClock,
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
-    waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
+    waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
     said: (id) => keeps.wordsOf(id, { atReport: true }).filter((x) => !x.note).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
     local: async (id) => runner?.onlyHere?.(id),
-    held: (id) => work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id) || work.loops.get(id)?.state === "paused",
-    round: (id) => !!work.routines.ofTask(id),
+    // A question in its chat thread (D982) has no card, and is a question all the same.
+    held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+    busy: (id) => freshLook.busy(id),
+    round: (id) => work.routines.ofTask(id),
   }));
-  const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: a, read: steps.read }));
+  const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
   const syncKeeps = () => {
     if (keepSync) return;
@@ -3756,7 +3758,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1120: an Auto whose reviewed PRs may leave draft: its rounds hear it with their rules, edited or not.
   work.setKeepRules((of) => [keeps.rulesFor(of), "routineId" in of ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
   work.setKeepGoal((routineId) => keeps.goalFor({ routineId }));
-  work.setKeepGoOn((routineId, reports) => keeps.goOn({ routineId }, reports));
+  work.setKeepGoOn(async (routineId, reports) => {
+    const last = work.routines.get(routineId)?.lastRun?.taskId;
+    return !(last && nextSteps?.stoppedByThem(last)) && keeps.goOn({ routineId }, reports);
+  });
   // D612: an app a Keep's rounds fill: each round's task may write it with app_data, and hears how once.
   apps.taskKeep((taskId) => {
     const k = keeps.ofTask(taskId);

@@ -8718,7 +8718,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       else if (b.taskId || !waited.has(b.msgSeq)) older.delete(b.msgSeq);
     }
     for (const n of older) if (n < from) missed.push(...core.log.read({ fromSeq: n, limit: 1 }).filter((e) => e.seq === n && wanted(e)));
-    const triggers = [...missed, ...staged.slice(-200)].sort((a, b) => a.seq - b.seq);
+    // D1214: what a stopped task needs looked into, read apart too: most readings say nothing to the partner.
+    const stuck = core.log.read({ fromSeq: from, limit: 200, kinds: ["next_step"], has: ["stuck"] }).filter((e) => (e.body as Bodies["next_step"]).stuck && wanted(e));
+    const triggers = [...missed, ...stuck, ...staged.slice(-200)].sort((a, b) => a.seq - b.seq);
     const replied = new Set(
       core.log
         .read({ stream: "channel", fromSeq: from, limit: 5000, kinds: ["ai_msg", "ack"] })
@@ -9093,6 +9095,7 @@ const LIVE_STATES = new Set(["queued", "working", "needs_you", "blocked"]);
  * "carry it on with another agent" or "leave it" is the partner's judgment from them.
  */
 export function renderLive(cards: TaskCard[], limits: AgentLimitFact[] | undefined, nameOf: ((dev: string) => string) | undefined, now = new Date(), owned?: Map<string, string[]>): string {
+  const clipLine = (s: string) => (s.length > 80 ? s.slice(0, 79) + "…" : s);
   const live = cards.filter((c) => LIVE_STATES.has(c.attention)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   if (!live.length) return "";
   const one = (c: TaskCard) => {
@@ -9102,6 +9105,8 @@ export function renderLive(cards: TaskCard[], limits: AgentLimitFact[] | undefin
       ? `resting until ${resting.harness}'s limit resets${resting.until ? ` (${resetWords(resting.until, now)})` : ""}`
       : c.attention === "blocked" && c.reason
         ? `resting on its own wait until "${c.reason.length > 80 ? c.reason.slice(0, 79) + "…" : c.reason}"` // D496: a task's own wait is not the user's
+        : c.truth?.state === "working" && c.truth.wait ? `at work: ${clipLine(c.truth.wait.name)}` // D1214: its own program is still running
+        : c.attention === "blocked" && c.truth?.state === "waiting" && c.truth.wait ? `resting on its own wait: ${clipLine(c.truth.wait.name)}`
         : c.attention === "needs_you" || c.attention === "blocked" ? "waiting on the user" : c.attention === "queued" ? "queued" : "working";
     const title = c.title.length > 50 ? c.title.slice(0, 49) + "…" : c.title;
     // D483: what it owns outside (news about it wakes it): another task's word about it belongs to it.

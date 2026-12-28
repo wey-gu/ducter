@@ -61,7 +61,7 @@ func (a *App) blocks(task *store.Task) []Block { return a.memoOf(task).blocks }
 
 func isWorking(task *store.Task) bool {
 	att := task.Attention()
-	return att == protocol.Working || att == protocol.Queued
+	return (att == protocol.Working || att == protocol.Queued) && task.OwnRun() == "" // D1214: at work, with no turn to show or pause
 }
 
 // workEnd is where a turn's work ends (D530): while it works, all of it;

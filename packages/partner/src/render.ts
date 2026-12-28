@@ -1394,7 +1394,7 @@ export function renderTasks(all: TaskCard[], maxDone = 8, ctx?: Pick<RenderCtx, 
     const group = g ? ` · group "${clip(g.name, 40)}" part ${g.part} of ${g.of}${g.held.length ? `; held in line: ${g.held.map((h) => `"${clip(h, 60)}"`).join(", ")}` : ""}` : "";
     // D511: a task in rounds is something Ducter looks after: its rhythm, a pause or a stop go through keep_change.
     const kept = ctx?.keptBy?.(c.taskId) && OPEN.has(stateOf(c)) ? " · Ducter looks after it in rounds (keep_change, never task_send, changes it, stops it or adds their words: also)" : "";
-    const waits = c.truth?.state === "needs_you" && c.truth.waitsFor ? ` · waiting for the user: ${clip(c.truth.waitsFor, 200)}` : c.truth?.left ? " · the user left it stopped (their choice: it goes on when they say so)" : "";
+    const waits = c.truth?.state === "needs_you" && c.truth.waitsFor ? ` · waiting for the user: ${clip(c.truth.waitsFor, 200)}` : c.truth?.state === "working" && c.truth.wait ? ` · ${clip(c.truth.wait.name, 200)}` : c.truth?.left ? " · the user left it stopped (their choice: it goes on when they say so)" : "";
     const also = c.holders?.length ? ` · also holds it: ${c.holders.map((h) => `${h.role}${h.taskId ? ` task ${h.taskId}` : ""}${h.keep ? ` (${h.keep})` : ""}${h.to ? ` (${h.to})` : ""}`).join(", ")}` : "";
     return `- ${c.taskId} "${clip(c.title, 120)}" · ${stateOf(c)}${waits}${also}${yours}${took(c)}${merged}${group}${kept}${where}${last}`;
   };

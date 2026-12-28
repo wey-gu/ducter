@@ -365,6 +365,14 @@ func (t *Task) TruthNow() *protocol.TaskTruth {
 	return nil
 }
 
+// OwnRun (D1214): it rests while a program it started is still running: at work, and what is running; else "".
+func (t *Task) OwnRun() string {
+	if x := t.TruthNow(); x != nil && x.State == protocol.TruthWorking && x.Wait != nil {
+		return x.Wait.Name
+	}
+	return ""
+}
+
 func (t *Task) Truth() *protocol.TaskTruth {
 	t = t.known()
 	if t.Card != nil {

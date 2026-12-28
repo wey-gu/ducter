@@ -44,7 +44,7 @@ export interface TaskTruth {
   needs?: TruthNeed;
   /** needs_you: one line, in the task's language, of what it waits for. */
   waitsFor?: string;
-  /** waiting: the named thing that comes back by itself. */
+  /** waiting: the named thing that comes back by itself. working (D1214): its own program, still running while it rests. */
   wait?: TruthWait;
   /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet
    *  ink, and it is counted neither as waiting nor as needing them. */

@@ -409,3 +409,34 @@ test("D1111: news for a task that couldn't be brought back rests a while, then g
   expect(sent.length).toBe(1);
   expect(sent[0]!.text).toContain("One more thing.");
 });
+
+// D1214: two tasks that look after one PR, each reporting whatever it is told: they must not keep each other awake.
+test("a report from a turn that another task's finding opened wakes nobody; it goes with the next real news", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  const says = (taskId: string, summary: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  const answered = new Set<unknown>();
+  const answer = () => {
+    for (const m of sent) {
+      if (answered.has(m)) continue;
+      answered.add(m);
+      tasks.setState(m.taskId, "working", "hot");
+      says(m.taskId, `${m.taskId} looked again`);
+      tasks.setState(m.taskId, "blocked", "warm");
+    }
+  };
+  says("checker", "Two assertions look at the wrong page.");
+  for (let i = 0; i < 60; i++) {
+    clock.advance(60_000);
+    await flush();
+    answer();
+    if (i % 5 === 4) await work.owned.sweep(), answer();
+  }
+  expect(sent.map((x) => x.taskId)).toEqual(["maker"]);
+  // Something real: what was kept goes along, and what the task says of that is news again.
+  gh.comments.push({ id: 9, by: "someone", at: "2026-11-22T20:50:00Z", text: "please rename it" });
+  await work.owned.sweep();
+  expect(sent.find((x) => x.taskId === "checker")!.text).toContain("maker looked again");
+});

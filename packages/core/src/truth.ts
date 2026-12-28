@@ -11,7 +11,7 @@
 // task told to wait for the person stays here until the answer is delivered to that task: the line
 // is derived from the question's own fact, not from a partner's word that it resumed (task_send
 // delivers, and only then does the next turn's state leave this one).
-import type { KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
+import type { CheckSpec, KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
 import { prGoesOn, prSaid, type PrSaid } from "@ducter/protocol/src/pr-state.ts";
 import { refusalSaid } from "@ducter/protocol/src/refusals.ts";
 import { detect, fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
@@ -46,6 +46,7 @@ const W = {
     keepReady: "它手上的 {pr} 可以合并了，等你合并。",
     keepYou: "它在等你的回答。",
     timer: "在等 {what}。",
+    ownRun: "它启动的程序还在跑，等{what}",
     genericWait: "在等它自己回来。",
     nextRound: "下一轮会接着看。",
     paused: "暂停了，恢复后接着看。",
@@ -87,6 +88,7 @@ const W = {
     keepReady: "The {pr} it holds is ready to merge; the merge is yours.",
     keepYou: "It is waiting for your answer.",
     timer: "Waiting for {what}.",
+    ownRun: "What it started is still running, until {what}",
     genericWait: "Waiting for it to come back by itself.",
     nextRound: "The next round will look again.",
     paused: "Paused. It goes on once you resume it.",
@@ -179,6 +181,18 @@ export interface TruthInput {
   keepName?: string;
   /** D473: Ducter is mending it right now: it is at work, not the person's. */
   mending?: boolean;
+}
+
+/**
+ * D1214: a wait for a program on the task's own computer to end, by what the check runs: a look for a process
+ * (pgrep, pidof, `kill -0`) that comes true when there is none left.
+ */
+export function watchesOwnProgram(check: CheckSpec | undefined, place: TaskCard["place"]): boolean {
+  if (!check?.succeedWhen?.exitCode) return false;
+  if (check.device && check.device !== ((place as { device?: string }).device || "local")) return false;
+  const [cmd = "", ...args] = check.argv;
+  const name = cmd.split("/").at(-1);
+  return name === "pgrep" || name === "pidof" || (name === "kill" && args[0] === "-0");
 }
 
 export function truthOf(i: TruthInput): TaskTruth {
@@ -289,6 +303,8 @@ export function truthOf(i: TruthInput): TaskTruth {
     const limit = i.waiter.limit as { harness?: string } | undefined;
     if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }) }, since };
     const named = String(i.waiter.reason ?? "").trim();
+    // D1214: its tests or its build, started by it and still going: that is work, never a stop.
+    if (named && watchesOwnProgram(i.waiter.check, card.place)) return { state: "working", wait: { name: fill(w.ownRun, { what: named }) }, since };
     if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), back: i.waiter.nextLookAt ?? i.waiter.at }, since };
     return { state: "waiting", wait: { name: w.genericWait }, since };
   }

@@ -32,7 +32,7 @@ import { seeDraft } from "./finds.tsx";
 import { openDid } from "./did.tsx";
 import { ago, clock, day, harnessName, spoken, when } from "./format.ts";
 import { CallRow } from "./phone.tsx";
-import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, leftStopped, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
+import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
 import { computerName, deviceWait, manyComputers, replacesReason } from "./where.ts";
 import { Avatar, DecideRow, stateLabel } from "./views.tsx";
@@ -155,6 +155,8 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     return said ? { words: t("onhand.said", said), tone: "said" } : { words: t("onhand.wait.unsaid") };
   }
   if (a === "working" || a === "queued") {
+    const run = ownRun(task);
+    if (run) return { words: run };
     const u = A.S.untilOf(task);
     if (u) return { words: untilLine(u) };
     // D498 (D152): what it is on, in a sentence: this turn's latest line of saidOf (its own words, or

@@ -225,3 +225,29 @@ func TestWaitingShots(t *testing.T) {
 		}
 	}
 }
+
+// D1214: its own program still runs while it rests: at work, said by what runs, its wait block kept.
+func TestOwnRunIsWork(t *testing.T) {
+	const run = "What it started is still running, until the browser tests end"
+	app, _ := waitingAlone(t, i18n.EN, nil)
+	oh := *app.S.OnHand
+	oh.Tasks = append([]protocol.TaskCard{}, oh.Tasks...)
+	for i := range oh.Tasks {
+		if oh.Tasks[i].TaskID == "t2" {
+			oh.Tasks[i].Residency = "warm"
+			oh.Tasks[i].Truth = &protocol.TaskTruth{State: protocol.TruthWorking, Wait: &protocol.TruthWait{Name: run}}
+		}
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	task := app.S.Task("t2")
+	if task.Attention() != protocol.Working || app.signOf(task) != signWorking {
+		t.Errorf("not at work: %v %v", task.Attention(), app.signOf(task))
+	}
+	if got := app.storyOf(task).words; got != run {
+		t.Errorf("its row says %q", got)
+	}
+	tt := focusTester(app, 1400)
+	if timesSaid(tt, run) != 1 || !hasText(tt, app.L.T("wait.look")) {
+		t.Errorf("the page doesn't say it once, with its wait's own buttons: %q", tt.Texts())
+	}
+}

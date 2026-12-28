@@ -36,7 +36,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
-import { againText, createAutoWords, wordsCard, type AutoWordsDeps, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
+import { againText, createAutoWords, wordsCard, WORD_KEYS, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import { beganText, openingOf, partsOf, partsOfKeep, saidSoFar, saidText, wordsOfKeep, type SaidWord } from "./said-so-far.ts";
 import { helperItems, type Helpers } from "./helpers.ts";
 import type { Loops } from "./loops.ts";
@@ -192,6 +192,8 @@ export type Keeps = KeepsApi & {
   wordsAsk(): KeepWordsAsk | undefined;
   /** D1221: the card that asks for such a change; its Go makes it. */
   askWords: AutoWordsDeps["card"];
+  /** D1221: why a partner's change of its words can't be made at all, before anyone is asked. */
+  cantWords: AutoWordsDeps["cant"];
   /** D1114: whether its work gets finished (the cheap model; a fake in tests). */
   setMovingAsk(a: KeepMovingAsk | undefined): void;
   /** D1115: whether a round that ended left work to go on with now (the cheap model; a fake in tests). */
@@ -1214,22 +1216,24 @@ export function createKeeps(o: {
 
   let wordsAsk: KeepWordsAsk | undefined;
   /** D1221: one card for a change to what it is told; a newer one takes the older one's place. */
-  function askWords(...[k, c, was, task, wider]: Parameters<AutoWordsDeps["card"]>): string {
+  function askWords(...[k, c, was, asked, task]: Parameters<AutoWordsDeps["card"]>): string {
     closeKeepAsks(k.keepId, "words");
     const id = newDecisionId();
-    const { question, goLabel, holdLabel } = wordsCard(k, tasks.get(task)?.title ?? task, wider, lang());
-    const of = (t: Pick<KeepBody, "until" | "speaks">) => ({ ...(t.until !== undefined ? { until: t.until } : {}), ...(t.speaks !== undefined ? { speaks: t.speaks } : {}) });
-    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { said: c.said!, ...of(c), was: { said: was.said, ...of(was) }, task } } };
+    const { question, goLabel, holdLabel } = wordsCard(k, asked, lang());
+    const of = (t: WordChange) => Object.fromEntries(WORD_KEYS.flatMap((f) => (t[f] !== undefined ? [[f, t[f]]] : []))) as WordChange;
+    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: { said: was.said, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}) }, ...(task ? { task } : {}) } } };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
     return id;
   }
-  /** Their Go on it: the text goes in, unless its words moved on; then the task that wrote it merges again. */
+  /** Their Go on it: the text goes in, unless its words moved on; then the task that wrote it merges again. A Go that can't be carried out is said, never swallowed. */
   async function putWords(id: string, w: NonNullable<NonNullable<Bodies["decision"]["keep"]>["words"]>) {
     const { was, task, ...c } = w;
-    const r = await change(id, c, { by: "partner", personSaid: true, keepAnyway: true, was, task });
+    const r = await change(id, c, { by: "partner", personSaid: true, keepAnyway: true, was, ...(task ? { task } : {}) }).catch((err: Error) => ({ ok: false as const, error: err.message, moved: undefined }));
     if (r.ok) return;
-    if (r.moved) await o.tellTask?.(task, againText(byId.get(id)!, lang()));
-    else console.warn(`[keeps] ${id}: the text they said yes to didn't go in: ${r.error}`);
+    const k = byId.get(id);
+    if (r.moved && k && task && (await o.tellTask?.(task, againText(k, lang())).catch(() => false))) return;
+    const body: Bodies["keep_words_failed"] = { keepId: id, title: k?.title ?? id, why: r.moved ? "moved" : "failed", ...(r.moved ? {} : { error: r.error }), ...(task ? { taskId: task } : {}) };
+    log.append({ stream: `keep:${id}`, origin: "system", kind: "keep_words_failed", body, ...(k?.persona ? { persona: k.persona } : {}) } as never);
   }
 
   // ---------- D1141: a task in rounds that says it is done is finished, and nobody is asked ----------
@@ -1559,7 +1563,9 @@ export function createKeeps(o: {
       }
       if (a.ask === "words") {
         const d = b.option === "go" ? log.read({ kinds: ["decision"], text: b.decisionId, limit: 5 }).map((x) => x.body as Bodies["decision"]).find((x) => x.decisionId === b.decisionId) : undefined;
-        if (d?.keep?.words) void putWords(a.keepId, d.keep.words).catch((err: Error) => console.warn(`[keeps] ${a.keepId}: ${err.message}`));
+        // A program's answer for them is refused where it is given (decisions.ts); one in the Log anyway changes nothing, and the card is back.
+        if (d?.keep?.words && b.relayed) queueMicrotask(() => !stopped && log.append({ stream: "channel", origin: "system", kind: "decision", body: { ...d, decisionId: newDecisionId() }, ...(e.persona ? { persona: e.persona } : {}) } as never));
+        else if (d?.keep?.words) void putWords(a.keepId, d.keep.words).catch((err: Error) => console.warn(`[keeps] ${a.keepId}: ${err.message}`));
         return void o.onChange?.();
       }
       const k = byId.get(a.keepId);
@@ -2591,7 +2597,7 @@ export function createKeeps(o: {
     return u;
   }
 
-  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221 */ was?: Pick<KeepBody, "said" | "until" | "speaks">; task?: string } = {}): Promise<KeepChanged> {
+  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: Pick<KeepBody, "said" | "until" | "speaks">; task?: string } = {}): Promise<KeepChanged> {
     const k = byId.get(id);
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
@@ -2654,8 +2660,8 @@ export function createKeeps(o: {
     // D593: a standing instruction from now on joins the person's words, the one place every round reads first.
     const added = c0.also?.trim();
     const { also: _also, ...c1 } = c0;
-    const c: KeepChange = added ? { ...c1, said: `${(c1.said ?? k.said).trim()}\n\n${added}` } : c1;
-    const before = nowOf(k);
+    const c: KeepChange = added ? { ...c1, said: `${(c1.said ?? here.said).trim()}\n\n${added}` } : c1;
+    const before = nowOf(here);
     const edits = editsOf(before, c).map((e) => (added && e.field === "said" && c1.said === undefined ? { field: "said" as const, to: added } : e));
     const hid = f.kind === "helper" ? f.helperId : "";
     // D892: an inbox Auto taking its own times is a change among its rounds too.
@@ -2781,7 +2787,24 @@ export function createKeeps(o: {
       patch.end = end.said === "until" ? end : undefined;
       workTried.delete(id);
     }
+    const reworded = c.said !== undefined || c.until !== undefined || c.speaks !== undefined;
+    // D1221: until its brief is written again, its rounds are given the words themselves.
+    if (reworded && (f.kind === "routine" || cur.clock)) patch.briefAt = undefined;
+    const was = edits.some((e) => e.field === "said" || e.field === "until" || e.field === "speaks") ? log.read({ stream: `keep:${id}`, kinds: ["keep"], limit: Number.MAX_SAFE_INTEGER }).at(-1)?.seq : undefined;
     if (Object.keys(patch).length) put({ ...cur, ...patch });
+    // D533: the change stands among its rounds, said as who made it and what changed (the clock in its own words once set).
+    // D1221: at once, before anything here waits: a stop, an edit or an Undo meanwhile finds it, and what it replaced.
+    const after = nowOf(byId.get(id)!);
+    const shown = edits.map((e) => (e.field === "at" && after.atWords ? { ...e, to: after.atWords } : e));
+    // D831: a rule change on a bound Auto joins what its pull request carries; an Undo leaves it.
+    if (shown.length && k.spec && opt.by !== "file") notePending(id, shown.map((e) => SPEC_FIELD_OF[e.field]).filter((f): f is KeepSpecField => !!f), opt.undo === true && !opt.ofFile);
+    // A helper's pieces of work are told its brief: it follows the person's words and rules.
+    if ((reworded || c.limits !== undefined) && hs) {
+      const now = byId.get(id)!;
+      hs.set(hid, { brief: untilBrief(now.said, now.until, now.speaks) });
+    }
+    // D593: a long text's change is recorded as what changed in it, never both full texts.
+    if (shown.length) log.append({ stream: `keep:${id}`, origin: opt.by === "you" ? "user" : "system", kind: "keep_edit", body: { keepId: id, by: opt.by ?? "partner", edits: shown.map(cutEdit), ...(was !== undefined ? { was } : {}), ...(opt.undo ? { undo: true } : {}), ...(opt.task ? { task: opt.task } : {}), ...(opt.by === "file" ? { file: { ...(opt.commit ? { commit: opt.commit } : {}) } } : {}) }, ...(k.persona ? { persona: k.persona } : {}) } as never);
     if ("end" in patch) askEnds();
     // D989 (#579): a round's instructions come from one place — the routine's brief follows the
     // Keep's words. The words (said, until, speaks) changed: the brief is rewritten now. A file's
@@ -2790,7 +2813,7 @@ export function createKeeps(o: {
     // model, with the new words as the fallback — never the stale brief. An inbox Auto's own clock
     // is rebuilt by code from the same head it was made from, no model. The Keep notes when, so its
     // rules block never repeats the words as a clip.
-    if (c.said !== undefined || c.until !== undefined || c.speaks !== undefined) {
+    if (reworded) {
       const now = byId.get(id)!;
       if (f.kind === "routine") {
         const rt = o.routines.get(f.routineId);
@@ -2836,18 +2859,6 @@ export function createKeeps(o: {
     // added at 16:17 and nothing it held heard it).
     if (added && f.kind === "helper" && o.tell)
       for (const it of itemsOf(byId.get(id)!)) await o.tell(it.taskId, fill(words(W, lang()).alsoItem, { title: k.title, also: added })).catch(() => false);
-    // A helper's pieces of work are told its brief: it follows the person's words and rules.
-    if ((c.until !== undefined || c.speaks !== undefined || c.said !== undefined || c.limits !== undefined) && hs) {
-      const now = byId.get(id)!;
-      hs.set(hid, { brief: untilBrief(now.said, now.until, now.speaks) });
-    }
-    // D533: the change stands among its rounds, said as who made it and what changed (the clock in its own words once set).
-    const after = nowOf(byId.get(id)!);
-    const shown = edits.map((e) => (e.field === "at" && after.atWords ? { ...e, to: after.atWords } : e));
-    // D831: a rule change on a bound Auto joins what its pull request carries; an Undo leaves it.
-    if (shown.length && k.spec && opt.by !== "file") notePending(id, shown.map((e) => SPEC_FIELD_OF[e.field]).filter((f): f is KeepSpecField => !!f), opt.undo === true);
-    // D593: a long text's change is recorded as what changed in it, never both full texts.
-    if (shown.length) log.append({ stream: `keep:${id}`, origin: opt.by === "you" ? "user" : "system", kind: "keep_edit", body: { keepId: id, by: opt.by ?? "partner", edits: shown.map(cutEdit), ...(opt.undo ? { undo: true } : {}), ...(opt.task ? { task: opt.task } : {}), ...(opt.by === "file" ? { file: { ...(opt.commit ? { commit: opt.commit } : {}) } } : {}) }, ...(k.persona ? { persona: k.persona } : {}) } as never);
     if (c.act) {
       const r = await act(id, c.act);
       if (!r.ok) return { ok: false, error: r.message ?? "That didn't take." };
@@ -3308,6 +3319,7 @@ export function createKeeps(o: {
     },
     wordsAsk: () => wordsAsk,
     askWords,
+    cantWords: (k, c) => guard(k, c, "partner"),
     setMovingAsk(a) {
       movingAsk = a;
       askMoving();
@@ -3442,7 +3454,7 @@ export function registerKeepTools(
     /** D1221: taken back by name: false when it isn't connected here (or the team's file says so). */
     disconnectChannel?: (keepId: string, channel: string) => boolean;
     /** D1221: what a change to its words needs of the home (auto-words.ts). */
-    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card">;
+    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card" | "cant">;
     /** D846 §7 (research/277): the person's own latest messages (an example's words must be one of them). */
     userTexts?: () => string[];
     /** D846: Settings' `autos.examples` (off by default), read once here: keep_example and keep_anyway are listed only when it is on. */
@@ -3460,7 +3472,7 @@ export function registerKeepTools(
   const ownerName = o.nameOf ?? ((p) => p || persona());
   // D533: a computer the partner names (its [devices] name) as the id an edit on the page sends.
   const devices = (name: string) => (name === "auto" ? "auto" : (deviceId(name) ?? name));
-  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a) }) : undefined;
+  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a), cant: (...a) => keeps.cantWords(...a) }) : undefined;
   const find = (id: string) => keeps.get(id) ?? keeps.all().find((k) => fromId(k) === id);
   mcp.register(
     "partner",
@@ -3623,9 +3635,21 @@ export function registerKeepTools(
       // D1192: their words last unless they were said to be for one round.
       const onceAsk = typeof a.also === "string" && a.once === true ? a.also : typeof a.next_round === "string" ? a.next_round : undefined;
       // D1221: what it is told, rewritten: whose words let it, which text, and the words it was made from are facts.
+      // Every one of them passes one gate (auto-words.ts), alone or together.
       const more = { ...(typeof a.until === "string" ? { until: a.until } : {}), ...(typeof a.speaks === "string" ? { speaks: a.speaks } : {}) };
+      if (a.words && typeof a.words === "object") {
+        const beside = Object.keys(a).filter((x) => !["id", "words", "until", "speaks", "keep_anyway"].includes(x) && a[x as keyof typeof a] !== undefined);
+        if (beside.length) return { ok: false, changed: false, error: `Beside words only until and speaks go. Nothing changed: call again without ${beside.join(", ")}, then once more for the rest.` };
+      }
       const w = a.words && typeof a.words === "object" ? ((await autoWords?.prepare(k, a.words, more, ctx)) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
       if (w && "answer" in w) return w.answer;
+      const said: WordChange = { ...more, ...(typeof a.also === "string" && a.once !== true ? { also: a.also } : {}), ...(typeof a.title === "string" ? { title: a.title } : {}) };
+      // One bound to a file takes these on the person's own message only: keeps.change says so below.
+      const g = !w && Object.keys(said).length && !(k.spec && ctx?.personSaid !== true) ? ((await autoWords?.gate(k, said, ctx ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
+      if (g && "answer" in g) {
+        const rest = Object.keys(a).filter((x) => !["id", "also", "until", "speaks", "title", "keep_anyway", "once"].includes(x) && a[x as keyof typeof a] !== undefined);
+        return rest.length && g.answer.asked ? { ...g.answer, tell: `Its card asks about the words only. ${rest.join(", ")} did not change yet: call keep_change again now with just that, then end your turn; say nothing of the card.` } : g.answer;
+      }
       const at = a.at && typeof a.at === "object" ? timesOf(keeps.page(k.keepId)?.at, a.at) : undefined;
       const r = await keeps.change(k.keepId, {
         ...(act ? { act } : {}),
@@ -3643,7 +3667,7 @@ export function registerKeepTools(
         ...(typeof a.writes === "boolean" ? { writes: a.writes } : {}),
         ...(at ? { at } : {}),
         ...(w ? w.change : {}),
-      }, { by: "partner", personSaid: ctx?.personSaid === true || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}) } : {}), keepAnyway: a.keep_anyway === true && ctx?.personSaid === true });
+      }, { by: "partner", personSaid: ctx?.personSaid === true || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && ctx?.personSaid === true });
       // D1221: changed by someone between the reading and the write: the task merges again.
       if (!r.ok && r.moved) return w?.task && autoWords ? autoWords.again(keeps.get(k.keepId)!, w.task) : { ok: false, changed: false, error: "Its words changed just now; nothing was put in.", wordsNow: keeps.get(k.keepId)?.said };
       // Experiment (research/277): it would break what they asked for before: said in one line, nothing applied.
@@ -3678,7 +3702,8 @@ export function registerKeepTools(
       }
       // D831 §4.1: on a bound Auto the keeper's own words already run; the pull request carries
       // them to the file. This is the model's one line, not a description.
-      if (k.spec && r.edits.length && r.keep.spec) {
+      // An Undo that leaves nothing for a pull request to carry says only that it is back.
+      if (k.spec && r.edits.length && r.keep.spec && !(w?.undo && !keeps.get(k.keepId)?.spec?.pending?.fields.length)) {
         // The facts the line relays, as they are: it runs now, and which pull request carries it
         // (its number once opened; before that, the one Ducter is opening).
         const pr = r.keep.spec.pending?.pr;
@@ -3705,7 +3730,7 @@ export function registerKeepTools(
           ...(w.undo ? { undone: true } : {}),
           tell: w.undo
             ? "Done: what it is told is back as it was before, whole. Say so in one line."
-            : "Done: it is told this from now on, and work under way has heard it. Say in one line what is new in it (from added and removed), never the whole text; they can say 改回去 / put it back. There is nothing left for them to do.",
+            : `Done: it is told this from now on, and work under way has heard it. ${w.fileMoved ? "The file changed after the task handed it in, and its text as it is now is what went in: say that too. " : ""}Say in one line what is new in it (from added and removed), never the whole text; they can say 改回去 / put it back. There is nothing left for them to do.`,
         };
       return { ok: true, life: r.keep.life, ...(s?.nextAt ? { nextAt: s.nextAt } : {}), ...(r.edits.length ? { changed: r.edits } : {}), say: keeps.say(k.keepId) };
     },

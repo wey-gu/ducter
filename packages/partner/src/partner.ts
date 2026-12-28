@@ -591,7 +591,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   if (e.kind === "decision_resolved") {
     const r = e.body as Bodies["decision_resolved"];
     if (r.write) return false; // the write's outcome (the connection_call) is the wake
-    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId));
+    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId), r);
   }
   // D587: a done made in a turn the person opened in the task (direct) wakes nobody: they read it there.
   // A progress report that shows files wakes it: they reach the conversation only with a turn (D206).
@@ -602,6 +602,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   }
   if (e.kind === "web_look") return (e.body as Bodies["web_look"]).state !== "looking"; // D380
   if (e.kind === "keep_stuck") return true; // D1182
+  if (e.kind === "keep_words_failed") return true; // D1221
   if (e.kind === "waiter") {
     const w = e.body as Bodies["waiter"];
     if (w.routineId) return false;
@@ -8640,7 +8641,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D712: a task's own question answered is carried out by that task: never a partner turn, so
       // the partner can never speak a status of that action from before the Go. The answers Ducter
       // carries out itself returned above; the task's own report is the wake.
-      if (e.kind === "decision_resolved" && !answerWakesPartner(ctx.decision((e.body as Bodies["decision_resolved"]).decisionId))) return;
+      if (e.kind === "decision_resolved" && !answerWakesPartner(ctx.decision((e.body as Bodies["decision_resolved"]).decisionId), e.body as Bodies["decision_resolved"])) return;
       queue.push(e);
       if (handledSeq !== undefined && e.seq <= handledSeq) saveState(); // D1194: it came here after newer things were done
       if (!requeuing) kick();
@@ -8721,7 +8722,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // One said just now, being read whose it is by this same start of Ducter, comes by itself.
     const wanted = (e: LogEvent) => !core.straightHeld?.(e.seq) && isTrigger(e, (id) => ctx.decision(id)) && (!core.mine || core.mine.event(e));
     const missed = core.log
-      .read({ fromSeq: from, limit: 200, kinds: ["user_msg", "chat_other", "decision_resolved", "report", "waiter", "until", "routine", "bridge_msg", "web_look", "keep_stuck"] })
+      .read({ fromSeq: from, limit: 200, kinds: ["user_msg", "chat_other", "decision_resolved", "report", "waiter", "until", "routine", "bridge_msg", "web_look", "keep_stuck", "keep_words_failed"] })
       .filter(wanted);
     // #267: a staged write's outcome is read on its own, never in the one window of the person's
     // messages: a day of background connection reads can't crowd it out. Pages, so the outcome is

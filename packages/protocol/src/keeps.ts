@@ -304,6 +304,8 @@ export interface KeepEditLine {
   file?: { commit?: string; bound?: { repo: string; path: string }; gone?: true; note?: string };
   /** D1221: the task whose reported file its words were taken from, whole. */
   task?: string;
+  /** D1221: where in the Log the words this change replaced stand (the Keep's own record just before it): what an Undo puts back. */
+  was?: number;
 }
 
 /** D533: the cap a person may set on a Keep with an address: pieces of work a day before it asks. */

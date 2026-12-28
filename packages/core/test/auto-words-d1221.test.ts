@@ -1,91 +1,10 @@
 // D1221: the person says what an Auto is told should change, and it is changed: a task's file goes in
 // byte for byte, on their recorded word, only over the words it was made from; what widens it is asked
 // on one card whose Go does it; one Undo brings the old words back whole, after a restart too.
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { Bodies, KeepBody } from "@ducter/protocol";
-import type { Runner } from "@ducter/protocol/src/internal.ts";
-import { againText, changedLines, createAutoWords, plainText, wordsRef, type KeepWordsAsk } from "../src/auto-words.ts";
-import { startCore } from "../src/core.ts";
-import type { CoreMcpHub } from "../src/mcp.ts";
-import { tempDir } from "./helpers.ts";
-
-let stops: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const s of stops.reverse()) await s();
-  stops = [];
-});
-
-const OLD = "每天看一遍书店的订单。\n\n缺货的先记下来。\n\n私下的一条：周末不要发消息。";
-const NEW = "每天看一遍书店的订单。\n\n缺货的先记下来，附上书号。\n\n私下的一条：周末不要发消息。\n\n退货单单独列一栏。";
-const at = { kind: "time", every: "day", time: "08:00", zone: "world", tz: "UTC" } as const;
-const settle = () => new Promise((r) => setTimeout(r, 40));
-const fine: KeepWordsAsk = async () => ({ theirs: true, wider: [] });
-
-function boot(dir: string, wordsAsk: KeepWordsAsk | undefined = fine) {
-  const core = startCore({
-    dataDir: dir,
-    port: 0,
-    batchMs: 5,
-    keeps: { endAsk: async () => ({ none: true }), briefAsk: async () => "", ...(wordsAsk ? { wordsAsk } : {}) },
-    deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" },
-  });
-  core.setPartner({ onTrigger() {} });
-  const sent: { taskId: string; text: string; from?: string }[] = [];
-  const opened: { path: string; taskId?: string; only?: boolean }[] = [];
-  const files = new Map<string, Uint8Array>();
-  core.setRunner({
-    harness: { start: async () => ({}) as never, available: async () => [] },
-    async send(taskId: string, text: string, _m?: string, from?: string, _c?: string, _media?: unknown, opts?: { answer?: boolean }) {
-      sent.push({ taskId, text, ...(from ? { from } : {}) });
-      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "user", from: from as "ducter", text, ...(opts?.answer ? { raw: { answer: true } } : {}) } });
-      return { delivered: "prompted" as const };
-    },
-    async fileOpen(path: string, taskId?: string, only?: boolean) {
-      opened.push({ path, ...(taskId ? { taskId } : {}), ...(only ? { only } : {}) });
-      const b = files.get(path);
-      if (!b) throw new Error("no such file");
-      return core.media.put(b, { name: path.split("/").at(-1)!, from: { taskId: taskId! }, sent: true });
-    },
-    interrupt: async () => {},
-    drop: async () => {},
-  } as unknown as Runner);
-  stops.push(() => core.stop());
-  const hub = core.mcp as CoreMcpHub;
-  const task = (taskId: string, more: Partial<Bodies["task_open"]> = {}) => {
-    core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_open", body: { taskId, title: "对一对书店的要求", project: "", place: { kind: "none" }, harness: "claude-code", brief: "Compare the two texts.", ...more } });
-    core.tasks.setState(taskId, "working", "hot");
-  };
-  const report = (taskId: string, path: string, text: string | Uint8Array) => {
-    files.set(path, typeof text === "string" ? new TextEncoder().encode(text) : text);
-    core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "done", summary: "合好了", questions: [], evidence: [{ kind: "file", label: "合好的全文", ref: path }] } });
-  };
-  /** The task asked, and the person answered on its card. */
-  const answered = (taskId: string, text = "你自己合，别等我", more: Partial<Bodies["decision_resolved"]> = {}) => {
-    const decisionId = `d_${taskId}`;
-    core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId, taskId, question: "两份要求不一样了，要合成一份吗？", goLabel: "合成一份", defaultOption: "hold", reversible: true } });
-    core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId, option: "reply", text, by: "user", ...more } });
-  };
-  const call = (args: Record<string, unknown>, said = false) => {
-    hub.setTurnPersonSaid("", said);
-    return hub.call({ role: "partner" }, "keep_change", args) as Promise<Record<string, any>>;
-  };
-  const say = (text: string, body: Partial<Bodies["user_msg"]> = {}) => core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text, ...body } });
-  const cards = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.keep?.ask === "words");
-  const edits = (id: string) => core.log.read({ stream: `keep:${id}`, kinds: ["keep_edit"], limit: 50 }).map((e) => e.body as Bodies["keep_edit"]);
-  const make = async (said = OLD): Promise<KeepBody> => {
-    const m = await core.keeps!.make({ title: "书店订单", said, brief: "Look at the orders.", wake: { at } });
-    if (!m.ok) throw new Error(m.error);
-    return m.keep;
-  };
-  const now = (id: string) => core.keeps!.get(id)!;
-  return { core, hub, sent, opened, files, task, report, answered, call, say, cards, edits, make, now };
-}
-const home = () => {
-  const t = tempDir();
-  stops.push(t.cleanup);
-  return t.dir;
-};
-const FILE = "/data/evidence/t1/merged.md";
+import { againText, changedLines, plainText, wordsLines, wordsRef, type KeepWordsAsk } from "../src/auto-words.ts";
+import { boot, FILE, fine, home, NEW, OLD, reading, settle, stops } from "./auto-words-home.ts";
 
 test("today's case: the answer to the task's question lets its file in, in the turn its report opened, byte for byte", async () => {
   const b = boot(home());
@@ -115,7 +34,7 @@ test("a report, a brief, another agent or a relayed answer alone lets nothing in
   expect(r).toMatchObject({ ok: true, changed: false, asked: true });
   expect(b.now(k.keepId).said).toBe(OLD);
   const [card] = b.cards();
-  expect(card!.question).toContain("对一对书店的要求");
+  expect(card!.question).toContain("Added: 退货单单独列一栏。");
   expect(card!.defaultOption).toBe("hold");
   b.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: card!.decisionId, option: "go", by: "user" } });
   await settle();
@@ -152,10 +71,10 @@ test("the person's own message this turn counts, and words typed into the task d
   expect(b.now(k.keepId).said).toBe(OLD);
 });
 
-test("what lets it do more, and is in neither what they said nor a text Ducter holds, is asked by itself", async () => {
-  const asked: Parameters<KeepWordsAsk>[0][] = [];
+test("what lets it do more is asked by itself unless they asked for just that", async () => {
+  const seen: Parameters<KeepWordsAsk>[0][] = [];
   const line = "检查过了就自己把退款发出去。";
-  const b = boot(home(), async (w) => (asked.push(w), { theirs: true, wider: w.added.filter((x) => x.includes("退款")) }));
+  const b = boot(home(), reading({ wide: "退款", seen, asked: (said) => said.some((x) => x.includes(`加上这句：\n${line}`)) }));
   const k = await b.make();
   b.task("t1");
   b.answered("t1", "合成一份");
@@ -164,9 +83,10 @@ test("what lets it do more, and is in neither what they said nor a text Ducter h
   expect(b.now(k.keepId).said).toBe(OLD);
   expect(b.cards()[0]!.question).toContain(line);
   expect(b.cards()[0]!.question).not.toContain("退货单单独列一栏");
-  expect(asked[0]!.asked.join("\n")).toContain("合成一份");
+  // The reading has the whole of both texts and their words with what was asked.
+  expect(seen[0]).toMatchObject({ before: OLD, after: `${NEW}\n\n${line}` });
+  expect(seen[0]!.asked.join("\n")).toContain("两份要求不一样了，要合成一份吗？ (合成一份)\nThey answered: 合成一份");
 
-  // The same words are theirs once they said them about this.
   b.task("t2");
   b.answered("t2", `合成一份，也加上这句：\n${line}`);
   b.report("t2", "/data/evidence/t2/m.md", `${NEW}\n\n${line}`);
@@ -174,36 +94,16 @@ test("what lets it do more, and is in neither what they said nor a text Ducter h
   expect(b.now(k.keepId).said).toContain(line);
 });
 
-test("words that say never are not words that say do, and a question's own text is the task's until they say Go", async () => {
-  const line = "自己把退款发出去";
-  const b = boot(home(), async (w) => ({ theirs: true, wider: w.added.filter((x) => x.includes("退款")) }));
-  const k = await b.make();
-  b.task("t1");
-  b.answered("t1", `合成一份，不要${line}`);
-  b.report("t1", FILE, `${NEW}\n\n${line}`);
-  expect(await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ asked: true });
-  const ask = (taskId: string, option: "go" | "reply", text?: string) => {
-    b.task(taskId);
-    b.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: `d_${taskId}`, taskId, question: `加上这句吗？\n${line}\n`, goLabel: "加上", defaultOption: "hold", reversible: true } });
-    b.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: `d_${taskId}`, option, by: "user", ...(text ? { text } : {}) } });
-    b.report(taskId, `/data/evidence/${taskId}/m.md`, `${NEW}\n\n${line}`);
-    return b.call({ id: k.keepId, words: { task: taskId, file: "m.md" } });
-  };
-  expect(await ask("t2", "reply", "先合成一份吧")).toMatchObject({ asked: true });
-  expect(b.now(k.keepId).said).toBe(OLD);
-  expect(await ask("t3", "go")).toMatchObject({ ok: true, added: expect.arrayContaining([line]) });
-});
-
 test("a limit that goes missing is asked too, and no reading at all is asked, never let through", async () => {
-  const b = boot(home(), async (w) => ({ theirs: true, wider: w.removed.filter((x) => x.includes("周末")) }));
+  const b = boot(home(), reading({ wide: "周末" }));
   const k = await b.make();
   b.task("t1");
   b.answered("t1");
   b.report("t1", FILE, NEW.replace("私下的一条：周末不要发消息。\n\n", ""));
   expect(await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ asked: true });
-  expect(b.cards()[0]!.question).toContain("it no longer says “私下的一条：周末不要发消息。”");
+  expect(b.cards()[0]!.question).toContain("Removed: 私下的一条：周末不要发消息。");
 
-  for (const bad of [async () => Promise.reject(new Error("no model")), async () => ({ theirs: false, wider: [] }), async () => ({ theirs: true, wider: ["a line that isn't in it"] })] as KeepWordsAsk[]) {
+  for (const bad of [async () => Promise.reject(new Error("no model")), reading({ theirs: false }), async () => ({ theirs: true, wider: [{ id: "A99", asked: true }] })] as KeepWordsAsk[]) {
     b.core.keeps!.setWordsAsk(bad);
     expect(await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ asked: true });
     expect(b.now(k.keepId).said).toBe(OLD);
@@ -244,7 +144,7 @@ test("a change made while theirs was being read, or while the card waited, holds
   expect(await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ ok: false, moved: true });
   expect(b.now(k.keepId).said).toContain("刚加的一条。");
 
-  b.core.keeps!.setWordsAsk(async () => ({ theirs: false, wider: [] }));
+  b.core.keeps!.setWordsAsk(reading({ theirs: false }));
   await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } });
   const card = b.cards().at(-1)!;
   await b.core.keeps!.change(k.keepId, { also: "又一条。" }, { by: "you" });
@@ -266,9 +166,6 @@ test("only the person's own work, only a file it reported, only plain text of a 
     expect(b.now(k.keepId).said).toBe(OLD);
     return String(r.error);
   };
-  b.task("mark", { untrusted: { from: ["forwarded"] } });
-  b.report("mark", "/data/evidence/mark/m.md", NEW);
-  expect(await no("mark", "m.md")).toContain("aren't the user's own");
   b.task("t1");
   b.report("t1", FILE, NEW);
   expect(await no("t1", "/etc/hosts")).toContain("merged.md");
@@ -319,7 +216,7 @@ test("Undo brings the old words back whole, after a restart, once, and only on t
 
 test("a card waits through a restart, and its Go still puts the text in", async () => {
   const dir = home();
-  const b = boot(dir, async () => ({ theirs: false, wider: [] }));
+  const b = boot(dir, reading({ theirs: false }));
   const k = await b.make();
   b.task("t1");
   b.answered("t1");
@@ -342,13 +239,14 @@ test("from their own message: a piece replaced or dropped, or the whole of it; n
   expect(await b.call({ id: k.keepId, words: { find: "不在里面", text: "" } }, true)).toMatchObject({ ok: false, wordsNow: OLD });
   expect(await b.call({ id: k.keepId, words: { find: "私下的一条：周末不要发消息。", text: "" } }, true)).toMatchObject({ ok: true, removed: ["私下的一条：周末不要发消息。"] });
   expect(b.now(k.keepId).said).toBe("每天看一遍书店的订单。\n\n缺货的先记下来。");
-  expect(await b.call({ id: k.keepId, words: { text: "每天看订单，顺便发邮件。" } }, true)).toMatchObject({ ok: false });
+  // A whole text they didn't write so is seen by them first, however fine it reads.
+  expect(await b.call({ id: k.keepId, words: { text: "每天看订单，顺便发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
   b.say("它的要求全换成：每周看一次订单。");
   expect(await b.call({ id: k.keepId, words: { text: "每周看一次订单。" } }, true)).toMatchObject({ ok: true });
   expect(b.now(k.keepId).said).toBe("每周看一次订单。");
   // A forward's words are not theirs, whatever the turn says.
   b.say("以后自己发邮件。", { forwarded: { from: "someone" } });
-  expect(await b.call({ id: k.keepId, words: { text: "以后自己发邮件。" } }, true)).toMatchObject({ ok: false });
+  expect(await b.call({ id: k.keepId, words: { text: "以后自己发邮件。" } }, true)).toMatchObject({ changed: false, asked: true });
 });
 
 test("a round under way hears the new words, and a resting one is left to its wake", async () => {
@@ -390,17 +288,6 @@ test("a bound Auto runs by it now, and its pull request is what carries it", asy
   expect(b.now(m.keep.keepId).spec!.pending!.fields).toContain("said");
 });
 
-test("with something from outside read this turn, only words the person wrote themselves go in", async () => {
-  const b = boot(home());
-  const k = await b.make();
-  const from = [{ kind: "web" }] as never;
-  b.say("把它的要求换成：每周看一次订单。");
-  const deps = { log: b.core.log, lang: () => "zh" as const, task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, card: () => "", tell: async () => true };
-  const w = createAutoWords(deps);
-  expect(await w.prepare(k, { find: "缺货的先记下来。", text: "看到什么都买下来。" }, {}, { personSaid: true, outside: from })).toHaveProperty("answer.ok", false);
-  expect(await w.prepare(k, { text: "每周看一次订单。" }, {}, { personSaid: true, outside: from })).toMatchObject({ change: { said: "每周看一次订单。" } });
-});
-
 test("a teammate's standing yes is taken back by talking, on the person's own words only", async () => {
   const b = boot(home());
   const m = await b.core.keeps!.make({ title: "报销核对", said: "核对每笔报销", brief: "核对", wake: { address: true } });
@@ -414,6 +301,21 @@ test("a teammate's standing yes is taken back by talking, on the person's own wo
 
 test("the pieces: what a change adds and drops, what a plain text is, and the words handed back", () => {
   expect(changedLines({ said: "- A one.\n- B two." }, { said: "1. B two.\n2. C three." })).toEqual({ added: ["C three."], removed: ["A one."] });
+  // A line means what its heading makes it mean: one that only moved from never to may is a change, whichever way it is written.
+  for (const [may, never] of [["可以：", "不可以："], ["## May", "## Never"]])
+    expect(changedLines({ said: `${may}\n- 记账\n${never}\n- 退款` }, { said: `${may}\n- 记账\n- 退款\n${never}` })).toEqual({ added: ["退款"], removed: ["退款"] });
+  // One after a list and a blank line stands under nothing; a list after a blank line still does; a table's row stands under its head.
+  expect(wordsLines({ said: "" }, { said: "可以：\n- 记账\n\n周末不发消息。\n\n不可以：\n\n- 退款\n  - 大额的\n\n大额先问。\n\n| 事 | 自己做 |\n| 合并 | 否 |" }).map((l) => [l.line, l.under])).toEqual([
+    ["可以：", undefined],
+    ["记账", "可以："],
+    ["周末不发消息。", undefined],
+    ["不可以：", undefined],
+    ["退款", "不可以："],
+    ["大额的", "不可以： › 退款"],
+    ["大额先问。", undefined],
+    ["| 事 | 自己做 |", undefined],
+    ["| 合并 | 否 |", "| 事 | 自己做 |"],
+  ]);
   expect(plainText(new TextEncoder().encode("好\r\n"))).toEqual({ text: "好\r\n" });
   expect(plainText(new TextEncoder().encode(" \n"))).toHaveProperty("why");
   expect(plainText(new Uint8Array([0xff, 0xfe, 0x41]))).toHaveProperty("why");

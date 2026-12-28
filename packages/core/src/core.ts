@@ -752,7 +752,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "decision_resolved") {
     const r = e.body as Bodies["decision_resolved"];
     if (r.write) return false; // the write's outcome (the connection_call) is the wake
-    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId));
+    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId), r);
   }
   // D341: new to-dos in a source the person wants told (or taken under the standing go); a write
   // they said Go to that didn't go through. A to-do closed by someone else while its task runs is a
@@ -798,6 +798,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "report") return reportMayWake(e.body as Bodies["report"]);
   // D1182: an Auto whose rounds stay at one place: the partner looks into it before the person hears anything.
   if (e.kind === "keep_stuck") return true;
+  if (e.kind === "keep_words_failed") return true; // D1221
   // D473: a failure Ducter couldn't mend by itself goes to the partner to rethink, with what was tried.
   if (e.kind === "mend") return (e.body as Bodies["mend"]).rung === "rethink";
   // An incoming Bridge message wakes the partner, unless it was set aside or predates Bridge (D170).
@@ -3816,7 +3817,6 @@ export function startCore(opts: CoreOptions = {}): Core {
       },
       open: (path, taskId) => (runner?.fileOpen ? runner.fileOpen(path, taskId, true) : Promise.reject(new Error("files can't be read here"))),
       path: (id) => mediaRef.store?.path(id),
-      known: () => (skillAutosRef?.list() ?? []).flatMap((s) => s.text ?? []),
       tell: tellTask,
     },
     takesFrom: {

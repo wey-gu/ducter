@@ -573,9 +573,10 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
         }
       }
       // The mechanical check of done? -> done; a check that can't finish in time leaves refs unchecked.
-      if (body.state === "done" && body.evidence.length && opts.checkEvidence) {
+      // D1221: an Auto's new text is marked with what it was when handed in, whatever the state.
+      if ((body.state === "done" || body.evidence.some((e) => e.auto)) && body.evidence.length && opts.checkEvidence) {
         const checked = await inTime(opts.checkEvidence(ctx.taskId, body.evidence));
-        if (checked?.length === body.evidence.length) body.evidence = checked;
+        if (checked?.length === body.evidence.length) body.evidence = body.state === "done" ? checked : body.evidence.map((e, i) => (checked[i]!.sha ? { ...e, sha: checked[i]!.sha } : e));
       }
       const card = core.tasks.get(ctx.taskId);
       // D609: a helper's task sends the work back with why (returned or declined) before the report:

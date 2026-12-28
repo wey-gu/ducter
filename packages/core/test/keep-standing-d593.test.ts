@@ -96,6 +96,8 @@ test("hel's sequence: from now on, then a round's ask with run now, then the nex
   await rounds(b);
 
   // 「这个 loop 只需要看 review，不用看 100gle 的工作」 and later the /lgtm line: from now on, every round.
+  b.core.keeps!.setWordsAsk(async () => ({ theirs: true, wider: [] }));
+  for (const text of [ONLY_REVIEWS, LGTM]) b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
   expect(await partner(b, "keep_change", { id: "swj3zc4w", also: ONLY_REVIEWS })).toMatchObject({ ok: true });
   expect(await partner(b, "keep_change", { id: "swj3zc4w", also: LGTM })).toMatchObject({ ok: true });
   let k = keep(b);

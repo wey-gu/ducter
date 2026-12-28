@@ -69,7 +69,12 @@ const open = (b: Boot) => {
 const hear = (b: Boot, text: string, body: Partial<Bodies["task_event"]>) => b.core.log.append({ stream: `task:${T}`, origin: "task", kind: "task_event", body: { taskId: T, role: "user", text, ...body } } as never);
 const passed = (b: Boot, text: string, once?: true) => hear(b, text, { from: "partner", conversation: true, ...(once ? { once } : {}) });
 const report = (b: Boot, state: Bodies["report"]["state"], summary = "做了一轮。") => b.core.log.append({ stream: `task:${T}`, origin: "task", kind: "report", body: { taskId: T, state, summary, questions: [], evidence: [] } } as never);
-const partner = (b: Boot, args: unknown) => b.core.mcp.call({ role: "partner" } as never, "keep_change", args) as Promise<Record<string, unknown>>;
+const partner = async (b: Boot, args: { also?: string; [k: string]: unknown }) => {
+  // They asked for it, and the reading of their words says so (D1221).
+  b.core.keeps!.setWordsAsk(async () => ({ theirs: true, wider: [] }));
+  if (args.also) b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: args.also } });
+  return b.core.mcp.call({ role: "partner" } as never, "keep_change", args) as Promise<Record<string, unknown>>;
+};
 const rest = async (b: Boot) => {
   await b.core.mcp.call({ role: "task", taskId: T } as never, "wait_for", { reason: "45 分钟后再看", afterMinutes: 45 });
   b.core.tasks.setState(T, "blocked", "warm");

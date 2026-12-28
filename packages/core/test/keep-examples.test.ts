@@ -29,7 +29,7 @@ const fakeJudge: ExampleJudge = async (w) => {
 function boot(dir: string) {
   // D846: examples are listed only with Settings' autos.examples on (read once at start).
   writeFileSync(join(dir, "settings.json"), JSON.stringify({ autos: { examples: true } }));
-  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, keeps: { endAsk: async () => ({}), rulesAsk: async () => ({}), exampleJudge: fakeJudge }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" } });
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, keeps: { endAsk: async () => ({}), rulesAsk: async () => ({}), exampleJudge: fakeJudge, wordsAsk: async () => ({ theirs: true, wider: [] }) }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" } });
   core.setPartner({ onTrigger: () => {} });
   let n = 0;
   core.setRunner({
@@ -102,6 +102,7 @@ describe("research/277: feedback becomes examples", () => {
     const k = loopKeep(core, "t_review");
     expect(core.keeps!.example(k.keepId, { situation: "CI 偶发失败", want: "重跑，不改代码", from: { kind: "words", text: "别改代码，偶发失败重跑就好" } }, { by: "partner", personSaid: true }).ok).toBe(true);
     const before = core.keeps!.get(k.keepId)!.said;
+    core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "以后 CI 挂了就直接修代码" } });
     const bad = (await core.mcp.call({ role: "partner", personSaid: true } as never, "keep_change", { id: "t_review", also: "CI 挂了就直接修代码" })) as { ok: boolean; breaks?: { want: string }[] };
     expect(bad).toMatchObject({ ok: false, applied: false, breaks: [{ want: "重跑，不改代码" }] });
     expect(core.keeps!.get(k.keepId)!.said).toBe(before);

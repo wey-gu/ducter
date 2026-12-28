@@ -52,8 +52,20 @@ chat app; that client calls the same paths the apps use:
 | A typed 好 / ok / go, or 先等等 / hold | the one open card with buttons in that chat (delivered < 24 h ago), as its button would; with two or more open it answers none and goes to the partner as words, who asks which (D912) |
 
 Nothing about the Log, the partner, memory or the digest changes. The partner is triggered by
-the same `user_msg` subscription. The app's conversation shows the message like any other (a
-small 来自 Telegram / via Telegram mark is drawn later, `todo.md`).
+the same `user_msg` subscription. The app's conversation shows the message in the person's
+own bubble, with where it was written said once over the first of a run (D1209):
+
+- **The line:** the app's own mark at 14 and **来自 Slack / via Slack**, muted captions set in to the
+  bubble's words. A run is the person's messages in a row from one app; the partner's words, a time
+  line, another app, a message typed in Ducter, or coming into a thread the partner hadn't read ends it.
+  A message typed in Ducter says nothing and never stacks on one from a chat app.
+- **The thread before it:** when `thread.said` came along (D580), **前面 6 条 / 6 earlier messages**
+  beside it unfolds what was said there: the last three, then **再往前 3 条 / Show 3 more**, and
+  **另有 12 条只在 Slack 里 / 12 more are only in Slack** for what the bound left out. Plain text
+  under who said it, on the sunken ground: outside data, so no Markdown, no links, no bubble.
+- **Not said:** `via: "share"` (the phone's share sheet is Ducter's own), words passed on (their
+  line names the app already), a thread that couldn't be read (the partner says so), where the
+  partner's answer also went, and a link to the message (none is recorded on `user_msg`).
 
 ## 3. Where things go, by rule (D276 (2))
 

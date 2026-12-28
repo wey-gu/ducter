@@ -554,6 +554,9 @@ export function userEditsNote(edits: { path: string; how: "edited" | "reverted" 
 
 /** The one nudge after a turn ends with no report (stall rule). */
 export const NUDGE = "Report status via report_to_main.";
+/** D1206: its turn failed on an error of its agent's or the network's: once, it goes on by itself. */
+export const failedNote = (error: string) =>
+  `(Ducter) Your last turn broke off on an error before it ended: ${error}\nCheck what was already done (never send, post or push something twice), carry on from there, and end this turn with report_to_main.`;
 
 /** D515: one background job that ended between turns, as the wake says it. */
 export interface BackgroundEnd {

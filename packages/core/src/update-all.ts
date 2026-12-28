@@ -176,7 +176,7 @@ export function offerFrom(devices: DeviceView[], o: { night?: boolean; at?: stri
       if (ducterTakes(dv) && !(night && u.how !== "self") && !skip(ducterKey(dv.id), u.latest!)) {
         ducter.push({ key: ducterKey(dv.id), kind: "ducter", device: dv.id, deviceName: dv.name, from: u.current, to: u.latest!, state: "queued", at });
       } else if (!ducterTakes(dv)) {
-        notNow.push({ device: dv.id, deviceName: dv.name, why: u.how === "app" ? "app_old" : u.how === "source" ? "source" : "manual", items: 1 });
+        notNow.push({ device: dv.id, deviceName: dv.name, why: u.how === "app" ? "app_old" : u.how === "source" || u.how === "image" ? u.how : "manual", items: 1 });
       }
     }
     for (const { h, to } of behindAgents) {

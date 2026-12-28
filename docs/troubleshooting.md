@@ -48,7 +48,9 @@ When you do see it, the task's page says why, and its first button is the fix. *
 have the folder the task was to work in. **Clone it onto {computer}** puts the code in Ducter's
 folder on that computer and starts there; **Choose a folder on {computer}** lets you pick one that is
 already on it, and the task starts in it. **{agent} isn't installed** or **isn't signed in** on that
-computer: the button installs it or signs it in there; then tap **Try again**. **Ducter on {computer}
+computer: the button installs it or signs it in there; then tap **Try again**. When a sign-in ran out
+in the middle of the work, your partner first tries to hand the task to another agent you have there;
+otherwise it carries on by itself once you sign in again, and an Auto that missed its time runs then. **Ducter on {computer}
 is too old**: update it there, then **Try again**. **{agent} won't run as root on {computer}**:
 Ducter runs as `root` there, and Claude Code refuses that. Another agent takes the work, and the
 fix is to install Ducter there as an ordinary user ([Signed in as root](install.md#signed-in-as-root)).

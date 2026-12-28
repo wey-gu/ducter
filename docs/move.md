@@ -82,7 +82,7 @@ follow by themselves: `ducter move --receive --listen --at https://ducter.exampl
 On the **old** computer, run the command it printed:
 
 ```sh
-ducter move --to http://192.168.1.20:51234 --code ABCD-EFGH
+ducter move --to http://192.168.1.20:51234 --code ABCD-EFGH-JKMN
 ```
 
 Then this happens:

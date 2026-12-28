@@ -15,8 +15,9 @@ import { createDocCheck } from "./doc-check.ts";
 import { createMediaStore } from "./media.ts";
 import { appCheckChrome } from "./app-check.ts";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, hostname as osHostname, tmpdir } from "node:os";
-import { thisComputer } from "./this-computer.ts";
+import { homedir, tmpdir } from "node:os";
+import { hostName, thisComputer } from "./this-computer.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
@@ -229,7 +230,7 @@ import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
-import { realSys, updateHow, writeAlive, type UpdateSys } from "./update.ts";
+import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createAutofill, type Autofill } from "./saved/index.ts";
 import { createKeys } from "./saved/keys.ts";
@@ -247,6 +248,7 @@ import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/
 import { createAgentLimits } from "./agent-limits.ts";
 import { retireOnOpen } from "./replaces.ts";
 import { createLimitWaits } from "./limits.ts";
+import { createSignedBack } from "./signed-back.ts";
 import { createStalls, type Stalls } from "./stalls.ts";
 import { workerProfile } from "./browser/remote.ts";
 import { createExit } from "./browser/exit.ts";
@@ -3348,7 +3350,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   async function pinGate({ where, line }: { where?: string; line: string }): Promise<{ ok: true; computer: string } | { ok: false; computer: string; error: string }> {
     const devs = (await devicesView?.frame().catch(() => undefined))?.devices ?? [];
     const c = where ? computerBy(devs, where) : devs.find((d) => d.home);
-    const name = c?.name ?? where ?? (savedHomeName(dataDir) ?? osHostname());
+    const name = c?.name ?? where ?? (savedHomeName(dataDir) ?? hostName());
     if (where && !c) return { ok: false, computer: name, error: "it isn't one of Ducter's computers" };
     if (!c || c.home) {
       const r = (opts.keeps?.pinWrite ?? ((l: string) => writeGatePin(l)))(line);
@@ -3365,7 +3367,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     clock,
     git: specGit,
     standing,
-    home: () => savedHomeName(dataDir) ?? osHostname(),
+    home: () => savedHomeName(dataDir) ?? hostName(),
     ...(opts.keeps?.specLogin ? { login: opts.keeps.specLogin } : {}),
     ...(opts.keeps?.specOtherDucters ? { otherDucters: opts.keeps.specOtherDucters } : {}),
     lang: () => langNow(),
@@ -4114,7 +4116,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const testing = process.env.NODE_ENV === "test" && !u.fetch;
   const release = createReleaseWatch({ dataDir, fetch: u.fetch, timer: !testing, env: testing ? { ...process.env, DUCTER_UPDATE_CHECK: "off" } : process.env });
   const compiled = import.meta.url.includes("$bunfs") || import.meta.path.includes("$bunfs");
-  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath });
+  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
   const version = u.version ?? DUCTER_VERSION;
   const updates = createUpdates({
     dataDir,
@@ -4126,7 +4128,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     version,
     workers: () => ({
       online: () =>
-        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: (w.hello?.how === "self" || w.hello?.how === "app" || w.hello?.how === "source" ? w.hello.how : "manual") as import("@ducter/protocol").UpdateHow, ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
+        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
       update: async (id, args) => {
         const link = workers.link(id);
         if (!link) return { ok: false, reason: "offline" };
@@ -4477,6 +4479,32 @@ export function startCore(opts: CoreOptions = {}): Core {
   agents.onChange(() => devicesView?.changed());
   // D440: a home that couldn't think and now can (a key, a sign-in): what the person said meanwhile is answered.
   devicesView.onChange(() => brainHold.seen());
+  // D1206: an agent signed out in the middle of its work: who is signed in is read again at once (it reads
+  // signed out everywhere, and nothing new starts on it), and what stopped goes on once it is back.
+  const signedBack = createSignedBack({
+    tasks: () =>
+      tasks
+        .list()
+        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out")
+        .map((card) => ({ card, at: Date.parse(log.read({ stream: `task:${card.taskId}`, kinds: ["task_state"], limit: 1 }).at(-1)?.ts ?? "") || 0 })),
+    deviceKey: canonicalDevice,
+    goOn: async (c) => {
+      if (!runner?.reopen) throw new Error("no runner yet");
+      await runner.reopen(c.taskId);
+    },
+    rounds: () => work.routines.signedBack(),
+    now: () => clock.now(),
+  });
+  const readSignIns = async () => {
+    const f = await devicesView?.frame();
+    if (f) await signedBack.read(f.devices.filter((d) => d.state === "awake").flatMap((d) => d.harnesses.filter((h) => h.installed && !h.slot).map((h) => ({ device: d.home ? "local" : d.id, harness: h.harness, loggedIn: h.loggedIn }))));
+  };
+  devicesView.onChange(() => void readSignIns().catch(() => {}));
+  log.subscribe((e) => {
+    if (e.kind !== "task_state") return;
+    const c = (e.body as Bodies["task_state"]).cant;
+    if (c?.why === "signed_out") void agentSetupOp?.(c.device ?? "local", { action: "look" }).then(readSignIns).catch(() => {});
+  });
   // D169: Nowledge Mem in the user's own agents, per device. Checked at start, each day, when a
   // computer comes online, and after a sign-in or an agent update (both refresh the devices).
   const mp = opts.memPlugins ?? {};

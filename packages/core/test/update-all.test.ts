@@ -19,7 +19,7 @@ afterEach(() => {
 const agent = (harness: string, version: string, latest: string, o: Partial<DeviceHarness> = {}): DeviceHarness =>
   ({ harness, installed: true, loggedIn: true, canBePartner: false, version, latest, how: "npm", available: latest !== version, ...o }) as DeviceHarness;
 
-function device(id: string, o: { home?: boolean; version?: string; latest?: string; how?: "self" | "app" | "source" | "manual"; fromHere?: boolean; state?: DeviceView["state"]; kind?: DeviceView["kind"]; harnesses?: DeviceHarness[] } = {}): DeviceView {
+function device(id: string, o: { home?: boolean; version?: string; latest?: string; how?: "self" | "app" | "source" | "manual" | "image"; fromHere?: boolean; state?: DeviceView["state"]; kind?: DeviceView["kind"]; harnesses?: DeviceHarness[] } = {}): DeviceView {
   const version = o.version ?? "0.0.30";
   const latest = o.latest ?? "0.0.31";
   return {
@@ -247,6 +247,10 @@ test("the offer is in the one safe order: the home, the other computers, then ea
     { device: "old-mac", deviceName: "old-mac", why: "app_old", items: 1 },
     { device: "asleep", deviceName: "asleep", why: "offline", items: 2 },
   ]);
+  // In the container image: its agents still update from here, its Ducter comes with a new image.
+  const boxed = offerFrom([device("local", { home: true, how: "image", harnesses: [agent("claude-code", "2.1.319", "2.1.322")] })]);
+  expect(boxed.offer.map((i) => i.key)).toEqual(["agent:local:claude-code"]);
+  expect(boxed.notNow).toMatchObject([{ device: "local", why: "image" }]);
   // At night: only what updates by itself, only signed-in agents, only to versions Ducter checked.
   const night = offerFrom(
     [device("local", { home: true, harnesses: [agent("claude-code", "2.1.319", "2.1.322"), agent("pi", "1.4.0", "9.9.9")] }), device("macbook", { kind: "laptop", how: "app", fromHere: true })],

@@ -38,9 +38,19 @@ func (a *App) quietButton(c *ui.Context, key, label, about string, strong bool, 
 
 // quietButtonLead is quietButton with a mark before its words.
 func (a *App) quietButtonLead(c *ui.Context, key, label, about string, strong bool, chevron int, lead func()) bool {
+	return a.quietButtonAt(c, key, label, about, strong, chevron, a.T.SM, 28, lead)
+}
+
+// quietSmall is quietButton at a caption's size, for a line of captions
+// (which chat app words came from): the line keeps its height.
+func (a *App) quietSmall(c *ui.Context, key, label, about string, chevron int) bool {
+	return a.quietButtonAt(c, key, label, about, false, chevron, a.T.XS, 18, nil)
+}
+
+func (a *App) quietButtonAt(c *ui.Context, key, label, about string, strong bool, chevron int, size, height float32, lead func()) bool {
 	t := a.T
 	name := spoken(a.L, label, keycaps.Words(about))
-	b := ui.Row(c.Key("qb:" + key)).Gap(4).AlignItems(ui.Center).MinHeight(28).Cursor(ui.CursorPointer).
+	b := ui.Row(c.Key("qb:" + key)).Gap(4).AlignItems(ui.Center).MinHeight(height).Cursor(ui.CursorPointer).
 		Role(ui.RoleButton).Label(name).Tooltip(name).Focusable().Shrink(0)
 	hover := b.Hovered() || b.Pressed()
 	b.Children(func() {
@@ -57,7 +67,7 @@ func (a *App) quietButtonLead(c *ui.Context, key, label, about string, strong bo
 		if chevron < 0 { // D519: back, the chevron before the words
 			a.glyph(c, 12, drawBackChevron(col))
 		}
-		uiText(c, label).FontSize(t.SM).FontWeight(w).TextColor(col).SingleLine().AccessHidden(about != "")
+		uiText(c, label).FontSize(size).FontWeight(w).TextColor(col).SingleLine().AccessHidden(about != "")
 		if chevron > 0 {
 			a.glyph(c, 12, drawChevron(col, chevron > 1))
 		}

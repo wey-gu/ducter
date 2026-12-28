@@ -4,7 +4,7 @@ import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
-import { ADOPTED, carriedOn, APPS_HEADING, handedNote, outsideOver, NUDGE, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
+import { ADOPTED, carriedOn, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
@@ -3614,7 +3614,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.stallNoted = false;
       return;
     }
-    if (stopped || outcome !== "completed") return; // stopped/aborted/failed: no nudge
+    if (stopped) return; // the person's Stop: no nudge
+    if (outcome === "failed" && (compactTurn ? (ev.raw as FailedOutcome).failure === "auth" : true)) return failedTurn(t, ev.raw as FailedOutcome, !!asked, bg);
+    if (outcome !== "completed") return;
     if (compactTurn) return; // Compact now owes no report
     // D266: it ended its turn to let background work run, not to stop: no nudge, no miss. The
     // last background task's end asks again (onBackground).
@@ -3634,6 +3636,37 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return;
     }
     await missedReport(t);
+  }
+
+  /**
+   * D1206: a turn that failed on its own (no limit, nobody's Stop) never just stops. hel, 2026-12-25: a daily
+   * Auto's round failed on an expired sign-in, its task rested at blocked with no word why, and three days
+   * of rounds were skipped behind it; 18 other failed turns waited minutes to hours the same way.
+   *   - its agent's sign-in: the task says so with the sign-in as its fix (cantCarryOn), and the ladder has the
+   *     partner hand it on; its process closes, so what resumes it reads the new sign-in;
+   *   - anything else: told once, in the same session, what broke off, and goes on; again, it is a stop like
+   *     any other (the stall rule), with the error among its facts.
+   */
+  async function failedTurn(t: TaskRt, o: FailedOutcome, asked: boolean, bg: number): Promise<void> {
+    const att = currentAttention(t);
+    if (!asked && ["done", "done_claimed", "failed", "needs_you", "dropped", "superseded"].includes(att)) return; // nothing of its work was cut short
+    if (t.stands) return;
+    const said = preview(o.reason?.trim() || o.failure || "its turn failed", 300)!;
+    if (o.failure === "auth") {
+      const cant = core.tasks.get(t.id)?.cant;
+      await park(t);
+      return cantCarryOn(t, new Error(said), [], cant, `its agent isn't signed in any more: ${said}`, false, "signed_out");
+    }
+    if (bg > 0) {
+      t.bgOwed = true;
+      return;
+    }
+    if (t.noReportTool) return;
+    if (!t.nudged) {
+      t.nudged = true;
+      return byItself(t, failedNote(said), "couldn't go on after a failed turn");
+    }
+    stalled(t, said);
   }
 
   /** D339: the stop is over (its turn ended, or never will); true when there was one. */
@@ -3664,18 +3697,22 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.nudged = true;
       return byItself(t, NUDGE, "nudge failed");
     }
-    if (!t.stallNoted) {
-      t.stallNoted = true;
-      // D477: no threshold decides what this was (it ended at once, it gave up, it answered in words):
-      // the facts go with it, and the partner judges them in its hand-over.
-      const ranMs = Math.max(0, Date.now() - Date.parse(t.card.openedAt));
-      logEvent(t, { role: "system", text: "no report after one nudge; leaving the task idle (stall rule)", raw: { stall: true, facts: { ranMs, toolCalls: t.toolCalls ?? 0, ...(t.lastWords ? { lastWords: t.lastWords } : {}) } } });
-      // It stopped without reporting: the user's turn, not "working" (2026-11-11: a task on hel
-      // read 在做 for four hours after it stalled and its harness exited). D467's 停下了: blocked with
-      // no waiter, shown as needs-you once its quiet is old enough. A message from the user sets it
-      // working again.
-      if (currentAttention(t) === "working" || currentAttention(t) === "queued") setState(t, "blocked", t.session ? "warm" : "parked");
-    }
+    stalled(t);
+  }
+
+  /** It stopped and nothing more is tried here: the facts go to the partner, once. */
+  function stalled(t: TaskRt, error?: string) {
+    if (t.stallNoted) return;
+    t.stallNoted = true;
+    // D477: no threshold decides what this was (it ended at once, it gave up, it answered in words):
+    // the facts go with it, and the partner judges them in its hand-over.
+    const ranMs = Math.max(0, Date.now() - Date.parse(t.card.openedAt));
+    logEvent(t, { role: "system", text: error ? `its turn failed twice; leaving the task idle (stall rule): ${error}` : "no report after one nudge; leaving the task idle (stall rule)", raw: { stall: true, facts: { ranMs, toolCalls: t.toolCalls ?? 0, ...(t.lastWords ? { lastWords: t.lastWords } : {}), ...(error ? { error } : {}) } } });
+    // It stopped without reporting: the user's turn, not "working" (2026-11-11: a task on hel
+    // read 在做 for four hours after it stalled and its harness exited). D467's 停下了: blocked with
+    // no waiter, shown as needs-you once its quiet is old enough. A message from the user sets it
+    // working again.
+    if (currentAttention(t) === "working" || currentAttention(t) === "queued") setState(t, "blocked", t.session ? "warm" : "parked");
   }
 
   /** D908: Ducter's own record says this task's work was merged: its PR (GitHub's word, D633) or Ducter's merge. */
@@ -4778,12 +4815,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * again on a card that already said it (a restart's re-send, 再试一次) is told nobody again (mend.ts),
    * and is one line in its steps, not one per try (D1155): `said` is what the card said before this one.
    */
-  async function cantCarryOn(t: TaskRt, err: unknown, batch: readonly Owed[] = [], said?: CantStart, refused?: string, unopened = false): Promise<void> {
-    const { reason, problem, tools } = startCause(t, preview(err instanceof Error ? err.message : String(err), 500) ?? "");
+  async function cantCarryOn(t: TaskRt, err: unknown, batch: readonly Owed[] = [], said?: CantStart, refused?: string, unopened = false, why?: CantStart["why"]): Promise<void> {
+    const { reason, problem: read, tools } = startCause(t, preview(err instanceof Error ? err.message : String(err), 500) ?? "");
+    const problem = why ? { ...read, why } : read;
     const device = t.ops.device?.id ?? "local";
     const got = await core.places?.cantStart(t.id, { ...problem, device, resume: true }).catch(() => undefined);
     const { line, ...cant }: CantStart & { line: string } = got ?? { why: problem.why, ...(problem.download ? { download: true } : {}), computer: t.ops.device?.name ?? "", what: ["agent", "not_installed", "signed_out", "old", "refuses_root", "slow", "other"].includes(problem.why) ? harnessName(t.base.harness) : "", line: reason };
     cant.resume = true;
+    if (why) cant.midway = true;
     if (tools) cant.tools = true;
     withAgentWords(t, cant, reason, device);
     const known = !!said?.resume && said.why === cant.why && (said.device ?? "") === (cant.device ?? "");

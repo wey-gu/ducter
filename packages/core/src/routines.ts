@@ -215,6 +215,8 @@ export interface Routines {
   yours(input: YoursInput): RoutineView;
   /** D1164: what leaving this round stopped does to its Auto; undefined: it isn't a round under way. */
   leaves(taskId: string): "next" | "pauses" | undefined;
+  /** D1206: a sign-in is back: what was spaced out by one looks again now, not at its next try. */
+  signedBack(): void;
   pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"]): boolean;
   /** A paused one runs again; an active one has its clock armed again (a missed firing runs late). */
   resume(routineId: string): boolean;
@@ -590,7 +592,10 @@ export function createRoutines(opts: {
       if (atWork && !cur.asked) {
         const everyMs = r.trigger.kind === "time" ? periodMs(r.trigger) : r.trigger.everyMs;
         const began = cur.startedAt ?? Date.parse(cur.scheduledFor);
-        if (clock.now() - began > lookAfterOf(everyMs) && (!cur.lookedAt || clock.now() - cur.lookedAt >= LOOK_AGAIN_MS)) {
+        // D1206: a round that stopped (nothing runs, nothing it waits for) is no long round: looked at when
+        // the next one is due, not three rounds later (a daily Auto lost three days behind one).
+        const stopped = card.attention === "blocked" && (card.residency === "warm" || card.residency === "parked") && !card.waitsFor && !waiters.views().some((w) => w.taskId === cur.taskId && w.state === "armed");
+        if ((stopped || clock.now() - began > lookAfterOf(everyMs)) && (!cur.lookedAt || clock.now() - cur.lookedAt >= LOOK_AGAIN_MS)) {
           cur.lookedAt = clock.now();
           const looked = log.read({ stream: `task:${cur.taskId}`, kinds: ["mend"], limit: 200 }).length + 1;
           log.append({ stream: `task:${cur.taskId}`, origin: "system", kind: "mend", body: { taskId: cur.taskId, cls: "round", rung: "rethink", attempt: looked, tried: [], state: "ok", round: roundFacts(log, waiters, cur.taskId, began, everyMs) } });
@@ -1323,7 +1328,8 @@ export function createRoutines(opts: {
       // D308: a reported run whose turn is over without a usage line closes with what was seen.
       if (s.running.reported) return void (b.residency !== "hot" && closeReported(s));
       // The person cancelled it (dropped): never tried again.
-      if (b.attention === "failed") finishRun(s, "failed", e.seq, b.reason || "failed");
+      // D1206: its agent signed out is an account error whatever words the card says it in.
+      if (b.attention === "failed") finishRun(s, "failed", e.seq, b.cant?.why === "signed_out" ? `not signed in: ${b.reason || "its agent"}` : b.reason || "failed");
       else if (b.attention === "dropped") finishRun(s, "failed", e.seq, b.reason || "dropped", { noRetry: true });
     } else if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
@@ -1645,6 +1651,15 @@ export function createRoutines(opts: {
     leaves: (taskId) => {
       const s = states.get(byTask.get(taskId) ?? "");
       return s?.r.state !== "active" || s.running?.taskId !== taskId ? undefined : s.fails + 1 >= FAILS_TO_PAUSE ? "pauses" : "next";
+    },
+    signedBack() {
+      for (const s of states.values()) {
+        const b = s.r.backoff;
+        if (s.r.state !== "active" || b?.trouble !== "signin") continue;
+        setState(s, { backoff: { ...b, nextTryAt: iso(clock.now()) } });
+        if (s.pending) s.pending = { ...s.pending, at: clock.now() };
+        arm(s);
+      }
     },
     pause: (id, by, reason) => pause(id, by, reason ?? "asked"),
     seen(of) {

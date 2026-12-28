@@ -83,6 +83,7 @@ describe("pairing text", () => {
       expect(ducterCommand({ execPath: self, compiled: true, home: dir, which: () => self })).toBe("ducter");
       expect(ducterCommand({ execPath: "/opt/ducter", compiled: true, home: dir, which: () => self })).toBe("/opt/ducter");
       expect(ducterCommand({ compiled: false })).toBe("ducter");
+      expect(ducterCommand({ execPath: "/usr/local/lib/ducter/ducter", compiled: true, image: true, which: () => null })).toBe("ducter");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

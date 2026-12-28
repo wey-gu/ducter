@@ -32,6 +32,7 @@
 import { existsSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { HARNESS_KEYS } from "@ducter/protocol";
+import { inImage } from "@ducter/protocol/src/image.ts";
 
 /** How long the login shell may take before Ducter goes on without it. */
 export const LOGIN_ENV_TIMEOUT_MS = 5_000;
@@ -146,7 +147,7 @@ export function loginEnvMode(o: LoginEnvWhen = {}): "terminal" | "read" | "off" 
   if (env.DUCTER_LOGIN_ENV === "0") return "off";
   if ((o.platform ?? process.platform) === "win32") return "off";
   if ((o.uid ?? process.getuid?.()) === 0) return "off";
-  if (o.container ?? (existsSync("/.dockerenv") || existsSync("/run/.containerenv"))) return "off";
+  if (o.container ?? (inImage() || existsSync("/.dockerenv") || existsSync("/run/.containerenv"))) return "off";
   if (o.tty ?? Boolean(process.stdin.isTTY)) return "terminal";
   return "read";
 }

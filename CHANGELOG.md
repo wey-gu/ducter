@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.323 - 2026-12-28
+
+<!-- whats-new
+zh: 从 Slack、微信说的话会标明出处；可以用 Docker 装了
+en: Words you wrote in Slack or WeChat say so; Ducter runs in Docker
+-->
+
+**See where you said it**
+- A message you wrote in Slack, WeChat or another chat app has a small line above it that says so. From a Slack thread,
+  you can unfold what was said there before it.
+- The Mac app no longer leaves an empty stretch between two messages.
+
+**Ducter in Docker (preview)**
+- On a NAS, or any computer with Docker: one short file, one folder that holds everything of yours. To update, get the
+  new image; Ducter shows the line. The steps are in Install.
+
+## 0.1.322 - 2026-12-28
+
+<!-- whats-new
+zh: 助手的登录过期了会告诉你，登录好就自己接着做
+en: If an agent's sign-in runs out, you hear about it, and work goes on after
+-->
+
+**A lost sign-in no longer stops work in silence**
+- When Claude Code or another agent is signed out in the middle of a task, the task says so with a button to sign in,
+  and your partner tries to carry it on with another agent. Before, it could just stop, and an Auto could miss days.
+- Once you sign in again, what had stopped carries on by itself, and an Auto that missed its time runs then.
+- When a task breaks off on some other error, it checks what it had done and goes on. If it happens again, your partner
+  looks into it.
+
+**Shorter restarts on a busy server**
+- An update now reads what it needs before the old Ducter stops, so the new one should be back sooner.
+
 ## 0.1.321 - 2026-12-28
 
 <!-- whats-new

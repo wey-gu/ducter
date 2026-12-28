@@ -21,7 +21,8 @@ site change is checked locally (`astro build`, the shots in this note) before it
   opened at full width beside every other task, `task-open`), **Ducter is for you if** with **Before / With Ducter**, **For the
   rest of your day: a partner that looks out for you**, **On your computers, and as far as you let
   it reach** (the Isles, still drawn, then **Everything it can reach**: twelve cards into the docs),
-  **It only asks when it matters** (On hand on a phone), **Say it once. It keeps doing it.** (D1185: Auto under
+  **It only asks when it matters** (On hand on a phone; its second half, `#said`, D1207: **Already told it? The work
+  goes on.**, a question answered from the person's own words, `demo-site-said.ts`), **Say it once. It keeps doing it.** (D1185: Auto under
   its lantern, its page on a phone, `#auto`), **Reach it from anywhere** (Mac, iPhone and
   iPad, Android, a server, then a fifth card for the chat apps: iMessage, WeChat, Feishu / Lark,
   DingTalk, WeCom, Telegram, Slack, the same seven the reach card names), **It remembers you** (Memory),

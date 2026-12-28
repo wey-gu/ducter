@@ -1,6 +1,6 @@
 # Ducter in a container, and arriving there with everything (draft)
 
-> 2026-12-28 · **Direction agreed with the author; nothing built yet.** From wey-gu/ducter#959 (a person with a NAS who
+> 2026-12-28 · **Direction agreed with the author; the image is built (its first real run is CI's); the rest isn't.** From wey-gu/ducter#959 (a person with a NAS who
 > runs Ducter on a MacBook) and the author's own word that moving is a gap. Joins `move.md` (D504, D621,
 > D627), which stays the mechanism. Labels: **VERIFIED** (read or run this session), **INFERRED**.
 
@@ -64,6 +64,7 @@ services:
   ducter:
     image: ghcr.io/wey-gu/ducter
     restart: unless-stopped
+    stop_grace_period: 30s
     ports: ["7777:7777"]
     volumes: ["./ducter:/data"]
 ```
@@ -86,6 +87,17 @@ services:
   programs, installed into `/data` from the page, so they outlive an image and update on their own.
 - **It knows it is in a container** (a file the image carries, never a guess): `doctor` drops the service and
   `apt` lines, Update shows the image line, the code is in the container's log.
+- **How it is made** (`docker/`): `ducter` on the image's PATH is the start step itself, so `docker compose exec
+  ducter ducter pair` drops to the folder's owner too and never leaves root's files there. ssh needs a name
+  for the user id and reads home from `/etc/passwd`: the image names every ordinary id `ducter`, at home in
+  `/data`, so nothing is written at a start, with `user:` or a read-only system too. A root-owned folder with
+  something in it keeps its owner and gets the fixing line. pipx is in it for Nowledge Mem's command line.
+- **Its name.** Docker's made-up host name changes with every container, so an unnamed one is called Docker
+  until the person renames it or sets `hostname:`.
+- **Not in it yet:** Ducter's own browser (Chrome's libraries, and a sandbox Docker's default profile blocks;
+  INFERRED).
+- **Released** after the GitHub release, from its own tarballs, checked and run once before the push; `latest` and `x.y`
+  only when that release is GitHub's latest.
 - **Reaching it.** The home network by its port; from outside, Tailscale or the Cloudflare tunnel, set up from
   the page. To check: which of the apps accept a plain home-network address.
 - **What it can't do, said on the page:** Mac apps, the person's own Chrome and iMessage need the Mac, which

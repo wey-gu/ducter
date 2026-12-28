@@ -1,0 +1,119 @@
+// D1206: a turn that fails on its own never just stops. An expired sign-in is said as that, with its
+// fix, and the same session carries on once it is signed in; any other error is told to the task once,
+// and the second time it is a stop the partner hears of.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Bodies } from "@ducter/protocol";
+import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { createRunner, registerTaskTools } from "../src/index.ts";
+import { startProblem } from "../src/places.ts";
+import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
+
+class FakeSession implements HarnessSession {
+  sent: string[] = [];
+  canSteer = true;
+  closed = false;
+  private buf: HarnessEvent[] = [];
+  private wake?: () => void;
+  constructor(readonly id: string) {}
+  busy = () => false;
+  async send(text: string) {
+    this.sent.push(text);
+  }
+  async interrupt() {}
+  async close() {
+    this.closed = true;
+    this.wake?.();
+  }
+  emit(e: HarnessEvent) {
+    this.buf.push(e);
+    this.wake?.();
+  }
+  async *events(): AsyncIterable<HarnessEvent> {
+    for (;;) {
+      while (!this.buf.length && !this.closed) await new Promise<void>((r) => (this.wake = r));
+      const v = this.buf.shift();
+      if (!v) return;
+      yield v;
+    }
+  }
+}
+class FakePort implements HarnessPort {
+  sessions: FakeSession[] = [];
+  specs: SessionSpec[] = [];
+  async start(spec: SessionSpec) {
+    this.specs.push(spec);
+    const s = new FakeSession(spec.resumeSessionId ?? `${spec.harness}-${this.sessions.length + 1}`);
+    this.sessions.push(s);
+    return s;
+  }
+  available = async () => [];
+}
+
+let dir: string;
+let core: FakeCore;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "ducter-failed-turn-"));
+  core = createFakeCore(join(dir, "data"));
+  registerTaskTools(core);
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const EXPIRED = "Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login`";
+const fails = (failure: string, reason: string): HarnessEvent => ({ role: "system", text: `turn failed (${failure}): ${reason}`, turnEnd: true, raw: { kind: "turn_ended", outcome: "failed", failure, reason } });
+const lines = (id: string) => core.log.read({ stream: `task:${id}`, kinds: ["task_event"] }).map((e) => e.body as Bodies["task_event"]);
+const stall = (id: string) => lines(id).map((b) => b.raw as { stall?: boolean; facts?: { error?: string } } | undefined).find((r) => r?.stall);
+
+async function opened(name: string) {
+  const fake = new FakePort();
+  const runner = createRunner(core, { harness: fake, newId: () => name });
+  const { taskId: id } = await runner.openTask({ persona: "p1", title: "Morning notes", brief: "b", harness: "claude-code" });
+  await runner.whenStarted(id);
+  return { fake, runner, id, s: fake.sessions[0]! };
+}
+
+test("its agent's sign-in ran out: the task says so with its fix, and carries on in the same session once signed in", async () => {
+  const { fake, runner, id, s } = await opened("tskauth01");
+  s.emit(fails("auth", EXPIRED));
+  await waitFor(() => core.tasks.get(id)!.attention === "failed");
+  expect(core.tasks.get(id)!.cant).toMatchObject({ why: "signed_out", resume: true, midway: true, harness: "claude-code", device: "local" });
+  expect(s.sent).toHaveLength(1); // nothing is said into a session that can't answer
+  expect(s.closed).toBe(true); // what resumes it reads the new sign-in
+  await runner.reopen(id); // what 再试一次 does, and what a sign-in coming back does by itself
+  await waitFor(() => fake.sessions.length === 2 && fake.sessions[1]!.sent.length === 1);
+  expect(fake.specs[1]!.resumeSessionId).toBe("claude-code-1");
+  expect(core.tasks.get(id)!.attention).toBe("working");
+  await runner.dispose();
+});
+
+test("another error: told once in the same session, then a stop with the error among its facts", async () => {
+  const { runner, id, s } = await opened("tskerr01");
+  s.emit(fails("unknown", "stream disconnected before completion"));
+  await waitFor(() => s.sent.length === 2);
+  expect(s.sent[1]).toContain("stream disconnected before completion");
+  expect(s.sent[1]).toContain("never send, post or push something twice");
+  expect(core.tasks.get(id)!.attention).toBe("working");
+  s.emit(fails("unknown", "stream disconnected before completion"));
+  await waitFor(() => !!stall(id));
+  expect(stall(id)!.facts!.error).toContain("stream disconnected");
+  expect(s.sent).toHaveLength(2);
+  expect(core.tasks.get(id)!.attention).toBe("blocked");
+  await runner.dispose();
+});
+
+test("a turn the person stopped is theirs: nothing goes on by itself", async () => {
+  const { runner, id, s } = await opened("tskerr02");
+  await runner.interrupt(id);
+  s.emit(fails("unknown", "aborted"));
+  await waitFor(() => lines(id).some((b) => (b.raw as { failure?: string } | undefined)?.failure === "unknown"));
+  await waitFor(() => core.tasks.get(id)!.attention === "blocked");
+  expect(s.sent).toHaveLength(1);
+  expect(stall(id)).toBeUndefined();
+  await runner.dispose();
+});
+
+test("the agents' own words for a sign-in that ran out", () => {
+  for (const words of [EXPIRED, "Login expired. Please log in again", "Not logged in"]) expect(startProblem(words).why).toBe("signed_out");
+});

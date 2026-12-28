@@ -415,6 +415,20 @@ describe("doctor on a Linux server", () => {
     expect(byId(await runDoctor(h, zh, { ...opts, unitPath: "/u/ducter.service" }), "service").detail).toContain("已更新服务配置");
   });
 
+  test("in the container image: no service row, no package manager, no line that can't be run there", async () => {
+    const r = await runDoctor(Object.assign(server({ tools: ["git", "apt-get"] }), { image: true, compiled: true }), en, opts);
+    expect(r.checks.map((c) => c.id)).not.toContain("service");
+    expect(r.checks.map((c) => c.id)).not.toContain("cua");
+    expect(byId(r, "pdf").fix).toBeUndefined();
+    expect(byId(r, "codex").fix).toBe("curl -fsSL https://chatgpt.com/codex/install.sh | sh"); // the image has no npm
+    const said = formatReport(r, en);
+    expect(said).not.toMatch(/sudo|apt|npm |ducter service/);
+    expect(said).toContain("Checking this server for Ducter");
+    // An old service file copied in with the folder changes nothing here.
+    const h = Object.assign(server(), { image: true, read: (p: string) => (p === "/u/ducter.service" ? "[Service]\n" : undefined) });
+    expect(byId(await runDoctor(h, en, { ...opts, unitPath: "/u/ducter.service" }), "memory").fix).toBeUndefined();
+  });
+
   test("a Mac shows no server rows", async () => {
     const r = await runDoctor(fake(), en, opts);
     expect(r.checks.some((c) => c.id === "service" || c.id === "devices" || c.id === "pdf" || c.id === "memory")).toBe(false);

@@ -71,7 +71,7 @@ async function waitFor(lines: string[], needle: string, ms = 3_000) {
   if (!lines.join("\n").includes(needle)) throw new Error(`no ${needle} in ${lines.join("\n")}`);
 }
 
-async function startListener(dataDir: string, code = "ABCD-EFGH") {
+async function startListener(dataDir: string, code = "ABCD-EFGH-JKMN") {
   const lines: string[] = [];
   const p = cmdMove({ ...baseCtx(dataDir), listen: true, listenCode: code, bindHost: "127.0.0.1", bindPort: 0, listenTimeoutMs: 5_000, print: (s) => lines.push(s) } as never);
   await waitFor(lines, "On it, run:");
@@ -102,7 +102,7 @@ describe("ducter move --receive --listen and --to", () => {
     expect(a.ok && a.args.receive).toBeUndefined();
     const b = parseArgs(["move", "--unfreeze"]);
     expect(b.ok && b.args.unfreeze).toBe(true);
-    const c = parseArgs(["move", "--to", "http://127.0.0.1:9", "--code", "ABCD-EFGH"]);
+    const c = parseArgs(["move", "--to", "http://127.0.0.1:9", "--code", "ABCD-EFGH-JKMN"]);
     expect(c.ok && c.args.to).toBe("http://127.0.0.1:9");
   });
 
@@ -170,7 +170,7 @@ describe("ducter move --receive --listen and --to", () => {
     const code = await cmdMove({
       ...baseCtx(oldDir),
       to: l.address,
-      code: "ZZZZ-ZZZZ",
+      code: "ZZZZ-ZZZZ-ZZZZ",
       host,
       probe: async () => ({}),
       print: (s) => send.push(s),
@@ -188,7 +188,7 @@ describe("ducter move --receive --listen and --to", () => {
     const code = await cmdMove({
       ...baseCtx(oldDir),
       to: "http://127.0.0.1:1",
-      code: "ABCD-EFGH",
+      code: "ABCD-EFGH-JKMN",
       host,
       probe: async () => ({}),
       print: (s) => send.push(s),
@@ -246,7 +246,7 @@ describe("ducter move --receive --listen and --to", () => {
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, "settings.json"), "{}");
     const lines: string[] = [];
-    expect(await cmdMove({ ...baseCtx(target), listen: true, listenCode: "ABCD-EFGH", bindHost: "127.0.0.1", bindPort: 0, print: (s) => lines.push(s) } as never)).toBe(1);
+    expect(await cmdMove({ ...baseCtx(target), listen: true, listenCode: "ABCD-EFGH-JKMN", bindHost: "127.0.0.1", bindPort: 0, print: (s) => lines.push(s) } as never)).toBe(1);
     expect(lines.join("\n")).toContain("already has a Ducter with work");
   });
 });

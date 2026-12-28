@@ -364,8 +364,8 @@ func (a *App) updAllNotNowLines() []string {
 	named := a.installerNames()
 	for _, nn := range ua.NotNow {
 		why := notNowWhy(nn.Why)
-		if why == "app_old" && named[nn.DeviceName] {
-			// The settings sweep: a Mac the versions group's line to run names is said there,
+		if (why == "app_old" || nn.Why == "image") && named[nn.DeviceName] {
+			// The settings sweep: a computer the versions group's line to run names is said there,
 			// with its why on its own row; the hero doesn't say it a third time (the web's filter).
 			continue
 		}
@@ -408,15 +408,17 @@ func (a *App) updAllOrder() string {
 		}
 	}
 	// D329: the note names Nowledge Mem when it is a step.
-	mem := ""
+	// The home comes first only when its own Ducter is a step here (never one in a container, D1208).
+	mem, first := "", false
 	if ua := a.S.UpdateAll; ua != nil {
 		for i := range ua.Offer {
+			first = first || ua.Offer[i].Kind == "ducter" && ua.Offer[i].Device == "local"
 			if ua.Offer[i].Kind == "mem" {
 				mem = ".mem"
 			}
 		}
 	}
-	if computers <= 1 || home == "" {
+	if computers <= 1 || home == "" || !first {
 		return a.L.T("upall.order.solo" + mem)
 	}
 	return a.L.T("upall.order"+mem, home)

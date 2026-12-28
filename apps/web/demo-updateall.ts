@@ -61,7 +61,7 @@ const core = startCore({
   },
   update: {
     fetch: feed,
-    how: "self",
+    how: (process.env.DEMO_HOW ?? "self") as "self", // DEMO_HOW=image: home-server is in its container image
     version: "0.0.30",
     homeName: "home-server",
     autoEveryMs: 0,

@@ -1777,6 +1777,8 @@ export interface CantStart {
    * is 换谁来做 / the partner's task_switch, which keeps its progress and the answer it holds.
    */
   resume?: boolean;
+  /** D1206, with resume: it broke off in the middle of its own work (its sign-in ran out), nothing it was sent waits. */
+  midway?: boolean;
   /**
    * D985: its agent came up without Ducter's own tools (report_to_main, the thread's
    * reply), twice: the session was refused rather than run blind. An Auto's thread hears it once.
@@ -3780,9 +3782,10 @@ export interface DeviceMemView {
 /**
  * self: a Linux `ducter` or a compiled Windows one updates itself (the server bundle; the Windows
  * zip, D690). app: a Mac whose ducter lives in Ducter.app; the app's own updater does it (D72).
- * source: run from a checkout (git pull).
+ * source: run from a checkout (git pull). image: Ducter's container image; a new version is a new
+ * image (`docker compose pull && docker compose up -d`), never a download inside it (design/box.md).
  */
-export type UpdateHow = "self" | "app" | "source" | "manual"; // manual: a Ducter too old to update from here (before 0.0.4): run the installer there once
+export type UpdateHow = "self" | "app" | "source" | "image" | "manual"; // manual: a Ducter too old to update from here (before 0.0.4): run the installer there once
 /** 在下载 · 在核对 · 等正在做的任务停好 · 在重启 · 回来了 · 没更新成 */
 export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting" | "done" | "failed";
 /**
@@ -3791,13 +3794,13 @@ export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting"
  * match SHA256SUMS.txt; disk: too little free space; selfcheck: the new ducter didn't start;
  * busy: a merge or an undo kept running; health: the new one didn't come up (rolled back);
  * downgrade: older than this one without an explicit version; not_writable: its folder can't be
- * written; app / source: updated another way (how); offline: the device isn't connected;
+ * written; app / source / image: updated another way (how); offline: the device isn't connected;
  * running: an update is already under way; failed: anything else (detail). D187, a Mac that
  * updates with its app, asked from elsewhere: app_closed = Ducter isn't open on that Mac (nothing
  * was started); app_password = Ducter.app there was installed by an administrator, so its password
  * is needed once, at that Mac.
  */
-export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
+export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
 
 export interface DeviceUpdate {
   current: string;
@@ -3870,8 +3873,8 @@ export interface UpdateAllItem extends AgentProgress {
 export interface UpdateAllNotNow {
   device: string;
   deviceName: string;
-  /** offline: can't be reached now; app_old: a Mac whose Ducter can't take 更新 from here yet (open it there); source / manual: updated another way. */
-  why: "offline" | "app_old" | "source" | "manual";
+  /** offline: can't be reached now; app_old: a Mac whose Ducter can't take 更新 from here yet (open it there); source / image / manual: updated another way. */
+  why: "offline" | "app_old" | "source" | "image" | "manual";
   items: number; // how many updates wait there
 }
 

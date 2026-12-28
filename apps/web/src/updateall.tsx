@@ -105,7 +105,9 @@ export function shownOffer(items: UpdateAllItem[], max = SHOWN): UpdateAllItem[]
 /** The order note: D329 names Nowledge Mem when it is a step. */
 export function orderWords(items: UpdateAllItem[], home: string, computers: number): string {
   const mem = items.some((i) => i.kind === "mem");
-  if (computers > 1 && home) return t(mem ? "upall.order.mem" : "upall.order", home);
+  // The home comes first only when its own Ducter is a step here (never one in a container, D1208).
+  const first = items.some((i) => i.kind === "ducter" && i.device === "local");
+  if (computers > 1 && home && first) return t(mem ? "upall.order.mem" : "upall.order", home);
   return t(mem ? "upall.order.solo.mem" : "upall.order.solo");
 }
 

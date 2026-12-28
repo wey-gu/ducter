@@ -43,11 +43,12 @@ import { connect } from "./client.ts";
 export const MOVE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
 export const MOVE_CODE_TTL_MS = 10 * 60_000;
 
-export const newMoveCode = (): string => {
-  let raw = "";
-  for (let i = 0; i < 8; i++) raw += MOVE_CODE_ALPHABET[randomInt(MOVE_CODE_ALPHABET.length)];
-  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
-};
+/** Twelve letters: the listener's answer to a hello lets a stranger test guesses at leisure, and eight could be guessed in minutes. */
+const MOVE_CODE_LETTERS = 12;
+export const newMoveCode = (): string =>
+  Array.from({ length: MOVE_CODE_LETTERS }, () => MOVE_CODE_ALPHABET[randomInt(MOVE_CODE_ALPHABET.length)])
+    .join("")
+    .replace(/(.{4})(?=.)/g, "$1-");
 export const normalizeMoveCode = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 const b64 = (b: Buffer) => b.toString("base64url");
@@ -310,7 +311,7 @@ export interface MoveChannel {
 export async function openMove(address: string, code: string, version: string): Promise<MoveChannel | Extract<MoveSendResult, { ok: false }>> {
   const base = normalizeBase(address);
   if (!base) return { ok: false, error: "bad_address" };
-  if (normalizeMoveCode(code).length !== 8) return { ok: false, error: "wrong_code" };
+  if (normalizeMoveCode(code).length !== MOVE_CODE_LETTERS) return { ok: false, error: "wrong_code" };
   try {
     const pair = generateKeyPairSync("x25519");
     const clientPub = rawPublic(pair.publicKey);

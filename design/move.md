@@ -139,7 +139,7 @@ worker; their task keys stay valid because `mcp.secret` moves.
    (agents that share one reason are one line, GitHub its own), the Mem line and the devices line
    in `--plan`'s words, and starts only on the person's word (§5a).
 4. **Freeze and send (built, D627).** On the new computer, `ducter move --receive
-   --listen` makes an ephemeral X25519 key, prints one one-time code (D83's alphabet, 10 minutes,
+   --listen` makes an ephemeral X25519 key, prints one one-time code (D83's alphabet, 12 letters, 10 minutes,
    one use) with its address, and waits for exactly one sender; after its answer it stops. On the
    old home, `ducter move --to <address> --code <code>` connects to the running core and freezes
    it: routines, tasks in rounds, waits and Keeps hold (a held clock and a Keeps hold, never a

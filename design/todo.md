@@ -20,8 +20,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   tap**, **a start moved or a lock cleared**, **a background command stopped**: `task_action` has them, no partner
   tool does. Trigger: the first person told to go and press one; putting a task back comes first.
 - [ ] **Other doors to what an Auto may do, after D1221's gate.** A Go another program gives (`ducter answer`) is refused on
-  the words card only, not on a drafted rule's or the one that lets its rounds change code; and `keep_make` on a pull request an
-  Auto already looks after fills in its missing `until`, `speaks` or `limits` with no reading. Trigger: before either is
+  the words and settings cards only, not on a drafted rule's or the one that lets its rounds change code; and an ask for one
+  round (`once`, `look_now`) reaches a task in rounds from any turn with no reading. Trigger: before either is
   used by a program on its own, or the first one seen.
 - [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
   the reading's answers over the first ten changes (asked for nothing, or let a line through).

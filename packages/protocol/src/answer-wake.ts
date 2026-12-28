@@ -36,7 +36,7 @@ export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<B
   // partner woken by its Go once sent 再读一次 as a steer into an unrelated running task.
   if (d.auto || d.keep?.ask === "file" || d.keep?.ask === "fileBroken") return false;
   // D1221: so is a change to what an Auto is told: its Go puts the text in. Words typed on that card are the partner's to act on.
-  if (d.keep?.ask === "words") return r?.option === "reply";
+  if (d.keep?.ask === "words" || d.keep?.ask === "set") return r?.option === "reply";
   // The partner's own ask: the answer is for the partner to act on.
   if (!d.taskId) return true;
   // Answers Ducter carries out itself, by code, in the partner: they must still reach it.

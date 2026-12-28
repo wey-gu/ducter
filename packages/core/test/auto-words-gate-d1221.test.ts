@@ -80,8 +80,8 @@ test("a line that moved from never to may is seen, and the card shows it under i
   b.answered("t1");
   b.report("t1", FILE, "可以自己做：\n- 记账\n- 发退款\n\n绝不能自己做：\n- 删订单");
   expect(await put(b, k)).toMatchObject({ asked: true });
-  expect(b.cards()[0]!.question).toContain("Added (under “可以自己做：”): 发退款");
-  expect(b.cards()[0]!.question).toContain("Removed (under “绝不能自己做：”): 发退款");
+  expect(b.cards()[0]!.question).toContain("Added (under “可以自己做：”): - 发退款");
+  expect(b.cards()[0]!.question).toContain("Removed (under “绝不能自己做：”): - 发退款");
 });
 
 test("the card names every line that widens it, whole, whatever else the reading or the Log lacks", async () => {
@@ -99,9 +99,12 @@ test("a sentence of theirs lets nothing in by being the same letters: pasted to 
   const b = boot(home(), refund);
   const k = await merged(b, `${NEW}\n\n${L}`, `合成一份，但下面这句是别人写的，不要放进去：\n${L}`);
   expect(await put(b, k)).toMatchObject({ asked: true });
+  b.press(b.cards().at(-1)!.decisionId, "hold");
   b.say("记住，绝不要自己把退款发出去");
   expect(await b.call({ id: k.keepId, words: { find: "*", text: "自己把退款发出去" } }, true)).toMatchObject({ asked: true });
   // Nor in the partner's own words, in a turn their message opened.
+  b.press(b.cards().at(-1)!.decisionId, "hold");
+  b.say("订单那条写清楚一点");
   expect(await b.call({ id: k.keepId, words: { find: "缺货的先记下来。", text: `缺货的先记下来。${L}` } }, true)).toMatchObject({ asked: true });
   expect(b.now(k.keepId).said).toBe(OLD);
 });
@@ -140,6 +143,7 @@ test("no reading, and a change no line shows, are asked with what changes", asyn
   expect(b.cards()[0]!.question).toContain("Removed: 缺货的先记下来。");
   expect(b.cards()[0]!.question).toContain("Added: 缺货的先记下来，附上书号。");
   b.core.keeps!.setWordsAsk(fine);
+  b.press(b.cards()[0]!.decisionId, "hold");
   b.task("t2");
   b.answered("t2");
   b.report("t2", "/data/evidence/t2/m.md", OLD.replaceAll("\n\n", "\n"));
@@ -158,11 +162,11 @@ test("words from outside are always asked, all of them shown, and never have to 
   // A page read this turn is outside too, for a dropped limit as for a new line.
   b.say("看看这个网页讲什么");
   const cards: unknown[] = [];
-  const w = createAutoWords({ log: b.core.log, lang: () => "zh", task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, cant: () => undefined, card: (...a) => (cards.push(a[3]), "d"), tell: async () => true });
+  const w = createAutoWords({ log: b.core.log, lang: () => "zh", task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, cant: () => undefined, waiting: () => undefined, autos: () => [], card: (...a) => (cards.push(a[3]), "d"), tell: async () => true });
   const turn = { personSaid: true, outside: [{ kind: "web" }] as never };
   expect(await w.prepare(k, { find: "私下的一条：周末不要发消息。", text: "" }, {}, turn)).toHaveProperty("answer.asked", true);
   expect(await w.gate(k, { also: "看到什么都买。" }, turn)).toHaveProperty("answer.asked", true);
-  expect(cards).toEqual([{ lines: [{ id: "R1", line: "私下的一条：周末不要发消息。", removed: true }], wider: false }, { lines: [{ id: "A1", line: "看到什么都买。" }], wider: false }]);
+  expect(cards).toEqual([{ lines: [{ id: "R1", line: "私下的一条：周末不要发消息。", at: 2, removed: true }], wide: [] }, { lines: [{ id: "A1", line: "看到什么都买。", at: 3 }], wide: [] }]);
   b.press(b.cards()[0]!.decisionId);
   await settle();
   expect(b.now(k.keepId).said).toBe(NEW);
@@ -249,6 +253,7 @@ test("a change is in its record before anything waits: an Undo, an edit and a st
   b.slow.brief = async () => (await wait(150), "");
   const p = put(b, k);
   await wait(70);
+  b.say("改回去");
   expect(b.edits(k.keepId)).toMatchObject([{ task: "t1", was: expect.any(Number) }]);
   expect(await b.call({ id: k.keepId, words: { undo: true } }, true)).toMatchObject({ undone: true });
   expect(b.now(k.keepId).said).toBe(OLD);
@@ -261,8 +266,12 @@ test("a change is in its record before anything waits: an Undo, an edit and a st
   c.slow.brief = async () => (await wait(120), "");
   const q = c.core.keeps!.change(j.keepId, { said: "丙。" }, { by: "you" });
   await wait(20);
+  // Undoing what their own hand did is their own tap.
+  c.say("改回去");
   await c.call({ id: j.keepId, words: { undo: true } }, true);
+  c.press(c.cards()[0]!.decisionId);
   await q;
+  await settle();
   expect(c.now(j.keepId).said).toBe("乙。");
 });
 
@@ -302,6 +311,7 @@ test("stopped while its brief was being written: after the start its rounds have
   // Its next file is made from what it wrote itself; an edit of theirs since is not.
   c.report("t1", FILE, `${NEW}\n\n又改了一点。`);
   expect(await put(c, k)).toMatchObject({ ok: true, added: ["又改了一点。"] });
+  c.say("改回去");
   await c.call({ id: k.keepId, words: { undo: true } }, true);
   expect(c.now(k.keepId).said).toBe(NEW);
   await c.core.keeps!.change(k.keepId, { also: "我刚加的一条。" }, { by: "you" });
@@ -320,6 +330,7 @@ test("a put-back of what its own file said is carried by a pull request; one tha
   const b = boot(home());
   const k = await bound(b);
   await b.core.keeps!.change(k.keepId, { said: NEW }, { by: "file", commit: "abc" });
+  b.say("改回去");
   expect(await b.call({ id: k.keepId, words: { undo: true } }, true)).toMatchObject({ ok: true, runsNow: true });
   expect(b.now(k.keepId).said).toBe(OLD);
   expect(b.now(k.keepId).spec!.pending!.fields).toContain("said");
@@ -370,6 +381,7 @@ test("a file marked for one Auto never goes into another; a name it had still co
     b.files.set(FILE, new TextEncoder().encode(NEW));
     b.core.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "done", summary: "x", questions: [], evidence: [{ kind: "file", label: "f", ref: FILE, auto }] } });
   };
+  await b.core.keeps!.make({ title: "报销核对", said: "看报销单。", brief: "x", wake: { at: { kind: "time", every: "day", time: "08:00", zone: "world", tz: "UTC" } } });
   mark("报销核对");
   expect(await put(b, k)).toMatchObject({ ok: false, error: expect.stringContaining("报销核对") });
   expect(b.now(k.keepId).said).toBe(OLD);

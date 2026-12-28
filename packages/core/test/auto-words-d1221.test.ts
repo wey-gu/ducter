@@ -81,8 +81,8 @@ test("what lets it do more is asked by itself unless they asked for just that", 
   b.report("t1", FILE, `${NEW}\n\n${line}`);
   expect(await b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } })).toMatchObject({ asked: true });
   expect(b.now(k.keepId).said).toBe(OLD);
-  expect(b.cards()[0]!.question).toContain(line);
-  expect(b.cards()[0]!.question).not.toContain("退货单单独列一栏");
+  // First what lets it do more, then all the rest that goes in with it.
+  expect(b.cards()[0]!.question).toMatch(new RegExp(`do more by itself:\\n\\nAdded: ${line}\\n\\nThe rest of this change:[^]*退货单单独列一栏`));
   // The reading has the whole of both texts and their words with what was asked.
   expect(seen[0]).toMatchObject({ before: OLD, after: `${NEW}\n\n${line}` });
   expect(seen[0]!.asked.join("\n")).toContain("两份要求不一样了，要合成一份吗？ (合成一份)\nThey answered: 合成一份");
@@ -206,6 +206,7 @@ test("Undo brings the old words back whole, after a restart, once, and only on t
   const c = boot(dir);
   expect(c.now(k.keepId).said).toBe(NEW);
   expect(await c.call({ id: k.keepId, words: { undo: true } })).toMatchObject({ ok: false });
+  c.say("改回去");
   expect(await c.call({ id: k.keepId, words: { undo: true } }, true)).toMatchObject({ ok: true, undone: true });
   expect(c.now(k.keepId).said).toBe(OLD);
   expect(c.now(k.keepId).speaks).toBeUndefined();
@@ -300,18 +301,18 @@ test("a teammate's standing yes is taken back by talking, on the person's own wo
 });
 
 test("the pieces: what a change adds and drops, what a plain text is, and the words handed back", () => {
-  expect(changedLines({ said: "- A one.\n- B two." }, { said: "1. B two.\n2. C three." })).toEqual({ added: ["C three."], removed: ["A one."] });
+  expect(changedLines({ said: "- A one.\n- B two." }, { said: "- B two.\n- C three." })).toEqual({ added: ["- C three."], removed: ["- A one."] });
   // A line means what its heading makes it mean: one that only moved from never to may is a change, whichever way it is written.
   for (const [may, never] of [["可以：", "不可以："], ["## May", "## Never"]])
-    expect(changedLines({ said: `${may}\n- 记账\n${never}\n- 退款` }, { said: `${may}\n- 记账\n- 退款\n${never}` })).toEqual({ added: ["退款"], removed: ["退款"] });
+    expect(changedLines({ said: `${may}\n- 记账\n${never}\n- 退款` }, { said: `${may}\n- 记账\n- 退款\n${never}` })).toEqual({ added: ["- 退款"], removed: ["- 退款"] });
   // One after a list and a blank line stands under nothing; a list after a blank line still does; a table's row stands under its head.
   expect(wordsLines({ said: "" }, { said: "可以：\n- 记账\n\n周末不发消息。\n\n不可以：\n\n- 退款\n  - 大额的\n\n大额先问。\n\n| 事 | 自己做 |\n| 合并 | 否 |" }).map((l) => [l.line, l.under])).toEqual([
     ["可以：", undefined],
-    ["记账", "可以："],
+    ["- 记账", "可以："],
     ["周末不发消息。", undefined],
     ["不可以：", undefined],
-    ["退款", "不可以："],
-    ["大额的", "不可以： › 退款"],
+    ["- 退款", "不可以："],
+    ["  - 大额的", "不可以： › 退款"],
     ["大额先问。", undefined],
     ["| 事 | 自己做 |", undefined],
     ["| 合并 | 否 |", "| 事 | 自己做 |"],

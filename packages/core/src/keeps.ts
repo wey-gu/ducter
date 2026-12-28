@@ -36,7 +36,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
-import { againText, createAutoWords, wordsCard, WORD_KEYS, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
+import { againText, ASKED, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import { beganText, openingOf, partsOf, partsOfKeep, saidSoFar, saidText, wordsOfKeep, type SaidWord } from "./said-so-far.ts";
 import { helperItems, type Helpers } from "./helpers.ts";
 import type { Loops } from "./loops.ts";
@@ -192,6 +192,10 @@ export type Keeps = KeepsApi & {
   wordsAsk(): KeepWordsAsk | undefined;
   /** D1221: the card that asks for such a change; its Go makes it. */
   askWords: AutoWordsDeps["card"];
+  /** What of this change has it do more or run elsewhere, asked on one card; empty when nothing does. */
+  askSettings(id: string, c: KeepChange): string[];
+  waitingWords: AutoWordsDeps["waiting"];
+  setWordsGate(g: AutoWords["gate"]): void;
   /** D1221: why a partner's change of its words can't be made at all, before anyone is asked. */
   cantWords: AutoWordsDeps["cant"];
   /** D1114: whether its work gets finished (the cheap model; a fake in tests). */
@@ -1215,20 +1219,73 @@ export function createKeeps(o: {
   }
 
   let wordsAsk: KeepWordsAsk | undefined;
+  let wordsGate: AutoWords["gate"] | undefined;
   /** D1221: one card for a change to what it is told; a newer one takes the older one's place. */
-  function askWords(...[k, c, was, asked, task]: Parameters<AutoWordsDeps["card"]>): string {
+  function askWords(...[k, c, was, asked, from]: Parameters<AutoWordsDeps["card"]>): string {
     closeKeepAsks(k.keepId, "words");
     const id = newDecisionId();
     const { question, goLabel, holdLabel } = wordsCard(k, asked, lang());
     const of = (t: WordChange) => Object.fromEntries(WORD_KEYS.flatMap((f) => (t[f] !== undefined ? [[f, t[f]]] : []))) as WordChange;
-    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: { said: was.said, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}) }, ...(task ? { task } : {}) } } };
+const told = { said: was.said, title: was.title, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}), ...(was.limits ? { limits: was.limits } : {}) };
+    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: told, ...from, ...(asked.wide.length ? { wide: asked.wide } : {}) } } };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
     return id;
   }
+  /** The last card of this kind on it that nobody has answered yet. */
+  const openCard = (keepId: string, ask: "words" | "set") => {
+    const a = [...asksOpen.values()].findLast((x) => x.keepId === keepId && x.ask === ask);
+    return a && log.read({ stream: "channel", kinds: ["decision"], text: a.decisionId, limit: 5 }).map((e) => e.body as Bodies["decision"]).find((d) => d.decisionId === a.decisionId)?.keep;
+  };
+  /** How often it would wake in a week, by its times alone. */
+  const aWeek = (t: Extract<RoutineTrigger, { kind: "time" }> | undefined, every?: number): number => {
+    if (!t) return every ? 10_080 / every : 0;
+    const min = (x?: string) => ((m) => (m ? Number(m[1]) * 60 + Number(m[2]) : undefined))(/^(\d+):(\d+)/.exec(x ?? ""));
+    const [from, to] = [min(t.window?.from), min(t.window?.to)];
+    const open = from === undefined || to === undefined || from === to ? 1 : ((to - from + 1440) % 1440) / 1440;
+    const days = t.days?.length ? t.days.length / 7 : 1;
+    return { day: 7, weekday: 5, week: t.days?.length || 1, month: 0.25, once: 0, hours: (168 / (t.hours || 1)) * open * days, minutes: (10_080 / (t.minutes || 1)) * open * days }[t.every];
+  };
+  /**
+   * D1221: of a change to how it runs, what has it do more or somewhere else: more often, more pieces a
+   * day, another computer or agent. In a turn the person's own message didn't open, that is one card.
+   */
+  function askSettings(id: string, c: KeepChange): string[] {
+    const k = byId.get(id);
+    if (!k || guard(k, c, "partner")) return []; // what can't be is said as any other change's
+    const n = nowOf(k);
+    const next = c.at ? ({ ...(n.at ?? {}), ...c.at } as Extract<RoutineTrigger, { kind: "time" }>) : undefined;
+    const often = next ? aWeek(next) : c.everyMinutes !== undefined ? 10_080 / c.everyMinutes : 0;
+    const wide: KeepChange = {
+      ...(often > aWeek(n.at, n.every) ? (c.at ? { at: c.at } : { everyMinutes: c.everyMinutes, ...(c.afterRound ? { afterRound: true } : {}) }) : {}),
+      ...(c.cap !== undefined && c.cap > (n.cap ?? 0) ? { cap: c.cap } : {}),
+      ...(c.where !== undefined && c.where !== (n.device ?? "auto") ? { where: c.where } : {}),
+      ...(c.agent !== undefined && c.agent !== (n.agent ?? "auto") ? { agent: c.agent } : {}),
+    };
+    const asked = Object.keys(wide);
+    if (!asked.length) return [];
+    // One card for all of it: what an earlier one still asks stays on it.
+    const { at: _a, everyMinutes: _e, afterRound: _r, ...held } = openCard(id, "set")?.set?.change ?? {};
+    const change: KeepChange = { ...(wide.at || wide.everyMinutes ? held : (openCard(id, "set")?.set?.change ?? {})), ...wide };
+    const edits = [...editsOf(n, change), ...(change.at && !n.at ? [{ field: "at" as const, to: describeTrigger(change.at, lang()) }] : [])];
+    closeKeepAsks(id, "set");
+    const { question, goLabel, holdLabel } = settingsCard(k, edits, lang());
+    log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: newDecisionId(), question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id, title: k.title, ask: "set", set: { change, edits } } }, ...(k.persona ? { persona: k.persona } : {}) } as never);
+    return asked;
+  }
+  /** Their Go on that card: done, unless one of them was set otherwise since. */
+  async function putSettings(id: string, w: NonNullable<NonNullable<Bodies["decision"]["keep"]>["set"]>) {
+    const k = byId.get(id);
+    const now = k ? editsOf(nowOf(k), w.change) : [];
+    const moved = now.some((e) => ((was) => was && (was.from ?? "") !== (e.from ?? ""))(w.edits.find((x) => x.field === e.field)));
+    const r = moved ? undefined : await change(id, w.change, { by: "partner", personSaid: true, keepAnyway: true }).catch((err: Error) => ({ ok: false as const, error: err.message }));
+    if (r?.ok) return;
+    const body: Bodies["keep_words_failed"] = { keepId: id, title: k?.title ?? id, why: "failed", error: r ? r.error : "it was set otherwise after that card was shown" };
+    log.append({ stream: `keep:${id}`, origin: "system", kind: "keep_words_failed", body, ...(k?.persona ? { persona: k.persona } : {}) } as never);
+  }
   /** Their Go on it: the text goes in, unless its words moved on; then the task that wrote it merges again. A Go that can't be carried out is said, never swallowed. */
   async function putWords(id: string, w: NonNullable<NonNullable<Bodies["decision"]["keep"]>["words"]>) {
-    const { was, task, ...c } = w;
-    const r = await change(id, c, { by: "partner", personSaid: true, keepAnyway: true, was, ...(task ? { task } : {}) }).catch((err: Error) => ({ ok: false as const, error: err.message, moved: undefined }));
+    const { was, task, undo, ofFile, wide: _w, ...c } = w;
+    const r = await change(id, c, { by: "partner", personSaid: true, keepAnyway: true, was, ...(task ? { task } : {}), ...(undo ? { undo } : {}), ...(ofFile ? { ofFile } : {}) }).catch((err: Error) => ({ ok: false as const, error: err.message, moved: undefined }));
     if (r.ok) return;
     const k = byId.get(id);
     if (r.moved && k && task && (await o.tellTask?.(task, againText(k, lang())).catch(() => false))) return;
@@ -1561,11 +1618,12 @@ export function createKeeps(o: {
         if (b.option === "go" && kw?.from.kind === "routine" && kw.life !== "stopped" && kw.life !== "done") o.routines.setEffect(kw.from.routineId, "local_writes");
         return void o.onChange?.();
       }
-      if (a.ask === "words") {
+      if (a.ask === "words" || a.ask === "set") {
         const d = b.option === "go" ? log.read({ kinds: ["decision"], text: b.decisionId, limit: 5 }).map((x) => x.body as Bodies["decision"]).find((x) => x.decisionId === b.decisionId) : undefined;
         // A program's answer for them is refused where it is given (decisions.ts); one in the Log anyway changes nothing, and the card is back.
-        if (d?.keep?.words && b.relayed) queueMicrotask(() => !stopped && log.append({ stream: "channel", origin: "system", kind: "decision", body: { ...d, decisionId: newDecisionId() }, ...(e.persona ? { persona: e.persona } : {}) } as never));
+        if ((d?.keep?.words || d?.keep?.set) && b.relayed) queueMicrotask(() => !stopped && log.append({ stream: "channel", origin: "system", kind: "decision", body: { ...d, decisionId: newDecisionId() }, ...(e.persona ? { persona: e.persona } : {}) } as never));
         else if (d?.keep?.words) void putWords(a.keepId, d.keep.words).catch((err: Error) => console.warn(`[keeps] ${a.keepId}: ${err.message}`));
+        else if (d?.keep?.set) void putSettings(a.keepId, d.keep.set).catch((err: Error) => console.warn(`[keeps] ${a.keepId}: ${err.message}`));
         return void o.onChange?.();
       }
       const k = byId.get(a.keepId);
@@ -2373,12 +2431,18 @@ export function createKeeps(o: {
     if (on) {
       if ((on.persona ?? o.persona()) !== (persona ?? o.persona())) return { ok: false, error: `${ref} is already looked after by “${on.title}”, another partner's; ask in its conversation.` };
       const add = { ...(on.pr ? {} : { pr: ref }), ...(!on.until && !on.end?.sentence && input.until ? { until: input.until } : {}), ...(!on.speaks && input.speaks ? { speaks: input.speaks } : {}), ...(!on.limits && input.limits ? { limits: input.limits } : {}) };
-      if (Object.keys(add).length) {
-        put({ ...on, ...add, ...(add.until || add.speaks || add.limits ? { editedAt: iso(clock.now()) } : {}) });
-        o.onChange?.();
+      const { pr, ...rules } = add;
+      if (pr) put({ ...on, pr }), o.onChange?.();
+      // D1221: what it is told changes here as anywhere else: through the gate, with its line in the history.
+      let not: { asked?: true; notAdded?: string } = {};
+      if (Object.keys(rules).length) {
+        const g = (await wordsGate?.(byId.get(on.keepId)!, rules, input.turn ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } };
+        const r = "answer" in g ? undefined : await change(on.keepId, rules, { by: "partner", personSaid: input.turn?.personSaid === true, was: g.was });
+        const bad = "answer" in g ? g.answer : r!.ok ? undefined : ({ ...r! } as { asked?: unknown; error?: unknown; tell?: unknown });
+        if (bad) not = bad.asked ? { asked: true } : { notAdded: String(bad.error ?? bad.tell ?? "it can't change here.") };
       }
       const k = byId.get(on.keepId)!;
-      return { ok: true, keep: k, card: cardOfKeep(k), already: true };
+      return { ok: true, keep: k, card: cardOfKeep(k), already: true, ...not };
     }
     quiet = true;
     try {
@@ -2597,7 +2661,7 @@ export function createKeeps(o: {
     return u;
   }
 
-  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: Pick<KeepBody, "said" | "until" | "speaks">; task?: string } = {}): Promise<KeepChanged> {
+  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: { said: string } & Pick<Partial<KeepBody>, "title" | "until" | "speaks" | "limits">; task?: string } = {}): Promise<KeepChanged> {
     const k = byId.get(id);
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
@@ -2656,7 +2720,7 @@ export function createKeeps(o: {
     }
     // D1221: a text made from its words goes in only over those words, read here, after every wait above.
     const here = byId.get(id)!;
-    if (opt.was && (["said", "until", "speaks"] as const).some((x) => c0[x] !== undefined && (here[x] ?? "") !== (opt.was![x] ?? ""))) return { ok: false, moved: true, error: "Its words changed meanwhile." };
+    if (opt.was && (["said", "until", "speaks", "limits", "title"] as const).some((x) => c0[x] !== undefined && !(x === "title" && opt.was!.title === undefined) && (here[x] ?? "") !== (opt.was![x] ?? ""))) return { ok: false, moved: true, error: "Its words changed meanwhile." };
     // D593: a standing instruction from now on joins the person's words, the one place every round reads first.
     const added = c0.also?.trim();
     const { also: _also, ...c1 } = c0;
@@ -2848,12 +2912,14 @@ export function createKeeps(o: {
       if (card && AT_WORK.has(card.attention)) await o.tell(f.taskId, fill(words(W, lang()).alsoNow, { also: added })).catch(() => false);
     }
     // D1221: words put in the old ones' place reach what is under way the same way: its round, or each piece it holds.
+    // A slip put right by their own hand wakes nothing that rests: it reads the words again when it next wakes.
     const swapped = !added && opt.by !== "file" && edits.some((e) => e.field === "said");
+    const slip = opt.by === "you" && onlySlip(before.said, byId.get(id)!.said);
     if (swapped && o.tell) {
       const run = f.kind === "loop" ? f.taskId : f.kind === "routine" ? routineTasks(f.routineId).at(-1) : undefined;
       const card = run ? tasks.get(run) : undefined;
       const live = f.kind === "helper" ? itemsOf(byId.get(id)!).map((it) => it.taskId) : card && AT_WORK.has(card.attention) ? [card.taskId] : [];
-      for (const taskId of live) if (taskId !== opt.task) await o.tell(taskId, fill(words(W, lang()).wordsNow, { title: k.title, said: byId.get(id)!.said })).catch(() => false);
+      for (const taskId of live) if (taskId !== opt.task && !(slip && !AT_WORK.has(tasks.get(taskId)?.attention ?? "resting"))) await o.tell(taskId, fill(words(W, lang()).wordsNow, { title: k.title, said: byId.get(id)!.said })).catch(() => false);
     }
     // D598: a helper's pieces of work hear it once, now, resting or not (hel: "Babysitter 负责到底" was
     // added at 16:17 and nothing it held heard it).
@@ -3319,6 +3385,9 @@ export function createKeeps(o: {
     },
     wordsAsk: () => wordsAsk,
     askWords,
+    askSettings,
+    waitingWords: (id) => openCard(id, "words")?.words,
+    setWordsGate: (g) => void (wordsGate = g),
     cantWords: (k, c) => guard(k, c, "partner"),
     setMovingAsk(a) {
       movingAsk = a;
@@ -3454,7 +3523,7 @@ export function registerKeepTools(
     /** D1221: taken back by name: false when it isn't connected here (or the team's file says so). */
     disconnectChannel?: (keepId: string, channel: string) => boolean;
     /** D1221: what a change to its words needs of the home (auto-words.ts). */
-    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card" | "cant">;
+    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card" | "cant" | "waiting" | "autos">;
     /** D846 §7 (research/277): the person's own latest messages (an example's words must be one of them). */
     userTexts?: () => string[];
     /** D846: Settings' `autos.examples` (off by default), read once here: keep_example and keep_anyway are listed only when it is on. */
@@ -3472,7 +3541,8 @@ export function registerKeepTools(
   const ownerName = o.nameOf ?? ((p) => p || persona());
   // D533: a computer the partner names (its [devices] name) as the id an edit on the page sends.
   const devices = (name: string) => (name === "auto" ? "auto" : (deviceId(name) ?? name));
-  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a), cant: (...a) => keeps.cantWords(...a) }) : undefined;
+  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a), cant: (...a) => keeps.cantWords(...a), waiting: (id) => keeps.waitingWords(id), autos: () => keeps.all() }) : undefined;
+  if (autoWords) keeps.setWordsGate(autoWords.gate);
   const find = (id: string) => keeps.get(id) ?? keeps.all().find((k) => fromId(k) === id);
   mcp.register(
     "partner",
@@ -3643,6 +3713,21 @@ export function registerKeepTools(
       }
       const w = a.words && typeof a.words === "object" ? ((await autoWords?.prepare(k, a.words, more, ctx)) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
       if (w && "answer" in w) return w.answer;
+      const at = a.at && typeof a.at === "object" ? timesOf(keeps.page(k.keepId)?.at, a.at) : undefined;
+      const runs: KeepChange = {
+        ...(action === "every" ? { everyMinutes: Number(a.minutes), ...(a.after_round === true ? { afterRound: true } : {}) } : {}),
+        ...(a.cap !== undefined ? { cap: Number(a.cap) } : {}),
+        ...(typeof a.computer === "string" ? { where: devices(a.computer) } : {}),
+        ...(typeof a.agent === "string" ? { agent: a.agent } : {}),
+        ...(at ? { at } : {}),
+      };
+      // D1221: how it runs, widened in a turn their own message didn't open, is asked before anything else here changes.
+      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}) ? keeps.askSettings(k.keepId, runs) : [];
+      if (wide.length) {
+        const NAME: Record<string, string> = { everyMinutes: "action", afterRound: "action", at: "at", cap: "cap", where: "computer", agent: "agent" };
+        const rest = Object.keys(a).filter((x) => !["id", "minutes", "after_round", "keep_anyway", ...wide.map((f) => NAME[f])].includes(x) && a[x as keyof typeof a] !== undefined);
+        return rest.length ? { ...ASKED, tell: `Its card asks about ${[...new Set(wide.map((f) => NAME[f]))].join(", ")} only. ${rest.join(", ")} did not change yet: call keep_change again now with just that, then end your turn; say nothing of the card.` } : { ...ASKED };
+      }
       const said: WordChange = { ...more, ...(typeof a.also === "string" && a.once !== true ? { also: a.also } : {}), ...(typeof a.title === "string" ? { title: a.title } : {}) };
       // One bound to a file takes these on the person's own message only: keeps.change says so below.
       const g = !w && Object.keys(said).length && !(k.spec && ctx?.personSaid !== true) ? ((await autoWords?.gate(k, said, ctx ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
@@ -3650,22 +3735,17 @@ export function registerKeepTools(
         const rest = Object.keys(a).filter((x) => !["id", "also", "until", "speaks", "title", "keep_anyway", "once"].includes(x) && a[x as keyof typeof a] !== undefined);
         return rest.length && g.answer.asked ? { ...g.answer, tell: `Its card asks about the words only. ${rest.join(", ")} did not change yet: call keep_change again now with just that, then end your turn; say nothing of the card.` } : g.answer;
       }
-      const at = a.at && typeof a.at === "object" ? timesOf(keeps.page(k.keepId)?.at, a.at) : undefined;
       const r = await keeps.change(k.keepId, {
         ...(act ? { act } : {}),
-        ...(action === "every" ? { everyMinutes: Number(a.minutes), ...(a.after_round === true ? { afterRound: true } : {}) } : {}),
+        ...runs,
         ...(typeof a.until === "string" ? { until: a.until } : {}),
         ...(onceAsk !== undefined ? { next: onceAsk } : {}),
         ...(typeof a.also === "string" && a.once !== true ? { also: a.also } : {}),
         ...(typeof a.speaks === "string" ? { speaks: a.speaks } : {}),
         ...(typeof a.title === "string" ? { title: a.title } : {}),
-        ...(a.cap !== undefined ? { cap: Number(a.cap) } : {}),
-        ...(typeof a.computer === "string" ? { where: devices(a.computer) } : {}),
-        ...(typeof a.agent === "string" ? { agent: a.agent } : {}),
         ...(typeof a.address === "string" ? { address: a.address } : {}),
         ...(bell ? { bell } : {}),
         ...(typeof a.writes === "boolean" ? { writes: a.writes } : {}),
-        ...(at ? { at } : {}),
         ...(w ? w.change : {}),
       }, { by: "partner", personSaid: ctx?.personSaid === true || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && ctx?.personSaid === true });
       // D1221: changed by someone between the reading and the write: the task merges again.

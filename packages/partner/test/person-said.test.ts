@@ -30,6 +30,10 @@ describe("personSaidOf", () => {
     expect(personSaidOf(turn(own({ forwarded: { from: "Alice" } })))).toBe(false);
     expect(personSaidOf(turn(own({ thread: { app: "slack", messages: [] } })))).toBe(false);
     expect(personSaidOf(turn(own({ shared: { app: "Safari", at: 0 } })))).toBe(false);
+    // D1221: another program may have sent it, or a small app asked it by itself.
+    expect(personSaidOf(turn(own({ relayed: "cli" })))).toBe(false);
+    expect(personSaidOf(turn(own({ app: { id: "a1", name: "记账", ask: "r1" } })))).toBe(false);
+    expect(personSaidOf(turn(own({ app: { id: "a1", name: "记账" } })))).toBe(true);
     // A user message outside any conversation stream (a task's own stream) isn't the person talking to the partner.
     expect(personSaidOf(turn(own({}, "task:t1")))).toBe(false);
   });

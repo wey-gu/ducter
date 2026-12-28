@@ -62,8 +62,10 @@ euros", "pause it until tomorrow".
 You can have what it is told rewritten too: "drop the part about weekends", or "merge this with the
 shop's guide and use that". Ducter puts the new text in itself and says in one line what changed; you
 never paste anything. If the new text would let the Auto do more on its own than you asked for, or
-Ducter can't tell, one card shows those lines and your Go puts it in. Only your own tap counts there.
-Say "put it back" and the earlier text returns whole.
+Ducter can't tell, one card shows those lines, then the rest of the change, and your Go puts it in.
+Only your own tap counts there. Saying yes to one refund or one merge never lets it do the next one by
+itself, and what you take out on its page stays out until you ask for it again. Say "put it back" and
+the earlier text returns whole.
 
 You can also change a rule yourself. Under **How it runs**, each rule has **Change** beside its name: how often it wakes (a number of minutes,
 or every day or weekdays at a time), when it ends, when it speaks (when there's news, only when you

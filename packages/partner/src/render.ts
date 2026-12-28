@@ -763,6 +763,8 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       // D1221: words typed on the card about what an Auto is told.
       if (d?.keep?.ask === "words" && b.option === "reply")
         return `[the user answered in words the card about what the Auto "${clip(d.keep.title, 80)}" (${d.keep.id}) is told] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now: keep_change with words (find and text for a piece)${d.keep.words?.task ? `, or task_send task ${d.keep.words.task} when its text needs more than a small change` : ""}.`;
+      if (d?.keep?.ask === "set" && b.option === "reply")
+        return `[the user answered in words the card about how the Auto "${clip(d.keep.title, 80)}" (${d.keep.id}) runs] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now, with keep_change.`;
       // D427: the keeper's word about a late or failing loop: Go ran a round now; Ducter did it.
       if (d?.loop) return `[loop card answered: ${b.option}${by}] "${d.question}": ${b.option === "go" ? "a round is starting now; say nothing" : b.option === "hold" ? "it keeps its rhythm; say nothing" : `the user replied instead · user: ${b.text ?? ""}`}`;
       if (d?.call) {

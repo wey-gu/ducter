@@ -635,7 +635,7 @@ export interface Bodies {
     // (a budget, a sign-in). Go is the first choice, Hold the second; the Keep's page is the third.
     // D788 (#379): a stall ask carries the round it is about (`round`): what that round did in
     // one line, its report and evidence behind Details, and its task, so End is never chosen blind.
-    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words"; /** D1221 ("words"): what its Go puts in, the words it was made from, and the task that wrote it. */ words?: { said?: string; also?: string; title?: string; until?: string; speaks?: string; was: { said: string; until?: string; speaks?: string }; task?: string }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
+    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set"; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
     // D831: an Auto file's ask (keep-specs.ts): what its Go means, carried out by code where the file
     // is read (D891: it wakes no partner turn).
     auto?: { kind: string; [k: string]: unknown };
@@ -812,6 +812,9 @@ export interface Bodies {
     // D128: "you" = the user opened it themselves (开一个任务 / New task, `ducter task`); the brief
     // is their words as they are. Absent = the partner opened it.
     origin?: "you";
+    // D1221: the person's own words in that brief (what they typed, their note), when code knows them. The rest
+    // of a brief may be a to-do's text, a routine's or Ducter's own: it is never read as the person speaking.
+    own?: string;
     // D285: opened with 带着它开新任务 / New task from this: the task its brief carries findings from.
     from?: string;
     // D391: opened with 从这一步重来 / Redo from here: the step of `from` it redoes, and the commit its code started from.

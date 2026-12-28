@@ -705,8 +705,8 @@ export function doneWords(question: string): string {
 /**
  * D831 (design/auto.md §4.1): the person's own words opened this turn. A channel
  * message in their own conversation (a paired client's, or their own chat-app account's), never
- * forwarded, shared in, written in someone else's thread, or passed on by another partner; never a
- * Bridge message, a hand-off or a task report. A fact about the trigger, never the words.
+ * forwarded, shared in, written in someone else's thread, passed on by another partner, sent through the
+ * CLI (another program may have) or asked by a small app itself (D1221); never a Bridge message, a hand-off or a task report. A fact about the trigger, never the words.
  */
 export function personSaidOf(t: Pick<TurnState, "triggers"> | null): boolean {
   if (!t) return false;
@@ -714,7 +714,7 @@ export function personSaidOf(t: Pick<TurnState, "triggers"> | null): boolean {
     if (e.kind !== "user_msg" || e.origin !== "user") return false;
     if (e.stream !== "channel" && !e.stream.startsWith("channel:")) return false;
     const b = e.body as Bodies["user_msg"];
-    return !b.forwarded && !b.shared && !b.thread && !b.passed;
+    return !b.forwarded && !b.shared && !b.thread && !b.passed && !b.relayed && !b.app?.ask;
   });
 }
 
@@ -4256,7 +4256,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         },
         required: ["title", "said", "brief"],
       },
-      async (a: { title?: unknown; said?: unknown; brief?: unknown; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number; hours?: number; minutes?: number; after?: boolean; window?: { from?: string; to?: string }; date?: string }; computer?: unknown; address?: unknown; at_does?: unknown; inbox?: unknown; channel?: unknown; look_now?: unknown; until?: unknown; speaks?: unknown; pr?: unknown; reviews?: unknown; writes?: unknown }) => {
+      async (a: { title?: unknown; said?: unknown; brief?: unknown; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number; hours?: number; minutes?: number; after?: boolean; window?: { from?: string; to?: string }; date?: string }; computer?: unknown; address?: unknown; at_does?: unknown; inbox?: unknown; channel?: unknown; look_now?: unknown; until?: unknown; speaks?: unknown; pr?: unknown; reviews?: unknown; writes?: unknown }, ctx?: { role: string; personSaid?: boolean; outside?: UntrustedFrom[] }) => {
         const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
         const at = a.at && typeof a.at === "object" ? a.at : undefined;
         const address = a.address === true || a.address === "true";
@@ -4280,12 +4280,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(address && str(a.channel) ? { channel: str(a.channel) } : {}),
           // D931: a review Keep's rounds open as review tasks (the model's judgment).
           ...(a.reviews === true || a.reviews === "true" ? { reviews: true } : {}),
+          turn: { personSaid: ctx?.personSaid === true, ...(ctx?.outside?.length ? { outside: ctx.outside } : {}) },
           // D631 (#243): the owner is the acting partner (keeps.make reads it), never this
           // handler's captured default: a second partner's Keep is that partner's.
         });
         if (!r.ok) return { ok: false, error: r.error };
         if (turn) turn.keepCard = r.card;
         // D676 (research/247 §5.5): the same PR already had its Keep: that one is the answer.
+        if (r.already && r.asked) return { ok: true, id: r.keep.keepId, already: true, asked: true, cardShown: true, note: `"${r.keep.title}" already looks after it, and no second was made. What these words would add to it is not in yet: the user sees one card that asks just that. End your turn without words.` };
+        if (r.already && r.notAdded) return { ok: true, id: r.keep.keepId, already: true, note: `"${r.keep.title}" already looks after it, and no second was made. What these words would add to it was not added: ${r.notAdded}` };
         if (r.already) return { ok: true, id: r.keep.keepId, already: true, note: `True now: "${r.keep.title}" already looks after it, and that same Keep is the one (no second was made; anything it lacked from these words was added). Its card stands under your words. Say one short line in their language that you already look after it, and nothing the card shows.` };
         // D887: its address is the name they gave it; a channel they said feeds it is what they hear about.
         const addr = r.keep.from.kind === "helper" ? str(a.inbox).toLowerCase() || r.keep.title : "";

@@ -55,7 +55,11 @@
   words before and after with the person's own messages since they last said no, and names each line
   that lets the Auto do more. What they asked for in so many words goes in with one line said; what
   they didn't, and whatever can't be read, is one card that shows those lines whole under their
-  headings, and its Go does it. Code may only turn a yes into an ask. Words changed after the task
+  headings, then the rest of the change, and its Go does it. Code may only turn a yes into an ask: only
+  words they typed count, a yes to one question lets one thing through once, and what their own hand took
+  out stays out until they ask again. A second change joins the card that waits, or the partner is told
+  what waits. More often, more pieces a day, another agent or computer in a turn that isn't theirs is a
+  card of its own. Words changed after the task
   began are never written over: it is handed them and merges again. The change is recorded with the
   words it replaced before anything waits, so 改回去 puts those back whole. Whoever changes the
   words, a round under way or each piece a helper holds hears them whole.

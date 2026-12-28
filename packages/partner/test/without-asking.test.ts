@@ -116,3 +116,15 @@ test("ask_first stops every kept go at once, for everything or one task, until i
   expect(core.standing.covers("branch_push", { taskId: "bs1" })).toBeUndefined();
   expect(core.standing.covers("branch_push", { taskId: "bs2" })).toBeDefined();
 });
+
+// D1222: the partner said "I'll ask first from now on" after a take_back that stored nothing of the kind.
+test("a take_back never passes for \"ask me first about everything\": what isn't stored is said to it", async () => {
+  for (const s of core.standing.list()) core.standing.revoke(s.id);
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "从现在起往外发任何东西之前都先问我" } });
+  const said = "往外发任何东西之前都先问我";
+  expect(await call({ do: "take_back", action: "ask_first", said })).toMatchObject({ ok: false, error: expect.stringContaining("do: keep, action: ask_first") });
+  expect((await call({ do: "take_back", action: "pr_review", said })).note).toContain("do: keep, action: ask_first");
+  expect((await call({ do: "keep", action: "ask_first", said })).ok).toBe(true);
+  expect(core.standing.asksFirst()).toBeDefined();
+  expect((await call({ do: "take_back", action: "ask_first", said: "先问我" })).note).toContain("goes ahead again");
+});

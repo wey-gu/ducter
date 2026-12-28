@@ -5653,7 +5653,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     tools.register(
       "partner",
       "without_asking",
-      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes it back (\"先问我\"). answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting, merging never.",
+      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes that one back (\"review 还是先问我\"). \"往外发之前都先问我\": keep ask_first. answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting, merging never.",
       {
         type: "object",
         properties: {
@@ -5721,7 +5721,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (taskId && !card) return { ok: false, error: "No task with that id. Nothing was kept." };
         if (args?.do === "take_back") {
           const r = standingStore.hear(key, { kind: "revoke", action, quote, ...(card ? { taskId } : {}) }, at, seq);
-          return r?.revoked?.length ? { ok: true, note: "Taken back: Ducter asks before each one again. Say so in one short line." } : { ok: true, note: "Nothing was standing for that; it already asks each time." };
+          // D1222: "ask me first about everything" is something to keep. Said back as done while nothing was kept, it is a promise nobody holds.
+          if (action === "ask_first" && !r?.revoked?.length) return { ok: false, error: "Nothing was stored: there was no \"ask me first\" to end. If they want everything asked first from now on, call this again with do: keep, action: ask_first, before you tell them so." };
+          const one = action === "ask_first" ? "What they let go before goes ahead again." : `Only this one kind (${action}) asks again; the rest is as it was. If they said everything should ask first, that isn't stored yet: call this again with do: keep, action: ask_first, before you tell them so.`;
+          return r?.revoked?.length ? { ok: true, note: `Taken back. ${one} Say so in one short line.` } : { ok: true, note: `Nothing was standing for that; it already asks each time. ${one}` };
         }
         const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
         const r = standingStore.hear(key, { kind: "grant", action, ...(owners.length && !card ? { orgs: owners } : {}), quote, ...(card ? { taskId, taskTitle: card.title } : {}) }, at, seq);

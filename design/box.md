@@ -64,36 +64,53 @@ used up on entry; a move has its own twelve) and "an empty Ducter does nothing" 
 **A new Ducter is a running Ducter.** No separate empty server. It starts, pairs its first device and can sign
 an agent in as ever; until somebody says something to it, its page is the two choices. *Start fresh* only closes
 the page, so changing one's mind costs nothing until the first words. *New* is judged by what the person did
-(no words, tasks, Autos or partners of theirs), never by which files exist.
+(no words, tasks, Autos or partners of theirs), never by which files exist. One exception: a folder that already
+does tasks for another Ducter (`worker.json`) is not new, and shows no choice.
 
 **The other one arrives beside it, not over it.**
 
 1. *Bring*: it listens on its own port (7777; a container publishes no other), with a code that renews itself.
-   The address shown is the one the page was opened by, never the computer's guess about itself.
+   The address shown is the one the page was opened by, never the computer's guess about itself. A home that
+   listens only to itself (the Mac app's) opens a second port on the home network for the wait, which answers the
+   move and nothing else. A wrong guess never ends the wait: ten in ten minutes from one address, then 429.
 2. The bundle is written and checked in `<folder>.incoming`, on the data's own disk; its size is said in the
    first exchange, and too little room is refused before a byte is sent. The new one keeps running: a drop,
    a wrong code or a change of mind deletes that folder and changes nothing else.
 3. The release turns `incoming/move-receiving.json` into `move-arrived.json`: one rename, and the answer goes out
    after it. From then on that folder is the home. Whoever starts next finishes the swap (folder aside, incoming
-   in its place), so a kill anywhere leaves the move before it or after it.
+   in its place), so a kill anywhere leaves the move before it or after it. The folder set aside is deleted only
+   if it was new or had let go; one with words in it is kept as `<folder>.before-<time>`. A data folder that is
+   itself a mount can't be swapped: that is probed and refused before the wait begins.
 4. The browser or app that asked for the move goes along: its own device row, no other, is put in the moved list,
-   and it is given the moved Ducter's key over its own connection. Agents installed meanwhile
+   and it is given the moved Ducter's key over its own connection (`ways.was` names the key it replaces; a client
+   changes a pinned key for no other reason). Agents installed meanwhile
    (`tools/`) go along too. The process then starts over as the moved Ducter.
 
 **One door, `/move`** (`packages/protocol/src/arrive.ts`): GET is where this folder stands, POST one verb. The
-running Ducter and the stand-in answer it alike, so a page asks one place through every stop and start.
+running Ducter and the stand-in answer it alike, so a page asks one place through every stop and start. A paired
+device's token or this computer's own page may ask; a stranger or a worker's token may not. A verb is safe to
+send twice, and one that doesn't fit the state only shows the state. `welcome.moving` (and `/health` to this
+computer) says at once when the first screen is a move: `new`, `arrived` or `leaving`.
 
 **The old one is driven by the same code as the command line.** `go` runs `ducter move --to` as its own process
 (it outlives the home it stops) and it writes how far it is to a file the door reads. Nothing in the app decides
-a state; it only shows the one on disk.
+a state; it only shows the one on disk. The code travels in the process's environment, never on its command line. If
+that process dies before anything was stopped, the running Ducter unfreezes by itself within a second.
+
+**The line may be bad.** The bundle goes in numbered parts, each asked again until the other end says it has it, half
+the size after each break (a proxy's own limit is found that way). Three minutes of silence end the try there, and
+two here. A try that ended starts from the beginning; nothing is resumed.
 
 **The old computer goes on helping.** Before it packs, the old home gives this computer a place in its device
 list as one that does tasks, and its own app a place as a device. Once the new one runs, the stand-in runs that
-worker, and the app opens the new address. Nobody pairs anything.
+worker, and the app opens the new address (`move-app.json`, readable by the person only, in the shape the app keeps
+its connection in). Nobody pairs anything. If it stays after all, both places are taken off the list; if it moves
+back, the worker is stopped before the folder is a home again.
 
 **On a home network the page is plain http.** The transfer is encrypted whatever the address (X25519; someone who
 only listens learns nothing even with the code). Over http the move is refused unless both ends are on private
-addresses; over https anywhere. A backup is put in Ducter's folder, never uploaded through a page.
+addresses, by what the name resolves to; over https anywhere. Behind a container's own network the sender always
+looks private, so there the old end's check is the one that counts. A backup is put in Ducter's folder, never uploaded through a page.
 
 **Every ending says whether anything is lost, then the one next step.** Broke off, wrong code, no room, older
 version, damaged, the other one still answers: each is a state of the door, tested by causing it.

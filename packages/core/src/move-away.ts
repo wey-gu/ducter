@@ -79,7 +79,9 @@ function createHelper(o: AwayInput) {
       const out = readOut(o.dataDir);
       if (!after || !out?.taken || child || Date.now() < next || !o.self?.length) return;
       const url = out.ways[0]?.url ?? out.address;
-      const ways = out.ways.length ? { ways: out.ways } : {};
+      // The address the person typed led there from this very computer: one more way to try.
+      const typed = out.ways.some((w) => same(w.url, out.address)) ? [] : [{ kind: kindOfUrl(out.address), url: out.address }];
+      const ways = { ways: [...out.ways, ...typed] };
       if (after.app && !existsSync(join(o.dataDir, MOVE_APP)) && !after.appGiven) {
         writeDurable(join(o.dataDir, MOVE_APP), { url: `${url.replace(/^http/, "ws")}/ws`, token: after.app.token, deviceId: after.app.id, persona: o.partner ?? "Ducter", ...ways, ...(fp ? { fp } : {}) });
         writeDurable(join(o.dataDir, "move-after.json"), { ...after, appGiven: true });

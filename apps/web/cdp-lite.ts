@@ -37,7 +37,7 @@ export async function openPage(o: PageOpts): Promise<Page> {
   if (nextPort > 9900) nextPort = 9300;
   const chrome: ChildProcess = spawn(
     CHROME,
-    ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"],
+    ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"],
     { stdio: "ignore" },
   );
   let list: { type: string; webSocketDebuggerUrl: string }[] = [];

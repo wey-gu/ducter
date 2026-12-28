@@ -71,7 +71,7 @@ test("the bridge: point on, hover, three pins, Esc (never mid-IME), the payload'
   const file = join(dir, "index.html");
   writeFileSync(file, doc.replace("</body></html>", `<script>${DRIVER}</script></body></html>`));
   const prof = mkdtempSync(join(tmpdir(), "point294p-"));
-  const run = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(prof, "profile")}`, "--virtual-time-budget=8000", "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(prof, "profile")}`, "--virtual-time-budget=8000", "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
   rmSync(dir, { recursive: true, force: true });
   rmSync(prof, { recursive: true, force: true });
   if (run.status !== 0) throw new Error(`chrome: ${run.stderr.slice(0, 800)}`);
@@ -207,7 +207,7 @@ test("the bridge: marquee selection, no duplicate pin, single delete, clear all,
   const file = join(dir, "index.html");
   writeFileSync(file, doc.replace("</body></html>", `<script>${DRIVER_UX}</script></body></html>`));
   const prof = mkdtempSync(join(tmpdir(), "point294uxp-"));
-  const run = spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(prof, "profile")}`, "--virtual-time-budget=8000", "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
+  const run = spawnSync(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(prof, "profile")}`, "--virtual-time-budget=8000", "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
   try { rmSync(dir, { recursive: true, force: true }); } catch {}
   try { rmSync(prof, { recursive: true, force: true }); } catch {}
   if (run.status !== 0) throw new Error(`chrome: ${run.stderr.slice(0, 800)}`);

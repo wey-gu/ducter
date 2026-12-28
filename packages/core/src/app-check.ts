@@ -88,7 +88,7 @@ async function look(chrome: string, doc: string, width: number, ms: number): Pro
   try {
     const file = join(dir, "index.html");
     writeFileSync(file, doc);
-    const args = ["--headless=new", "--disable-gpu", "--disable-extensions", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", `--user-data-dir=${join(dir, "profile")}`, `--window-size=${width},900`, "--virtual-time-budget=4000", "--dump-dom", `file://${file}`];
+    const args = ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--disable-extensions", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--mute-audio", `--user-data-dir=${join(dir, "profile")}`, `--window-size=${width},900`, "--virtual-time-budget=4000", "--dump-dom", `file://${file}`];
     if (process.platform === "linux" && process.getuid?.() === 0) args.unshift("--no-sandbox");
     const p = Bun.spawn([chrome, ...args], { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
     const timer = setTimeout(() => p.kill(), ms);

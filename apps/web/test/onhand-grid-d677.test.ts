@@ -162,12 +162,12 @@ if (!browser) {
       const file = join(dir, "t.html");
       try {
         writeFileSync(file, html);
-        const run = spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=2000", `--window-size=${w},900`, "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
+        const run = spawnSync(browser, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=2000", `--window-size=${w},900`, "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 30000, maxBuffer: 32 * 1024 * 1024 });
         const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(`${run.stdout ?? ""}`);
         if (!m) throw new Error(`Chrome drew no result at ${w}`);
         const got = JSON.parse(m[1]!.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) as { bad: string[] };
         // DUCTER_SHOTS=dir: a picture of the markup as Chrome lays it out, for the review.
-        if (process.env.DUCTER_SHOTS) spawnSync(browser, ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile2")}`, "--force-device-scale-factor=2", `--window-size=${w},760`, `--screenshot=${join(process.env.DUCTER_SHOTS, `grid-web-static-${w}-${lang}.png`)}`, `file://${file}`], { timeout: 30000 });
+        if (process.env.DUCTER_SHOTS) spawnSync(browser, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile2")}`, "--force-device-scale-factor=2", `--window-size=${w},760`, `--screenshot=${join(process.env.DUCTER_SHOTS, `grid-web-static-${w}-${lang}.png`)}`, `file://${file}`], { timeout: 30000 });
         expect({ w, lang, bad: got.bad }).toEqual({ w, lang, bad: [] });
       } finally {
         rmSync(dir, { recursive: true, force: true });

@@ -46,7 +46,7 @@ type Cdp = { send: (m: string, p?: Record<string, unknown>) => Promise<any>; eva
 async function shot(w: number, lang: "zh" | "en", dark: boolean, demo: { port: number }, state: string) {
   const profile = mkdtempSync(join(tmpdir(), "acp-cdp-"));
   const port = 9720 + Math.floor(Math.random() * 400);
-  const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   let ws: WebSocket | undefined;
   try {
     let list: { webSocketDebuggerUrl: string }[] = [];

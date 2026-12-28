@@ -126,7 +126,7 @@ its own element (D291: never joined with " · "):
 | changed · install | 在{via}里装了东西 | Installed something in {via} |
 | changed · write | 在{via}里改了东西 | Changed something in {via} |
 | changed · auto (D850) | the act itself, e.g. 把 {person} 的报销 {claim} 记为同意 | Marked {person}'s claim {claim} agreed |
-| changed · auto (D1222, a step inside handed-over work) | the step itself, with **你交代过：「…」 / You handed this over: “…”** | |
+| changed · auto (D1222, a step inside handed-over work) | the step itself, with **你交代过：「…」 / You handed this over: “…”**, **你之前说过行 / You said Go to it before** or **做法它自己定的 / Its own choice of method**; then **要改回：… / To undo: …** or **不合适就说一声，照你说的改 / Not what you wanted? Say so and it gets changed** | |
 | changed · memory (D961) | 理顺了两条记忆 | Settled two memories |
 | deleted · calendar | 取消了日程 | Cancelled an event |
 | deleted · item | 在{via}里删了东西 | Deleted something in {via} |

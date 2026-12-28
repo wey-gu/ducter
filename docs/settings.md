@@ -247,9 +247,9 @@ own behind **More** — shown only once an AI agent is signed in.
   read, and what was read is forgotten. If you chose **Don't show {agent} here** or **Leave this
   folder out**, each is listed here with **Show again**.
 - **Goes ahead inside what you handed over.** Inside work you gave it, your partner doesn't stop for the
-  routine steps (pushing the work's own branch, opening its pull request, comments and checks on it), for a
-  question you answered already, or for a small choice of method it can undo. Each step is in
-  [Done for you](done-for-you.md) with your own words. Merging, messages to people, publishing, deleting,
+  routine steps (pushing the work's own branch, opening its pull request, comments and checks on it) or for
+  questions that don't need your call. Each is in [Done for you](done-for-you.md) with how to undo it, and
+  the task names them in its next report. Merging, messages to people, publishing, deleting,
   spending and keys still ask. Say "ask me first" about one task or everything and it holds at once.
 - **On my own, or ask you first.** Two short lists. On its own: it edits a copy (never your
   originals), reads your files, looks things up, and goes with defaults that can be undone if you

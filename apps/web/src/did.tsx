@@ -144,7 +144,7 @@ function goOf(it: DidItem): string {
   if (it.go.by === "you") return t("did.go.you", it.go.at ? clock(it.go.at) : "");
   // D774 (#353): a go kept by a tap is said as a tap, never as their words.
   if (it.go.by === "said") return t(it.go.tapped ? "did.go.tapped" : "did.go.said", it.go.words ?? "");
-  if (it.go.by === "handed") return it.go.words ? t("did.go.handed", it.go.words) : t("did.go.method"); // D1222
+  if (it.go.by === "handed") return it.go.words ? t("did.go.handed", it.go.words) : t(it.undoHow ? "did.go.method" : "did.go.earlier"); // D1222
   if (it.go.by === "standin") return it.go.words ? t("did.go.standin", it.go.words) : t("did.go.standin.default"); // D965; D967 phase 2: a default rests on no quote
   if (it.go.by === "paid") return t("did.go.paid", it.go.at ? clock(it.go.at) : ""); // D436
   if (it.go.by === "words") return t(it.undone ? "did.go.words.never" : "did.go.words", it.go.words ?? ""); // D832 (research/271 §4.1): not sent, only their words

@@ -187,7 +187,13 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   if (j.held) return ask("held", { ...base, held: word(j.held)?.id ?? "?" });
   if (never) return ask(acts.includes("person_must_act") ? "theirs" : "never", base);
   // The same matter while this asker's own first one still waits: its answer comes back here.
-  if (same?.mine && !same.answer && !changed) return { would: "waiting", why: "open", ...base };
+  if (same?.mine && !same.answer && !changed) {
+    // What this one names must be on that card too, or be this very task's own.
+    const repo = f.repos.length === 1 ? f.repos[0] : undefined;
+    const there = refsIn(same.question, f.items, repo);
+    const here = refsIn(`${p.question}\n${p.does}`, f.items, repo);
+    return here.every((r) => there.includes(r) || (p.asker === "task" && f.items.includes(r))) ? { would: "waiting", why: "open", ...base } : ask("moved", base);
+  }
   if (j.fact !== false) return ask("theirs", base);
   if (j.limit !== false) return ask("held", base);
   if (j.outside !== false) return ask("outside", base);
@@ -209,6 +215,11 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
     const ok = new Set([...f.repos, ...githubNames(w.text).repos].map((r) => r.toLowerCase()));
     return names.every((r) => ok.has(r));
   };
+  // A Not now on this very thing always asks, unless they said more since: code looks, whatever was read.
+  const ground = settled ? by : handed;
+  const card = (t: string | undefined) => norm(t ?? "").slice(0, 80);
+  const no = p.own.find((w) => w.no && !(ground && !ground.no && ground.at > w.at) && ((w.tap ?? []).some((r) => refs.includes(r)) || (!!card(w.on) && (card(w.on) === card(p.question) || (!!same && card(w.on) === card(same.question))))));
+  if (no) return ask("held", { ...base, held: no.id });
   const quote = str(settled?.quote);
   if (settled) {
     // Their words, found as they were said; a tap has none, so its card is the ground.
@@ -219,7 +230,9 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
     if (!handed || no) return ask("unproven", base);
   }
   if (j.kind === "theirs") return ask("theirs", base);
-  if (out) return handed && reach(handed) ? { would: "go", why: "handed", ...base, words: handed.id, quote: clip(handed.text || handed.on, 90) } : ask(handed ? "unproven" : "no_words", base);
+  // What they typed in answer to an AI's question is about that question: it may settle this one by its own
+  // quoted words (above), but it hands no step over that leaves the task.
+  if (out) return handed && !(handed.on && !handed.tap) && reach(handed) ? { would: "go", why: "handed", ...base, words: handed.id, quote: clip(handed.text || handed.on, 90) } : ask(handed ? "unproven" : "no_words", base);
   if (j.kind === "method" && str(j.way) && str(j.undo)) return { would: "own", why: "method", ...base, answer: str(j.way)!, undo: str(j.undo)! };
   // Going on with work of its own that they handed over.
   if (j.kind === "step" && handed && reach(handed)) return { would: "go", why: "handed", ...base, words: handed.id, quote: clip(handed.text || handed.on, 90) };

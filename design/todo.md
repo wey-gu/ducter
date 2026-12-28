@@ -5620,8 +5620,8 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **A question asked in plain prose** (the partner's own words, not `ask`) isn't read. *Trigger:* one shows up in that week.
 - **The three permissions beside it** (D1120's per-Auto ready, D1004's later pushes, D596's opening) could go once the
   read has covered them for a month; what people kept stays valid. *Trigger:* that month without a wrong pass.
-- **A reply that would have added something** ("yes, but keep it unmerged") is lost when nothing is asked. *Trigger:* one
-  real case; then the task's next report asks for such conditions once, together.
+- **A reply that would have added something** ("yes, but keep it unmerged") comes after the step now: the next report names what was settled, and they can answer it.
+  *Trigger:* one real case where after was too late; then that kind of step asks.
 
 ## An agent kept to some computers, after D1218
 

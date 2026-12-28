@@ -150,7 +150,7 @@ export const SETTABLE: Record<string, Settable> = {
     undo: (s) => ({ peers: { knowledgeAsks: !!s.peers?.knowledgeAsks } as PeersSettings }),
   },
   handed: {
-    what: "inside work they handed over, a task goes on without asking: pushing its own branch, opening its pull request, comments and checks on it, a small choice of method, or something they answered already; never a merge, a message to a person, publishing, deleting, spending or keys (\"ask me first\" about one task or everything is without_asking ask_first, not this)",
+    what: "inside work they handed over, a task goes on without asking: pushing its own branch, opening its pull request, comments and checks on it, and questions that don't need their call; never a merge, a message to a person, publishing, deleting, spending or keys (\"ask me first\" about one task or everything is without_asking ask_first, not this)",
     now: (s) => onOff(!!s.handedGo),
     values: "on | off",
     patch: (v) => (bool(v) === undefined ? undefined : { handedGo: bool(v)! }),

@@ -30,7 +30,7 @@ changed. Then one card per action, newest first:
   that runs on its own (an Auto).
 - **The Go**: when you said Go, or that nobody answered and the card went ahead as it said it
   would, or that you allowed it there before, or, for a routine step inside work you gave it, your
-  own words that gave it.
+  own words that gave it. A small choice of method it made itself says so.
 - **Where**: which computer or phone, Ducter's browser, a phone line or your own number, or
   through which account.
 - **Open the task** takes you to the task it belongs to; **See it** opens the result (the event,
@@ -39,7 +39,7 @@ changed. Then one card per action, newest first:
   the folder back for a week, and a change in one of your accounts done without asking can be
   undone when that service has a way back. A message that was sent, a payment, a call or a merge can't be taken
   back, so they don't pretend to have an Undo; a change done without asking that has no way back here
-  says **Can't be undone here**.
+  says **Can't be undone here**. Something it settled without asking you says how to undo it.
 
 **Looked at** lists the accounts Ducter read from (your mail, your calendar) and how many times.
 It never shows what it read.

@@ -54,12 +54,12 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 | | When | What happens |
 |---|---|---|
 | **go** | a step of the left column above, inside work they handed over | it goes on; Ducter takes the step where the task can't |
-| **answer** | their own words, or an earlier answer, say it already | their words go back to the asker, with every condition in them |
+| **answer** | their own words, or an earlier Go, settle it: yes, or no | their words go back to the asker, with every condition in them. On a yes Ducter takes the step where the task can't; on a no the asker is told not to |
 | **own** | how the work is done, undoable, and they would see no difference | the task takes a careful expert's way and says so in its report |
-| **waiting** | the same matter is in front of them already | nothing is added |
-| **asked** | they answered this very matter in words, or held it, and nothing is new | no second card; nothing is let go either: the asker keeps every safeguard and finds the way that needs none loosened |
+| **waiting** | this asker's own earlier question on the same matter still waits: the same task's, or the same partner's with no task | nothing is added; its answer comes to the asker. Another task's or partner's card never counts |
+| **asked** | they answered this very matter in words, it is about loosening a safeguard, and nothing is new | no second card; nothing is let go either: the asker keeps every safeguard and finds the way that needs none loosened |
 | **elsewhere** | neither the asker nor Ducter could carry a yes out | the asker finds who can, or says what can't be done |
-| **ask** | everything else; unsure, slow (75 s) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
+| **ask** | everything else; unsure, slow (20 s for a whole report) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
 
 **The model judges meaning, once:** every act a yes sets going, which words handed the work over, whether
 any words answer it, whether any hold it, whose decision it is, who could carry it out. It gets the
@@ -71,11 +71,28 @@ the card); a quote must be found in their words as it was said; a tap covers onl
 repository must be the work's own and one they can write to; never a shared branch; a task that carries
 outside words (D780) stands only on what ties the person to it by record, and Ducter pushes for it; ready
 needs another task's review of the present commit and no hold label (without one the task hears so once,
-then it is a card); more than six steps on one hand-over in ten minutes asks. "Waiting" and "elsewhere"
+then it is a card); more than six steps on one hand-over in ten minutes asks. A typed answer to
+another question may settle a matter by its quoted words, but hands no step over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
 are said at most twice on one matter, "asked" once; then the person sees it.
 
 **Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
 stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
+
+**Looked at anew:** after the read, and again right before each step Ducter takes: whether that card is
+still open, the switch, and "ask me first". What changed meanwhile wins, and it is a card.
+
+**Whose words:** only what the person typed stands as their words. What it was about, a card's or a task's
+text, has a line of its own, on one line, with every tag neutralised. The stand-in's prompt and the next
+step's hold to the same.
+
+**One time for a report:** its questions are read together within 20 s, 5 s under the shortest wait any
+agent gives a tool call (`MCP_CALL_WAIT`). Out of time, the rest are cards. An agent that gave up on the
+call because a step took long gets its answer as a message too.
+
+**Nothing stalls, nothing is lost:** a question kept from the person always gives the task words to go on
+by, and a report whose questions were all kept back stays in the Log with its summary and evidence. The
+task's next report the person sees carries one line, **没停下来问你就定了：… / Decided without stopping to
+ask you: …**, which they can answer ("yes, but keep it unmerged").
 
 Each read is one `ask_read` in the Log: what came of it, why, the acts, the words it stands on. It
 replaces three: the silent goal check (removed, with its trial file), the stand-in's own session on every
@@ -90,15 +107,16 @@ with no such Go asks every time.
 
 ## What the person sees
 
-- **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**; a choice of method is in the task's report.
+- **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**, **你之前说过行 / You said Go to it before** or **做法它自己定的 / Its own choice of method**, and how to take it back: **要改回：… / To undo: …**, or **不合适就说一声，照你说的改 / Not what you wanted? Say so and it gets changed**.
 - **Settings › Partner:** a switch, **在你交代的事里直接做 / Goes ahead inside what you handed over**.
 - **"先问我" / "ask me first"**, about one task or everything, holds at once and stays until taken back. It
-  also stops every kept permission it covers, and stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
+  also stops every kept permission it covers, an Auto's kept mark-ready, the stand-in, and a card whose Go
+  would go by itself. Only the person ends it, never a task's state. It stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
   first, even about what I let go**.
 
 ## What it can still get wrong
 
-- A reply that would have been "yes, and also…" is never given when nothing is asked (2 of the 42 replies in the replay).
+- A reply that would have been "yes, and also…" is not given beforehand when nothing is asked (2 of the 42 replies in the replay); it can only be said to the one line in the next report, after the step.
 - A limit only the asker knows of, and doesn't mention, can't be seen.
 - The partner's question in plain prose, outside `ask`, isn't read.
 - `next-step`'s own cards about a stalled Auto are made elsewhere and aren't read either.

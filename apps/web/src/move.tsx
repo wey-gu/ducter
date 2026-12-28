@@ -162,7 +162,7 @@ export const oldName = () => {
 /** The moment something was made, as a person says it. */
 export function whenSaid(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(+d) ? "" : new Intl.DateTimeFormat(A.L.style.intl, { month: A.L.lang === "zh" ? "long" : "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return Number.isNaN(+d) ? "" : new Intl.DateTimeFormat(A.L.style.intl, { month: A.L.style.spaced ? "short" : "long", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 }
 const count = (n: number) => new Intl.NumberFormat(A.L.style.intl).format(n);
 

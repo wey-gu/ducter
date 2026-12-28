@@ -58,7 +58,7 @@ function Para({ lead, children }: { lead: string; children: string }) {
   return (
     <p>
       <b>{lead}</b>
-      {A.L.lang === "zh" ? "" : " "}
+      {A.L.style.spaced ? " " : ""}
       <Kept s={children} />
     </p>
   );
@@ -136,7 +136,7 @@ function Where() {
               </div>
               {b && (
                 <p class="mv-why" role="alert">
-                  <Kept s={`${whyWords(b)}${A.L.lang === "zh" ? "" : " "}${t("mv.same")}`} />
+                  <Kept s={`${whyWords(b)}${A.L.style.spaced ? " " : ""}${t("mv.same")}`} />
                 </p>
               )}
               {c?.missed === "go" && (

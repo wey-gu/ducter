@@ -55,9 +55,9 @@ describe("Settings pass 3", () => {
   });
 
   test("a line to copy breaks after a path's slash, never inside a name", () => {
-    const parts = "curl -fsSL https://ducter.ai/install.sh | sh".split(/(?<=\/)(?!\/)/);
-    expect(parts).toEqual(["curl -fsSL https://", "ducter.ai/", "install.sh | sh"]);
-    expect(src("../src/lend.tsx")).toContain("text.split(/(?<=\\/)(?!\\/)/)");
+    const parts = "curl -fsSL https://ducter.ai/install.sh | sh".split(/(?<=(?<!:\/)\/)(?!\/)/);
+    expect(parts).toEqual(["curl -fsSL https://ducter.ai/", "install.sh | sh"]);
+    expect(src("../src/lend.tsx")).toContain(": /(?<=(?<!:\\/)\\/)(?!\\/)/)");
   });
 
   test("the night's updates keep each computer's name whole", async () => {

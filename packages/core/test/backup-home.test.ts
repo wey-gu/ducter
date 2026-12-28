@@ -1,0 +1,353 @@
+// D1212 (design/backup.md): a whole Ducter's folder into a place and back, with real Logs, over a folder and a bucket of
+// our own. The same with real processes killed at every step: packages/cli/test/backup-switch.test.ts.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { PlacePick } from "@ducter/protocol/src/backup.ts";
+import { readKeys } from "@ducter/protocol/src/keys.ts";
+import { bringBack, type Looked, lookBack } from "../src/backup-back.ts";
+import { type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { openLog } from "../src/log.ts";
+import { arrive, incomingOf, readReceived, settleMove } from "../src/move-state.ts";
+import { fakeS3, type FakeS3 } from "./fake-s3.ts";
+
+const DAY = 86_400_000;
+let dir: string;
+let bucket: FakeS3 | undefined;
+const envWas = process.env.DUCTER_SAVED_KEY;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "ducter-backup-"));
+  night = 0;
+  process.env.DUCTER_SAVED_KEY = "file";
+  mkdirSync(join(dir, "disk"));
+});
+afterEach(() => {
+  bucket?.stop();
+  bucket = undefined;
+  if (envWas === undefined) delete process.env.DUCTER_SAVED_KEY;
+  else process.env.DUCTER_SAVED_KEY = envWas;
+  rmSync(dir, { recursive: true, force: true });
+});
+const fast: EngineOpts = { share: 1, pieceBytes: 2000, places: { home: "/nonexistent", mounts: "" }, store: { timeoutMs: 2000, tries: 2, waitMs: 5 } };
+const folder = (): PlacePick => ({ folder: join(dir, "disk") });
+const inBucket = (): PlacePick => ((bucket ??= fakeS3({ page: 9 })), { bucket: { address: bucket.url, bucket: "bk", id: "made-up-id", secret: "made-up-secret", region: "auto" } });
+
+function say(data: string, text: string, n = 1) {
+  const log = openLog({ path: join(data, "ducter.db"), persona: "p" });
+  for (let i = 0; i < n; i++) log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: `${text} ${i}` } } as never);
+  log.close();
+}
+/** Somebody's Ducter: words, a session's place, files, a small database, a file that never travels. */
+function home(name = "home"): string {
+  const data = join(dir, name);
+  mkdirSync(join(data, "media"), { recursive: true });
+  say(data, "记得那扇蓝色的门 the blue door", 40);
+  const log = openLog({ path: join(data, "ducter.db"), persona: "p" });
+  log.sessionLinks!.put({ taskId: "t1", device: "d1", key: "k1", n: 7 });
+  log.close();
+  writeFileSync(join(data, "persona.json"), JSON.stringify({ name: "小石" }));
+  writeFileSync(join(data, "device-name"), "made-up-computer");
+  writeFileSync(join(data, "media", "a.jpg"), Buffer.alloc(5000, 7));
+  writeFileSync(join(data, "media", "odd \\ name.txt"), "x");
+  writeFileSync(join(data, "empty.json"), "");
+  writeFileSync(join(data, "keys.env"), "MADE_UP_API_KEY=not-a-real-one\n");
+  writeFileSync(join(data, "agents-seen.json"), "{}");
+  const db = new Database(join(data, "other.db"));
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (1), (2)");
+  db.close();
+  return data;
+}
+const events = (data: string) => {
+  const db = new Database(join(data, "ducter.db"));
+  try {
+    return db.query("SELECT * FROM events ORDER BY seq").values();
+  } finally {
+    db.close();
+  }
+};
+const passphrase = async (data: string, pick: PlacePick, o: Parameters<typeof setUpBackup>[2] = {}) => {
+  const r = await setUpBackup(data, pick, { ...fast, ...o });
+  if (!r.ok) throw new Error(r.why);
+  return r.passphrase!;
+};
+/** Each on a night of its own: of one day only the last stays. */
+let night = 0;
+const run = async (data: string, o: EngineOpts = {}) => {
+  const at = Date.now() - 30 * DAY + ++night * DAY;
+  const r = await runBackup(data, { ...fast, now: () => at, ...o });
+  if (!r.ok) throw new Error("why" in r ? r.why : "quiet");
+  return r;
+};
+const looked = (r: Looked) => {
+  if (!r.ok) throw new Error(r.why);
+  return r;
+};
+/** On another computer: looks, brings one, and lets it in. */
+async function back(name: string, pick: PlacePick, words: string, which = 0) {
+  const data = join(dir, name);
+  mkdirSync(data, { recursive: true });
+  const l = looked(await lookBack(data, pick, words, fast));
+  const r = await bringBack({ ...fast, dataDir: data, at: l.at, passphrase: words, id: l.backups[which]!.id, machine: "another" });
+  if (!r.ok) throw new Error(r.why);
+  expect(readReceived(data)).toMatchObject({ from: { computer: "made-up-computer", partner: "小石" }, at: l.backups[which]!.at });
+  arrive(data);
+  settleMove(data);
+  return { data, l, r };
+}
+
+for (const [where, pick] of [["a folder", folder], ["a bucket", inBucket]] as const)
+  test(`a whole Ducter goes to ${where} and comes back the same, and goes on from there`, async () => {
+    const data = home();
+    const words = await passphrase(data, pick());
+    expect(words).toMatch(/^([A-Z0-9]{4}-){3}[A-Z0-9]{4}$/);
+    const first = await run(data);
+    expect((await run(data)).sent).toBeLessThan(first.sent / 2);
+    say(data, "one more");
+    await run(data);
+
+    const { data: other, l } = await back("other", pick(), words.toLowerCase().replaceAll("-", " "));
+    expect(l.from).toBe("made-up-computer");
+    expect(l.backups.map((b) => b.entries)).toEqual([41, 40, 40]);
+    expect(events(other)).toEqual(events(data));
+    const log = openLog({ path: join(other, "ducter.db"), persona: "p" });
+    expect(log.search("蓝色的门").length).toBeGreaterThan(5);
+    expect(log.search("one more").map((e) => e.seq)).toContain(41);
+    expect(log.sessionLinks!.get("t1")).toMatchObject({ device: "d1", n: 7 });
+    log.close();
+    for (const f of ["media/a.jpg", "media/odd \\ name.txt", "empty.json", "persona.json"]) expect(readFileSync(join(other, f))).toEqual(readFileSync(join(data, f)));
+    const db = new Database(join(other, "other.db"));
+    expect(db.query("SELECT x FROM t").values()).toEqual([[1], [2]]);
+    db.close();
+    expect(readKeys(other).MADE_UP_API_KEY).toBe("not-a-real-one");
+    expect(existsSync(join(other, "agents-seen.json"))).toBe(false);
+
+    // It goes on in the same place, and the one it came from, should it still run, stops by itself.
+    say(other, "back again");
+    expect((await run(other)).name).toStartWith("m/00000004-");
+    say(data, "still here after all");
+    const before = JSON.stringify(looked(await lookBack(join(dir, "third"), pick(), words, fast)).backups);
+    expect(await runBackup(data, fast)).toEqual({ ok: false, why: "another" });
+    expect(JSON.stringify(looked(await lookBack(join(dir, "third"), pick(), words, fast)).backups)).toBe(before);
+    expect(readStatus(data).trouble).toMatchObject({ why: "another" });
+  });
+
+test("an older one brought back goes on from there; the newer ones stay until they are cleared", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await run(data);
+  say(data, "a day that will be given up");
+  await run(data);
+  const { data: other } = await back("other", folder(), words, 1);
+  expect(events(other)).toHaveLength(40);
+  say(other, "another way on");
+  await run(other);
+  say(other, "and on");
+  await run(other);
+  expect(looked(await lookBack(join(dir, "x"), folder(), words, fast)).backups.map((b) => b.entries)).toEqual([42, 41, 41, 40]);
+});
+
+test("nothing outside our own folder is ever made, and it holds no name, word or key", async () => {
+  const data = home();
+  writeFileSync(join(dir, "disk", "somebody's.txt"), "theirs");
+  await passphrase(data, folder());
+  await run(data);
+  expect(readdirSync(join(dir, "disk")).sort()).toEqual(["Ducter Backup", "somebody's.txt"]);
+  const root = join(dir, "disk", "Ducter Backup");
+  expect(readdirSync(root).sort()).toEqual(["key.json", "m", "p"]);
+  for (const f of readdirSync(root, { recursive: true }) as string[]) {
+    const path = join(root, f);
+    if (!statSync(path).isFile()) continue;
+    const bytes = readFileSync(path);
+    for (const s of ["blue door", "蓝色", "not-a-real-one", "made-up-computer", "a.jpg", readFileSync(join(data, "backup.key"), "utf8").trim()]) expect(bytes.includes(s)).toBe(false);
+    expect(statSync(path).mode & 0o077).toBe(0);
+  }
+});
+
+test("another Ducter's backups are left alone; beside them is a place of its own, and each passphrase finds its own", async () => {
+  for (const pick of [folder(), inBucket()]) {
+    const [a, b] = [home(`a${"bucket" in pick}`), home(`b${"bucket" in pick}`)];
+    const one = await passphrase(a, pick);
+    await run(a);
+    const refused = await setUpBackup(b, pick, fast);
+    expect(refused).toMatchObject({ ok: false, why: "another" });
+    expect(Math.abs(Date.parse((refused as { last: string }).last) - Date.now())).toBeLessThan(60_000);
+    expect(readConfig(b)).toBeUndefined();
+    const two = await passphrase(b, pick, { beside: true });
+    say(b, "mine");
+    await run(b);
+    await run(a);
+    const fresh = join(dir, "fresh");
+    expect(looked(await lookBack(fresh, pick, one, fast)).backups[0]!.entries).toBe(40);
+    expect(looked(await lookBack(fresh, pick, two, fast)).backups[0]!.entries).toBe(41);
+    expect(await lookBack(fresh, pick, "ABCD-EFGH-JKMN-PQRS", fast)).toEqual({ ok: false, why: "passphrase" });
+  }
+});
+
+test("a new passphrase opens everything, the old one no more, and nothing is sent again", async () => {
+  const data = home();
+  const old = await passphrase(data, folder());
+  await run(data);
+  const r = await newLock(data, fast);
+  if (!r.ok) throw new Error(r.why);
+  expect(readConfig(data)!.written).toBe(false);
+  expect(await lookBack(join(dir, "x"), folder(), old, fast)).toEqual({ ok: false, why: "passphrase" });
+  expect(looked(await lookBack(join(dir, "x"), folder(), r.passphrase, fast)).backups).toHaveLength(1);
+  expect((await run(data)).sent).toBeLessThan(3000);
+});
+
+test("another place keeps the passphrase the person has; turned off and on again in the same one, it goes on", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await run(data);
+  const c = readConfig(data)!;
+  writeFileSync(join(data, "backup.json"), JSON.stringify({ ...c, written: true }));
+  expect(await setUpBackup(data, inBucket(), fast)).toMatchObject({ ok: true, place: { kind: "bucket", name: "bk" } });
+  expect(await passphrase(data, inBucket())).toBeUndefined();
+  expect(readKeys(data)).toMatchObject({ DUCTER_BACKUP_KEY_ID: "made-up-id", DUCTER_BACKUP_SECRET: "made-up-secret" });
+  await run(data);
+  expect(looked(await lookBack(join(dir, "x"), inBucket(), words, fast)).backups).toHaveLength(1);
+  stopBackups(data);
+  expect(readConfig(data)).toMatchObject({ left: { place: { name: "bk" } } });
+  expect(readKeys(data)).toEqual({ MADE_UP_API_KEY: "not-a-real-one" });
+  expect(await runBackup(data, fast)).toEqual({ ok: false, quiet: true });
+  expect(await setUpBackup(data, folder(), fast)).toEqual({ ok: true, place: { kind: "folder", name: "disk", at: join(readConfig(data)!.on!.place.at), here: true } });
+  expect((await run(data)).name).toStartWith("m/00000002-");
+});
+
+test("a try at a place that isn't good changes nothing", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  await run(data);
+  const was = readFileSync(join(data, "backup.json"), "utf8");
+  const b = (inBucket() as { bucket: Record<string, string> }).bucket;
+  const tries: [PlacePick, string][] = [
+    [{ bucket: { ...b, secret: "wrong" } as never }, "key_refused"],
+    [{ bucket: { ...b, bucket: "nope" } as never }, "no_bucket"],
+    [{ bucket: { ...b, address: "http://127.0.0.1:9" } as never }, "unreachable"],
+    [{ bucket: { ...b, address: "what is this" } as never }, "bad_place"],
+    [{ folder: join(dir, "not there") }, "not_there"],
+    [{ folder: "relative/path" }, "bad_place"],
+    [{ folder: join(data, "media") }, "bad_place"],
+    [{ folder: join(data, "persona.json") }, "bad_place"],
+    [{ offer: "gone" }, "not_there"],
+  ];
+  if (process.getuid?.() !== 0) {
+    mkdirSync(join(dir, "closed"), { mode: 0o500 });
+    tries.push([{ folder: join(dir, "closed") }, "not_allowed"]);
+  }
+  for (const [pick, why] of tries) expect({ pick, r: await setUpBackup(data, pick, fast) }).toMatchObject({ pick, r: { ok: false, why } });
+  chmodSync(join(dir, "closed"), 0o700);
+  expect(readFileSync(join(data, "backup.json"), "utf8")).toBe(was);
+  expect(readKeys(data)).toEqual({ MADE_UP_API_KEY: "not-a-real-one" });
+  expect(existsSync(join(dir, "not there"))).toBe(false);
+});
+
+test("a disk that isn't plugged in: said since when, nothing made where it was, and fine again when it is back", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  const last = (await run(data)).at;
+  renameSync(join(dir, "disk"), join(dir, "drawer"));
+  mkdirSync(join(dir, "disk")); // on Linux the empty folder it was mounted on stays
+  const now = Date.now();
+  for (let d = 1; d <= 8; d++) expect(await runBackup(data, { ...fast, now: () => now + d * DAY })).toEqual({ ok: false, why: "not_there" });
+  expect(readdirSync(join(dir, "disk"))).toEqual([]);
+  expect(readStatus(data)).toMatchObject({ last: { at: last }, trouble: { why: "not_there", since: new Date(now + DAY).toISOString() } });
+  expect(readStatus(data).trouble!.days).toHaveLength(8);
+  rmSync(join(dir, "disk"), { recursive: true });
+  renameSync(join(dir, "drawer"), join(dir, "disk"));
+  await run(data);
+  expect(readStatus(data).trouble).toBeUndefined();
+});
+
+test("what the person has forgotten leaves the backups the next night, all of them", async () => {
+  const data = home();
+  const words = await passphrase(data, inBucket());
+  await run(data);
+  say(data, "later");
+  await run(data);
+  const log = openLog({ path: join(data, "ducter.db"), persona: "p" });
+  log.forgetIn!(12, { text: "" } as never);
+  log.close();
+  // Cut off between the backup and the forgetting: the next one does it.
+  let n = 0;
+  await runBackup(data, { ...fast, step: () => (++n > 4 ? Promise.reject(new Error("cut")) : undefined) });
+  await run(data);
+  for (const [i, b] of looked(await lookBack(join(dir, "x"), inBucket(), words, fast)).backups.entries()) {
+    const { data: other } = await back(`other${i}`, inBucket(), words, i);
+    expect(JSON.parse(events(other)[11]![6] as string)).toEqual({ text: "" });
+    expect(events(other)).toHaveLength(b.entries);
+  }
+  expect((await run(data)).sent).toBeLessThan(3000);
+});
+
+test("a full disk here, a piece lost there, and one that was changed: nothing arrives, and the place stays as it was", async () => {
+  const data = home();
+  const words = await passphrase(data, inBucket());
+  await run(data);
+  const x = join(dir, "x");
+  mkdirSync(x);
+  const l = looked(await lookBack(x, inBucket(), words, fast));
+  const bring = (o: Partial<Parameters<typeof bringBack>[0]> = {}) => bringBack({ ...fast, dataDir: x, at: l.at, passphrase: words, id: l.backups[0]!.id, ...o });
+  expect(await bring({ freeBytes: 1000 })).toMatchObject({ ok: false, why: "no_space", free: 1000 });
+  expect(await bring({ passphrase: "ABCD-EFGH-JKMN-PQRS" })).toEqual({ ok: false, why: "passphrase" });
+  const all = bucket!.all;
+  const piece = [...all.keys()].filter((k) => k.includes("/p/"))[3]!;
+  const was = all.get(piece)!;
+  all.delete(piece);
+  expect(await bring()).toEqual({ ok: false, why: "damaged" });
+  all.set(piece, { ...was, bytes: Uint8Array.from(was.bytes, (b, i) => (i === was.bytes.length - 1 ? b ^ 1 : b)) });
+  expect(await bring()).toEqual({ ok: false, why: "damaged" });
+  all.set(piece, was);
+  let n = 0;
+  bucket!.refuse = () => (++n > 6 ? [503, "SlowDown"] : undefined);
+  expect(await bring()).toEqual({ ok: false, why: "unreachable" });
+  bucket!.refuse = undefined;
+  expect(await bring({ still: () => false })).toEqual({ ok: false, why: "not_empty" });
+  expect([existsSync(incomingOf(x)), existsSync(`${incomingOf(x).replace(/incoming$/, "coming")}`)]).toEqual([false, false]);
+  expect(await bring()).toMatchObject({ ok: true, events: 40 });
+  // Never over somebody's.
+  expect(await bringBack({ ...fast, dataDir: data, at: l.at, passphrase: words, id: l.backups[0]!.id })).toEqual({ ok: false, why: "not_empty" });
+});
+
+test("a moved Ducter goes on with its backups; the folder it left, and a second try at once, do nothing", async () => {
+  const data = home();
+  await passphrase(data, inBucket());
+  await run(data);
+  const [one, two] = await Promise.all([runBackup(data, fast), runBackup(data, fast)]);
+  expect([one.ok, two]).toEqual([true, { ok: false, quiet: true }]);
+  writeFileSync(join(data, "move-held.json"), "{}");
+  expect(await runBackup(data, fast)).toEqual({ ok: false, quiet: true });
+  rmSync(join(data, "move-held.json"));
+  // Held while one is being made: it stops there.
+  let n = 0;
+  say(data, "x".repeat(200), 60);
+  expect(await runBackup(data, { ...fast, step: () => void (++n === 3 && writeFileSync(join(data, "move-held.json"), "{}")) })).toEqual({ ok: false, quiet: true });
+  rmSync(join(data, "move-held.json"));
+  renameSync(data, join(dir, "moved"));
+  expect((await run(join(dir, "moved"))).name).toStartWith("m/00000003-");
+});
+
+test("the lists it has seen are never asked for again: a drive may keep them in the cloud", async () => {
+  const data = home();
+  await passphrase(data, inBucket());
+  for (let i = 0; i < 4; i++) await run(data);
+  const asked: string[] = [];
+  bucket!.refuse = (m, k) => void (m === "GET" && k && asked.push(k));
+  await run(data);
+  expect(asked).toEqual(["ducter-backup/key.json"]);
+});
+
+test("a file that is as it was isn't read, one that grew is", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  await run(data);
+  const f = join(data, "media", "a.jpg");
+  const st = statSync(f);
+  writeFileSync(f, Buffer.alloc(5000, 8));
+  utimesSync(f, st.atime, st.mtime);
+  expect((await run(data)).sent).toBeLessThan(3000);
+  writeFileSync(f, Buffer.from(Array.from({ length: 9000 }, (_, i) => (i * 7919) % 251)));
+  expect((await run(data)).sent).toBeGreaterThan(300);
+});

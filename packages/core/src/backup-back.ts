@@ -1,0 +1,193 @@
+// D1212 (design/backup.md "Bringing it back"): what a place holds for this passphrase, and one of those backups put
+// beside this folder as a bundle is (`<folder>.coming`, then `.incoming`; move-state.ts). Everything is read, checked
+// and made whole there, search too; from then on it is an arrival like any other. In a process of its own.
+import { Database } from "bun:sqlite";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
+import type { BackupPlace, BackupWhy, PlacePick } from "@ducter/protocol/src/backup.ts";
+import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type EngineOpts, newWriter, openWhere, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
+import { type Backup, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, openMaster, readBackup, readBackups, readPiece } from "./backup-pieces.ts";
+import { type BucketKey, StoreError } from "./backup-store.ts";
+import { indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
+import { type BundleReadInput, finishReceived, FORBIDDEN_IN_BUNDLE, freeBytes, isSafeRel, logFacts, RECEIVE_HEADROOM } from "./move-bundle.ts";
+import { comingOf, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
+
+/** Where the backups that were found are, for `bringBack`. Holds the bucket's key: never in a view. */
+export interface FoundAt {
+  where: Where;
+  place: BackupPlace;
+  key?: BucketKey;
+}
+export type Looked = { ok: true; at: FoundAt; from: string; backups: BackupDay[] } | { ok: false; why: BackupWhy };
+
+export async function lookBack(dataDir: string, pick: PlacePick, passphrase: string, o: EngineOpts = {}): Promise<Looked> {
+  try {
+    const at = await spotsOf(dataDir, pick, o);
+    if (!at.spots.length) return { ok: false, why: "nothing" };
+    let opened = false;
+    let damaged = false;
+    for (const s of at.spots) {
+      const master = openMaster(s.lock!, passphrase);
+      if (!master) continue;
+      opened = true;
+      const all = await readBackups(s.store, keyFrom(master), () => (damaged = true));
+      if (all.some(({ b }) => b.about.schema > SCHEMA_VERSION)) return { ok: false, why: "newer" };
+      if (!all.length) continue;
+      const place = { ...at.place, at: at.at(s.where) };
+      return { ok: true, at: { where: s.where, place, ...(at.key ? { key: at.key } : {}) }, from: all[0]!.b.about.computer, backups: all.map(({ name, b }) => ({ id: name, at: b.at, entries: b.log.events, bytes: b.bytes })) };
+    }
+    return { ok: false, why: opened ? (damaged ? "damaged" : "nothing") : "passphrase" };
+  } catch (e) {
+    return { ok: false, why: whyOf(e) };
+  }
+}
+
+export type Brought = { ok: true; events: number; files: number; at: string } | { ok: false; why: BackupWhy | "no_space" | "not_empty"; need?: number; free?: number };
+
+export interface BringInput extends EngineOpts {
+  dataDir: string;
+  at: FoundAt;
+  passphrase: string;
+  id: string;
+  move?: BundleReadInput["move"];
+  /** `checking`: every byte is here; search is being made. */
+  said?: (got: number, size: number, checking: boolean) => void;
+  still?: () => boolean;
+  freeBytes?: number;
+  machine?: string;
+}
+
+/** A disk's own fault, told apart from the place's. */
+class DiskError extends Error {
+  constructor(readonly full: boolean) {
+    super("disk");
+  }
+}
+const disk = <T>(f: () => T): T => {
+  try {
+    return f();
+  } catch (e) {
+    throw new DiskError((e as { code?: string }).code === "ENOSPC" || /disk is full/i.test((e as Error).message));
+  }
+};
+
+export async function bringBack(o: BringInput): Promise<Brought> {
+  const target = resolve(o.dataDir);
+  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || o.still?.() === false;
+  if (taken()) return { ok: false, why: "not_empty" };
+  const staging = comingOf(target);
+  let done = false;
+  try {
+    const store = openWhere(o.at.where, o.at.key, o);
+    const lock = await store.get(KEY_FILE);
+    const master = lock && openMaster(lock, o.passphrase);
+    if (!lock || !master) return { ok: false, why: lock ? "passphrase" : "nothing" };
+    const key = keyFrom(master);
+    const b = await readBackup(store, key, o.id);
+    if (b.about.schema > SCHEMA_VERSION) return { ok: false, why: "newer" };
+    const seen = new Set<string>();
+    for (const f of b.files) {
+      if (!isSafeRel(f.path) || seen.has(f.path) || FORBIDDEN_IN_BUNDLE.has(f.path) || /^(kept-keys|task-keys)\//.test(f.path) || (f.saved && !f.path.startsWith("saved/"))) throw new Error("damaged");
+      seen.add(f.path);
+    }
+    const log = b.log.parts.reduce((n, p) => n + p.size, 0);
+    // The events, and as much again twice for search and its indexes (research/335 §4).
+    const need = b.bytes + 2 * log + RECEIVE_HEADROOM;
+    const free = o.freeBytes ?? freeBytes(dirname(staging));
+    if (free !== undefined && free < need) return { ok: false, why: "no_space", need, free };
+
+    sweepComing(target);
+    disk(() => mkdirSync(staging, { recursive: true, mode: 0o700 }));
+    let got = 0;
+    const have = (n: number) => {
+      if (taken()) throw new Error("not any more");
+      o.said?.((got += n), b.bytes, false);
+    };
+    const put = async (f: FilePart, to = join(staging, f.path)) => {
+      disk(() => mkdirSync(dirname(to), { recursive: true, mode: 0o700 }));
+      const fd = disk(() => openSync(to, "wx", 0o600));
+      try {
+        let size = 0;
+        for (const p of f.pieces) {
+          const bytes = await readPiece(store, key, p);
+          disk(() => {
+            for (let at = 0; at < bytes.length; ) at += writeSync(fd, bytes, at);
+          });
+          size += bytes.length;
+          have(bytes.length);
+        }
+        if (size !== f.size) throw new Error("damaged");
+        disk(() => fsyncSync(fd));
+      } finally {
+        closeSync(fd);
+      }
+    };
+    for (const f of b.files) await put(f);
+    const tables = join(staging, "backup-work", "tables.db");
+    await put(b.tables, tables);
+    await makeLog(join(staging, "ducter.db"), tables, b, () => logRows(store, key, b), have, () => o.said?.(b.bytes, b.bytes, true));
+    rmSync(join(staging, "backup-work"), { recursive: true, force: true });
+
+    // It goes on from the backup it was made of, in the same place, as a writer of its own.
+    writeMaster(staging, master);
+    writeBucketKey(staging, o.at.key);
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), lock: Buffer.from(lock).toString("base64"), written: true, after: o.id } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, forgot: 0 });
+
+    const facts = logFacts(join(staging, "ducter.db"));
+    const { computer, os, partner, left, redo } = b.about;
+    const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left, log: facts, redo }, saved: b.files.filter((f) => f.saved).map((f) => f.path), taken, ...(o.move ? { move: o.move } : {}), ...(o.machine ? { machine: o.machine } : {}) });
+    if (!fin.ok) return { ok: false, why: fin.error === "not_empty" ? "not_empty" : "failed" };
+    done = true;
+    return { ok: true, events: b.log.events, files: b.files.length, at: b.at };
+  } catch (e) {
+    if (e instanceof DiskError) return { ok: false, why: e.full ? "no_space" : "failed" };
+    if (taken()) return { ok: false, why: "not_empty" };
+    // A place that said no is not a damaged backup; anything else that doesn't fit is.
+    return { ok: false, why: e instanceof StoreError ? whyOf(e) : whyOf(e) === "newer" ? "newer" : "damaged" };
+  } finally {
+    if (!done) rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/** The Log's file, from its events and its small tables. */
+async function makeLog(path: string, tables: string, b: Backup, rows: () => ReturnType<typeof logRows>, have: (bytes: number) => void, checking: () => void): Promise<void> {
+  disk(() => openLog({ path, persona: "" }).close()); // its tables and indexes, as this version makes them
+  const db = new Database(path);
+  try {
+    // Nothing counts before the last sync, so nothing on the way is waited for.
+    db.exec("PRAGMA synchronous = OFF; PRAGMA cache_size = -131072");
+    const add = db.prepare("INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    let i = 0;
+    for await (const some of rows()) {
+      disk(() => db.transaction(() => some.forEach((r) => add.run(...r)))());
+      have(b.log.parts[i++]!.size);
+    }
+    disk(() => {
+      db.query("ATTACH ? AS s").run(tables);
+      const cols = (of: string, t: string) => (db.query(`SELECT name FROM pragma_table_info(?, ?)`).all(t, of) as { name: string }[]).map((c) => c.name);
+      for (const t of db.query("SELECT name, sql FROM s.sqlite_master WHERE type = 'table'").all() as { name: string; sql: string }[]) {
+        const q = `"${t.name.replaceAll('"', '""')}"`;
+        if (!db.query("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?").get(t.name)) db.exec(t.sql);
+        const both = cols("s", t.name).filter((c) => cols("main", t.name).includes(c)).map((c) => `"${c.replaceAll('"', '""')}"`).join(", ");
+        db.exec(`INSERT OR REPLACE INTO main.${q} (${both}) SELECT ${both} FROM s.${q}`);
+      }
+      db.exec("DETACH s");
+    });
+    checking();
+    const last = db.query("SELECT seq, ts, origin, kind FROM events ORDER BY seq DESC LIMIT 1").get() as { seq: number; ts: string; origin: string; kind: string } | null;
+    if ((last?.seq ?? 0) !== b.log.events || (last && lineOf(last.seq, last.ts, last.origin, last.kind) !== b.log.last)) throw new Error("damaged");
+    disk(() => indexEvents(db));
+    disk(() => db.exec("PRAGMA synchronous = FULL; PRAGMA wal_checkpoint(TRUNCATE)"));
+  } finally {
+    db.close();
+  }
+  for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f) && !statSync(f).size) rmSync(f, { force: true });
+  const fd = openSync(path, "r+");
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}

@@ -29,14 +29,12 @@ export function homeHolders(o: { dataDir: string; port: number }): runnerMod.Ope
 }
 
 /**
- * Whether sessions here get a process of their own. Linux: yes. A Mac: only when asked, until a look
- * on a real one says such a process keeps what the app was allowed after the app is replaced.
- * Windows: not yet.
+ * Whether sessions here get a process of their own. Linux and a Mac: yes (D1204; folders macOS guards by
+ * path stay out of it, `allowedByPath`). Windows: not yet.
  */
 export function holderOn(env: Record<string, string | undefined> = process.env, os: string = process.platform): boolean {
   if (env.DUCTER_HOLDER === "off") return false;
-  if (env.DUCTER_HOLDER === "on") return os !== "win32";
-  return os === "linux";
+  return os === "linux" || os === "darwin";
 }
 
 export async function cmdHold(dir: string, dataDir: string): Promise<number> {

@@ -72,7 +72,7 @@ A home that has just started waits five minutes before it closes a session it do
 
 1. **The link (parts 1 to 4), built** for sessions on another computer. A home restart and a cut of any length
    no longer touch them.
-2. **The holder, built on Linux for a home and a worker (D1103);** the Mac is next. Sessions, their journal and the tools' address move to a process of their own, on
+2. **The holder, built on Linux (D1103) and a Mac (D1204) for a home and a worker.** Sessions, their journal and the tools' address move to a process of their own, on
    every computer, the home included. It is started by a version of Ducter and stays with that version:
    a new Ducter starts its own holder for new sessions, and the old one leaves when its last session
    ends. On Linux it runs outside the service's control group; on a Mac outside the LaunchAgent's.
@@ -111,8 +111,7 @@ speaks the same link over a socket on its own computer. There is no second proto
   session's last words and that it ended; the home then resumes them by id. The same happens after the
   computer restarts.
 - **Where it can't be had,** a session opens in the worker's own process, as before.
-- **Turning it off:** `DUCTER_HOLDER=off`. On a Mac it is off unless `DUCTER_HOLDER=on`, until the question
-  below is answered on a real one.
+- **Turning it off:** `DUCTER_HOLDER=off`. On for Linux and a Mac (D1204); Windows has none yet.
 
 The home reaches its own sessions as it reaches a worker's (`home-sessions.ts`): the same frames, numbers
 and requests, with no network between. After a restart it takes them up where the Log stopped. Only Ducter's
@@ -137,7 +136,12 @@ Tried on 2026-12-23 with throwaway units (VERIFIED):
   its path. So a session in Desktop, Documents, Downloads, a cloud drive or another volume stays in Ducter's
   own process (`allowedByPath`, D1110).
 
-Still to find out: whether a holder on a Mac still reaches the local network after the app is replaced;
+- A real Mac, the author's, 2026-12-28 (VERIFIED): the app replaced itself (0.1.315 to 0.1.319) at 09:07 while a
+  Claude Code task worked. Its holder and the agent's process (begun 08:48) went on, and the home took the same
+  session up.
+
+Still to find out: whether a session older than the app's update still reaches the local network (no task there
+has used it; the next session it opens does, as before);
 whether the scope lives on where lingering is off and the person signs out; and the same on Windows.
 
 ## Old and new together

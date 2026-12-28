@@ -16,6 +16,8 @@ name: Release
 #   release   one GitHub Release: both DMGs, tarballs, SHA256SUMS.txt, notes from CHANGELOG.md or
 #             the commits since the previous tag. Drafted first, published once every file is up.
 #             Tags with a "-" (v0.2.0-beta.1) are marked pre-release.
+#   image     ghcr.io/<owner>/ducter for amd64 and arm64 (docker/, design/box.md), from the released
+#             Linux tarballs, after the release is out: it can't hold one back or fail it.
 #
 # Secrets (names as con's; scripts/ci/setup-github-secrets.sh sets them): see design/release/README.md.
 
@@ -402,3 +404,56 @@ jobs:
           done
           gh release edit "$tag" --draft=false
           gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
+
+  image:
+    name: Container image (ghcr.io)
+    needs: [meta, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The release is already published; a red image is said here, never on the run.
+    continue-on-error: true
+    # One at a time, so `latest` never goes back when two releases overlap.
+    concurrency:
+      group: release-image
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: The release's own Linux tarballs, checked against its SHA256SUMS.txt
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/linux" && cd "$RUNNER_TEMP/linux"
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "ducter-$VERSION-linux-*.tar.gz" --pattern SHA256SUMS.txt
+          for arch in arm64 x64; do
+            name="ducter-$VERSION-linux-$arch"
+            grep "  $name.tar.gz\$" SHA256SUMS.txt | sha256sum -c -
+            tar -xzf "$name.tar.gz"
+            mv "$name" "linux-$arch"
+          done
+
+      - uses: docker/setup-qemu-action@v3 # arm64's packages, on this x64 runner
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build x64 and run it
+        run: |
+          sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/amd64 --load --tag ducter:check
+          sh scripts/ci/image-check.sh ducter:check
+
+      - name: Build both and push
+        run: |
+          set -eu
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/ducter"
+          # x.y and latest follow GitHub's latest release: never a pre-release, never an older one finishing late.
+          tags="--tag $image:$VERSION"
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$GITHUB_REF_NAME" ]; then
+            case "$VERSION" in *-*) ;; *) tags="$tags --tag $image:${VERSION%.*} --tag $image:latest" ;; esac
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # shellcheck disable=SC2086
+          sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/amd64,linux/arm64 --push $tags

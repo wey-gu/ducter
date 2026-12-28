@@ -3,7 +3,7 @@
 !^packages/core/src/machine\.ts$
 ^packages/core/eval/
 ^packages/core/test/[^/]+$
-^(research|docs|plugins|apps/site|apps/android|apps/ios)/
+^(research|docs|docker|plugins|apps/site|apps/android|apps/ios)/
 ^design/.+\.html$
 ^design/(flows|release|decisions|scenarios|todo|roadmap|link|system|where)[^ ]*$
 ^apps/web/test/[^/]+$

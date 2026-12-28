@@ -4,6 +4,7 @@
 // battery = a laptop), and what workers said in their hello. No allowance is ever estimated.
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { platform as osPlatform } from "node:os";
+import { saidHow } from "./update.ts";
 import { thisComputer, thisHost } from "./this-computer.ts";
 import { join } from "node:path";
 import QRCode from "qrcode";
@@ -497,7 +498,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
           ...(d.platform ? { platform: d.platform } : {}),
           ...(d.computer ? { computer: d.computer } : {}),
           ...((): { update?: DeviceView["update"] } => {
-            const u = up?.view(d.id, hello?.version, hello?.how === "self" || hello?.how === "app" || hello?.how === "source" ? hello.how : "manual", { asksApp: Boolean(hello?.asksApp) });
+            const u = up?.view(d.id, hello?.version, saidHow(hello?.how), { asksApp: Boolean(hello?.asksApp) });
             return u ? { update: u } : {};
           })(),
           harnesses: agentsView(

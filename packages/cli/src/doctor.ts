@@ -16,6 +16,7 @@ import { RECORD_FILE, type MemRecord } from "@ducter/core/src/memory-watch.ts";
 import { REFRESH_RECORD } from "@ducter/core/src/unit-refresh.ts";
 import { homedir } from "node:os";
 import { spawnNow } from "@ducter/protocol/src/which.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 
 export const MIN_BUN = "1.3.0";
 
@@ -46,6 +47,8 @@ export interface Host {
   exists?(path: string): boolean;
   /** D549: the user id Ducter runs as (0 is root); absent: not known (tests, Windows). */
   uid?(): number | undefined;
+  /** Inside Ducter's container image (design/box.md): no service, no package manager, no desktop there. */
+  image?: boolean;
   /** The environment and a file reader, for pi's and DeepSeek Harness's keys (presence only). Absent: none. */
   env?: Record<string, string | undefined>;
   read?(path: string): string | undefined;
@@ -178,7 +181,7 @@ export async function runDoctor(host: Host, t: T, opts: DoctorOptions): Promise<
     ...(status !== "ok" && fix && action && !server ? { action } : {}),
   });
 
-  const fix = server ? { ...FIX, ...SERVER_FIX } : windows ? { ...FIX, ...WINDOWS_FIX } : FIX;
+  const fix = host.image ? { ...FIX, ...SERVER_FIX, git: undefined, codexInstall: FIX.codexInstall } : server ? { ...FIX, ...SERVER_FIX } : windows ? { ...FIX, ...WINDOWS_FIX } : FIX;
   const loggedOut = (id: "claude" | "codex"): MsgKey => (server ? `check.${id}.loggedOut.headless` : `check.${id}.loggedOut`);
   // The slow probes (CLIs that may hit the network or keychain) run in parallel.
   const [git, claude, codex, nmem, cua, port] = await Promise.all([
@@ -304,7 +307,7 @@ export async function runDoctor(host: Host, t: T, opts: DoctorOptions): Promise<
     extra.push(c("facts", "check.facts", "warn", false, "check.facts.unverified", { harness: harnessName(h), version, verified: f.from === f.to ? f.from : `${f.from}–${f.to}` }));
   }
 
-  const checks = [bun, git, claudeCheck, codexCheck, ...extra, nmem, ...(windows ? [] : [cua]), portCheck, dataCheck];
+  const checks = [bun, git, claudeCheck, codexCheck, ...extra, nmem, ...(windows || (host.image && cua.status === "missing") ? [] : [cua]), portCheck, dataCheck];
   if (server) checks.push(...(await serverChecks(host, c, opts)));
   if (windows) checks.push(...(await windowsChecks(host, c)));
   return { checks, ok: checks.every((k) => !k.required || k.status === "ok"), harnessReady: anyReady };
@@ -334,8 +337,9 @@ type Mk = (id: CheckId, labelKey: MsgKey, status: CheckStatus, required: boolean
  */
 async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Check[]> {
   const user = process.env.USER || "$USER";
-  let service: Check;
-  if (!host.which("systemctl")) service = c("service", "check.service", "missing", false, "check.service.off", {}, SERVER_FIX.service);
+  let service: Check | undefined;
+  if (host.image) service = undefined; // the container's own restart policy keeps it on
+  else if (!host.which("systemctl")) service = c("service", "check.service", "missing", false, "check.service.off", {}, SERVER_FIX.service);
   else {
     const [active, linger] = await Promise.all([
       host.run(["systemctl", "--user", "is-active", "ducter.service"]),
@@ -349,13 +353,13 @@ async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Che
   const devices = n > 0 ? c("devices", "check.devices", "ok", false, "check.devices.ok", { n }) : c("devices", "check.devices", "missing", false, "check.devices.none", {}, SERVER_FIX.devices);
   const pdf = POPPLER_TOOLS.every((x) => host.which(x))
     ? c("pdf", "check.pdf", "ok", false, "check.pdf.ok")
-    : c("pdf", "check.pdf", "missing", false, "check.pdf.missing", {}, popplerCmd("linux", (x) => !!host.which(x)));
+    : c("pdf", "check.pdf", "missing", false, "check.pdf.missing", {}, host.image ? undefined : popplerCmd("linux", (x) => !!host.which(x)));
   // D549: who Ducter runs as. Root works, but Claude Code won't run there and a task can change the
   // whole computer: said once here, with the way to an ordinary user.
   const uid = host.uid?.();
   const who = process.env.USER || "";
   const runsAs = uid === undefined ? [] : [uid === 0 ? c("user", "check.user", "warn", false, "check.user.root", {}, ROOT_FIX) : c("user", "check.user", "ok", false, "check.user.ok", { user: who || String(uid) })];
-  return [...runsAs, service, devices, pdf, await memoryCheck(host, c, opts)];
+  return [...runsAs, ...(service ? [service] : []), devices, pdf, await memoryCheck(host, c, opts)];
 }
 
 /** D524: the home brought an older unit's settings up to date in the last week (unit-refresh.ts). */
@@ -381,7 +385,7 @@ export function whoRan(cmd: string): string {
  * service file is old enough that such a stop takes the whole home down with it.
  */
 async function memoryCheck(host: Host, c: Mk, opts: DoctorOptions): Promise<Check> {
-  const unit = host.read?.(opts.unitPath ?? join(homedir(), ".config", "systemd", "user", "ducter.service"));
+  const unit = host.image ? undefined : host.read?.(opts.unitPath ?? join(homedir(), ".config", "systemd", "user", "ducter.service"));
   const oldUnit = !!unit && !/^OOMPolicy=continue$/m.test(unit);
   const j = host.which("journalctl")
     ? await host.run(["journalctl", "--user", "-u", "ducter.service", "--since", "-24h", "--no-pager", "-o", "short-iso", "-g", "OOM killer"], 8_000)
@@ -448,7 +452,7 @@ export function withOptional(detail: string, t: T): string {
 export function formatReport(r: DoctorReport, t: T, style: Style = plainStyle, opts: { closing?: boolean; verbose?: boolean } = {}): string {
   const shown = r.checks.filter((k) => !k.quiet);
   const labelW = Math.max(...shown.map((k) => width(k.label))) + 2;
-  const server = r.checks.some((k) => k.id === "service");
+  const server = r.checks.some((k) => k.id === "service" || k.id === "devices");
   const lines = [style.bold(t(server ? "doctor.title.server" : "doctor.title")), ""];
   for (const k of shown) {
     // An agent that isn't ready is one way among several (the line under the table says one is
@@ -584,6 +588,7 @@ export function realHost(): Host {
     bunVersion: Bun.version,
     platform: process.platform,
     uid: () => process.getuid?.(),
+    image: inImage(),
   };
 }
 

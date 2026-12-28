@@ -20,7 +20,8 @@ import { compareVersions } from "@ducter/protocol/src/version.ts";
 import { harnessName } from "@ducter/protocol";
 import { fetchLatest, hasNotes, type Release } from "@ducter/core/src/release.ts";
 import { askApp } from "@ducter/core/src/app-update.ts";
-import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
+import { EXIT_UPDATE, HEALTH_WAIT_MS, finish, judgeResult, planFile, readPlan, readResult, realSys, runUpdate, saidHow, updateHow, writeResult, type Fail, type UpdateSys } from "@ducter/core/src/update.ts";
 import { rmSync } from "node:fs";
 import type { WorkerUpdateFrame } from "@ducter/core/src/updates.ts";
 import { CRITICAL_WAIT_MS, TURN_GRACE_MS } from "@ducter/core/src/updates.ts";
@@ -115,7 +116,7 @@ export function createWorkerUpdater(o: {
       out = send;
       const to = String(req.args?.to ?? "");
       const answer = (ok: boolean, reason?: UpdateReason, detail?: string) => send({ t: "res", id: req.id, ok: true, result: { ok, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}) } });
-      if (o.how !== "self" && o.how !== "app") return answer(false, (o.how === "source" ? o.how : "manual") as UpdateReason);
+      if (o.how !== "self" && o.how !== "app") return answer(false, saidHow(o.how) as UpdateReason);
       if (busy) return answer(false, "running");
       const frame = (f: Omit<WorkerUpdateFrame, "t" | "from" | "to">) => out({ t: "update", from: o.version, to, ...f });
       const settle = async (): Promise<Fail | undefined> => {
@@ -528,7 +529,7 @@ async function homeBack(target: Target, v: string, ms: number, phase: (p: string
 async function direct(c: UpdateCtx, sys: UpdateSys, say: (s: string) => void): Promise<number> {
   const { t, style, args } = c;
   const current = pkg.version;
-  const how = updateHow({ compiled: isCompiled(), platform: osPlatform(), execPath: process.execPath });
+  const how = updateHow({ compiled: isCompiled(), platform: osPlatform(), execPath: process.execPath, image: inImage() });
   let rel: Release | undefined;
   try {
     rel = await fetchLatest(sys.fetch);

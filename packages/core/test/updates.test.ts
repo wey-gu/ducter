@@ -3,7 +3,7 @@
 // restart, the worker's update op round trip (with the CLI's own worker updater and a fake
 // install), and 断开 / Disconnect. No network, no systemctl, no model.
 import { afterEach, expect, test } from "bun:test";
-import type { DeviceView, ServerFrame } from "@ducter/protocol";
+import type { DeviceView, ServerFrame, UpdateHow } from "@ducter/protocol";
 import { startCore, type Core } from "../src/core.ts";
 import type { DeviceProbes } from "../src/devices.ts";
 import { createReleaseWatch } from "../src/release.ts";
@@ -27,9 +27,9 @@ const probes: Partial<DeviceProbes> = {
 };
 const feed = (version = "0.0.4") => async () => new Response(JSON.stringify({ tag_name: `v${version}`, body: "## What's new\n- Update in place, from any device\n- Device cards you can rename\n<!-- whats-new\nzh: 在任何设备上原地更新\nzh: 设备卡片可以改名\nen: Update in place, from any device\nen: Device cards you can rename\n-->\n" }), { status: 200 });
 
-function boot(o: { version?: string; run?: (i: RunInput) => Promise<RunOutcome>; dir?: string } = {}): Core {
+function boot(o: { how?: UpdateHow; version?: string; run?: (i: RunInput) => Promise<RunOutcome>; dir?: string } = {}): Core {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
-  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, sweepMs: 50, deviceProbes: probes, update: { fetch: feed(), how: "self", version: o.version ?? "0.0.3", ...(o.run ? { run: o.run } : {}), autoEveryMs: 0, graceMs: 50 } });
+  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, sweepMs: 50, deviceProbes: probes, update: { fetch: feed(), how: o.how ?? "self", version: o.version ?? "0.0.3", ...(o.run ? { run: o.run } : {}), autoEveryMs: 0, graceMs: 50 } });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   return core;
@@ -363,4 +363,27 @@ test("断开 / Disconnect from the card revokes the device; the home can't be", 
   expect(after.reach.clients).toEqual([]);
   c.send({ t: "disconnect_device", device: "local" });
   expect(await c.until((x) => x.t === "disconnect_result" && (x as any).device === "local")).toMatchObject({ ok: false, reason: "home" });
+});
+
+test("in the container image: the card says the new version and what's new, and Update never downloads anything there", async () => {
+  let ran = 0;
+  const core = boot({ how: "image", run: async () => ((ran += 1), { ok: true, restarting: false, target: "/x/ducter" }) });
+  await core.release.check(true);
+  const c = await client(core.url);
+  c.send({ t: "devices" });
+  const f = await c.until<Devices>((x) => x.t === "devices" && Boolean(homeOf(x as Devices).update?.latest));
+  expect(homeOf(f).update).toMatchObject({ how: "image", available: true, latest: "0.0.4", notesBy: { en: ["Update in place, from any device", "Device cards you can rename"] } });
+  c.send({ t: "device_update", device: "local" });
+  expect(await c.until((x) => x.t === "update_result")).toMatchObject({ ok: false, reason: "image" });
+  expect(ran).toBe(0);
+  expect(steps(core)).toEqual([]);
+});
+
+test("a computer that does tasks from the image says so too, and refuses the update op by the same name", async () => {
+  const frames: any[] = [];
+  let ran = 0;
+  const u = createWorkerUpdater({ dataDir: "/nonexistent", version: "0.0.3", how: "image", run: (async () => ((ran += 1), { ok: false, reason: "failed" })) as any });
+  await u.handle({ id: 1, args: { to: "0.0.4" } } as any, ((x: object) => frames.push(x)) as any, { critical: () => 0, turning: () => 0 } as any);
+  expect(frames).toEqual([{ t: "res", id: 1, ok: true, result: { ok: false, reason: "image" } }]);
+  expect(ran).toBe(0);
 });

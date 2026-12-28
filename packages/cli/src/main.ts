@@ -33,6 +33,7 @@ import { caddyfileFor, cmdDomain, realDomainSys, removeDucterSite } from "./doma
 import { cmdTailscale, detectTailnet, realTailscaleSys } from "./tailscale.ts";
 import { cmdReach } from "./reach-cmd.ts";
 import { cmdWorker, pickWay } from "./worker.ts";
+import { sayImageReady } from "./image-log.ts";
 import { cmdUpdate } from "./update.ts";
 import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./uninstall.ts";
 import { cmdMove } from "./move.ts";
@@ -510,7 +511,8 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   }
   // Doctor runs on the first `up`, and again whenever something looks off (port taken).
   let firstReport: DoctorReport | undefined;
-  if (!existsSync(join(ctx.dataDir, DOCTOR_MARKER)) || state === "busy") {
+  // The container image brings what a start needs; its log says one thing, plainly (image-log.ts).
+  if (state === "busy" || (!ctx.host.image && !existsSync(join(ctx.dataDir, DOCTOR_MARKER)))) {
     if (state !== "busy") console.log(t("up.firstRun") + "\n");
     const report = await runDoctor(ctx.host, t, { port: ctx.port, dataDir: ctx.dataDir });
     if (report.ok) {
@@ -575,6 +577,10 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   }
 
   const name = core.persona.name;
+  if (ctx.host.image) {
+    sayImageReady({ t, name, port: core.port, dataDir: core.dataDir });
+    return "running";
+  }
   if (ctx.args.headless) {
     printHeadless(ctx, name, core.port);
     return "running";

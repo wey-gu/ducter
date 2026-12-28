@@ -318,7 +318,8 @@ const DSH_LIVE = (how: string): Evidence => ({ kind: "VERIFIED", how, date: "202
  *  - readCapEnv: the cap on one Read's output, the partner's working-set rule (principle 5).
  *  - autoBackgroundEnv (D1216): ms after which a foreground command of the main conversation goes on
  *    in the background, if sooner than its own timeout. Unset by default. DOCUMENTED (code.claude.com
- *    docs, env-vars and tools-reference, read 2026-12-28); the name is in 2.1.358; no live run yet.
+ *    docs, env-vars and tools-reference, read 2026-12-28); VERIFIED live on 2.1.358, 2026-12-28: words sent
+ *    during the command were answered in its first pause instead of at its end, and its end started a turn.
  */
 export const CLAUDE_SWITCHES = {
   toolSearchEnv: "ENABLE_TOOL_SEARCH",

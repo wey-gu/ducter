@@ -4054,9 +4054,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const handed = [...(turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [e.body as Bodies["bridge_msg"]] : [])), ...(turn?.goneFor ?? [])].filter((m) => m.helper);
       if (stuck && handed.length && loggedBridge().some((e) => e.body.direction === "out" && e.body.taskId === args.taskId && handed.some((m) => m.helper === e.body.helper)))
         for (const m of handed) {
+          // Taken already, by its own task: what is sent now is something else (the user's own words in the same turn).
+          if (core.handoffs?.byMessage(m.messageId)?.taskId || loggedBridge().some((e) => e.body.direction === "out" && e.body.inReplyTo === m.messageId && e.body.taskId)) continue;
           const from = untrustedOfTurn({ triggers: [], goneFor: [m] }, { markOf: taskMark })?.from ?? [];
           if (from.some((k) => !stuck.untrusted?.from.includes(k)))
-            return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}".` };
+            return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}". If what you were sending is the user's own words, open that first, then send it again.` };
         }
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack

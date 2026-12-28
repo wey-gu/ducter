@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
 import { confirmLock, type EngineOpts, flawsOf, newLock, readConfig, readMaster, readStatus, runBackup, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
-import { type Backup, type BackupKey, type Entry, isKeyFile, isKeyOf, keyFrom, openList, openMaster, type PieceStore, seal, unseal } from "../src/backup-pieces.ts";
+import { type Backup, type BackupKey, type Entry, isKeyFile, isKeyOf, keyFrom, openList, openMaster, type PieceStore, readKeyFile, seal, unseal } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 import { openLog } from "../src/log.ts";
 import { arrive, incomingOf, incomingStand, settleMove } from "../src/move-state.ts";
@@ -557,6 +557,8 @@ export class Life {
     this.passwords.set(f.root, h.words!);
     if (!h.begun.has(f.root)) h.begun.set(f.root, new Set([...f.all.keys()].filter((n) => LIST.test(n)))), h === this.home && this.anew();
   }
+  /** Only a key of its own in it that it never took. */
+  private undone = (h: Home, f: Folder) => ![...f.all.keys()].some((n) => OURS.test(n)) && this.keyFiles(f).some((b) => readConfig(h.dir)?.undone?.includes(readKeyFile(b)!.id));
   /** Is somebody else at it in this folder: another key, or a newer backup of another way since this one began there. */
   private taken(h: Home, f: Folder): boolean {
     const [lock, master] = [this.keyFiles(f)[0] ?? f.all.get("key.json")?.bytes, readMaster(h.dir)];
@@ -570,7 +572,7 @@ export class Life {
   }
   private async setUp(h: Home, disk: string, fault?: Fault, fresh?: boolean, keeps?: boolean): Promise<void> {
     const was = this.at(h);
-    const taken = () => [...this.folders.values()].filter((f) => dirname(f.root) === disk && f.all.size > f.strangers.size && this.taken(h, f));
+    const taken = () => [...this.folders.values()].filter((f) => dirname(f.root) === disk && f.all.size > f.strangers.size && !this.undone(h, f) && this.taken(h, f));
     const others = taken();
     for (const beside of [false, true]) {
       const r = await this.done(h.dir, fault, (o) => setUpBackup(h.dir, { folder: disk }, { ...o, beside, ...(fresh ? { fresh } : {}) }));

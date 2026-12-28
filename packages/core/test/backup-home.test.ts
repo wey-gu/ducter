@@ -915,6 +915,7 @@ test("a new place with a key of its own: nothing changes until its passphrase is
   // Made and proven, and nobody has said that it is written down.
   const first = await setUpBackup(data, to, { ...fast, fresh: true });
   if (!first.ok) throw new Error(first.why);
+  expect(readdirSync(join(dir, "disk2"))).toEqual(["Ducter Backup"]);
   expect([first.next, said()]).toEqual([true, was]);
   expect(statSync(join(data, NEXT)).mode & 0o777).toBe(0o600);
   const there = (first.place as { at: string }).at;

@@ -852,10 +852,13 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     let other: Backup | undefined;
     const me = was?.writer ?? newWriter();
     let theirs: Spot | undefined;
+    // A folder of ours that never got to be one, or was thought better of: nothing is in it but a key nobody took, so it is free.
+    let free: Spot | undefined;
+    for (const x of at.spots) if (x.keys.lock && was?.undone?.includes(readKeyFile(x.keys.lock)?.id ?? "") && !(await holds(x.store))) free ??= x;
     for (const x of o.beside ? [] : at.spots) {
+      if (x === free) continue;
       if ((await whose(master, x.keys.lock, x.store)) !== "ours") {
-        // One of ours that was thought better of, or never got to be: it stays, and isn't in the way.
-        if (!(x.keys.lock && was?.undone?.includes(readKeyFile(x.keys.lock)?.id ?? "")) || (await holds(x.store))) theirs ??= x;
+        theirs ??= x;
         continue;
       }
       // Ours by its key, and yet somebody else's by now: a Ducter that was started from one of these goes on there.
@@ -867,7 +870,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       const score = was?.on && placeId(was.on.where) === placeId(x.where) ? Infinity : Math.max(0, ...(await x.store.list("m/")).map((l) => l.at));
       if (score > best) (spot = x), (best = score);
     }
-    if (anew && !other && (spot || !theirs)) return await newPlace(dataDir, at, o);
+    if (anew && !other && (spot || !theirs)) return await newPlace(dataDir, at, free ?? at.next(), o);
     const mine = Boolean(spot);
     if (!spot && other) throw new PlaceError("another", other.at);
     if (!spot && theirs) {
@@ -875,7 +878,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       const last = lists.reduce((t, x) => Math.max(t, x.at), 0);
       throw new PlaceError("another", last ? new Date(last).toISOString() : undefined);
     }
-    spot ??= at.next();
+    spot ??= free ?? at.next();
     const place: BackupPlace = { ...at.place, at: at.at(spot.where) };
     const into = spot;
     const { lock, passphrase, fresh, before } = await overKeys(dataDir, async () => {
@@ -917,8 +920,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
   }
 }
 /** The new place with its new key, and proof that its passphrase opens what is there. What is in use stays so (NextPlace). */
-async function newPlace(dataDir: string, at: Awaited<ReturnType<typeof spotsOf>>, o: EngineOpts): Promise<SetUp> {
-  const { where, store, made } = at.next();
+async function newPlace(dataDir: string, at: Awaited<ReturnType<typeof spotsOf>>, { where, store, made }: Spot, o: EngineOpts): Promise<SetUp> {
   const [master, passphrase] = [newMaster(), newPassphrase()];
   const { file } = lockMaster(master, passphrase);
   const c = readConfig(dataDir);

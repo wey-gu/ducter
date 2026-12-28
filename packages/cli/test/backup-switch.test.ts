@@ -247,6 +247,33 @@ more("a new passphrase is killed at every step: the one the person has opens it,
   expect(await lookBack(data("x"), disk, passphrase, fast)).toEqual({ ok: false, why: "passphrase" });
 }, 60_000);
 
+more("a new place with a new key is killed at every step: the old one goes on, and the next try takes the same folder", async () => {
+  const { folder, passphrase } = await ready();
+  confirmLock(folder);
+  expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
+  const next = { folder: join(dir, "disk2") };
+  mkdirSync(next.folder);
+  const steps: string[] = [];
+  for (let nth = 1; ; nth++) {
+    const { at } = await killedAt(folder, { do: "use", pick: next, fresh: true }, nth);
+    expect(readConfig(folder)).toMatchObject({ on: { place: { name: "disk" } }, written: true });
+    expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
+    if (!at) break;
+    steps.push(at);
+  }
+  // Each step of the first try, and then of one that finds what those before it left.
+  expect(new Set(steps)).toEqual(new Set(["put key.json", "get key.json", "put key-copy.json", "get key-copy.json", "put README.txt"]));
+  expect(readdirSync(next.folder)).toEqual(["Ducter Backup"]); // and leaves nothing lying about
+  expect(await whole(passphrase, folder)).toBe(40);
+  const r = await setUpBackup(folder, next, { ...fast, fresh: true });
+  if (!r.ok) throw new Error(r.why);
+  confirmLock(folder);
+  expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
+  disk.folder = next.folder;
+  expect(await whole(r.passphrase!, folder)).toBe(40);
+  expect(await lookBack(data("x"), next, passphrase, fast)).toEqual({ ok: false, why: "passphrase" });
+}, 60_000);
+
 more("a restore is killed at every piece: the folder is as it was, nothing half is let in, and it can be done again", async () => {
   const { folder, passphrase } = await ready();
   expect(await runBackup(folder, fast)).toMatchObject({ ok: true });

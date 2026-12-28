@@ -17,30 +17,61 @@
 // packages/core/src/move-state.ts; this file asks, sends and says.
 import { Database } from "bun:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { homeIdentity } from "@ducter/core/src/home-key.ts";
-import { arrive, giveRelease, heldBy, letGo, MOVE_RECEIVED, moveStand, newRelease, pidAlive, readOut, readReceived, releaseHash, saveOut, sendLock, takeBack, takeOver, takeRelease, wayTo, writeDurable } from "@ducter/core/src/move-state.ts";
-import { readWays } from "@ducter/core/src/reach-book.ts";
+import {
+  arrive,
+  giveRelease,
+  heldBy,
+  incomingOf,
+  incomingStand,
+  isNewHome,
+  letGo,
+  mintAfter,
+  MOVE_NOW,
+  MOVE_RECEIVED,
+  moveStand,
+  newRelease,
+  outgoingOf,
+  pidAlive,
+  readArrived,
+  readOut,
+  readReceived,
+  releaseHash,
+  saveOut,
+  sayProgress,
+  sendLock,
+  takeBack,
+  takeOver,
+  takeRelease,
+  wayTo,
+  writeDurable,
+  type MoveProgress,
+  type MoveReceived,
+} from "@ducter/core/src/move-state.ts";
+import { brokeOf, CODE_ENV, DOOR_ENV, otherRuns, proves, type Broke } from "@ducter/core/src/move-door.ts";
+import { isLoopbackHost, normalizeBase, onOwnCard } from "@ducter/core/src/move-net.ts";
+import { openMove, type MoveChannel, type MoveSendResult } from "@ducter/core/src/move-wire.ts";
+import { readAlive } from "@ducter/core/src/update.ts";
 import { sameComputer } from "@ducter/protocol/src/computer-name.ts";
 import { HARNESS_KEYS, isHarnessId } from "@ducter/protocol/src/harnesses.ts";
 import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
+import type { MoveView } from "@ducter/protocol/src/arrive.ts";
 import { normalizeBase as wayBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
-import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { MsgKey, T } from "./i18n.ts";
 import {
-  homeHasWork,
+  carriedBytes,
   newPassphrase,
   readBundle,
+  roomFor,
   writeBundle,
   type BundleItem,
   type BundleNote,
   type BundleReadResult,
   type BundleWriteResult,
-} from "./move-bundle.ts";
-import { listenOnce, localMoveHost, newMoveCode, normalizeBase, openMove, addressFor, onOwnCard, type MoveHost, type MoveListenResult, type MoveSendResult } from "./move-send.ts";
+} from "@ducter/core/src/move-bundle.ts";
+import { askDoor, localMoveHost, type MoveHost } from "./move-host.ts";
 import { sizeOf } from "./uninstall.ts";
 
 export type OsKind = "darwin" | "linux" | "other";
@@ -472,7 +503,7 @@ export function formatMovePlan(p: MovePlan, t: T): string {
   const section = (title: string, items: MoveItem[]) => {
     if (!items.length) return;
     out.push("", title);
-    for (const it of renderedItems(items, t)) {
+    for (const it of renderedItems(items as (BundleItem & { key?: MsgKey; detailKey?: MsgKey })[], t)) {
       out.push(`  ${it.what}${it.bytes ? `  (${human(it.bytes)})` : ""}`);
       if (it.detail) out.push(`    ${it.detail}`);
     }
@@ -502,13 +533,10 @@ export interface MoveCtx {
   unfreeze?: boolean;
   passphraseStdin?: boolean;
   code?: string;
-  /** The running home's port (`move --to/--unfreeze`); absent in tests that pass a fake host. */
+  /** The running home's port; absent in tests that pass a fake host. */
   port?: number;
-  /** The listener's bind port; absent = an ephemeral port (never 7777). */
-  bindPort?: number;
+  /** `--host`: where a new one started here listens. */
   bindHost?: string;
-  listenCode?: string;
-  listenTimeoutMs?: number;
   /** How long a send waits for running turns before asking (default 10 minutes). */
   waitMs?: number;
   /** How long a send itself offers the release before saying it for typing (default 15 s). */
@@ -533,6 +561,8 @@ export interface MoveCtx {
   version?: string;
   /** `ducter up` in this process, once this folder may run (or waits to). Absent: it is said instead. */
   up?: () => Promise<number | "running">;
+  /** This computer has Ducter's own app, which gets a place in the moved list too. */
+  app?: boolean;
   /** Ends the agents' sessions a killed home left running (hold.ts). */
   stopSessions?: () => Promise<void>;
   /** A test seam: called at each step of the switch-over. */
@@ -575,7 +605,7 @@ function bundleNotes(dataDir: string): BundleNote[] {
 
 function itemLines(items: BundleItem[], t: T): string[] {
   const out: string[] = [];
-  for (const it of renderedItems(items, t)) {
+  for (const it of renderedItems(items as RenderableItem[], t)) {
     out.push(`  ${it.what}${it.bytes ? `  (${human(it.bytes)})` : ""}`);
     if (it.detail) out.push(`    ${it.detail}`);
   }
@@ -583,7 +613,7 @@ function itemLines(items: BundleItem[], t: T): string[] {
 }
 
 function noteLines(notes: BundleNote[], t: T): string[] {
-  return notes.map((n) => `  ${t(n.key, n.vars ?? {})}`);
+  return notes.map((n) => `  ${t(n.key as MsgKey, n.vars ?? {})}`);
 }
 
 function counts(t: T, files: number, entries: number): { files: string; entries: string } {
@@ -629,7 +659,7 @@ export function formatBundleResult(r: Extract<BundleWriteResult, { ok: true }>, 
   return out.join("\n");
 }
 
-export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, t: T, dir: string, via: "file" | "listen" = "file"): string {
+export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, t: T, dir: string): string {
   const m = r.manifest;
   const out: string[] = [];
   out.push(t("move.receive.head", { name: m.from.partner, computer: m.from.computer, dir }));
@@ -645,12 +675,17 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
     out.push(...itemLines(m.stays, t));
   }
   out.push("", t("move.section.risks"));
-  if (via === "file") out.push(`  ${t("move.receive.devices")}`);
+  out.push(`  ${t("move.receive.devices")}`);
   out.push(`  ${t("move.receive.mem")}`);
   out.push(...noteLines(m.notes.filter((n) => n.id === "caches" || n.id === "kept-keys" || n.id === "task-keys" || n.id === "grants"), t));
-  out.push("");
-  if (via === "listen") out.push(t("move.receive.afterSend", { computer: m.from.computer }));
-  else out.push(t("move.receive.next", { computer: m.from.computer }), t("move.receive.delete"));
+  out.push("", t("move.receive.next", { computer: m.from.computer }), t("move.receive.delete"));
+  return out.join("\n");
+}
+/** The same for one that came straight from the old computer: the rest is said there. */
+function arrivedWords(r: MoveReceived, t: T, dir: string): string {
+  const out = [t("move.receive.head", { name: r.from.partner, computer: r.from.computer, dir }), `  ${t("move.receive.entries", { entries: counts(t, 0, r.log?.events ?? 0).entries })}`];
+  if (r.redo?.length) out.push("", t("move.section.redo"), ...r.redo.map((x) => `  ${x.name}`));
+  out.push("", t("move.receive.afterSend", { computer: r.from.computer }));
   return out.join("\n");
 }
 
@@ -674,37 +709,27 @@ export function formatSentResult(p: MovePlan, sent: Extract<MoveSendResult, { ok
   return out.join("\n");
 }
 
-function listenError(r: Extract<MoveListenResult, { ok: false }>, t: T): string {
-  switch (r.error) {
-    case "timeout":
-      return t("move.listen.timeout");
-    case "wrong_code":
-      return t("move.listen.wrongCode");
-    case "bad_request":
-      return t("move.listen.badRequest");
-    case "refused":
-      return t("move.listen.refused");
-    case "write":
-      return t("move.listen.write", { detail: r.detail ?? "" });
-    default:
-      return t("move.listen.stopped");
-  }
-}
-
-function sendError(r: Extract<MoveSendResult, { ok: false }>, t: T): string {
-  switch (r.error) {
+/** What ended a try, in words: the same reasons the app shows (arrive.ts). */
+function brokeWords(b: Broke, t: T, detail = ""): string {
+  switch (b.why) {
     case "wrong_code":
       return t("move.send.wrongCode");
-    case "connection":
-      return t("move.send.connection", { detail: r.detail ?? "" });
-    case "bad_address":
-      return t("move.send.badAddress");
-    case "refused":
-      return t("move.send.refused", { detail: r.detail ?? "" });
+    case "expired":
+      return t("move.send.expired");
+    case "unreachable":
+      return t("move.send.connection", { detail: detail || "?" });
+    case "broke_off":
+      return t("move.send.brokeOff");
+    case "not_home_network":
+      return t("move.send.public");
+    case "no_space":
+      return b.need ? t(b.here ? "move.send.noSpaceHere" : "move.send.noSpace", { size: human(b.need), free: human(b.free ?? 0) }) : t("move.send.failed", { detail: detail || "no space" });
     case "older":
-      return t("move.send.older", { version: r.detail ?? "?" });
+      return t("move.send.older", { version: b.version ?? "?" });
+    case "damaged":
+      return t("move.send.damaged");
     default:
-      return t("move.send.failed", { detail: r.detail ?? r.error });
+      return t("move.send.failed", { detail: detail || b.why });
   }
 }
 
@@ -724,30 +749,28 @@ async function answerYes(c: MoveCtx, prompt: string): Promise<boolean> {
   return /^(y|yes|是|好|发|send)/i.test(answer.trim());
 }
 
-/** The stand-in on this folder's port, if one runs (move-away.ts). */
-async function awayAt(c: MoveCtx): Promise<string | undefined> {
-  const ports = new Set([readReceived(c.dataDir)?.listen?.port, c.port].filter((p): p is number => Boolean(p)));
-  for (const p of ports) {
-    try {
-      const h = (await (await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(1500) })).json()) as { away?: string };
-      if (h.away) return h.away;
-    } catch {}
+type Here = { away?: string; move?: string };
+/** Whatever of Ducter runs in this folder now: a home, or the stand-in (`away`). */
+async function runsHere(c: MoveCtx): Promise<Here | undefined> {
+  if (!c.port) return undefined;
+  try {
+    const h = (await (await fetch(`http://127.0.0.1:${c.port}/health`, { signal: AbortSignal.timeout(1500) })).json()) as Here & { ok?: boolean };
+    const pid = (readAlive(c.dataDir) as { pid?: number } | undefined)?.pid;
+    return h.ok && pidAlive(pid) ? h : undefined;
+  } catch {
+    return undefined;
   }
 }
-const proves = (dataDir: string): ((url: string) => Promise<boolean>) => {
-  try {
-    return proveHome(homeIdentity(dataDir).fp);
-  } catch {
-    return async () => false;
-  }
-};
+const awayAt = async (c: MoveCtx) => (await runsHere(c))?.away;
+/** The folder's own state, or what waits beside it. */
+const standOf = (dataDir: string) => (incomingStand(dataDir) === "received" ? "received" : moveStand(dataDir));
 const say = (c: MoveCtx) => c.print ?? ((s: string) => console.log(s));
 /** One result, in words or as JSON. */
 function said(c: MoveCtx, ok: boolean, error: string, words: string[]): number {
-  say(c)(c.json ? JSON.stringify(ok ? { ok, state: moveStand(c.dataDir) } : { ok, error, state: moveStand(c.dataDir) }) : words.join("\n"));
+  say(c)(c.json ? JSON.stringify(ok ? { ok, state: standOf(c.dataDir) } : { ok, error, state: standOf(c.dataDir) }) : words.join("\n"));
   return ok ? 0 : 1;
 }
-/** This folder may run (or waits to): a stand-in here sees it by itself, else this command becomes it. */
+/** This folder may run (or waits to): what runs here sees it by itself, else this command becomes it. */
 async function goOn(c: MoveCtx, running: boolean): Promise<number | "running"> {
   if (running) return 0;
   if (c.up && !c.json) return c.up();
@@ -758,7 +781,7 @@ async function goOn(c: MoveCtx, running: boolean): Promise<number | "running"> {
 /** Where this folder stands, and every way on from there. */
 function standWords(c: MoveCtx): string[] {
   const { t } = c;
-  const stand = moveStand(c.dataDir);
+  const stand = standOf(c.dataDir);
   if (stand === "held") return [t("move.held"), t("move.held.ways")];
   if (stand === "received") {
     const r = readReceived(c.dataDir);
@@ -776,86 +799,126 @@ function standWords(c: MoveCtx): string[] {
 }
 export const standText = (t: T, dataDir: string): string => standWords({ t, dataDir } as MoveCtx).join("\n");
 
+/** Asked for from the app, tasks may take this long to come to a stop; there they can be stopped at any moment. */
+const DOOR_WAIT_MS = 2 * 60 * 60_000;
+
 async function cmdSend(c: MoveCtx, address: string): Promise<number> {
   const print = say(c);
   const { t, dataDir } = c;
-  if (!c.code) return said(c, false, "no_code", [t("move.send.noCode")]);
-  const stand0 = moveStand(dataDir);
+  const env = c.env ?? process.env;
+  const code_ = c.code ?? env[CODE_ENV];
+  const door = env[DOOR_ENV] === "1";
+  if (!code_) return said(c, false, "no_code", [t("move.send.noCode")]);
+  const stand0 = standOf(dataDir);
   if (stand0 === "gone" || stand0 === "received") return said(c, false, stand0, standWords(c));
   const unlock = sendLock(dataDir);
   if (!unlock) return said(c, false, "sending", [t("move.send.already")]);
+  const work = outgoingOf(dataDir);
   let host: MoveHost | undefined;
-  let dir: string | undefined;
-  /** What went wrong, and what is true now. */
-  const fail = (error: string, words: string): number => {
-    const st = moveStand(dataDir);
-    return said(c, false, error, [words, ...(st === "held" ? standWords(c) : frozen ? [t("move.send.frozen")] : [t("move.send.unchanged")])]);
-  };
+  let to: MoveChannel | undefined;
   let frozen = false;
+  const now = (p: MoveProgress) => sayProgress(dataDir, p);
+  /** Before it stopped, whatever goes wrong leaves it running as it was. */
+  const goesOn = async () => {
+    if (frozen && moveStand(dataDir) === "home") await host?.unfreeze().catch(() => undefined);
+    frozen = false;
+  };
+  /** What went wrong, and what is true now. */
+  const fail = async (error: string, broke: Broke, words = brokeWords(broke, t)): Promise<number> => {
+    await to?.bye();
+    await goesOn();
+    now({ at: "ended", broke });
+    return said(c, false, error, [words, ...(moveStand(dataDir) === "held" ? standWords(c) : [t("move.send.unchanged")])]);
+  };
+  // Told to stop (the person stays after all, or Ctrl-C): the other one hears it, and nothing is left lying here.
+  const quit = () =>
+    void (async () => {
+      if (moveStand(dataDir) !== "gone") await to?.bye();
+      await goesOn();
+      rmSync(work, { recursive: true, force: true });
+      sayProgress(dataDir, undefined);
+      unlock();
+      process.exit(143);
+    })();
+  process.once("SIGTERM", quit);
+  process.once("SIGINT", quit);
   try {
+    now({ at: "connecting" });
+    rmSync(join(dataDir, MOVE_NOW), { force: true });
     if (stand0 === "home") {
       host = c.host ?? (await localMoveHost(c.port ?? 7777));
-      if (!host) return said(c, false, "no_core", [t("move.send.noCore")]);
+      if (!host) return await fail("no_core", { why: "failed" }, t("move.send.noCore"));
     }
+    const facts = (await c.probe?.().catch(() => ({}))) ?? {};
+    const plan = () => planMove({ dataDir, t, computer: c.computer, platform: c.platform, ...facts, ...(c.now ? { now: c.now } : {}) });
+    const lent = (stops: MoveItem[]) => (now({ at: "ended", broke: { why: "tasks_lent", tasks: stops.map((s) => s.what) } }), stopped(c, stops));
+    let p = plan();
+    if (!p.ok) return await fail("no_home", { why: "failed" }, t("move.noHome", { dir: dataDir }));
+    if (p.stops.length) return lent(p.stops);
+    // Room on both sides, before anything stops.
+    const bytes = carriedBytes(dataDir, p.goes.some((g) => g.id === "browser"));
+    const here = roomFor(dataDir, bytes);
+    if (here && !here.ok) return await fail("no_space", { why: "no_space", need: here.need, free: here.free, here: true });
     // Both sides prove the code before anything changes here.
-    const to = await openMove(address, c.code, c.version ?? DUCTER_VERSION);
-    if ("ok" in to) return fail(to.error, sendError(to, t));
-    await to.wait();
+    const met = await openMove(address, code_, { version: c.version ?? DUCTER_VERSION });
+    if ("ok" in met) return await fail(met.error, brokeOf(met), brokeWords(brokeOf(met), t, met.detail));
+    to = met;
+    const ready = await to.ready(bytes);
+    if (!ready.ok) return await fail(ready.error, brokeOf(ready), brokeWords(brokeOf(ready), t, ready.detail));
     if (host) {
       let state: Awaited<ReturnType<MoveHost["freeze"]>>;
       try {
         state = await host.freeze();
       } catch {
-        return said(c, false, "no_core", [t("move.send.noCore")]);
+        return await fail("no_core", { why: "failed" }, t("move.send.noCore"));
       }
-      if (state.lent?.length) return stopped(c, lentStops(state.lent));
+      if (state.lent?.length) return await to.bye(), lent(lentStops(state.lent));
       frozen = true;
-      const until = Date.now() + (c.waitMs ?? 10 * 60_000);
-      while (state.running.length && Date.now() < until) {
+      const until = Date.now() + (c.waitMs ?? (door ? DOOR_WAIT_MS : 10 * 60_000));
+      let nowSaid = false;
+      while (state.running.length && Date.now() < until && !(nowSaid = existsSync(join(dataDir, MOVE_NOW)))) {
+        now({ at: "finishing", running: state.running.map((r) => r.title) });
         await Bun.sleep(250);
         try {
           state = await host.status();
         } catch (e) {
-          return fail("no_core", t("move.send.failed", { detail: (e as Error).message }));
+          return await fail("no_core", { why: "failed" }, t("move.send.failed", { detail: (e as Error).message }));
         }
       }
-      if (state.running.length) {
-        if (!c.ask && !process.stdin.isTTY) return fail("running", t("move.send.stillRunning", { n: state.running.length }));
-        if (!(await answerYes(c, t("move.send.ask", { n: state.running.length })))) return fail("cancelled", t("move.send.cancelled"));
+      if (state.running.length && !nowSaid) {
+        if (door || (!c.ask && !process.stdin.isTTY)) return await fail("running", { why: "failed" }, t("move.send.stillRunning", { n: state.running.length }));
+        if (!(await answerYes(c, t("move.send.ask", { n: state.running.length })))) {
+          const n = await fail("cancelled", { why: "failed" }, t("move.send.cancelled"));
+          sayProgress(dataDir, undefined); // their own word, nothing to explain later
+          return n;
+        }
       }
     }
-    const facts = (await c.probe?.().catch(() => ({}))) ?? {};
-    const plan = () => planMove({ dataDir, t, computer: c.computer, platform: c.platform, ...facts, ...(c.now ? { now: c.now } : {}) });
-    let p = plan();
-    if (!p.ok) return fail("no_home", t("move.noHome", { dir: dataDir }));
-    if (p.stops.length) {
-      await host?.unfreeze().catch(() => undefined); // they are taken back here first
-      return stopped(c, p.stops);
-    }
+    now({ at: "packing" });
     if (host) {
       // From here its folder says it is nobody's home, and it stops: what is packed is all there is.
       if (!c.json) print(t("move.send.stopping"));
       try {
         await host.still();
       } catch (e) {
-        if (moveStand(dataDir) !== "held") return fail("still", t("move.send.failed", { detail: (e as Error).message }));
+        if (moveStand(dataDir) !== "held") return await fail("still", { why: "failed" }, t("move.send.failed", { detail: (e as Error).message }));
       }
-      if (moveStand(dataDir) !== "held") {
-        await host.unfreeze().catch(() => undefined);
-        return said(c, false, "other_folder", [t("move.send.otherFolder", { dir: dataDir })]);
-      }
+      if (moveStand(dataDir) !== "held") return await fail("other_folder", { why: "failed" }, t("move.send.otherFolder", { dir: dataDir }));
     }
     for (const until = Date.now() + 40_000; pidAlive(heldBy(dataDir)) && !(await awayAt(c)); ) {
-      if (Date.now() > until) return fail("still", t("move.send.notStopped"));
+      if (Date.now() > until) return await fail("still", { why: "failed" }, t("move.send.notStopped"));
       await Bun.sleep(100);
     }
     await c.stopSessions?.();
     await c.step?.("still");
+    // Its place in the list that is packed next: it does tasks for the new one, with nothing to pair.
+    mintAfter(dataDir, { computer: c.computer, platform: `${c.platform}-${process.arch}`, app: c.app === true });
     p = plan();
-    if (!p.ok) return fail("no_home", t("move.noHome", { dir: dataDir }));
+    if (!p.ok) return await fail("no_home", { why: "failed" }, t("move.noHome", { dir: dataDir }));
     if (!c.json) print(t("move.send.sending"));
-    dir = mkdtempSync(join(tmpdir(), "ducter-move-send-"));
-    const file = join(dir, "move.ducter");
+    rmSync(work, { recursive: true, force: true });
+    mkdirSync(work, { mode: 0o700 });
+    const file = join(work, "move.ducter");
     const passphrase = randomBytes(32).toString("hex");
     const w = await writeBundle({
       dataDir,
@@ -867,23 +930,37 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
       stays: p.stays.map(bundleItem),
       notes: bundleNotes(dataDir),
       includeBrowser: p.goes.some((g) => g.id === "browser"),
+      stopped: true,
       platform: c.platform,
-      env: c.env ?? process.env,
+      env,
       ...(c.now ? { now: c.now } : {}),
     });
-    if (!w.ok) return fail(w.error, t("move.send.bundleFailed", { detail: bundleError(w, t, file) }));
+    if (!w.ok) return await fail(w.error, { why: "failed" }, t("move.send.bundleFailed", { detail: bundleError(w, t, file) }));
     await c.step?.("packed");
     const id = randomUUID();
     const code = newRelease();
-    const sent = await to.send(file, { passphrase, id, release: releaseHash(code) });
-    if (!sent.ok) return fail(sent.error, sendError(sent, t));
-    if (sent.events !== w.events) return fail("refused", t("move.send.refused", { detail: `${sent.events} / ${w.events}` }));
+    let shown = 0;
+    const sent = await to.send(
+      file,
+      { passphrase, id, release: releaseHash(code) },
+      {
+        sent(n, size) {
+          if (Date.now() - shown < 200) return;
+          shown = Date.now();
+          now({ at: "sending", sent: n, size });
+        },
+        checking: () => now({ at: "checking" }),
+      },
+    );
+    if (!sent.ok) return await fail(sent.error, brokeOf(sent), brokeWords(brokeOf(sent), t, sent.detail));
+    if (sent.events !== w.events) return await fail("refused", { why: "failed" }, t("move.send.refused", { detail: `${sent.events} / ${w.events}` }));
     await c.step?.("sent");
     // Written before letting go: from then on it is the only way in for the new one.
     const at = c.at ? normalizeBase(c.at) : undefined;
     const ways: ReachWay[] = [...(at ? [wayTo(at)] : []), ...sent.ways.filter((x) => !at || wayBase(x.url) !== at)];
     saveOut(dataDir, { v: 1, id, code, address: to.base, ways, events: w.events, at: new Date().toISOString() });
-    if (!letGo(dataDir)) return said(c, false, "taken_back", [t("move.send.takenBack")]);
+    if (!letGo(dataDir)) return await fail("taken_back", { why: "failed" }, t("move.send.takenBack"));
+    sayProgress(dataDir, undefined);
     await c.step?.("gone");
     let taken = false;
     for (const until = Date.now() + (c.offerMs ?? 15_000); !(taken = await giveRelease(dataDir, proves(dataDir))) && Date.now() < until; ) await Bun.sleep(500);
@@ -891,9 +968,14 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
     if (c.json) print(JSON.stringify({ ok: true, address, taken, ...(taken ? {} : { code }), ways, files: sent.files, events: sent.events, relocked: sent.relocked, from: p.from, redo: p.redo, stays: p.stays }, null, 2));
     else print(formatSentResult(p, { ...sent, ways }, address, t, { taken, code, away }));
     return 0;
+  } catch (e) {
+    return await fail("failed", { why: "failed" }, t("move.send.failed", { detail: (e as Error).message }));
   } finally {
+    process.off("SIGTERM", quit);
+    process.off("SIGINT", quit);
+    to?.close();
     host?.close();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
     unlock();
   }
 }
@@ -901,7 +983,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
 /** The one yes nobody can check for the person: the other computer is gone, or will never run it again. */
 async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
   const { t, dataDir } = c;
-  const stand = moveStand(dataDir);
+  const stand = standOf(dataDir);
   if (stand === "home") return said(c, false, "home", [t("move.otherGone.home")]);
   if (stand === "held") return said(c, false, "held", standWords(c));
   const unlock = sendLock(dataDir); // nobody is giving out the release meanwhile
@@ -909,9 +991,7 @@ async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
   try {
     const o = stand === "gone" ? readOut(dataDir) : undefined;
     const r = stand === "received" ? readReceived(dataDir) : undefined;
-    const urls = [...new Set(stand === "gone" ? [...(o?.ways ?? []).map((w) => w.url), ...readWays(dataDir, { env: {} }).map((w) => w.url)] : readWays(dataDir, { env: {} }).map((w) => w.url))];
-    const proof = proves(dataDir);
-    const up = (await Promise.all(urls.map(async (u) => ((await proof(u)) ? u : undefined)))).find(Boolean) ?? (o && !o.taken && (await awayIs(o.address)) === "received" ? o.address : undefined) ?? (r ? (await Promise.all(urls.map(async (u) => ((await awayIs(u)) === "held" ? u : undefined)))).find(Boolean) : undefined);
+    const up = await otherRuns(dataDir);
     if (up) return said(c, false, "other_runs", [t("move.otherGone.runs", { address: up })]);
     const say_ = stand === "gone" ? [t("move.otherGone.back", { at: o ? new Date(o.at).toLocaleString() : "?" })] : [t("move.otherGone.start", { computer: r?.from.computer ?? "?" })];
     say_.push(t("move.otherGone.if"));
@@ -919,11 +999,11 @@ async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
       if (!c.json) say(c)(say_.join("\n"));
       if (!(await answerYes(c, t("move.otherGone.ask")))) return said(c, false, "not_confirmed", [t("move.otherGone.no")]);
     }
-    const running = Boolean(await awayAt(c));
+    const running = Boolean(await runsHere(c));
     if (r && c.at) {
       const at = normalizeBase(c.at);
       if (!at) return said(c, false, "bad_address", [t("move.at.bad")]);
-      writeDurable(join(dataDir, MOVE_RECEIVED), { ...r, ways: [wayTo(at)] });
+      writeDurable(join(incomingOf(dataDir), MOVE_RECEIVED), { ...r, ways: [wayTo(at)] });
     }
     if (!(stand === "gone" ? takeOver(dataDir) : arrive(dataDir))) return said(c, false, "changed", standWords(c));
     said(c, true, "", [t(stand === "gone" ? "move.otherGone.took" : "move.arrived")]);
@@ -933,17 +1013,11 @@ async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
     unlock();
   }
 }
-/** A stand-in there: one received could still be let in, one held could still be taken back. Neither is gone. */
-async function awayIs(address: string): Promise<string | undefined> {
-  try {
-    return ((await (await fetch(`${address}/health`, { signal: AbortSignal.timeout(4000) })).json()) as { away?: string }).away;
-  } catch {}
-}
 
 /** The release typed by hand on the new computer. */
 async function cmdLetIn(c: MoveCtx): Promise<number | "running"> {
-  if (moveStand(c.dataDir) !== "received") return said(c, false, "not_received", [c.t("move.code.notHere")]);
-  const running = Boolean(await awayAt(c));
+  if (standOf(c.dataDir) !== "received") return said(c, false, "not_received", [c.t("move.code.notHere")]);
+  const running = Boolean(await runsHere(c));
   const got = takeRelease(c.dataDir, c.code!);
   if (got !== "ok") return said(c, false, "wrong_code", [c.t(got === "none" ? "move.code.none" : "move.code.wrong")]);
   said(c, true, "", [c.t("move.arrived")]);
@@ -960,67 +1034,74 @@ async function cmdAt(c: MoveCtx): Promise<number> {
   return said(c, true, "", [c.t("move.at.done", { address: at }), ...((await awayAt(c)) ? [] : [c.t("move.gone.up")])]);
 }
 
+/** The running Ducter here waits for the old one (it does the receiving, move-door.ts); this says how it goes. */
 async function cmdListen(c: MoveCtx): Promise<number | "running"> {
-  const print = c.print ?? ((s: string) => console.log(s));
+  const print = say(c);
+  const { t, dataDir } = c;
   if (c.receive) {
-    print(c.t("move.listen.both"));
+    print(t("move.listen.both"));
     return 2;
   }
-  // One that let go takes the whole of it back here; one that was received and never ran is replaced.
-  const stand = moveStand(c.dataDir);
-  if (stand === "held" || (stand === "home" && homeHasWork(c.dataDir))) {
-    print(c.json ? JSON.stringify({ ok: false, error: "not_empty", dataDir: c.dataDir }) : c.t("move.receive.notEmpty", { dir: c.dataDir }));
-    return 1;
-  }
-  if (stand === "received" && (await awayAt(c)) === "received") return said(c, false, "waiting", standWords(c));
+  // One that let go takes the whole of it back here; one nobody has said anything to is replaced.
+  const stand = standOf(dataDir);
+  if (stand === "received") return said(c, false, "waiting", standWords(c));
+  if (stand === "held" || (stand === "home" && !isNewHome(dataDir))) return said(c, false, "not_empty", [t("move.receive.notEmpty", { dir: dataDir })]);
   const at = c.at ? normalizeBase(c.at) : undefined;
-  if (c.at && !at) return said(c, false, "bad_address", [c.t("move.at.bad")]);
-  const onNet = (h: string | undefined) => Boolean(h) && !/^(127\.|localhost$|::1$)/.test(h!);
-  const lan = onNet(c.bindHost) ? addressFor(c.bindHost!, c.port ?? 7777) : undefined;
+  if (c.at && !at) return said(c, false, "bad_address", [t("move.at.bad")]);
+  const running = Boolean(await runsHere(c));
   // Seen between two real computers: every device was sent to an address where nobody listened.
-  if (at && !lan && !onNet((c.env ?? process.env).DUCTER_HOST) && onOwnCard(at)) return said(c, false, "not_listening", [c.t("move.at.notListening", { address: at })]);
-  const bindPort = c.bindPort ?? 0;
-  if (bindPort === 7777) {
-    print(c.t("move.listen.port7777"));
-    return 1;
+  if (at && !running && isLoopbackHost(c.bindHost ?? (c.env ?? process.env).DUCTER_HOST) && onOwnCard(at)) return said(c, false, "not_listening", [t("move.at.notListening", { address: at })]);
+  if (!running && !c.up) return said(c, false, "no_core", [t("move.runUp")]);
+  const port = c.port ?? 7777;
+  // It runs here from now on, as `ducter up` would: this command becomes it.
+  const up = running ? undefined : c.up!();
+  let ended: number | "running" | undefined;
+  void up?.then((n) => (ended = n), () => (ended = 1));
+  let v: MoveView | undefined;
+  for (const until = Date.now() + 60_000; !(v = await askDoor(port)) && Date.now() < until; await Bun.sleep(100)) {
+    if (typeof ended === "number") return ended;
+    if (running) break;
   }
-  const code = c.listenCode ?? newMoveCode();
-  const timeoutMs = c.listenTimeoutMs ?? 10 * 60_000;
-  let h: ReturnType<typeof listenOnce>;
-  try {
-    h = listenOnce({
-      code,
-      port: bindPort,
-      ...(c.bindHost ? { host: c.bindHost } : {}),
-      timeoutMs,
-      version: c.version ?? DUCTER_VERSION,
-      ways: at ? [wayTo(at)] : lan ? [wayTo(lan)] : [],
-      onBundle: (file, passphrase, move) => readBundle({ file, dataDir: c.dataDir, passphrase, over: ["received", "gone"], move: { ...move, ...(at || lan ? { ways: [wayTo((at ?? lan)!)] } : {}) }, platform: c.platform, env: c.env ?? process.env }),
-    });
-  } catch (e) {
-    print(c.t("move.listen.startFailed", { detail: (e as Error).message }));
-    return 1;
+  if (!v) return said(c, false, "no_answer", [t("move.listen.noAnswer")]);
+  const host = c.bindHost && !["0.0.0.0", "::"].includes(c.bindHost) ? c.bindHost : undefined;
+  v = await askDoor(port, { do: "wait", address: at ?? `http://${host ?? "127.0.0.1"}:${port}`, ...(at || host ? { exact: true } : {}) });
+  if (v?.arriving?.at !== "waiting") return said(c, false, v?.broke?.why ?? "not_empty", [v?.broke ? t("move.listen.startFailed", { detail: dataDir }) : t("move.receive.notEmpty", { dir: dataDir })]);
+  let code = "";
+  let broke = "";
+  let received = false;
+  for (;;) {
+    const a = v?.arriving;
+    if (a?.at === "waiting" && a.code !== code) {
+      if (c.json) print(JSON.stringify({ waiting: true, address: a.address, code: a.code, until: a.until }));
+      else {
+        if (!code) print(t("move.listen.head"));
+        print(`  ${t("move.listen.run", { address: a.address, code: a.code })}`);
+        if (!code) print(t("move.listen.wait"));
+      }
+      code = a.code;
+    }
+    if (v?.broke && v.broke.why !== broke && !c.json) print(brokeWords(v.broke, t));
+    broke = v?.broke?.why ?? "";
+    const r = received ? undefined : readReceived(dataDir);
+    if (r) {
+      received = true;
+      print(c.json ? JSON.stringify({ ok: true, dataDir, events: r.log?.events ?? 0, from: r.from, redo: r.redo ?? [] }) : arrivedWords(r, t, dataDir));
+    }
+    if (a?.at === "starting" || a?.at === "arrived" || incomingStand(dataDir) === "arrived" || (received && !readReceived(dataDir) && readArrived(dataDir))) {
+      if (!c.json) print(t("move.arrived"));
+      return up ?? 0;
+    }
+    if (a?.at === "choose" || (v?.leaving && !a)) return up ?? said(c, false, "stopped", [t("move.listen.stopped")]); // from the page
+    if (typeof ended === "number") return ended;
+    if (!v && !up && !(await runsHere(c))) return said(c, false, "no_answer", [t("move.listen.noAnswer")]);
+    await Bun.sleep(300);
+    v = await askDoor(port);
   }
-  print(c.t("move.listen.head"));
-  print(`  ${c.t("move.listen.run", { address: h.address, code: h.code })}`);
-  print(c.t("move.listen.wait", { minutes: Math.max(1, Math.round(timeoutMs / 60_000)) }));
-  const r = await h.done;
-  if (!c.json) print("");
-  if (!r.ok) {
-    print(c.json ? JSON.stringify({ ok: false, error: r.error, detail: r.detail }) : listenError(r, c.t));
-    return 1;
-  }
-  if (r.receive.ok) {
-    print(c.json ? JSON.stringify({ ok: true, dataDir: c.dataDir, files: r.receive.files, events: r.receive.events, relocked: r.receive.relocked, manifest: r.receive.manifest }, null, 2) : formatReceiveResult(r.receive, c.t, c.dataDir, "listen"));
-    return goOn(c, Boolean(await awayAt(c)));
-  }
-  print(c.json ? JSON.stringify({ ok: false, error: r.receive.error }) : receiveError(r.receive, c.t, "", c.dataDir));
-  return 1;
 }
 
 async function cmdUnfreeze(c: MoveCtx): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
-  const stand = moveStand(c.dataDir);
+  const stand = standOf(c.dataDir);
   if (stand === "gone" || stand === "received") return said(c, false, stand, standWords(c));
   if (stand === "held") {
     const running = Boolean(await awayAt(c)) || pidAlive(heldBy(c.dataDir)); // still stopping: it sees this when it has
@@ -1170,7 +1251,8 @@ async function cmdBundle(c: MoveCtx, file: string): Promise<number> {
 
 async function cmdReceive(c: MoveCtx, file: string): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
-  if (homeHasWork(c.dataDir) && moveStand(c.dataDir) !== "received") {
+  const stand = moveStand(c.dataDir);
+  if (stand === "held" || (stand === "home" && !isNewHome(c.dataDir))) {
     print(c.json ? JSON.stringify({ ok: false, error: "not_empty", dataDir: c.dataDir }) : c.t("move.receive.notEmpty", { dir: c.dataDir }));
     return 1;
   }
@@ -1203,12 +1285,12 @@ export async function cmdMove(c: MoveCtx): Promise<number | "running"> {
   }
   if (c.bundle) return cmdBundle(c, c.bundle);
   if (c.receive) return cmdReceive(c, c.receive);
-  if (!c.plan && c.to && /^(https?|wss?):\/\//i.test(c.to)) return cmdSend(c, c.to);
+  if (!c.plan && c.to && (c.code || (c.env ?? process.env)[CODE_ENV] || /^https?:\/\//i.test(c.to))) return cmdSend(c, c.to);
   if (!c.plan && c.otherGone) return cmdOtherGone(c);
   if (!c.plan && c.code && !c.to) return cmdLetIn(c);
   if (!c.plan && c.at) return cmdAt(c);
-  if (!c.plan && !c.to && moveStand(c.dataDir) !== "home") {
-    print(c.json ? JSON.stringify({ ok: true, state: moveStand(c.dataDir) }) : standWords(c).join("\n"));
+  if (!c.plan && !c.to && standOf(c.dataDir) !== "home") {
+    print(c.json ? JSON.stringify({ ok: true, state: standOf(c.dataDir) }) : standWords(c).join("\n"));
     return 0;
   }
   if (!c.plan) {

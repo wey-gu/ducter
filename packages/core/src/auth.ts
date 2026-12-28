@@ -385,6 +385,39 @@ export function openDeviceAuth(dataDir: string, opts: { now?: () => number } = {
   };
 }
 
+// ---------- D1211: a device's place, given or taken by a move (move-state.ts), never by a code ----------
+
+const withDevices = <T>(dataDir: string, fn: (db: Database) => T): T => {
+  openDeviceAuth(dataDir).close(); // made, or brought up to today's columns
+  const db = new Database(join(dataDir, "devices.db"));
+  try {
+    db.exec("PRAGMA busy_timeout=3000");
+    return fn(db);
+  } finally {
+    db.close();
+  }
+};
+const nameFree = (db: Database, name: string, kind: string, id: string) =>
+  numbered(name, new Set((db.query("SELECT name FROM devices WHERE revoked_at IS NULL AND kind = ? AND id != ?").all(kind, id) as { name: string }[]).map((r) => r.name)));
+const COLUMNS = ["id", "name", "kind", "platform", "token_hash", "created_at", "last_seen_at", "form", "computer", "shape"] as const;
+
+/** One device's own row to another data folder: the token it holds works there too. Twice is once. */
+export function carryDevice(from: string, to: string, id: string): boolean {
+  const r = withDevices(from, (db) => db.query(`SELECT ${COLUMNS.join(", ")} FROM devices WHERE id = ? AND revoked_at IS NULL`).get(id)) as Record<string, string | number | null> | null;
+  if (!r) return false;
+  withDevices(to, (db) => db.run(`INSERT OR REPLACE INTO devices (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")})`, COLUMNS.map((c) => (c === "name" ? nameFree(db, String(r.name), String(r.kind), id) : r[c]!))));
+  return true;
+}
+export const newPlace = () => ((id) => ({ id, token: `dvc.${id}.${randomBytes(32).toString("base64url")}` }))(newId());
+/** A place for a device nobody pairs (newPlace's id and token). */
+export function addDevice(dataDir: string, p: { id: string; token: string }, d: { name: string; kind: DeviceKind; platform: string; computer: string; form?: DeviceForm }): void {
+  withDevices(dataDir, (db) =>
+    db.run("INSERT INTO devices (id, name, kind, platform, token_hash, created_at, form, computer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [p.id, nameFree(db, d.name, d.kind, p.id), d.kind, d.platform, sha(p.token.split(".")[2]!), Date.now(), d.form ?? "", d.computer]),
+  );
+}
+/** Their places are over, without a trace: they were this move's own. */
+export const forgetDevices = (dataDir: string, ids: string[]) => withDevices(dataDir, (db) => void ids.forEach((id) => db.run("DELETE FROM devices WHERE id = ?", [id])));
+
 // ---------- the HTTP gate in front of core's routes ----------
 
 const LOOPBACK_IP = /^(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/;
@@ -414,6 +447,25 @@ export function rateKey(req: Request, peerIp: string | undefined): string {
     if (last) return last;
   }
   return peerIp || "?";
+}
+
+/**
+ * No Origin (a native client), or this server's own origin as the browser reached it: the Host
+ * itself, or another loopback name for it on the same port (localhost vs 127.0.0.1).
+ */
+export function sameOriginWs(req: Request): boolean {
+  const origin = req.headers.get("origin");
+  if (origin == null) return true;
+  try {
+    const o = new URL(origin);
+    const h = new URL(`http://${req.headers.get("host") ?? ""}`);
+    if ((o.protocol !== "http:" && o.protocol !== "https:") || o.pathname !== "/") return false;
+    if (o.host === h.host) return true;
+    const loop = (n: string) => n === "127.0.0.1" || n === "localhost" || n === "[::1]";
+    return loop(o.hostname) && loop(h.hostname) && o.port === h.port;
+  } catch {
+    return false;
+  }
 }
 
 /** The device token a browser offered as a WebSocket subprotocol, if any. */

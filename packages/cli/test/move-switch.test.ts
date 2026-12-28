@@ -3,12 +3,15 @@
 // catches: two homes answering at once, a state with no way out, an event lost between the last write of
 // the old one and the bundle, and a stand-in that doesn't come up, step down or tell a worker the way.
 // A few seconds each, all of it real starts and stops; the states alone are in core/test/move-state.test.ts.
+// One whole move and one file's restore run every time; the kills where a move's or the link's code changes and
+// for a release (.github/workflows/ci.yml, "link faults"), and here with LINK_FAULTS=all.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
+const more = test.if(process.env.LINK_FAULTS === "all");
 const MAIN = resolve(import.meta.dir, "../src/main.ts");
 const MOVE = resolve(import.meta.dir, "../src/move.ts");
 const I18N = resolve(import.meta.dir, "../src/i18n.ts");
@@ -210,7 +213,7 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   expect(await back.p.exited).toBe(0);
 }, 120_000);
 
-test("the sender is killed at every step: before letting go it can be taken back or sent again, after it the new one starts", async () => {
+more("the sender is killed at every step: before letting go it can be taken back or sent again, after it the new one starts", async () => {
   await start();
   for (const step of ["still", "packed", "sent"]) {
     rmSync(join(dir, `at-${step}`), { force: true });
@@ -242,7 +245,7 @@ test("the sender is killed at every step: before letting go it can be taken back
   await moved("old", "new"); // the stand-in gives the release
 }, 120_000);
 
-test("the old one is killed: while it stops, and after it let go; its sessions' own process ends all the same", async () => {
+more("the old one is killed: while it stops, and after it let go; its sessions' own process ends all the same", async () => {
   env.DUCTER_HOLDER = "on";
   const old = await start();
   await talk("old", "#soak task t1 count=3 every=20 slow=0");
@@ -268,7 +271,7 @@ test("the old one is killed: while it stops, and after it let go; its sessions' 
   await kill(third);
 }, 60_000);
 
-test("the new one is killed: while it receives, after it received, and right after it was let in", async () => {
+more("the new one is killed: while it receives, after it received, and right after it was let in", async () => {
   await start();
   let l = await listen("new");
   let s = send("old", l, "packed");
@@ -295,7 +298,7 @@ test("the new one is killed: while it receives, after it received, and right aft
   await moved("old", "new");
 }, 60_000);
 
-test("the answer is lost and the two can't meet: the release typed by hand, then the new one gone for good", async () => {
+more("the answer is lost and the two can't meet: the release typed by hand, then the new one gone for good", async () => {
   const old = await start();
   const l = await listen("new");
   const s = send("old", l, "sent");

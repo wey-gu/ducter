@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.324 - 2026-12-28
+
+<!-- whats-new
+zh: 可以把 Ducter 整个搬到另一台电脑，也能搬回来
+en: Move your whole Ducter to another computer, and back
+-->
+
+**Move Ducter to another computer**
+- Two commands, and your Ducter runs on the new computer with everything in it: the conversation, your partners, Autos,
+  keys and paired devices. The old one lets go first, so there are never two. Your devices are told the new address.
+- Moving back is the same move the other way round, and a backup file can now start a Ducter on another computer.
+  The steps are in Move Ducter to another computer.
+- `ducter move` on either computer says where it stands and what you can do.
+
 ## 0.1.323 - 2026-12-28
 
 <!-- whats-new

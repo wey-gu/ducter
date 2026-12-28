@@ -5,13 +5,13 @@
 > `ducter move --receive <file>`, one encrypted file carried by hand. Third slice built
 > (D627): `ducter move --receive --listen` and `ducter move --to <address> --code <code>`,
 > the freeze, and the same bundle sent over one X25519 connection; `ducter move --unfreeze` is
-> the way back. Fourth slice built (D1210): the switch-over, the restore from a file and the way back (§5a).
+> the way back. Fourth slice built (D1210; tried for real Mac to Linux and back, 2026-12-28): the switch-over, the restore from a file and the way back (§5a).
 > Tested over fake homes on localhost (`packages/cli/test/move.test.ts`,
 > `packages/cli/test/move-bundle.test.ts`, `packages/cli/test/move-send.test.ts`,
 > `packages/core/test/move-receiving.test.ts`, `packages/core/test/move-freeze.test.ts`), and over two real
 > processes killed at every step (`packages/cli/test/move-switch.test.ts`).** Still
 > owed: the Mem/Bridge handover, sending only what changed on the way back, the known-worker shortcut and resumable
-> chunks, a try between two real computers, the app's row (`design/todo.md` "Moving Ducter"). Labels: **VERIFIED** (code read this
+> chunks, the app's row (`design/todo.md` "Moving Ducter"). Labels: **VERIFIED** (code read this
 > session), **DOCUMENTED** (a design note or vendor page says so), **INFERRED** (judgment).
 
 The first reason Ducter exists (`motivation.md`): the author's cloud environment "had to move
@@ -270,7 +270,7 @@ cut-over is what adds the rest.
   wrong passphrase, a changed byte after the header, and a target with work refused with nothing
   written; bundling a home with its Log still open leaves every file's size and mtime unchanged
   and still receives every event; zh and en words for the sign-ins, the Mem line and "no pairing
-  again". Not run on the author's real home; not tried across two real computers.
+  again". Not run on the author's real home; two made-up ones went Mac to Linux and back on 2026-12-28.
 - `packages/core/test/move-freeze.test.ts` (D627): a fake clock and runner: a routine due
   during the freeze does not start and starts after `unfreeze`; a new task is refused with the
   moving line and opens after; the running list names a task at work; a freeze survives a restart
@@ -279,4 +279,4 @@ cut-over is what adds the rest.
   listener and a fake core host: the send round-trips the same events, `readLog` projection and
   files; a wrong code is refused with nothing written; a dropped connection leaves the old home
   frozen and `--unfreeze` restores it; the listener stops after one use; a non-empty target refuses
-  before listening. Not tried across two real computers; no cut-over.
+  before listening. The cut-over is §5a.

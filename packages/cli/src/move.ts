@@ -40,7 +40,7 @@ import {
   type BundleReadResult,
   type BundleWriteResult,
 } from "./move-bundle.ts";
-import { listenOnce, localMoveHost, newMoveCode, normalizeBase, openMove, addressFor, type MoveHost, type MoveListenResult, type MoveSendResult } from "./move-send.ts";
+import { listenOnce, localMoveHost, newMoveCode, normalizeBase, openMove, addressFor, onOwnCard, type MoveHost, type MoveListenResult, type MoveSendResult } from "./move-send.ts";
 import { sizeOf } from "./uninstall.ts";
 
 export type OsKind = "darwin" | "linux" | "other";
@@ -975,7 +975,10 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
   if (stand === "received" && (await awayAt(c)) === "received") return said(c, false, "waiting", standWords(c));
   const at = c.at ? normalizeBase(c.at) : undefined;
   if (c.at && !at) return said(c, false, "bad_address", [c.t("move.at.bad")]);
-  const lan = c.bindHost && !/^(127\.|localhost$|::1$)/.test(c.bindHost) ? addressFor(c.bindHost, c.port ?? 7777) : undefined;
+  const onNet = (h: string | undefined) => Boolean(h) && !/^(127\.|localhost$|::1$)/.test(h!);
+  const lan = onNet(c.bindHost) ? addressFor(c.bindHost!, c.port ?? 7777) : undefined;
+  // Seen between two real computers: every device was sent to an address where nobody listened.
+  if (at && !lan && !onNet((c.env ?? process.env).DUCTER_HOST) && onOwnCard(at)) return said(c, false, "not_listening", [c.t("move.at.notListening", { address: at })]);
   const bindPort = c.bindPort ?? 0;
   if (bindPort === 7777) {
     print(c.t("move.listen.port7777"));

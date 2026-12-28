@@ -11,7 +11,7 @@ import { openLog } from "@ducter/core/src/log.ts";
 import { parseArgs } from "../src/args.ts";
 import { translator } from "../src/i18n.ts";
 import { cmdMove, openRead, readLog, type MoveCtx } from "../src/move.ts";
-import type { MoveHost } from "../src/move-send.ts";
+import { addressFor, type MoveHost } from "../src/move-send.ts";
 import { homeIdentity } from "@ducter/core/src/home-key.ts";
 import { hold, moveStand, readOut, readReceived, releaseHash } from "@ducter/core/src/move-state.ts";
 
@@ -239,6 +239,18 @@ describe("ducter move --receive --listen and --to", () => {
     expect(send.join("\n")).toContain("taken back here");
     expect([moveStand(oldDir), moveStand(target)]).toEqual(["home", "received"]);
     await l.p;
+  });
+
+  test("this computer's own network address refuses while Ducter here would listen only to itself", async () => {
+    const own = addressFor("0.0.0.0", 17777);
+    if (own.includes("127.0.0.1")) return; // no network here
+    const lines: string[] = [];
+    const ctx = { ...baseCtx(join(home, "own", ".ducter")), listen: true, listenTimeoutMs: 50, bindPort: 0, env: {}, at: own, print: (s: string) => lines.push(s) };
+    expect(await cmdMove({ ...ctx, bindHost: "127.0.0.1" } as never)).toBe(1);
+    expect(lines.join("\n")).toContain("--host 0.0.0.0");
+    lines.length = 0;
+    await cmdMove({ ...ctx, env: { DUCTER_HOST: "0.0.0.0" }, bindHost: "127.0.0.1" } as never);
+    expect(lines.join("\n")).toContain("ducter move --to");
   });
 
   test("a target that already has work refuses before listening", async () => {

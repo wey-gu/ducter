@@ -128,6 +128,16 @@ export function addressFor(host: string, port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
+/** An address on this computer's own network card: nothing answers there while Ducter listens only to itself. */
+export function onOwnCard(address: string): boolean {
+  try {
+    const host = new URL(address).hostname.replace(/^\[|\]$/g, "");
+    return Object.values(networkInterfaces()).some((l) => l?.some((n) => !n.internal && n.address === host));
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeBase(address: string): string | undefined {
   let s = address.trim();
   if (!s) return undefined;

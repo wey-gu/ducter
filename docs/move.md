@@ -45,7 +45,7 @@ The plan comes in your language (`DUCTER_LOCALE=zh` or `en` picks one) and has t
 - **Goes with it:** the conversation and every task's record (with how many entries), your
   partners, settings, Autos, the keys you gave Ducter (named, never shown), your saved
   sign-ins and cards, your paired devices, chat apps, notifications, who your partner is in
-  Nowledge Mem, your Autos, and what Ducter made for you, each with its size.
+  Nowledge Mem, and what Ducter made for you, each with its size.
 - **To do again on the new computer:** signing in to each AI agent, to GitHub and to Nowledge
   Mem. Those sign-ins belong to each program on this computer, and Ducter never copies them.
   Moving to a different kind of computer (a Mac to a Linux server) also means signing in again

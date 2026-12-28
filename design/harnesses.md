@@ -58,6 +58,8 @@ plan). The values live in `packages/protocol/src/harness-facts.ts` (`cacheTtl`, 
   OAR's source, not run live). Through 0.95.1 there was no `compaction_started`.
 - **Context reading.** The last request's input + cache read + cache write; unknown right
   after a compaction.
+- **What a compaction leaves (D1220).** The instructions the session was started with, and none of the messages: every
+  window of one task started again at about 14K, whatever had been said. VERIFIED: 113 compactions on hel (research/338).
 - **Tool search.** MCP tools deferred by default; `ENABLE_TOOL_SEARCH=false` (the adapter sets
   it for every clean session: the partner, the judge, the digest writer) or the per-tool `_meta`
   `anthropic/alwaysLoad` (Ducter's tools in tasks). Both strings, and the Read cap, are
@@ -77,6 +79,9 @@ plan). The values live in `packages/protocol/src/harness-facts.ts` (`cacheTtl`, 
   Hidden ones (`gpt-reserve`, `codex-auto-review`) are never offered. Effort: the 6.2 and 6.1
   models and `gpt-5.6-sol` default to low, the rest to medium; the luna models stop at max, the
   rest go to ultra (OAR listModels and `codex debug models` agree, 2026-11-18).
+- **What a compaction leaves (D1220).** The developer instructions, and the messages sent to it, whole, newest first: up
+  to 64,000 tokens with OpenAI's own service, 20,000 with any other provider, counted as UTF-8 bytes over four. Ducter
+  relies on 20,000. VERIFIED: source (openai/codex 8eb11e410dab), and the 64,000 against hel's Log (research/338).
 - **The list is live (D352).** What the pickers offer is Codex's own `model/list` (OAR
   `listModels`) on that computer, read again when its version changes. The registry above only
   adds what Ducter has checked (the window); a model it doesn't know yet takes the window

@@ -520,7 +520,7 @@ export const REOPENED =
  * prints it, and Claude Code appends it to its compact instructions. No single quotes needed.
  */
 export const PRECOMPACT_NOTE =
-  "This is a Ducter task. Keep in the summary: the brief's ask and done-criteria as written, the latest checkpoint (where the work stands, what is done, what comes next), every file changed and commit made, open questions, and the very next step. Ducter sends the brief and the latest saved progress again right after this compaction.";
+  "This is a Ducter task. Keep in the summary: the brief's ask and done-criteria as written, the latest checkpoint (where the work stands, what is done, what comes next), every file changed and commit made, open questions, and the very next step. Ducter gives the latest saved progress, and what the person has said that still holds, again right after this compaction where they are gone.";
 
 /** D135: sent once the context nears the compaction point, so the progress is saved before it. */
 export const SAVE_BEFORE_COMPACT =
@@ -536,16 +536,21 @@ export function overloadedNote(l: ComputerLoad): string {
   return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.`;
 }
 
-/** D135: the next input after a compaction: the brief again and the latest saved progress. */
-export function afterCompaction(brief: string | null, progress: string | undefined, now?: string): string {
-  const b = brief?.trim() ? `<brief>\n${brief.trim()}\n</brief>` : "(The brief is in your instructions.)";
+/**
+ * D135, D1220: the next input after a compaction: the latest saved progress, and the brief where the agent
+ * no longer has it (null: it is in its instructions still). What the person has said since is no part of
+ * it: it goes in with this where the session let it go, and stays where it is otherwise (told.ts).
+ */
+export function afterCompaction(brief: string | null, progress: string | undefined): string {
+  const b = brief?.trim() ? `How this task began, its opening brief:\n<brief>\n${brief.trim()}\n</brief>` : "You still have the brief, as it was.";
   const p = progress?.trim()
     ? `Latest saved progress (your last checkpoint):\n${progress.trim()}`
     : "No progress was saved before it: check git status, git log and the files to see where the work stands.";
-  // D593, D1192: what the person has said since comes first, and the brief after it as how the work began.
-  const k = now?.trim() ? `${now.trim()}\n\nHow this task began: its opening brief. Where it differs from what is above, what is above holds.\n` : "";
-  return `Your context was just compacted: what came before is now a summary. Here again are the task and where it stood, so nothing is lost.\n\n${k}${b}\n\n${p}\n\nCarry on ${k ? "from there, by what the person has said (above)" : "with the brief from there"}; don't start over. Keep calling checkpoint after each meaningful step.`;
+  return `Your context was just compacted: what came before is now a summary. ${b} Where what the person has said since differs from it, their words hold.\n\n${p}\n\nCarry on from there; don't start over. Keep calling checkpoint after each meaningful step.`;
 }
+
+/** D1220: before the next words once the conversation was emptied, where the brief was only in it. */
+export const afterClear = (brief: string) => `Your conversation was cleared. The task is still the same one; its opening brief:\n<brief>\n${brief.trim()}\n</brief>\nWhere what the person has said since differs from it, their words hold.`;
 
 /** D142: appended to the held first turn once the user answered whether the task may change a
  *  folder Ducter couldn't copy (Go, or their own words). */
@@ -652,8 +657,6 @@ export function handedNote(note: string, ongoing?: string): string {
  */
 export interface CarryOver {
   report?: { state: string; summary: string; questions: string[] };
-  /** D1192: what the person has said that still holds, newest first, as core words it. */
-  now?: string;
   /** The last thing the agent said (its last assistant text). */
   lastWords?: string;
   branch?: { commits: number; files?: number; adds?: number; dels?: number; uncommitted: boolean };
@@ -662,7 +665,6 @@ export interface CarryOver {
 function carryLines(c: CarryOver | undefined): string {
   if (!c) return "";
   const out: string[] = [];
-  if (c.now) out.push(c.now);
   if (c.report) out.push([`Its last report (${c.report.state}): ${c.report.summary}`, ...c.report.questions.map((q) => `- It asked: ${q}`)].join("\n"));
   if (c.lastWords) out.push(`The last thing it said: ${c.lastWords}`);
   if (c.branch) {
@@ -686,16 +688,16 @@ export function handedBack(from: string, progress: string[], carry?: CarryOver):
  * rejected the resume, or it was archived and its session is gone): focus-window-states
  * parked -> hot, "start a new session in the same window from brief + checkpoint".
  */
-export function startedAfresh(progress: string[], report?: CarryOver["report"], now?: string): string {
+export function startedAfresh(progress: string[], report?: CarryOver["report"]): string {
   const where = progress.length ? `\n\nWhere it stood (saved progress, oldest first):\n${progress.map((p) => `- ${p}`).join("\n")}` : "";
   // D804: its last report too (what it last told the person it had done), as a hand-over carries.
-  return `Your earlier session on this task couldn't be resumed, so this is a new session on the same task and place. Check where the work stands (git status, git log, the files), then continue with the brief from there. Don't start over.${where}${now ? `\n\n${now}` : ""}${report ? `\n\nYour last report (${report.state}): ${report.summary}${report.questions.map((q) => `\n- You asked: ${q}`).join("")}` : ""}\n\nReport via report_to_main when done, blocked, or needing a decision.`;
+  return `Your earlier session on this task couldn't be resumed, so this is a new session on the same task and place. Check where the work stands (git status, git log, the files), then continue with the brief from there. Don't start over.${where}${report ? `\n\nYour last report (${report.state}): ${report.summary}${report.questions.map((q) => `\n- You asked: ${q}`).join("")}` : ""}\n\nReport via report_to_main when done, blocked, or needing a decision.`;
 }
 
 /** D394: a repeating task's round in a fresh session: its last session had compacted (research/158). */
-export function freshRound(progress: string[], now?: string): string {
+export function freshRound(progress: string[]): string {
   const where = progress.length ? `\n\nWhere it stood (your latest saved progress, oldest first):\n${progress.map((p) => `- ${p}`).join("\n")}` : "";
-  return `This is the next round of work that repeats. To keep each round small, it runs in a new session on the same task and place: what earlier rounds found is in your saved progress below and in the files you keep in your working place. Read those first, do this round from there (don't redo what is unchanged), call checkpoint with where it stands, then wait_for the next round.${now ? `\n\n${now}` : ""}${where}`;
+  return `This is the next round of work that repeats. To keep each round small, it runs in a new session on the same task and place: what earlier rounds found is in your saved progress below and in the files you keep in your working place. Read those first, do this round from there (don't redo what is unchanged), call checkpoint with where it stands, then wait_for the next round.${where}`;
 }
 
 /**

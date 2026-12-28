@@ -10,10 +10,10 @@ import { startCore, type Core } from "../src/core.ts";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { judgePrompt } from "../src/judge.ts";
 import { lookPrompt } from "../src/fresh-look.ts";
-import { newestFirst, OLDER_CHARS, saidSoFar, saidText } from "../src/said-so-far.ts";
+import { newestFirst, OLDER_CHARS, NEWEST_CHARS, OLDER_ROOM, saidSoFar, saidText, tokensOf } from "../src/said-so-far.ts";
 import type { KeepMovingAsk } from "../src/keeps.ts";
 import type { Judge } from "../src/waiters.ts";
-import { afterCompaction, movedOver, startedAfresh } from "../../runner/src/brief.ts";
+import { afterCompaction } from "../../runner/src/brief.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const MIN = 60_000;
@@ -82,7 +82,9 @@ const nextRound = async (b: Boot) => {
   await flush();
   return b.woke.at(-1)!;
 };
-const compacted = (b: Boot) => afterCompaction(BRIEF, "做到第三步", b.core.saidNow?.(T));
+// D1220: the runner puts the record in by itself (runner/src/told.ts): what a session that has none of it hears.
+const saidNow = (b: Boot, id = T) => b.core.record!(id).text;
+const compacted = (b: Boot) => [saidNow(b), afterCompaction(BRIEF, "做到第三步")].filter(Boolean).join("\n\n");
 const ofTask = (b: Boot) => b.core.keeps.get(b.core.keeps.ofTask(T)!.id)!;
 
 test("a correction holds past the end of its round and after a compaction; one for this round only does not", async () => {
@@ -96,10 +98,11 @@ test("a correction holds past the end of its round and after a compaction; one f
   expect(during).toContain(ONCE);
 
   const wake = await nextRound(b);
-  expect(wake).toContain(FIX);
+  expect(wake).toContain("Ducter 给过你的那一份");
   expect(wake).not.toContain(ONCE);
-  // What holds now, then how it began.
-  expect(wake.indexOf(FIX)).toBeLessThan(wake.indexOf(BRIEF));
+  // D1220: a round says neither the list nor the brief again.
+  expect(wake).not.toContain(FIX);
+  expect(wake).not.toContain(BRIEF);
   const after = compacted(b);
   expect(after).toContain(FIX);
   expect(after).not.toContain(ONCE);
@@ -112,14 +115,13 @@ test("a correction holds past the end of its round and after a compaction; one f
 test("a plain task hears it after a compaction, in a new session and on another computer; Ducter's own wakes are no words of theirs", () => {
   const b = boot();
   open(b);
-  expect(b.core.saidNow?.(T)).toBeUndefined();
-  expect(compacted(b)).toBe(afterCompaction(BRIEF, "做到第三步"));
+  expect(saidNow(b)).toBe("");
   hear(b, "要能在手机上看。", { from: "user" });
   passed(b, FIX);
   hear(b, "第 3 次。目标：「日历」。接着做。", { from: "partner" });
   hear(b, "Report status via report_to_main.", { from: "runner" });
   hear(b, "/compact", { from: "user" });
-  const now = b.core.saidNow!(T)!;
+  const now = saidNow(b);
   expect(now.indexOf(FIX)).toBeLessThan(now.indexOf("要能在手机上看。"));
   // Passed on stays passed on: it is no permission.
   expect(now).toContain(`转达：「${FIX}」`);
@@ -128,7 +130,6 @@ test("a plain task hears it after a compaction, in a new session and on another 
   expect(now).not.toContain("第 3 次");
   expect(now).not.toContain("report_to_main");
   expect(now).not.toContain("/compact");
-  for (const text of [compacted(b), startedAfresh([], undefined, now), movedOver("Mac", "hel", [], false, { now })]) expect(text).toContain(FIX);
 });
 
 test("words passed on for one time are gone once that turn of work ends, and still count for a reader of its report", () => {
@@ -138,7 +139,7 @@ test("words passed on for one time are gone once that turn of work ends, and sti
   report(b, "progress");
   expect(compacted(b)).toContain(ONCE);
   report(b, "done");
-  expect(b.core.saidNow?.(T)).toBeUndefined();
+  expect(saidNow(b)).toBe("");
   expect(b.core.keeps.wordsOf(T, { atReport: true }).map((x) => x.text)).toEqual([ONCE]);
 });
 
@@ -148,13 +149,12 @@ test("an Auto made late starts from what was said, and a restart changes none of
   hear(b, FIX, { from: "user" });
   const wake = await nextRound(b);
   expect(ofTask(b).from.kind).toBe("loop");
-  expect(wake).toContain(`对方说：「${FIX}」`);
-  expect(wake).toContain("这件事最初是这样交代的");
-  expect(wake.indexOf(FIX)).toBeLessThan(wake.indexOf(BRIEF));
-  const now = b.core.saidNow!(T)!;
+  expect(wake).toContain("现在的要求");
+  expect(saidNow(b)).toContain(`对方说：「${FIX}」`);
+  const now = saidNow(b);
   await b.stop();
   const again = boot({ dir: b.dir, clock: b.clock });
-  expect(again.core.saidNow!(T)).toBe(now);
+  expect(saidNow(again)).toBe(now);
 });
 
 test("what was added to an Auto still holds for its task after the Auto ended", async () => {
@@ -164,7 +164,7 @@ test("what was added to an Auto still holds for its task after the Auto ended", 
   await partner(b, { id: T, also: FIX });
   await partner(b, { id: T, action: "stop" });
   expect(ofTask(b).life).toBe("stopped");
-  expect(b.core.saidNow!(T)).toContain(FIX);
+  expect(saidNow(b)).toContain(FIX);
 });
 
 test("the opening brief is never said back as something the person said since", async () => {
@@ -200,7 +200,7 @@ test("a reading kept from before, holding the brief as told, says nothing back e
   b.core.log.append({ stream: `keep:${k.keepId}`, origin: "system", kind: "keep", body: { ...k, moving: { at, round: "r", held: "等", under: `${k.keepId}@${k.editedAt ?? ""}`, told: [{ at, text: BRIEF }, { at, text: FIX }] } } } as never);
   await b.stop();
   const again = boot({ dir: b.dir, clock: b.clock });
-  const text = again.core.keeps.standingFor(T)!;
+  const text = saidNow(again);
   expect(text).toContain("对方已经说过");
   expect(text.match(/对方已经说过/g)).toHaveLength(1);
   expect(text).toContain(FIX);
@@ -224,19 +224,21 @@ test("the newest is whole, older ones are shortened with where to read them, and
   const b = boot();
   open(b);
   const long = (n: number) => `第${n}条：${"花".repeat(OLDER_CHARS + 200)}尾${n}`;
-  for (let n = 1; n <= 20; n++) passed(b, long(n));
+  for (let n = 1; n <= 60; n++) passed(b, long(n));
   const said = saidSoFar(b.core.log, T);
   const text = saidText(said, "zh", (at) => at);
-  expect(text).toContain(long(20));
-  expect(text).toContain("第19条");
-  expect(text).not.toContain("尾19");
-  expect(text).toContain(`log_read stream "task:${T}" fromSeq ${said[1]!.seq} limit 1`);
+  expect(text).toContain(long(60));
+  expect(text).toContain(long(59));
+  expect(text).toContain(long(58));
+  expect(text).toContain("第1条");
+  expect(text).not.toContain("尾1」");
+  expect(text).toContain(`log_read stream "task:${T}" fromSeq ${said.at(-1)!.seq} limit 1`);
   const shown = [...text.matchAll(/第(\d+)条/g)].length;
-  expect(shown).toBeLessThan(20);
-  expect(text).toContain(`更早还有 ${20 - shown} 句`);
-  expect(text).toContain(`从 fromSeq ${said.at(-1)!.seq}`);
-  expect(text.length).toBeLessThan(9_000);
-  expect(saidText(said, "en", (at) => at)).toContain(`${20 - shown} earlier ones don't fit here`);
+  expect(shown).toBeLessThan(60);
+  expect(text).toContain(`还有 ${60 - shown} 句也算数`);
+  expect(text).toMatch(new RegExp(`fromSeq 分别是 [\\d, …]*${said[3]!.seq}。`));
+  expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 2_000);
+  expect(saidText(said, "en", (at) => at)).toContain(`${60 - shown} more still hold and don't fit here`);
 });
 
 test("the goal's judge and the fresh look read the same words", async () => {
@@ -250,15 +252,15 @@ test("the goal's judge and the fresh look read the same words", async () => {
   expect(seen[0]?.said?.map((x) => x.text)).toEqual([FIX]);
   expect(judgePrompt(seen[0]!)).toContain(FIX);
   expect(judgePrompt({ condition: "c", question: "q", data: "d" })).not.toContain("<said>");
-  const told = Array.from({ length: 8 }, (_, n) => ({ relayed: `第${n}句` }));
+  const told = Array.from({ length: 16 }, (_, n) => ({ relayed: `第${n}句${n < 14 ? "花".repeat(1_200) : ""}` }));
   const p = lookPrompt({ asked: BRIEF, told, summary: "好了" });
-  expect(p).toContain("第7句");
-  expect(p).toContain("2 earlier things");
+  expect(p).toContain("第15句");
+  expect(p).toContain("3 earlier things");
 });
 
 test("the words of several tasks read as one record, each pointing at its own task", () => {
   const w = (seq: number, taskId: string, text: string, own = false) => ({ seq, taskId, at: `t${seq}`, text, own });
-  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(OLDER_CHARS + 1)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
+  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(NEWEST_CHARS * 2)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
   expect(all.map((x) => [x.seq, x.own])).toEqual([[9, false], [4, false], [3, true]]);
   expect(saidText(all, "zh", (at) => at)).toContain('stream "task:ta" fromSeq 4');
 });

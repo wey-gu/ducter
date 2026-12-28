@@ -12,6 +12,7 @@ import { startCore, type Core } from "../../core/src/core.ts";
 import type { DecideQuestion } from "../../core/src/decide.ts";
 import { saidSoFar } from "../../core/src/said-so-far.ts";
 import { createOarHarnessPort, createRunner, registerTaskTools } from "../src/index.ts";
+import { DeviceOfflineError } from "../src/remote.ts";
 import { TALK_NOTE } from "../src/direct.ts";
 import { waitFor } from "./fake-core.ts";
 
@@ -19,13 +20,13 @@ let dir: string;
 let stops: (() => unknown)[] = [];
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), "ducter-straight-"))));
 afterEach(async () => {
-  broken.queues = broken.dies = false;
+  broken.queues = broken.dies = broken.loses = false;
   for (const s of stops.splice(0).reverse()) await s();
   rmSync(dir, { recursive: true, force: true });
 });
 
 /** Real agents say back what they were told mid-turn at the step they read it (research/116); the scripted one doesn't. */
-const broken = { queues: false, dies: false };
+const broken = { queues: false, dies: false, loses: false };
 const echoing = (port: HarnessPort): HarnessPort => ({
   ...port,
   start: async (o) => {
@@ -34,7 +35,7 @@ const echoing = (port: HarnessPort): HarnessPort => ({
     const told: { input: string; inputId?: string }[] = [];
     return new Proxy(s, {
       get(x, k) {
-        if (k === "send") return (text: string, mode: "turn" | "steer", a?: never, b?: never, inputId?: string, c?: never) => (mode === "steer" && told.push({ input: text, ...(inputId ? { inputId } : {}) }), x.send(text, mode, a, b, inputId, c));
+        if (k === "send") return (text: string, mode: "turn" | "steer", a?: never, b?: never, inputId?: string, c?: never) => broken.loses && text.includes("Make it green") ? ((broken.loses = false), x.send(text, mode, a, b, inputId, c).then(() => Promise.reject(new DeviceOfflineError("the mini")))) : (mode === "steer" && told.push({ input: text, ...(inputId ? { inputId } : {}) }), x.send(text, mode, a, b, inputId, c));
         if (k === "events")
           return async function* () {
             for await (const e of x.events()) {
@@ -279,4 +280,16 @@ test("in its line behind a running turn, and then its agent dies and can't start
   await waitFor(() => h.inputs.length === 3, "started again");
   expect(h.inputs[2]).not.toContain("Make it green");
   go();
+});
+
+test("its computer goes as the words are sent, and they had arrived: they stay the task's, and the partner is told it may have them", async () => {
+  const h = await home((t) => t.say("Green now."));
+  broken.loses = true;
+  const m = h.say("Make it green");
+  await waitFor(() => h.woke.some((e) => e.seq === m.seq), "the partner's");
+  expect(h.inputs.some((i) => i.includes("Make it green"))).toBe(true);
+  expect(saidSoFar(h.core.log, "t1").map((w) => w.text)).toContain("Make it green");
+  const went = h.core.log.read({ stream: "channel", kinds: ["straight"], limit: 50 }).map((e) => e.body as Bodies["straight"]).filter((b) => b.msgSeq === m.seq);
+  expect(went.at(-1)).toMatchObject({ mayHave: { taskId: "t1", title: "Booking page" } });
+  expect(h.woke.filter((e) => e.seq === m.seq)).toHaveLength(1);
 });

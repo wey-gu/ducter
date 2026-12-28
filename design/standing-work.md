@@ -41,20 +41,20 @@
 - **What waits for the person** is in 待你处理 once, naming the Keep; the sheet says the count.
 - **Three scopes, three places (D540, D593, D1192).** What the person says about the work is one of three, and
   the partner's `keep_change` judges which (no phrase matching). **From now on** is `also`, and it is what a
-  correction is unless said otherwise: added to the person's words (`said`), which every round reads first; a
+  correction is unless said otherwise: added to the person's words (`said`), which every round goes by; a
   round under way hears it at once. **This round only** ("这轮先审 #551") is `also` with `once` (and `look_now` to
   start now), kept as `next`, taken at that round's wake into `now` (said again if the round's context is
   compacted) and gone at the next wake; a round under way hears it at once. **When it all ends** ("盯到 #10932 合并")
   is `until`; a round that finds it holds reports done, and that stops the Keep for good. A round's ask or a
   standing rule is never `until`.
-- **Every round hears the Keep first (D593).** A round's wake is one line naming the Keep (the transcript and
-  the keeper read it as a wake), then **「{title}」现在的要求（每一轮都以这里为准）**: what the person has said
-  that still holds, newest first, then the brief it opened with as how it began (D1192, `focus-window.md`; with
-  nothing said since, their words whole), its end (only when the loop really ends on it), when it speaks, its limits, this round's ask, and
-  that the agent's earlier notes and checkpoints are only notes (work the Keep doesn't ask for is not done any
-  more). Then the round's protocol and the person's clock, then the agent's own note from its last round, as
+- **Every round goes by the Keep first (D593, D1220).** A round's wake is one line naming the Keep (the transcript and
+  the keeper read it as a wake), then **「{title}」现在的要求**: the list the session was given of what the person said that
+  still holds, and what they said after it, over the brief and over the agent's own earlier notes and checkpoints (work
+  the person doesn't ask for is not done any more), and this round's ask. The list itself, with the Keep's end, when it
+  speaks and its limits (its words and limits also while it is paused and after it ended), is said once for as long as the session remembers it, and before anything else in a new one
+  (`focus-window.md`, "Said once per memory"). Then the round's protocol and the person's clock, then the agent's own note from its last round, as
   its note, then what the person allowed without asking and, for a review Keep, the review requests the to-do
-  sources saw. The same block heads the brief again after a compaction, and a fresh round's seed (D394)
+  sources saw. A fresh round's seed (D394)
   comes after the wake, so the agent's notes never sit above the person's words. Hel showed why: the agent's
   own note ("…100gle 分派、Backbone 生产部署及 Cloud 小时门禁") opened every wake for two days after the
   person said "only reviews". Rolling to a fresh session every N rounds was not added: D394 already starts

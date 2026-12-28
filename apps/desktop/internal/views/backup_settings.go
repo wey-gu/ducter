@@ -27,7 +27,7 @@ func (a *App) backupRow(c *ui.Context) {
 }
 
 func (a *App) backupScreen() backupScreen {
-	return backupScreenOf(a.backupNow().View, a.bk.open, a.bk.shut, a.backupPicks())
+	return backupScreenOf(a.backupNow().View, a.bk.open, a.bk.shut, a.bk.anew, a.backupPicks())
 }
 
 // backupHead is the page's title and what the way back is called.
@@ -97,9 +97,9 @@ func (a *App) backupPage(c *ui.Context) {
 		case "checking":
 			a.backupChecking(c, st)
 		case "pass":
-			a.backupPass(c, st)
+			a.backupPass(c, st, s.broke)
 		default:
-			a.backupStatus(c, st)
+			a.backupStatus(c, st, s.broke)
 		}
 	})
 	if !st.QuietSince.IsZero() {
@@ -170,24 +170,14 @@ func (a *App) backupHereNote(c *ui.Context, p *protocol.BackupPlace) {
 
 func (a *App) backupWhere(c *ui.Context, st backup.State, s backupScreen) {
 	t := a.T
-	b, off := &a.bk, st.View.Backup
+	off := st.View.Backup
 	a.backupLead(c, "where", a.L.T("bk.where.how"))
 	if w := s.broke; w != nil {
 		tone, sub := noticeAlert, ""
 		var act func()
 		if w.Why == "another" {
 			tone = noticeInfo
-			again := b.pick
-			if again == nil {
-				again = pickOf(w.Place, off.Offers)
-			}
-			if again != nil {
-				act = func() {
-					if a.backupBtn(c, st, "use", a.L.T("bk.another.beside"), btnSecondary, t.ControlSM, t.Bg, false) {
-						a.backupUse(*again, true)
-					}
-				}
-			}
+			act = func() { a.besideBtn(c, st, t.Bg) }
 		}
 		if w.Last != "" {
 			sub = a.bkT("bk.another.last", a.backupWhenIn(w.Last))
@@ -200,18 +190,32 @@ func (a *App) backupWhere(c *ui.Context, st backup.State, s backupScreen) {
 			a.backupLead(c, "left", a.bkT("bk.left.none", l.Place.Name))
 		}
 	}
-	a.backupPlaces(c, off.Offers, func(o protocol.PlaceOffer) { a.backupUse(protocol.PlacePick{Offer: o.ID}, false) }, func() {
+	a.backupPlaces(c, off.Offers, func(o protocol.PlaceOffer) { a.backupUse(protocol.PlacePick{Offer: o.ID}) }, func() {
 		if !a.backupPicks() {
 			a.backupOpen("folder", 1)
 			return
 		}
 		a.pickBackupFolder(a.L.T("bk.folder.title"), a.L.T("bk.use"), func(p string) {
 			if a.mv.sub == "backup" && a.backupScreen().id == "places" { // still asked for
-				a.backupUse(protocol.PlacePick{Folder: p}, false)
+				a.backupUse(protocol.PlacePick{Folder: p})
 			}
 		}, func() { a.backupOpen("folder", 1) })
 	}, func() { a.backupOpen("bucket", 1) }, nil)
 	a.backupWhat(c, "")
+}
+
+func (a *App) besideBtn(c *ui.Context, st backup.State, on ui.Color) {
+	if a.backupBtn(c, st, "use", a.L.T("bk.another.beside"), btnSecondary, a.T.ControlSM, on, false) {
+		a.backupBeside()
+	}
+}
+
+// backupNotAnew is a new passphrase that didn't come to be, said where it was asked for.
+func (a *App) backupNotAnew(c *ui.Context, w *protocol.BackupBroke) {
+	if w != nil {
+		why := a.backupWhy(w.Why, w.Place, false)
+		a.backupNotice(c, "bk-not-anew", noticeAlert, whySaid{a.L.T("bk.new.no"), a.bkT("bk.err", why.title, why.how)}, "", nil)
+	}
 }
 
 func (a *App) backupForm(c *ui.Context, st backup.State, s backupScreen) {
@@ -229,7 +233,7 @@ func (a *App) backupForm(c *ui.Context, st backup.State, s backupScreen) {
 	pick := b.form.pick(kind)
 	send := func() {
 		if p := b.form.pick(kind); p != nil {
-			a.backupUse(*p, false)
+			a.backupUse(*p)
 		}
 	}
 	if kind == "bucket" {
@@ -290,16 +294,17 @@ func (a *App) tileRowNow(c *ui.Context, words func(), control func()) {
 
 // ---------- the passphrase, once ----------
 
-func (a *App) backupPass(c *ui.Context, st backup.State) {
+func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupBroke) {
 	t := a.T
 	b := st.View.Backup
 	home, _ := a.backupHome()
 	written := func() { a.backupDo(protocol.BackupVerb{Do: "written"}) }
 	if b.Passphrase == "" {
 		a.backupLead(c, "pass", a.L.T("bk.pass.else.how"))
+		a.backupNotAnew(c, broke)
 		a.moveGo(c, "", func() {
 			if a.backupBtn(c, st, "new_passphrase", a.L.T("bk.pass.new"), btnPrimary, t.ControlMD, t.Bg, false) {
-				a.backupDo(protocol.BackupVerb{Do: "new_passphrase"})
+				a.backupAnew()
 			}
 			if a.backupBtn(c, st, "written", a.L.T("bk.pass.done"), btnText, t.ControlMD, t.Bg, false) {
 				written()
@@ -309,7 +314,7 @@ func (a *App) backupPass(c *ui.Context, st backup.State) {
 	}
 	how := "bk.pass.how"
 	if b.Anew {
-		how = "bk.pass.anew.how"
+		how = "bk.new.ask"
 	}
 	a.backupLead(c, "pass", a.L.T(how))
 	a.moveCard(c, "bk-pass", true, func() {
@@ -332,7 +337,7 @@ func (a *App) backupPass(c *ui.Context, st backup.State) {
 
 // ---------- on ----------
 
-func (a *App) backupStatus(c *ui.Context, st backup.State) {
+func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.BackupBroke) {
 	t := a.T
 	b, v := &a.bk, st.View.Backup
 	place := v.Place
@@ -378,7 +383,9 @@ func (a *App) backupStatus(c *ui.Context, st backup.State) {
 			}
 			ui.Row(c.Key("bk-going")).Gap(t.S3).AlignItems(ui.Baseline).Children(func() {
 				uiText(c, title).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4)).Grow(1).Basis(0).MinWidth(0)
-				uiText(c, a.bkT("bk.going", tidySize(going.Done), tidySize(going.Size))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Shrink(0)
+				if going.Size > 0 { // else not counted yet
+					uiText(c, a.bkT("bk.going", tidySize(going.Done), tidySize(going.Size))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Shrink(0)
+				}
 			})
 			ui.Column(c.Key("bk-bar")).Height(t.SM * a.leading(1.5)).Justify(ui.Center).Children(func() {
 				f := 0.0
@@ -389,18 +396,29 @@ func (a *App) backupStatus(c *ui.Context, st backup.State) {
 			})
 		}, control)
 		if failing {
-			a.backupBad(c, bad, place, now)
+			a.backupBad(c, st, bad, place, now)
+		}
+		if !first {
+			for _, x := range a.flawsSaid(v.Flaws, place) {
+				a.backupFlaw(c, x)
+			}
 		}
 	})
+	if place.Kind == "drive" && !failing {
+		ui.Column(c.Key("bk-drive")).Padding(t.S1, t.S5).Children(func() {
+			uiText(c, keepClauses(a.driveSaid(first, place.Name))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		})
+	}
+	a.backupNotAnew(c, broke)
 	a.backupHereNote(c, place)
 	a.group(c, "bk-acts", "", "", func() {
 		if b.sure == "new" {
-			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.L.T("bk.new.ask"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
+			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.L.T("bk.new.ask"), a.L.T("bk.new.leak"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
 			if keep || yes {
 				b.sure = ""
 			}
 			if yes {
-				a.backupDo(protocol.BackupVerb{Do: "new_passphrase"})
+				a.backupAnew()
 			}
 		} else if a.goRow(c, "bk-new", nil, a.L.T("bk.new"), []string{a.L.T("bk.new.line")}, false) {
 			b.sure = "new"
@@ -409,7 +427,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State) {
 			a.backupOpen("places", 1)
 		}
 		if b.sure == "stop" {
-			keep, yes := a.confirmRowTitled(c, "bk-stop", a.L.T("bk.stop"), a.bkT("bk.stop.ask", place.Name), a.L.T("bk.stop.keep"), a.L.T("bk.stop.go"))
+			keep, yes := a.confirmRowTitled(c, "bk-stop", a.L.T("bk.stop"), a.bkT("bk.stop.ask", place.Name), "", a.L.T("bk.stop.keep"), a.L.T("bk.stop.go"))
 			if keep || yes {
 				b.sure = ""
 			}
@@ -431,9 +449,51 @@ func (a *App) backupStatus(c *ui.Context, st backup.State) {
 	})
 }
 
+// backupFlaw is one thing that isn't as it should be, under the last backup: a loss in the title's own weight, a
+// file that can't be read as a quiet line.
+func (a *App) backupFlaw(c *ui.Context, x flawSaid) {
+	t := a.T
+	ink, weight := t.Ink, 700
+	if !x.loud {
+		ink, weight = t.InkSoft, 500
+	}
+	open := map[string]*bool{"gone": &a.bk.names.gone, "lost": &a.bk.names.lost, "skipped": &a.bk.names.skipped}[x.id]
+	a.sep(c)
+	foot := t.S4
+	if x.names != nil && !*open {
+		foot = t.S1 // the way to the names is tall enough to press; its own air is under it
+	}
+	ui.Row(c.Key("bk-flaw:"+x.id)).Gap(t.S3).Padding(t.S4, t.S5, foot, t.S5).AlignItems(ui.Center).Children(func() {
+		a.tileCol(c, nil)
+		a.wordsThenControl(c, func() {
+			uiText(c, keepClauses(x.title)).FontSize(t.MD).FontWeight(weight).LineHeight(a.leading(1.4)).TextColor(ink)
+			uiText(c, keepClauses(x.how)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			if x.names != nil {
+				a.whichOnes(c, x.id, x.names, open)
+			}
+		}, nil)
+	})
+}
+
+// whichOnes is the names behind one press.
+func (a *App) whichOnes(c *ui.Context, key string, names []string, open *bool) {
+	t := a.T
+	a.lendFold(c, "bk-which:"+key, a.L.T("bk.flaw.which"), open)
+	if !*open {
+		return
+	}
+	box := ui.Column(c.Key("bk-names:" + key)).Gap(2)
+	a.enter(c, box)
+	box.Children(func() {
+		for i, s := range names {
+			uiText(c.Key(i), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Selectable()
+		}
+	})
+}
+
 // backupBad is what is in the way, under the last one that worked: quiet at first, in the failed ink after
 // seven days.
-func (a *App) backupBad(c *ui.Context, bad *protocol.BackupTrouble, place *protocol.BackupPlace, now func(string, btnKind)) {
+func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrouble, place *protocol.BackupPlace, now func(string, btnKind)) {
 	t := a.T
 	why, ink := a.backupWhy(bad.Why, place, false), t.Ink
 	if bad.Long {
@@ -448,6 +508,10 @@ func (a *App) backupBad(c *ui.Context, bad *protocol.BackupTrouble, place *proto
 				uiText(c.Key(i), keepClauses(s)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 			}
 		}, func() {
+			if bad.Why == "another" {
+				a.besideBtn(c, st, t.Surface)
+				return
+			}
 			if bad.Why == "key_refused" && place.Kind == "bucket" {
 				if a.button(c, a.L.T("bk.rekey"), btnSecondary, t.ControlSM, t.Surface) {
 					a.backupOpen("bucket", 1)

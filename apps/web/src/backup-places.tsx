@@ -1,13 +1,13 @@
 // D1212: where a backup goes, or is looked for: the places this computer already has, by name, then a folder
 // and the person's own bucket. One list and two short forms, shared by Settings and a new Ducter's first page.
 import type { ComponentChildren } from "preact";
-import { useEffect } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { BackupPlace, BackupWhy, PlaceOffer } from "@ducter/protocol/src/backup.ts";
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
-import { fieldOf, whySaid, type PlaceForm, type WhyFacts } from "./backup-words.ts";
+import { fieldOf, wantsRegion, whySaid, type PlaceForm, type WhyFacts } from "./backup-words.ts";
 import { BrandTile } from "./brand.tsx";
-import { LinkBtn } from "./controls.tsx";
+import { Btn, LinkBtn } from "./controls.tsx";
 import { shownDeviceName } from "./format.ts";
 import { GField, GoRow, Group, Kept, Tile } from "./set-grid.tsx";
 
@@ -81,6 +81,7 @@ export function PlaceFields({ kind, form, set, why, place }: { kind: "folder" | 
     <>
       <GField id="bkp-address" label={t("bk.address")} secret={false} value={form.address} placeholder="https://…" wrong={at === "address"} err={err("address")} onInput={(address) => set({ address })} />
       <GField id="bkp-bucket" label={t("bk.bucket.field")} secret={false} value={form.bucket} placeholder="ducter-backup" wrong={at === "bucket"} err={err("bucket")} onInput={(bucket) => set({ bucket })} />
+      {wantsRegion(form, why) && <GField id="bkp-region" label={t("bk.region")} secret={false} value={form.region ?? ""} placeholder="us-east-1" note={t("bk.region.note")} onInput={(region) => set({ region })} />}
       <GField id="bkp-id" label="Access Key ID" secret={false} value={form.id} placeholder="" wrong={at === "key"} onInput={(id) => set({ id })} />
       <GField id="bkp-secret" label="Secret Access Key" value={form.secret} placeholder="" wrong={at === "key"} err={err("key")} note={form.held ? t("bk.secret.held") : t("bk.secret.note", f.computer)} onInput={(secret) => set({ secret })} />
     </>
@@ -93,3 +94,20 @@ export const BucketHelp = ({ s }: { s: string }) => (
     <LinkBtn kind="text" size="sm" href={R2_KEYS} label={t("bk.bucket.link")} />
   </>
 );
+
+/** Which ones, behind one tap: a file, a folder, or when. */
+export function WhichOnes({ names, about }: { names: string[]; about: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Btn kind="text" size="sm" flush chev expanded={open} class="bkp-which" label={t("bk.flaw.which")} about={about} onClick={() => setOpen(!open)} />
+      {open && (
+        <ul class="bkp-names">
+          {names.map((s) => (
+            <li key={s}>{s}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

@@ -26,3 +26,15 @@ export function landOn(page: Page, titles: string[], near?: string, id = "") {
   SFState.land = own.length || near ? { id, page, own, ...(near ? { near: norm(near) } : {}), at: Date.now() } : undefined;
   A.openSettings(page);
 }
+
+/** Where the wide Settings' list scrolls so its tab at `y`, `h` tall, is seen whole: clear of the fade at the foot, moved no
+ *  further than that, and not at all when it already is. The Mac's twin is `railTo` in views/settings.go. */
+export function railTo(top: number, view: number, y: number, h: number, fade = 32): number {
+  if (y < top) return Math.max(0, y);
+  const end = y + h + fade;
+  return end > top + view ? Math.min(end - view, y) : top;
+}
+export function railShow(box: HTMLElement, y: number, h: number) {
+  const to = railTo(box.scrollTop, box.clientHeight, y, h);
+  if (to !== box.scrollTop) box.scrollTop = to;
+}

@@ -126,6 +126,9 @@ func (a *App) placeFields(c *ui.Context, kind string, f *placeForm, why string, 
 	}
 	a.moveFieldNote(c, "bk-address", a.L.T("bk.address"), &f.address, "https://…", wrong("address"), "", false, submit)
 	a.moveFieldNote(c, "bk-bucket", a.L.T("bk.bucket.field"), &f.bucket, "ducter-backup", wrong("bucket"), "", false, submit)
+	if f.wantsRegion(why) {
+		a.moveFieldNote(c, "bk-region", a.L.T("bk.region"), &f.region, "us-east-1", "", a.L.T("bk.region.note"), false, submit)
+	}
 	a.moveFieldNote(c, "bk-id", "Access Key ID", &f.id, "", mark(wrong("key")), "", false, submit)
 	note := a.bkT("bk.secret.note", home)
 	if f.held != "" {

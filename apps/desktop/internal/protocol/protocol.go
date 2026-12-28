@@ -5415,9 +5415,27 @@ type BucketPick struct {
 	Bucket  string `json:"bucket"`
 	ID      string `json:"id"`
 	Secret  string `json:"secret"`
+	// Region: only when a store wants one it doesn't say itself.
+	Region string `json:"region,omitempty"`
 }
 
-// Backed is the last backup; BackupGoing the one being made, in bytes; BackupTrouble the tries that failed
+// Some is how many, and the first few by name (a folder ends in "/").
+type Some struct {
+	N    int      `json:"n"`
+	Some []string `json:"some"`
+}
+
+// BackupFlaws is what isn't as it should be although backups go on: Skipped can't be read here; Lost went bad in
+// the place and is no longer here either; Gone are earlier backups that went bad for good (ISO); Kept, since when
+// something that was to be forgotten can't be deleted there.
+type BackupFlaws struct {
+	Skipped *Some    `json:"skipped,omitempty"`
+	Lost    *Some    `json:"lost,omitempty"`
+	Gone    []string `json:"gone,omitempty"`
+	Kept    string   `json:"kept,omitempty"`
+}
+
+// Backed is the last backup; BackupGoing the one being made, in bytes (Size 0: not counted yet); BackupTrouble the tries that failed
 // since the last (Long: seven days of them).
 type Backed struct {
 	At   string  `json:"at"`
@@ -5454,6 +5472,7 @@ type Backing struct {
 	Last       *Backed        `json:"last,omitempty"`
 	Going      *BackupGoing   `json:"going,omitempty"`
 	Trouble    *BackupTrouble `json:"trouble,omitempty"`
+	Flaws      *BackupFlaws   `json:"flaws,omitempty"`
 }
 
 // BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.
@@ -5483,4 +5502,6 @@ type BackupDay struct {
 	Entries int64   `json:"entries"`
 	Bytes   float64 `json:"bytes"`
 	Damaged bool    `json:"damaged,omitempty"`
+	// Without: how many files it can't bring back.
+	Without int `json:"without,omitempty"`
 }

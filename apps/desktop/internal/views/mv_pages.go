@@ -798,6 +798,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		lead = a.mvT("mv.new.yes.copy", a.when(store.ParseTime(r.AsOf)))
 	}
 	return movePageIs{key: "yes", face: theme.Waiting, back: again, title: a.mvT("mv.new.yes", from), leads: []string{lead, a.L.T("mv.new.yes.why")}, body: func() {
+		a.moveLess(c, r.Without)
 		a.moveActs(c, func() {
 			if a.buttonForState(c, a.L.T("mv.dead.go"), "", btnPrimary, t.ControlMD, t.Bg, st.Sending) {
 				m.refused = false

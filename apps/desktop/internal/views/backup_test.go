@@ -76,7 +76,7 @@ func bkAt(now time.Time, h, m, days int) string {
 	return time.Date(now.Year(), now.Month(), now.Day()-days, h, m, 0, 0, time.Local).Format(time.RFC3339)
 }
 
-var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "failed"}
+var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "no_space", "failed"}
 
 func bkAbout(why string) *protocol.BackupPlace {
 	switch why {
@@ -99,6 +99,30 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 				more(&b, now)
 			}
 			d.put(b, nil)
+		}
+	}
+	flaws := func(which ...string) func(*protocol.Backing, time.Time) {
+		return func(b *protocol.Backing, now time.Time) {
+			x := protocol.BackupFlaws{}
+			for _, w := range which {
+				switch w {
+				case "skipped":
+					x.Skipped = &protocol.Some{N: 1, Some: []string{"Private/check-up.pdf"}}
+					if len(which) > 1 {
+						x.Skipped = &protocol.Some{N: 12, Some: []string{"Private/check-up.pdf", "apps/trip/", "media/2026-12/scan.png"}}
+					}
+				case "lost":
+					x.Lost = &protocol.Some{N: 3, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}
+				case "gone":
+					x.Gone = []string{bkAt(now, 3, 12, 24)}
+					if len(which) > 1 {
+						x.Gone = append(x.Gone, bkAt(now, 3, 12, 31))
+					}
+				case "kept":
+					x.Kept = bkAt(now, 3, 12, 4)
+				}
+			}
+			b.Flaws = &x
 		}
 	}
 	at := func(b protocol.Backing) scene {
@@ -131,10 +155,21 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"first_waiting": func(a *App, d *fakeBackup, now time.Time) {
 			d.put(protocol.Backing{At: "first", Place: bkPlace("disk"), Trouble: &protocol.BackupTrouble{Why: "not_there", Since: bkAt(now, 2, 0, 0)}}, nil)
 		},
-		"on":        on(bkPlace(""), nil),
-		"on_bucket": on(bkPlace("bucket"), nil),
-		"on_here":   on(bkPlace("folder"), nil),
-		"on_now":    on(bkPlace(""), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} }),
+		"on":                on(bkPlace(""), nil),
+		"on_bucket":         on(bkPlace("bucket"), nil),
+		"on_here":           on(bkPlace("folder"), nil),
+		"on_now":            on(bkPlace(""), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} }),
+		"flaws_skipped":     on(bkPlace(""), flaws("skipped")),
+		"flaws_lost":        on(bkPlace(""), flaws("lost")),
+		"flaws_gone":        on(bkPlace(""), flaws("gone")),
+		"flaws_kept":        on(bkPlace("disk"), flaws("kept")),
+		"flaws_kept_bucket": on(bkPlace("bucket"), flaws("kept")),
+		"flaws_all":         on(bkPlace(""), flaws("gone", "lost", "kept", "skipped")),
+		"broke_anew": func(a *App, d *fakeBackup, now time.Time) {
+			on(bkPlace("bucket"), nil)(a, d, now)
+			a.bk.anew = true
+			d.st.View.Broke = &protocol.BackupBroke{Why: "unreachable", Place: bkPlace("bucket")}
+		},
 		"broke_change": func(a *App, d *fakeBackup, now time.Time) {
 			on(bkPlace(""), nil)(a, d, now)
 			d.st.View.Broke = &protocol.BackupBroke{Why: "key_refused", Place: bkPlace("bucket")}
@@ -277,9 +312,9 @@ func TestBackupWalk(t *testing.T) {
 	scene(h, d, now, "on")
 	n := len(d.said)
 	h.clickFound("New passphrase")
-	h.says("The old one stops working.")
+	h.says("The new one opens every backup. The old one is no longer in use.", "If someone else saw it, a new one isn't enough")
 	h.clickFound("Keep the old one")
-	h.lacks("The old one stops working.")
+	h.lacks("The old one is no longer in use.")
 	h.clickFound("Stop backing up")
 	h.says("No more backups. What's in Google Drive stays there.")
 	if len(d.said) != n {
@@ -309,7 +344,15 @@ func TestBackupBeside(t *testing.T) {
 	h, d, now := backupApp(t, i18n.EN)
 	scene(h, d, now, "broke_another")
 	h.click("Keep mine next to them")
-	if v := d.last(); v.Do != "use" || !v.Beside || v.Place == nil || v.Place.Offer != "disk" {
+	if v := d.last(); v.Do != "use" || !v.Beside || v.Place != nil {
+		t.Fatalf("said %+v", v)
+	}
+	// Found in the night: the same way on, from the page itself.
+	h, d, now = backupApp(t, i18n.EN)
+	scene(h, d, now, "failing_another")
+	h.lacks("Try again")
+	h.click("Keep mine next to them")
+	if v := d.last(); v.Do != "use" || !v.Beside || v.Place != nil {
 		t.Fatalf("said %+v", v)
 	}
 }
@@ -409,6 +452,143 @@ func TestBackupQuietAndMissed(t *testing.T) {
 	h.says("I can't reach this Mac right now. I keep trying.", "Last night, 3:12")
 	d.st.QuietSince, d.st.Missed = time.Time{}, "now"
 	h.says("That didn't go through. Press it again.")
+}
+
+// Nothing is counted yet: no numbers, and the bar is there.
+func TestBackupNotCountedYet(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "first")
+	d.put(protocol.Backing{At: "first", Place: bkPlace(""), Going: &protocol.BackupGoing{}}, nil)
+	h.says("First backup")
+	h.lacks(" of ", "0 B")
+}
+
+// What isn't as it should be: a file that can't be read is a quiet line, a loss is not, and which ones is one
+// press away.
+func TestBackupFlaws(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "flaws_skipped")
+	h.says("1 thing couldn't be backed up", "I can't read it on this Mac", "Last night, 3:12")
+	h.lacks("Private/check-up.pdf", "Try again")
+	h.clickFound("See which")
+	h.says("Private/check-up.pdf")
+	if f, bad := h.app.backupFacts(d.st.View); bad || f[1] != "Google Drive" {
+		t.Errorf("the row says %q, %v", f, bad)
+	}
+	h, d, now = backupApp(t, i18n.ZH)
+	scene(h, d, now, "flaws_all")
+	h.says("有 2 份旧的备份用不了了", "旧的备份里少了 3 个文件", "再有坏的，就换个地方放。", "有让我忘掉的内容，还留在旧的备份里", "有 12 样没能备份")
+	said := h.app.flawsSaid(d.st.View.Backup.Flaws, bkPlace(""))
+	if len(said) != 4 || !said[0].loud || !said[1].loud || !said[2].loud || said[3].loud || strings.Contains(said[0].how, "换个地方") {
+		t.Errorf("said %+v", said)
+	}
+	if got := strings.Join(said[1].names, "|"); got != "media/2026-10/beach.jpg|media/2026-10/dinner.mov|存好的登录和卡" {
+		t.Errorf("lost: %s", got)
+	}
+	if got := said[3].names; got[len(got)-1] != "还有 9 样" {
+		t.Errorf("skipped: %q", got)
+	}
+	if f, bad := h.app.backupFacts(d.st.View); bad || f[1] != "有旧备份坏了" {
+		t.Errorf("the row says %q, %v", f, bad)
+	}
+}
+
+// This computer's own disk is full: never said of the place.
+func TestBackupNoSpace(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "failing_no_space")
+	h.says("The disk on this Mac is full", "Make some room, and backups go on.")
+	h.lacks("Google Drive is full")
+	scene(h, d, now, "broke_no_space")
+	h.says("The disk on this Mac is full", "Make some room, then try again.")
+}
+
+// A drive's folder is on this computer; its own app does the rest.
+func TestBackupDrive(t *testing.T) {
+	for lang, want := range map[i18n.Lang][2]string{
+		i18n.EN: {"It goes into the Google Drive folder on this Mac.", "It's in the Google Drive folder on this Mac. Google Drive's own app sends it up from there."},
+		i18n.ZH: {"会放进这台 Mac 上的 Google Drive 文件夹，由 Google Drive 自己传上去。", "已放进这台 Mac 上的 Google Drive 文件夹，由 Google Drive 自己传上去。"},
+	} {
+		h, d, now := backupApp(t, lang)
+		scene(h, d, now, "first")
+		h.says(want[0])
+		scene(h, d, now, "on")
+		h.says(want[1])
+		scene(h, d, now, "on_bucket")
+		h.lacks(want[1])
+	}
+}
+
+// A new passphrase that didn't come to be is said here, not over a list of places.
+func TestBackupNotAnew(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "broke_anew")
+	h.says("The passphrase didn't change", "Last one")
+	h.lacks("Where should backups go?")
+}
+
+// A region is asked for only after a try that may have failed for it.
+func TestBackupRegion(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "form_bucket")
+	h.lacks("Region")
+	h.app.bk.form = placeForm{address: "https://s3.example.com", bucket: "ducter-backup", id: "made-up-id", secret: "made-up-secret"}
+	h.tt.Frame()
+	h.click("Use this place")
+	d.put(protocol.Backing{At: "off"}, &protocol.BackupBroke{Why: "no_bucket", Place: bkPlace("bucket")})
+	h.says("Region", "Only if your provider names one.")
+	h.app.bk.form.region = " eu-west-1 "
+	h.tt.Frame()
+	h.click("Use this place")
+	if v := d.last(); v.Place.Bucket.Region != "eu-west-1" {
+		t.Errorf("said %+v", v.Place)
+	}
+}
+
+// In a short window the list keeps the tab that is shown in sight, clear of its fades: however it was opened, and
+// when the window gets shorter afterwards. It never pulls back what the person scrolled.
+func TestSettingsRailShowsTheTab(t *testing.T) {
+	h, _, _ := backupApp(t, i18n.EN)
+	seen := func(at, tab string) {
+		t.Helper()
+		for range 6 {
+			h.tt.Advance(300 * time.Millisecond)
+			h.tt.Frame()
+		}
+		st, box := &h.app.railScroll, h.app.railBox
+		i := 0
+		for j, x := range h.app.visibleTabs() {
+			if x == tab {
+				i = j
+			}
+		}
+		top, end := float32(i)*(railTabH+h.app.T.S2)-st.Y, float32(0)
+		end = top + railTabH
+		fade := railFadeH(box)
+		if st.Y > 1 && top < fade-1 || st.Y < st.MaxY-1 && end > box-fade+1 || top < -1 || end > box+1 {
+			t.Errorf("%s: %s stands at %v to %v of %v, scrolled %v of %v", at, tab, top, end, box, st.Y, st.MaxY)
+		}
+	}
+	for _, tall := range []int{520, 600, 760, 1200} {
+		for _, tab := range h.app.visibleTabs() {
+			h.tt.SetSize(1000, tall)
+			h.app.openTab(tab)
+			seen(fmt.Sprint("opened at ", tall), tab)
+		}
+	}
+	for _, tab := range h.app.visibleTabs() {
+		h.tt.SetSize(1000, 1200)
+		h.app.openTab(tab)
+		seen("tall", tab)
+		h.tt.SetSize(1000, 520)
+		seen("made short", tab)
+	}
+	h.app.railScroll.Y = 0
+	h.tt.Frame()
+	h.tt.Frame()
+	if h.app.railScroll.Y != 0 {
+		t.Error("the list was pulled back from where it was scrolled")
+	}
 }
 
 // Every state in both languages, at the narrowest window and at 1000 and 1400: no text is cut or runs out of
@@ -543,6 +723,25 @@ func init() {
 	add("found-one", found(1, false, ""))
 	add("found-all", found(9, true, ""))
 	add("found-damaged", found(9, false, "damaged", 0))
+	add("found-less", func(a *App, d *fakeDoor, now time.Time) {
+		found(9, false, "")(a, d, now)
+		d.st.View.Arriving.Backups[0].Without = 3
+	})
+	add("found-less-all", func(a *App, d *fakeDoor, now time.Time) {
+		found(9, true, "")(a, d, now)
+		d.st.View.Arriving.Backups[0].Without = 3
+	})
+	add("found-unread", func(a *App, d *fakeDoor, now time.Time) {
+		found(9, false, "")(a, d, now)
+		d.st.View.Arriving.Unread = bkAt(now, 9, 40, 0)
+	})
+	add("found-space", func(a *App, d *fakeDoor, now time.Time) {
+		found(9, false, "no_space")(a, d, now)
+		d.st.View.Broke.Need, d.st.View.Broke.Free = 2700<<20, 400<<20
+	})
+	add("received-less", func(a *App, d *fakeDoor, now time.Time) {
+		d.arrive(move.Arriving{At: "received", From: from(a), Copy: true, AsOf: bkAt(now, 3, 12, 1), Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}}, nil)
+	})
 	add("found-none", found(2, false, "damaged", 0, 1))
 	add("restoring", func(a *App, d *fakeDoor, now time.Time) {
 		d.arrive(move.Arriving{At: "receiving", Got: 563 << 20, Size: 1341 << 20, Copy: true, AsOf: bkAt(now, 3, 12, 0)}, nil)
@@ -627,6 +826,30 @@ func TestBackFromABackup(t *testing.T) {
 	if f := a.mv.from; f.on || f.form != (placeForm{}) || f.pass != "" {
 		t.Error("what was typed outlives the pages")
 	}
+}
+
+// What a backup is without, a newer one that can't be read, and how much room it needs.
+func TestFoundWithout(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	put := func(name string) {
+		h.app.mv.from = fromState{}
+		moveScenes[name](h.app, d, now)
+		h.tt.Frame()
+	}
+	put("found-less")
+	h.says("The latest one", "3 files missing", "What's missing can't come back from this one. Everything else can.", "An earlier one may still have it.")
+	put("found-less-all")
+	h.says("3 files missing")
+	put("found-unread")
+	h.says("There's a newer one, but it can't be read", "It's from about today 9:40", "If the drive is still downloading", "The latest that can be read")
+	h.lacks("The latest one")
+	put("found-space")
+	h.says("It needs 2.6 GB and only 400 MB is free here.")
+	put("received-less")
+	h.says("Will Ducter on Ada's MacBook Air ever run again?", "5 files couldn't be brought back", "Everything else is here, and checked.")
+	h.lacks("beach.jpg")
+	h.clickFound("See which")
+	h.says("media/2026-10/beach.jpg", "Saved sign-ins and cards", "and 2 more")
 }
 
 // Every one there is damaged: nothing to press but another place.

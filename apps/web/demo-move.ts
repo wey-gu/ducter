@@ -53,6 +53,8 @@ const broke = (why: MoveBroke, at?: BackupPlace): NonNullable<MoveView["broke"]>
 const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
 /** The latest was tried and is damaged, as the door says it. */
 const firstDamaged = (a: Arriving): Arriving => (a.at === "found" ? { ...a, backups: a.backups.map((x, i) => (i ? x : { ...x, damaged: true as const })) } : a);
+/** The latest is without three files; the one before has them. */
+const lessOf = (a: Arriving): Arriving => (a.at === "found" ? { ...a, backups: a.backups.map((x, i) => (i ? x : { ...x, without: 3 })) } : a);
 const WHYS: MoveBroke[] = ["wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 /** Every scene. `<side>_<why>`: the state a broken try goes back to, with its `broke`. */
 const SCENES: Record<string, () => MoveView> = {
@@ -66,6 +68,12 @@ const SCENES: Record<string, () => MoveView> = {
   found: () => ({ arriving: found() }),
   found_one: () => ({ arriving: found(1) }),
   found_damaged: () => ({ arriving: firstDamaged(found()), broke: broke("damaged") }),
+  found_less: () => ({ arriving: lessOf(found()) }),
+  found_one_less: () => ({ arriving: lessOf(found(1)) }),
+  found_unread: () => ({ arriving: { ...found(), unread: new Date(Date.now() - 3 * 3_600_000).toISOString() } as Arriving }),
+  found_no_space: () => ({ arriving: found(), broke: broke("no_space") }),
+  received_less: () => ({ arriving: { ...received(true), without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] } } as Arriving }),
+  received_less_one: () => ({ arriving: { ...received(true), without: { n: 1, some: ["media/2026-10/beach.jpg"] } } as Arriving }),
   receiving_copy: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE, copy: true, asOf: days[0]!.at } }),
   ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w, place) })])),
   connected: () => ({ arriving: { at: "connected" } }),

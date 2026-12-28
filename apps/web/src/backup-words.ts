@@ -1,6 +1,6 @@
 // D1212: how a backup stands, in words; pure, one place for the row, its page, Find a setting and the
 // arrival page. The door's reasons become a sentence and the one thing to do, never a code.
-import type { BackupPlace, BackupView, BackupWhy, PlacePick } from "@ducter/protocol/src/backup.ts";
+import type { BackupPlace, BackupView, BackupWhy, Flaws, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
 import { clock, when } from "./format.ts";
 import type { Strings } from "./i18n.ts";
 import { backupWords } from "./i18n-backup.ts";
@@ -12,8 +12,7 @@ export function backupWhen(L: Strings, iso: string, now = Date.now()): string {
   const d = new Date(iso), n = new Date(now);
   if (now - +d < 60_000) return L.t("bk.now");
   if (d.toDateString() === n.toDateString() && d.getHours() < 6) return L.t("bk.night", clock(iso));
-  const w = when(L, iso, now);
-  return w.charAt(0).toUpperCase() + w.slice(1);
+  return cap(when(L, iso, now));
 }
 
 /** The same moment inside a sentence. */
@@ -40,7 +39,8 @@ export function rowFacts(L: Strings, v: BackupView, now = Date.now()): { facts: 
       return { facts: [L.t(b.trouble ? "bk.first.wait" : "bk.first"), b.place.name] };
     case "on":
       if (b.trouble?.long) return { facts: [L.t("bk.long", daysWithout(b.last.at, now))], bad: true };
-      return { facts: [backupWhen(L, b.last.at, now), b.place.name] };
+      // A real loss is said here too; a file that can't be read is only on the page.
+      return { facts: [backupWhen(L, b.last.at, now), b.flaws?.lost || b.flaws?.gone ? L.t("bk.row.lost") : b.place.name] };
   }
 }
 
@@ -63,8 +63,43 @@ export function whySaid(L: Strings, why: BackupWhy, place: BackupPlace | undefin
   const kind = place?.kind ?? "folder";
   const key = has(`bk.why.${why}`) ? why : "failed";
   const how = [`bk.do.${key}.${picking ? "pick" : "night"}`, `bk.do.${key}.${kind}`, `bk.do.${key}.${f.mac ? "mac" : "other"}`, `bk.do.${key}`].find(has)!;
-  return { title: L.t(`bk.why.${key}`, name), how: L.t(how, key === "not_allowed" || key === "clock" ? f.computer : name) };
+  return { title: L.t(`bk.why.${key}`, key === "no_space" ? f.computer : name), how: L.t(how, key === "not_allowed" || key === "clock" ? f.computer : name) };
 }
+
+/** A key said of one thing, or of several: English says them apart. */
+export const count = (L: Strings, key: string, n: number, ...args: unknown[]) => L.t(n === 1 ? `${key}.one` : key, ...args);
+
+/** Names on demand: the first few, the sign-ins and cards as one, and how many more there are. */
+export function namesSaid(L: Strings, s: Some): string[] {
+  const names = [...new Set(s.some.map((p) => (p.startsWith("saved/") ? L.t("bk.flaw.saved") : p)))];
+  return s.n > s.some.length ? [...names, L.t("bk.flaw.more", s.n - s.some.length)] : names;
+}
+
+export interface FlawSaid {
+  id: "gone" | "lost" | "kept" | "skipped";
+  title: string;
+  how: string;
+  /** Which ones: behind one tap. */
+  names?: string[];
+  /** Something is lost, or still there that shouldn't be: said like what is in the way. Else a quiet line. */
+  loud: boolean;
+}
+/** What isn't as it should be although backups go on: the losses first, a file that can't be read last. */
+export function flawsSaid(L: Strings, x: Flaws | undefined, place: BackupPlace, f: WhyFacts, now = Date.now()): FlawSaid[] {
+  if (!x) return [];
+  const out: FlawSaid[] = [];
+  const { gone, lost, kept, skipped } = x;
+  if (gone?.length) out.push({ id: "gone", loud: true, title: count(L, "bk.flaw.gone", gone.length, gone.length), how: count(L, "bk.flaw.gone.how", gone.length, place.name), names: gone.map((at) => cap(when(L, at, now))) });
+  if (lost) out.push({ id: "lost", loud: true, title: count(L, "bk.flaw.lost", lost.n, lost.n), how: count(L, "bk.flaw.lost.how", lost.n, place.name, f.computer), names: namesSaid(L, lost) });
+  // What helps is said once, under the last of them.
+  if (out.length) out.at(-1)!.how += (L.style.spaced ? " " : "") + L.t("bk.flaw.again");
+  if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: L.t(place.kind === "bucket" ? "bk.flaw.kept.how.bucket" : "bk.flaw.kept.how", place.name) });
+  if (skipped) out.push({ id: "skipped", loud: false, title: count(L, "bk.flaw.skipped", skipped.n, skipped.n), how: count(L, "bk.flaw.skipped.how", skipped.n, f.computer), names: namesSaid(L, skipped) });
+  return out;
+}
+/** A drive's folder is on that computer, and its own app sends it up from there. */
+export const driveSaid = (L: Strings, first: boolean, place: string, computer: string) => L.t(first ? "bk.drive.first" : "bk.drive", ...(L.style.spaced ? [place, computer] : [computer, place]), place);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Which field of the form a reason is about; undefined: it is about the place as a whole. */
 export function fieldOf(why: BackupWhy, kind: BackupPlace["kind"]): "address" | "bucket" | "key" | "folder" | undefined {
@@ -85,7 +120,11 @@ export interface PlaceForm {
   secret: string;
   /** The one sent last, held in this page's memory only, so another try doesn't ask for it again. */
   held?: string;
+  /** Asked for only after a store said there is no such bucket: some want it named, and say so with that same word. */
+  region?: string;
 }
+/** The region has its field: the last try may have failed for it, or one is typed. */
+export const wantsRegion = (f: PlaceForm, why?: BackupWhy) => why === "no_bucket" || !!f.region?.trim();
 export const emptyForm = (): PlaceForm => ({ folder: "", address: "", bucket: "", id: "", secret: "" });
 
 /** An address as it was meant: a bare host is https. */
@@ -98,7 +137,8 @@ export const storeAddress = (s: string) => {
 export function formPick(kind: "folder" | "bucket", f: PlaceForm): PlacePick | undefined {
   if (kind === "folder") return f.folder.trim() ? { folder: f.folder.trim() } : undefined;
   const b = { address: storeAddress(f.address), bucket: f.bucket.trim(), id: f.id.trim(), secret: f.secret.trim() || f.held || "" };
-  return b.address && b.bucket && b.id && b.secret ? { bucket: b } : undefined;
+  const region = f.region?.trim();
+  return b.address && b.bucket && b.id && b.secret ? { bucket: { ...b, ...(region ? { region } : {}) } } : undefined;
 }
 
 /** It was heard: the secret leaves the field. */
@@ -114,11 +154,14 @@ export interface BackupAsk {
   open?: "places" | "folder" | "bucket";
   /** The ended try they have put away. */
   shut?: string;
+  /** What was asked for last is a new passphrase: what ended it is said where it was asked, not over the places. */
+  anew?: boolean;
 }
 export type BackupScreen =
   /** `change`: backups go on meanwhile, so there is a way back to them. */
   | { id: "places" | "folder" | "bucket"; broke?: NonNullable<BackupView["broke"]>; change: boolean }
-  | { id: "checking" | "pass" | "status" };
+  | { id: "checking" }
+  | { id: "pass" | "status"; broke?: NonNullable<BackupView["broke"]> };
 
 export const brokeKey = (v: BackupView | undefined) => (v?.broke ? JSON.stringify(v.broke) : undefined);
 
@@ -126,17 +169,11 @@ export const brokeKey = (v: BackupView | undefined) => (v?.broke ? JSON.stringif
 export function backupScreen(v: BackupView, ask: BackupAsk = {}): BackupScreen {
   const at = v.backup.at;
   if (at === "checking") return { id: "checking" };
-  if (at === "passphrase") return { id: "pass" };
   const broke = v.broke && ask.shut !== brokeKey(v) ? v.broke : undefined;
+  if (at === "passphrase") return { id: "pass", ...(broke ? { broke } : {}) };
+  if (at !== "off" && !ask.open && broke && ask.anew) return { id: "status", broke };
   if (at !== "off" && !ask.open && !broke) return { id: "status" };
   const kind = broke?.place?.kind;
   const own = broke && (kind === "bucket" || kind === "folder") && fieldOf(broke.why, kind) ? kind : undefined;
   return { id: ask.open ?? own ?? "places", ...(broke ? { broke } : {}), change: at !== "off" };
-}
-
-/** The place of a try as it can be asked for again; undefined: a bucket, whose key only the person has. */
-export function pickOf(place: BackupPlace | undefined, offers: { id: string; name: string; kind: string; account?: string }[]): PlacePick | undefined {
-  if (!place || place.kind === "bucket") return undefined;
-  const o = offers.find((x) => x.kind === place.kind && x.name === place.name && x.account === place.account);
-  return o ? { offer: o.id } : place.kind === "folder" ? { folder: place.at } : undefined;
 }

@@ -75,8 +75,14 @@ type App struct {
 	// saidHere (D866, setsaid.go): the messages this Mac sent and the device
 	// lines it changed by itself, for a device's own setting said in the chat.
 	saidHere saidHere
-	// railSeen is the Settings tab last brought into the rail's view (settings.go railTab).
-	railSeen string
+	// railSeen is the Settings tab last brought into the rail's view, where it stood and how tall the rail was
+	// (settings.go railShow); railBox is how tall it is.
+	railSeen struct {
+		tab string
+		at  int
+		box float32
+	}
+	railBox float32
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState

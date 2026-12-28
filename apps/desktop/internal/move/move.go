@@ -60,6 +60,9 @@ type Arriving struct {
 	Place   *protocol.BackupPlace `json:"place,omitempty"`
 	Asks    bool                  `json:"asks,omitempty"`
 	Backups []protocol.BackupDay  `json:"backups,omitempty"`
+	// Unread: a newer one is there and can't be read, about when. Without: what couldn't be brought back.
+	Unread  string         `json:"unread,omitempty"`
+	Without *protocol.Some `json:"without,omitempty"`
 }
 
 // Leaving is the old computer: idle, finishing, packing, sending, checking,

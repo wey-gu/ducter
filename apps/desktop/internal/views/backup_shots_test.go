@@ -26,7 +26,11 @@ func TestBackupShots(t *testing.T) {
 		var put func()
 		if where == "arr" {
 			hh, d, now := moveApp(t, i18n.Lang(p[1]))
-			h, put = hh, func() { moveScenes[name](hh.app, d, now) }
+			h, put = hh, func() {
+				scene, less := strings.CutSuffix(name, "-names")
+				moveScenes[scene](hh.app, d, now)
+				hh.app.mv.from.less = less
+			}
 		} else {
 			hh, d, now := backupApp(t, i18n.Lang(p[1]))
 			h, put = hh, func() {
@@ -36,6 +40,10 @@ func TestBackupShots(t *testing.T) {
 					hh.app.mv.sub = ""
 				case strings.HasSuffix(where, "stop"):
 					hh.app.bk.sure = "stop"
+				case strings.HasSuffix(where, "new"):
+					hh.app.bk.sure = "new"
+				case strings.HasSuffix(where, "names"):
+					hh.app.bk.names.gone, hh.app.bk.names.lost, hh.app.bk.names.skipped = true, true, true
 				case strings.HasSuffix(where, "what"):
 					hh.app.bk.what = true
 				}
@@ -43,11 +51,14 @@ func TestBackupShots(t *testing.T) {
 			h.tt.Frame()
 		}
 		w, tall := 1000, 760
+		if p[0] == "set/flaws_all" || strings.HasPrefix(p[0], "setnames/") {
+			tall = 1240
+		}
 		switch p[3] {
 		case "1150":
 			w = 1150
 		case "1400":
-			w, tall = 1400, 860
+			w, tall = 1400, max(tall, 860)
 		case "760":
 			w = 760
 		}

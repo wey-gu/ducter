@@ -368,7 +368,7 @@ func (a *App) confirmRow(c *ui.Context, key, ask, keep, goLabel, about string) (
 
 // confirmRowTitled is confirmRow that takes a goRow's place (D1212): the title stays where it was and the
 // question stands in its line, so the row doesn't move under the pointer.
-func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, keep, goLabel string) (bool, bool) {
+func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, more, keep, goLabel string) (bool, bool) {
 	t := a.T
 	var k, g bool
 	a.sep(c)
@@ -376,6 +376,9 @@ func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, keep, goLabel str
 		a.wordsThenControl(c, func() {
 			uiText(c, keepClauses(title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
 			uiText(c, keepClauses(ask)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			if more != "" { // for whoever needs more than the question
+				uiText(c.Key("more"), keepClauses(more)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			}
 		}, func() {
 			k = a.quietButton(c, "confirm-keep:"+key, keep, title, false, 0)
 			prev := a.settings.trailAlign
@@ -755,7 +758,7 @@ func (a *App) goRowOpt(c *ui.Context, key, label string, tile func(), bare bool,
 }
 
 // tileRowOver is a row whose name has what it is above it and one fact under it (最近一份 over its time).
-func (a *App) tileRowOver(c *ui.Context, key string, tile func(), over, title, line string) {
+func (a *App) tileRowOver(c *ui.Context, key string, tile func(), over, title string, facts ...string) {
 	t := a.T
 	a.sep(c)
 	ui.Row(c.Key("trow:"+key)).Gap(t.S3).Padding(t.S4, t.S5).AlignItems(ui.Center).Children(func() {
@@ -763,7 +766,11 @@ func (a *App) tileRowOver(c *ui.Context, key string, tile func(), over, title, l
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
 			uiText(c, over).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 			uiText(c, title).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
-			uiText(c, line).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			ui.Row(c.Key("facts")).Gap(t.S3).Wrap().Children(func() {
+				for i, s := range facts {
+					uiText(c.Key(i), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				}
+			})
 		})
 	})
 }

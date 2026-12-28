@@ -32,18 +32,26 @@ type backupState struct {
 	open string // "", "places", "folder", "bucket"
 	shut string // the ended try that was put away
 	form placeForm
-	// pick is the place asked for last, to ask for it again beside another Ducter's.
-	pick *protocol.PlacePick
-	sure string // "", "new", "stop": asked in place
-	what bool
-	seed string // the try the form was filled from
-	sent string // the verb on its way
-	turn float32
+	// anew: a new passphrase was asked for last, so what ended it is said where it was asked.
+	anew bool
+	// which ones: a flaw's names, opened.
+	names struct{ gone, lost, skipped bool }
+	sure  string // "", "new", "stop": asked in place
+	what  bool
+	seed  string // the try the form was filled from
+	sent  string // the verb on its way
+	turn  float32
 }
 
 // placeForm is what is typed for a folder or a bucket. The secret leaves its field as soon as it was heard;
 // held keeps it in memory for another try, until the page closes or the key is refused.
-type placeForm struct{ folder, address, bucket, id, secret, held string }
+//
+// region has its field only after a store said there is no such bucket: some want it named, and say so with that same word.
+type placeForm struct{ folder, address, bucket, id, secret, held, region string }
+
+func (f *placeForm) wantsRegion(why string) bool {
+	return why == "no_bucket" || strings.TrimSpace(f.region) != ""
+}
 
 func (a *App) backupNow() backup.State {
 	if a.Backup == nil {
@@ -74,6 +82,9 @@ func (a *App) BackupTick() {
 		return
 	}
 	heard := st.Missed == ""
+	if b.sent != "new_passphrase" {
+		b.anew = false
+	}
 	if b.sent == "use" && heard {
 		b.form.heard(st.View.Broke != nil && st.View.Broke.Why == "key_refused")
 		b.open, b.shut = "", ""
@@ -100,9 +111,14 @@ func (a *App) backupDo(v protocol.BackupVerb) {
 	a.Backup.Do(v)
 }
 
-func (a *App) backupUse(p protocol.PlacePick, beside bool) {
-	a.bk.pick = &p
-	a.backupDo(protocol.BackupVerb{Do: "use", Place: &p, Beside: beside})
+func (a *App) backupUse(p protocol.PlacePick) { a.backupDo(protocol.BackupVerb{Do: "use", Place: &p}) }
+
+// backupBeside: next to another Ducter's. The door knows which place it refused, or found taken in the night.
+func (a *App) backupBeside() { a.backupDo(protocol.BackupVerb{Do: "use", Beside: true}) }
+
+func (a *App) backupAnew() {
+	a.bk.open, a.bk.shut, a.bk.sure, a.bk.anew = "", "", "", true
+	a.backupDo(protocol.BackupVerb{Do: "new_passphrase"})
 }
 
 // ---------- words ----------
@@ -206,6 +222,10 @@ func (a *App) backupFacts(v protocol.BackupView) (facts []string, bad bool) {
 		if long {
 			return []string{a.bkT("bk.long", a.daysWithout(last))}, true
 		}
+		// A real loss is said here too; a file that can't be read is only on the page.
+		if x := b.Flaws; x != nil && (x.Lost != nil || len(x.Gone) > 0) {
+			place = a.L.T("bk.row.lost")
+		}
 		return []string{a.backupWhen(last), place}, false
 	}
 	return []string{a.L.T("bk.row.off")}, false
@@ -260,11 +280,101 @@ func (a *App) backupWhy(why string, place *protocol.BackupPlace, picking bool) w
 	if why == "not_allowed" || why == "clock" {
 		about = computer
 	}
-	title := a.bkT("bk.why."+why, name)
+	of := name
+	if why == "no_space" {
+		of = computer
+	}
+	title := a.bkT("bk.why."+why, of)
 	if place == nil {
 		title = upperFirst(title) // a name is said as it is written
 	}
 	return whySaid{title, a.bkT(do, about)}
+}
+
+// ---------- what isn't as it should be ----------
+
+// few is the key said of one thing, or of several: English says them apart.
+func few(key string, n int) string {
+	if n == 1 {
+		return key + ".one"
+	}
+	return key
+}
+
+// namesSaid is names on demand: the first few, the sign-ins and cards as one, and how many more there are.
+func (a *App) namesSaid(s *protocol.Some) (out []string) {
+	saved := false
+	for _, p := range s.Some {
+		if strings.HasPrefix(p, "saved/") {
+			if !saved {
+				out = append(out, a.L.T("bk.flaw.saved"))
+			}
+			saved = true
+			continue
+		}
+		out = append(out, p)
+	}
+	if more := s.N - len(s.Some); more > 0 {
+		out = append(out, a.bkT("bk.flaw.more", itoa(int64(more))))
+	}
+	return out
+}
+
+// flawSaid is one of them: what, how much, what helps, and which ones behind one press. loud: something is lost,
+// or still there that shouldn't be.
+type flawSaid struct {
+	id, title, how string
+	names          []string
+	loud           bool
+}
+
+// flawsSaid: the losses first, a file that can't be read last.
+func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace) (out []flawSaid) {
+	if x == nil {
+		return nil
+	}
+	home, _ := a.backupHome()
+	num := func(n int) string { return itoa(int64(n)) }
+	if n := len(x.Gone); n > 0 {
+		var on []string
+		for _, at := range x.Gone {
+			on = append(on, upperFirst(a.when(store.ParseTime(at))))
+		}
+		out = append(out, flawSaid{"gone", a.bkT(few("bk.flaw.gone", n), num(n)), a.bkT(few("bk.flaw.gone.how", n), place.Name), on, true})
+	}
+	if s := x.Lost; s != nil {
+		out = append(out, flawSaid{"lost", a.bkT(few("bk.flaw.lost", s.N), num(s.N)), a.bkT(few("bk.flaw.lost.how", s.N), place.Name, home), a.namesSaid(s), true})
+	}
+	if n := len(out); n > 0 { // what helps is said once, under the last of them
+		if !a.L.Han() {
+			out[n-1].how += " "
+		}
+		out[n-1].how += a.L.T("bk.flaw.again")
+	}
+	if x.Kept != "" {
+		how := "bk.flaw.kept.how"
+		if place.Kind == "bucket" {
+			how += ".bucket"
+		}
+		out = append(out, flawSaid{id: "kept", title: a.L.T("bk.flaw.kept"), how: a.bkT(how, place.Name), loud: true})
+	}
+	if s := x.Skipped; s != nil {
+		out = append(out, flawSaid{"skipped", a.bkT(few("bk.flaw.skipped", s.N), num(s.N)), a.bkT(few("bk.flaw.skipped.how", s.N), home), a.namesSaid(s), false})
+	}
+	return out
+}
+
+// driveSaid: a drive's folder is on that computer, and its own app sends it up from there.
+func (a *App) driveSaid(first bool, place string) string {
+	key := "bk.drive"
+	if first {
+		key = "bk.drive.first"
+	}
+	home, _ := a.backupHome()
+	if a.L.Han() {
+		return a.bkT(key, home, place, place)
+	}
+	return a.bkT(key, place, home, place)
 }
 
 // placeField is which field of the form a reason is about; "" when it is about the place as a whole.
@@ -311,6 +421,7 @@ func (f *placeForm) pick(kind string) *protocol.PlacePick {
 	if b.Secret == "" {
 		b.Secret = f.held
 	}
+	b.Region = strings.TrimSpace(f.region)
 	if b.Address == "" || b.Bucket == "" || b.ID == "" || b.Secret == "" {
 		return nil
 	}
@@ -337,20 +448,6 @@ func offerOf(p *protocol.BackupPlace, offers []protocol.PlaceOffer) *protocol.Pl
 		if o.Kind == p.Kind && o.Name == p.Name && o.Account == p.Account {
 			return &offers[i]
 		}
-	}
-	return nil
-}
-
-// pickOf is the place of a try as it can be asked for again; nil for a bucket, whose key only the person has.
-func pickOf(p *protocol.BackupPlace, offers []protocol.PlaceOffer) *protocol.PlacePick {
-	if p == nil || p.Kind == "bucket" {
-		return nil
-	}
-	if o := offerOf(p, offers); o != nil {
-		return &protocol.PlacePick{Offer: o.ID}
-	}
-	if p.Kind == "folder" {
-		return &protocol.PlacePick{Folder: p.At}
 	}
 	return nil
 }
@@ -383,21 +480,21 @@ func brokeKey(b *protocol.BackupBroke) string {
 }
 
 // backupScreenOf: a try that ended opens where it can be put right: its form, or the places. With the system's
-// folder panel there is no folder form to go back to.
-func backupScreenOf(v protocol.BackupView, open, shut string, picks bool) backupScreen {
+// folder panel there is no folder form to go back to. anew: it was a new passphrase, asked for on the page itself.
+func backupScreenOf(v protocol.BackupView, open, shut string, anew, picks bool) backupScreen {
 	at := v.Backup.At
-	switch at {
-	case "checking":
+	if at == "checking" {
 		return backupScreen{id: "checking"}
-	case "passphrase":
-		return backupScreen{id: "pass"}
 	}
 	broke := v.Broke
 	if broke != nil && shut == brokeKey(broke) {
 		broke = nil
 	}
-	if at != "off" && open == "" && broke == nil {
-		return backupScreen{id: "status"}
+	if at == "passphrase" {
+		return backupScreen{id: "pass", broke: broke}
+	}
+	if at != "off" && open == "" && (broke == nil || anew) {
+		return backupScreen{id: "status", broke: broke}
 	}
 	id := open
 	if id == "" {

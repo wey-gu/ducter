@@ -27,6 +27,7 @@ type fromState struct {
 	tried   string
 	damaged map[string]bool
 	all     bool
+	less    bool // what couldn't be brought back, by name
 	day     string
 }
 
@@ -113,18 +114,21 @@ func (a *App) fromTick(st move.State) {
 }
 
 // fromSaid is why a try from a backup ended.
-func (a *App) fromSaid(why string, place *protocol.BackupPlace) whySaid {
-	switch why {
+func (a *App) fromSaid(b *move.Broke, place *protocol.BackupPlace) whySaid {
+	switch b.Why {
 	case "passphrase":
 		return whySaid{how: a.L.T("arr.from.passphrase")}
 	case "no_space":
+		if b.Need > 0 {
+			return whySaid{how: a.bkT("arr.from.space", moveSize(b.Need), moveSize(b.Free))}
+		}
 		return whySaid{how: a.L.T("mv.new.copy.space")}
 	case "older":
 		return whySaid{how: a.L.T("mv.new.copy.older")}
 	case "damaged", "broke_off":
 		return whySaid{how: a.L.T("arr.from.damaged")}
 	}
-	return a.backupWhy(why, place, true)
+	return a.backupWhy(b.Why, place, true)
 }
 
 // fromNotice says it; that nothing was put in place, once.
@@ -183,7 +187,7 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 	if picked == "" {
 		p.body = func() {
 			if why != "" {
-				a.fromNotice(c, a.fromSaid(why, place))
+				a.fromNotice(c, a.fromSaid(b, place))
 			}
 			a.backupPlaces(c, r.Places, func(o protocol.PlaceOffer) { a.fromTo(o.ID) }, func() {
 				if !a.backupPicks() {
@@ -235,7 +239,7 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 			ui.Row(c.Key("from-help")).Justify(ui.Center).Children(func() { a.bucketHelp(c) })
 		}
 		if why != "" && field == "" {
-			a.fromNotice(c, a.fromSaid(why, place))
+			a.fromNotice(c, a.fromSaid(b, place))
 		}
 		if row {
 			a.group(c, "from-place", "", "", func() {
@@ -269,6 +273,23 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 		})
 	}
 	return p
+}
+
+// moveLess is what couldn't be brought back, how much of it, and where it may still be; which ones, on demand.
+func (a *App) moveLess(c *ui.Context, s *protocol.Some) {
+	if s == nil {
+		return
+	}
+	t := a.T
+	foot := t.S3
+	if !a.mv.from.less { // the way to the names is tall enough to press; its own air is under it
+		foot = t.S1
+	}
+	a.notice(c, "move-less", noticeInfo, nil, func() {
+		uiText(c, keepClauses(a.bkT(few("arr.sure.less", s.N), itoa(int64(s.N))))).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+		uiText(c, keepClauses(a.L.T("arr.sure.less.how"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft)
+		a.whichOnes(c, "less", a.namesSaid(s), &a.mv.from.less)
+	}, nil).Padding(t.S3, t.S5, foot, t.S5)
 }
 
 // moveFound is what is there: the latest one by its time, the others behind one tap. A damaged one is marked
@@ -324,9 +345,21 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 		}
 	}
 	when := func(x protocol.BackupDay) string { return upperFirst(a.when(store.ParseTime(x.At))) }
+	// A newer one that can't be read: the first here is the latest that can.
+	latest := "arr.found.latest"
+	if r.Unread != "" {
+		latest += ".read"
+	}
+	size := func(x protocol.BackupDay) []string {
+		out := []string{tidySize(x.Bytes)}
+		if x.Without > 0 {
+			out = append(out, a.bkT(few("arr.found.less", x.Without), itoa(int64(x.Without))))
+		}
+		return out
+	}
 	p.body = func() {
 		if why != "" {
-			said := a.fromSaid(why, b.Place)
+			said := a.fromSaid(b, b.Place)
 			if why == "damaged" {
 				said = whySaid{how: a.L.T("arr.found.damaged")}
 				if chosen < 0 {
@@ -334,11 +367,17 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 				}
 			}
 			a.fromNotice(c, said)
+		} else if r.Unread != "" {
+			sub := ""
+			if r.Place != nil && r.Place.Kind == "drive" {
+				sub = a.L.T("arr.found.unread.drive")
+			}
+			a.backupNotice(c, "found-unread", noticeInfo, whySaid{a.L.T("arr.found.unread"), a.bkT("arr.found.unread.how", a.when(store.ParseTime(r.Unread)))}, sub, nil)
 		}
 		a.group(c, "found", "", "", func() {
 			if !all && len(r.Backups) > 0 {
 				x := r.Backups[0]
-				a.tileRowOver(c, "latest", a.clayTile(c, "set_folders", false), a.L.T("arr.found.latest"), when(x), tidySize(x.Bytes))
+				a.tileRowOver(c, "latest", a.clayTile(c, "set_folders", false), a.L.T(latest), when(x), size(x)...)
 				return
 			}
 			show := float32(5.5) // the half one says there are more
@@ -362,10 +401,12 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 							uiText(c.Key(s), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink).SingleLine()
 						}
 						if !bad(x) {
-							fact(tidySize(x.Bytes), t.InkMuted)
+							for _, s := range size(x) {
+								fact(s, t.InkMuted)
+							}
 						}
 						if i == 0 {
-							fact(a.L.T("arr.found.latest"), t.InkMuted)
+							fact(a.L.T(latest), t.InkMuted)
 						}
 						if bad(x) {
 							fact(a.L.T("arr.found.bad"), t.Failed.Ink)
@@ -376,6 +417,19 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 				}
 			})
 		})
+		if chosen >= 0 && r.Backups[chosen].Without > 0 {
+			said, less := a.L.T("arr.found.less.how"), r.Backups[chosen].Without
+			for _, x := range r.Backups[chosen+1:] {
+				if !bad(x) && x.Without < less {
+					if !a.L.Han() {
+						said += " "
+					}
+					said += a.L.T("arr.found.less.earlier")
+					break
+				}
+			}
+			uiText(c.Key("found-less"), keepClauses(said)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).TextAlign(ui.Center)
+		}
 		a.moveUnsent(c, st)
 		a.moveActs(c, func() {
 			if chosen >= 0 {

@@ -2,7 +2,7 @@
 // screen and its few facts, plus what the person opened on it (the backup's page, the question before
 // "the other one is gone"). Every state of the contract has one screen, so none can be blank.
 import type { BackupDay, MoveBroke, MoveCopy, MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
-import type { BackupPlace, PlaceOffer } from "@ducter/protocol/src/backup.ts";
+import type { BackupPlace, PlaceOffer, Some } from "@ducter/protocol/src/backup.ts";
 import { stageOf } from "./move-client.ts";
 
 /** What the person opened here, on this page only. It goes when the stage it belongs to does. */
@@ -32,11 +32,11 @@ export type MoveScreen =
   | { id: "choose" }
   | { id: "file"; copies: MoveCopy[]; err?: FileErr }
   | { id: "from"; places: PlaceOffer[]; copies: MoveCopy[]; picked?: Picked; err?: MoveBroke }
-  | { id: "found"; from: string; backups: BackupDay[]; err?: MoveBroke }
+  | { id: "found"; from: string; backups: BackupDay[]; place: BackupPlace; unread?: string; err?: MoveBroke }
   | { id: "wait"; address: string; code: string; until: string; said?: WaitSaid; need?: number; free?: number }
   | { id: "going"; step: GoingStep; got?: number; size?: number; place?: string; asks?: boolean; copy?: boolean }
   | { id: "stuck"; wrong?: boolean }
-  | { id: "sure"; from: string; asOf: string; copy: boolean }
+  | { id: "sure"; from: string; asOf: string; copy: boolean; without?: Some }
   | { id: "runs"; from: string; copy: boolean }
   | { id: "arrived"; from: string; entries: number; redo: MoveRedo[] }
   | { id: "leaving"; step: 1 | 2 | 3 | 4; running: string[]; sent?: number; size?: number; checking?: boolean; quiet?: boolean }
@@ -74,7 +74,7 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
       case "looking":
         return { id: "going", step: "looking", place: a.place.name, ...(a.asks ? { asks: true } : {}) };
       case "found":
-        return { id: "found", from: a.from, backups: a.backups, ...(b ? { err: b.why } : {}) };
+        return { id: "found", from: a.from, backups: a.backups, place: a.place, ...(a.unread ? { unread: a.unread } : {}), ...(b ? { err: b.why } : {}) };
       case "waiting": {
         // A code that only ran out is no news: a new one is here.
         const said = b && SAID[b.why];
@@ -86,7 +86,7 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
         return { id: "going", step: opening ? "opening" : "checking" };
       case "received":
         if (b?.why === "other_runs") return { id: "runs", from: a.from, copy: !!a.copy };
-        if (a.copy || ask.sure) return { id: "sure", from: a.from, asOf: a.asOf, copy: !!a.copy };
+        if (a.copy || ask.sure) return { id: "sure", from: a.from, asOf: a.asOf, copy: !!a.copy, ...(a.without ? { without: a.without } : {}) };
         if (b?.why === "wrong_code") return { id: "stuck", wrong: true };
         return since >= HAND_MS ? { id: "stuck" } : { id: "going", step: "received" };
       case "arrived":

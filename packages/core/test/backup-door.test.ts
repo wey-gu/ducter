@@ -148,7 +148,8 @@ test("a disk in a drawer: tried each day, said once after seven, and again only 
   let done = j.all.length;
   for (let d = 1; d <= 12; d++) {
     clock.advance(DAY);
-    await until(() => j.all.length > done);
+    // The one before may be ending at this very moment: then the next minute's look starts it.
+    await until(() => j.all.length > done || (clock.advance(61_000), false));
     await until(() => readStatus(join(root, "home")).trouble?.days.length === d);
     done = j.all.length;
     clock.advance(61_000);

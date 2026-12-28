@@ -313,7 +313,9 @@ test("a running Ducter backs itself up, is killed in the middle and goes on; los
   const jobs = () => here().filter((pid) => /backup job/.test(Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)]).stdout.toString()));
   await until("it is at it", () => jobs().length === 1);
   // Its secrets are nowhere a list of processes or their environment shows.
-  expect(Bun.spawnSync(["ps", "-Eww", "-o", "command=", "-p", String(jobs()[0])]).stdout.toString()).not.toContain(passphrase);
+  const seen = Bun.spawnSync(["ps", "eww", "-o", "command=", "-p", String(jobs()[0])]).stdout.toString();
+  expect(seen).toContain("backup job");
+  expect(seen).not.toContain(passphrase);
   old.kill("SIGKILL");
   await old.exited;
   await until("its night ends with it", () => jobs().length === 0, 5000);

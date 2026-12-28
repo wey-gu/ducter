@@ -43,6 +43,9 @@ describe("D1211 which screen a view is", () => {
     expect(screenOf(OLD({ at: "sending", sent: 1, size: 2 }))).toMatchObject({ step: 3, sent: 1, size: 2 });
     expect(screenOf(OLD({ at: "checking" }))).toMatchObject({ step: 3, checking: true });
     expect(screenOf(OLD({ at: "held" }, "broke_off"))).toMatchObject({ id: "held", why: "broke_off" });
+    // The page asks only for the new code when it knows where it was going, also after a reload.
+    expect(screenOf(OLD({ at: "held", address: "nas.local" }, "broke_off"))).toMatchObject({ address: "nas.local" });
+    expect(screenOf(OLD({ at: "sending", sent: 1, size: 2, quiet: true }))).toMatchObject({ quiet: true });
     const left = { ...gone, taken: false, code: "ABCD" };
     expect(screenOf(OLD(left))).toMatchObject({ id: "leaving", step: 4 });
     expect(screenOf(OLD(left), {}, HAND_MS)).toEqual({ id: "untaken", code: "ABCD" });

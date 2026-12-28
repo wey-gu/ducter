@@ -538,7 +538,7 @@ function LeavingBody({ s }: { s: LeavingS }) {
     i !== s.step ? undefined
     : i === 1 ? (s.running.length ? t("mv.s1.line", s.running.length) : t("mv.s1.line.none"))
     : i === 2 ? t("mv.s2.line")
-    : i === 3 ? (s.checking ? t("mv.s3.check") : t("mv.s3.line", tidySize(s.sent ?? 0), tidySize(s.size ?? 0)))
+    : i === 3 ? (s.checking ? t("mv.s3.check") : s.quiet ? t("mv.s3.quiet") : t("mv.s3.line", tidySize(s.sent ?? 0), tidySize(s.size ?? 0)))
     : t("mv.s4.line");
   return (
     <>

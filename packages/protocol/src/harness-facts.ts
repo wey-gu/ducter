@@ -140,6 +140,12 @@ export interface HarnessFacts {
   preCompactHook: Fact<{ supported: boolean; how?: string }>;
   /** Which compaction events reach Ducter through OAR. */
   compactionEvents: Fact<{ started: boolean; ended: boolean }>;
+  /**
+   * D1220 (research/338): what is still in front of the agent word for word once it compacted: the
+   * instructions its session was started with, and how many tokens of the newest messages to it (0: none).
+   * Absent: not known, so a task on it hears its brief and the person's words again after each one.
+   */
+  afterCompaction?: Fact<{ instructions: boolean; userTokens: number }>;
   /** How the live context size is reported (OAR contextUsage). */
   contextReport: Fact<string>;
   /** Deferred tool loading and how Ducter keeps its own tools loaded. */
@@ -481,6 +487,10 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
     },
     // OAR 0.124 (D416): a `status: compacting` frame also becomes compaction_started, once per agent.
     compactionEvents: { value: { started: true, ended: true }, evidence: { kind: "VERIFIED", how: "OAR 0.124.0 shared/stream-json/projection.js (read): compact_boundary becomes compaction_ended; a system status \"compacting\" frame compaction_started (OAR #984); not run live", date: "2026-11-20", version: "oar 0.124.0" } },
+    afterCompaction: {
+      value: { instructions: true, userTokens: 0 },
+      evidence: { kind: "VERIFIED", date: "2026-12-28", version: "2.1.x", how: "research/338: 113 compactions of one task read from hel's Log: each window starts again at about 14K whatever had been said before, so no message is kept; --append-system-prompt is sent with every request" },
+    },
     contextReport: { value: "the last request's input + cache read + cache write (OAR contextUsage); unknown right after a compaction", evidence: cc("live, research/11 and design/context.md") },
     toolSearch: {
       value: "MCP tools are deferred behind tool search by default; ENABLE_TOOL_SEARCH=false loads all up front (the partner); the per-tool _meta anthropic/alwaysLoad keeps Ducter's own tools loaded in tasks",
@@ -647,6 +657,11 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
       evidence: cx("binary strings: the hook event list includes PreCompact, PostCompact; config key compact_prompt replaces the summary prompt"),
     },
     compactionEvents: { value: { started: true, ended: true }, evidence: { kind: "VERIFIED", how: "OAR 0.95.1 runtimes/codex/projection.js: contextCompaction item -> compaction_started / compaction_ended", date: D, version: "oar 0.95.1" } },
+    // The smaller of its two ways: with OpenAI's own service it keeps 64,000, with any other provider 20,000.
+    afterCompaction: {
+      value: { instructions: true, userTokens: 20_000 },
+      evidence: { kind: "VERIFIED", date: "2026-12-28", version: "0.180.0", how: "research/338: openai/codex 8eb11e410dab core/src/compact_remote_v2.rs RETAINED_MESSAGE_TOKEN_BUDGET 64_000 and compact.rs COMPACT_USER_MESSAGE_MAX_TOKENS 20_000 (user messages whole, newest first, UTF-8 bytes / 4), developer instructions rebuilt into the new window; the 64,000 matches the first reading after each of 310 compactions on hel" },
+    },
     contextReport: { value: "last.totalTokens (OAR contextUsage); builds without `last` give a cumulative total, unused", evidence: cx("live (design/context.md)") },
     toolSearch: {
       value: "by model: a model whose catalog entry supports tool search (gpt-6.2-sol on 0.171) gets every MCP server as a deferred namespace behind tool search and code mode's exec; no config switch keeps them direct (features.tool_search is removed), so the clean setup keeps the person's servers out instead (D512)",

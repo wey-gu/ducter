@@ -8,12 +8,12 @@ export function tempDir(): { dir: string; cleanup: () => void } {
   return testTempDir("ducter-core-");
 }
 
-export function openTask(log: LogStore, taskId: string, title = "Fix the flaky test") {
+export function openTask(log: LogStore, taskId: string, title = "Fix the flaky test", brief = "Fix it.") {
   return log.append({
     stream: `task:${taskId}`,
     origin: "partner",
     kind: "task_open",
-    body: { taskId, title, project: "foo", place: { kind: "none" }, harness: "claude-code", brief: "Fix it." },
+    body: { taskId, title, project: "foo", place: { kind: "none" }, harness: "claude-code", brief },
   });
 }
 

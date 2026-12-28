@@ -40,6 +40,7 @@ import { actingPersona } from "./acting.ts";
 import { conversationOf as conversationOfStream, createReadPositions } from "./read-positions.ts";
 import { lookAfterOf, LOOK_AGAIN_MS } from "./loops.ts";
 import { roundFacts } from "./round-facts.ts";
+import { openingOf } from "./said-so-far.ts";
 
 /** D312: a routine made while another partner acts (its tool call, its New task) is that partner's. */
 const personaNow = (): { persona?: string } => {
@@ -120,11 +121,12 @@ export const ASK_ASIDE =
 export const WORK_ROUND =
   "This is one round of work toward the goal the user set (below); Ducter's clock only checks that the work goes on. Finish before you start: first what is already open (an open or draft pull request, a local fix), then one new item at a time, carried to its end (merged and closed, or what the user calls done) before the next. A local commit or a draft is never an end: do its next step now, or name what it waits for. When one is blocked on something you can't change now (a device, a sign-in, someone else's review, a release), note what it waits for and move on to the next item you can advance, in this same round. Items that only lack the same end-to-end check (one device, one test build) may be collected and checked together. The user's own words on order or what may wait win over this. A build, a test run or a review that is still going is not the end of a round: advance the next item meanwhile. There is no next hour to save work for. End the round only when every item you can still advance has moved to its next state or waits on a named condition, or the goal is met. Re-checking is not progress: report done, first how many are finished, how many are left and what you can still advance now (or that nothing can move until something outside changes), then item by item what moved and to what (a fix, a test, a verification, a pull request) and what each blocked one waits for. Never wait_for or re-arm a timer for a next round yourself.";
 
+/** D1113, D1220: the words of a goal's work once they changed after its task began: part of what its session is told once (standingOf). */
+const briefNow = (brief: string) => `The user changed what this work is. This replaces the brief it began with:\n\n${brief}`;
 /** D1067: the next round of a goal's work, said to the task that did the last one, in its own session. */
-export const workRoundAgain = (at: string, rules: string | undefined, brief?: string, goOn?: boolean, waiting: string[] = []) =>
+export const workRoundAgain = (at: string, ring: string | undefined, goOn?: boolean, waiting: string[] = []) =>
   [
-    // D1113: the same session goes on, so words changed since it was told are said to it, whole.
-    ...(brief ? ["The user changed what this work is. This replaces the brief you were given before:", "", brief, ""] : []),
+    ...(ring ? [ring] : []),
     ...(goOn
       ? // D1115: the round before ended with work it could still advance: it goes on now, not at the next hour.
         ["Your report says there is work you can still advance now, so go on now: the clock only restarts work that stopped, it never sets when to stop."]
@@ -134,7 +136,6 @@ export const workRoundAgain = (at: string, rules: string | undefined, brief?: st
     ASK_ASIDE,
     // D1117: the questions still open, so the round neither does them nor asks them again.
     ...(waiting.length ? ["", "Still waiting for the user's answer (their words will reach you when they come). Don't do these steps and don't ask them again; go on with the rest:", ...waiting.map((q) => `- ${q}`)] : []),
-    ...(rules ? ["", rules] : []),
   ].join("\n");
 
 /**
@@ -229,6 +230,11 @@ export interface Routines {
   markReviews(routineId: string): boolean;
   /** D931: the routine whose round this task is (a run it opened), if any. */
   ofTask(taskId: string): string | undefined;
+  /**
+   * D1220: what a task that does a goal's rounds one after another is held to beyond the brief it began with:
+   * the brief as it is now, once changed, and the rules the person changed. Its session is told once.
+   */
+  standingOf(taskId: string): string[];
   /** D1117: the goal of the Auto this task does the rounds of, if it has one. */
   goalOf(taskId: string): string | undefined;
   /** D285: 立即运行 / Run now: one run at once, outside the schedule (active or paused; a paused one stays paused). */
@@ -401,8 +407,8 @@ export function createRoutines(opts: {
   defaultZone?: string;
   /** The person's zone as Ducter knows it now (Settings, or the zone their app said last, kept across a restart). */
   zone?: () => string | undefined;
-  /** D533: its Keep's rules as they are now, once the person changed them: told to every run. */
-  rules?: (routineId: string) => string | undefined;
+  /** D533: its Keep's rules as they are now, once the person changed them: told to every run. D1220: only the doorbell's line, or only what isn't about one round. */
+  rules?: (routineId: string, part?: "ring" | "standing") => string | undefined;
   /** D1067: the goal its Keep works toward ("keep at it until …"): its rounds are work, carried on in one task. */
   goal?: (routineId: string) => string | undefined;
   /** D1115: whether a goal's work can still be advanced now, read from its last reports (oldest first). */
@@ -430,8 +436,6 @@ export function createRoutines(opts: {
   const clock = opts.clock ?? realClock;
   const states = new Map<string, State>();
   const byTask = new Map<string, string>(); // run task -> routine
-  /** D1113: the brief each routine's going-on task was last told; unknown after a restart: said again, whole. */
-  const briefTold = new Map<string, string>();
   // D805: the person's zone is the one their app said, kept across a restart (opts.zone:
   // Settings, or the last zone a client said, saved). On hel (a server home in UTC) every restart
   // used to read 「跟着你的时区」 routines in UTC until a client connected again.
@@ -756,8 +760,7 @@ export function createRoutines(opts: {
     const last = goal && attempt === 0 && s.lastRun?.taskId ? tasks.get(s.lastRun.taskId) : undefined;
     if (last && (last.attention === "done" || last.attention === "done_claimed" || last.attention === "needs_you" || last.attention === "blocked" || (last.attention === "working" && s.lastRun!.state === "done")) && (!r.harness || !last.harness || last.harness === r.harness)) {
       try {
-        await runner.send(last.taskId, workRoundAgain(at, opts.rules?.(r.routineId), briefTold.get(r.routineId) === r.brief ? undefined : r.brief, extra.goOn, tasks.openQuestions(last.taskId)), undefined, "ducter", undefined, undefined, { keep: false });
-        briefTold.set(r.routineId, r.brief);
+        await runner.send(last.taskId, workRoundAgain(at, opts.rules?.(r.routineId, "ring"), extra.goOn, tasks.openQuestions(last.taskId)), undefined, "ducter", undefined, undefined, { keep: false });
         started(last.taskId);
         return;
       } catch {
@@ -792,7 +795,6 @@ export function createRoutines(opts: {
       // D533: the agent the person picked on its Keep's page, when they did.
       // D931: a routine whose rounds review PRs opens each as a review task (D612's one flag).
       const card = await runner.openTask({ persona: r.persona ?? opts.persona, title: runTitle, brief, ...(place ? { place } : {}), project: r.project ?? "", ...(r.projectKey ? { projectKey: r.projectKey, ...(r.projectName ? { projectName: r.projectName } : {}) } : {}), ...(r.harness ? { harness: r.harness } : harness ? { harness } : {}), ...(r.reviews ? { needs: { reviews: true } } : {}), unattended: true, goalFrom: { routine: r.routineId }, ...replaces });
-      briefTold.set(r.routineId, r.brief);
       started(card.taskId);
     } catch (err) {
       afterFailure(s, { runId, scheduledFor: at, attempt, acted: false, coalesced, tokens: 0, ...(extra.observed ? { observed: extra.observed } : {}), ...(extra.detail ? { detail: extra.detail } : {}) }, (err as Error).message);
@@ -1679,6 +1681,14 @@ export function createRoutines(opts: {
       return true;
     },
     ofTask: (taskId) => byTask.get(taskId),
+    standingOf: (taskId) => {
+      const id = byTask.get(taskId);
+      const r = id && opts.goal?.(id) ? states.get(id)?.r : undefined;
+      if (!r) return [];
+      const began = openingOf(log, taskId)?.text ?? "";
+      const rules = opts.rules?.(r.routineId, "standing");
+      return [...(began.includes(r.brief.trim()) ? [] : [briefNow(r.brief)]), ...(rules && !began.includes(rules) ? [rules] : [])];
+    },
     goalOf: (taskId) => {
       const id = byTask.get(taskId);
       return id ? opts.goal?.(id) : undefined;

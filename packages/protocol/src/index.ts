@@ -1091,6 +1091,12 @@ export interface Bodies {
    * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
    */
   next_step: { taskId: string; key: string; steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[]; standing?: true; said?: "own" | "person"; stuck?: true };
+  /**
+   * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
+   * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
+   * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
+   */
+  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

@@ -94,14 +94,18 @@ export function pickLooker(worker: string, home: { harness: string; loggedIn?: b
 
 const fence = (tag: string, s: string) => `<${tag}>\n${s.replace(new RegExp(`</?${tag}>`, "gi"), "")}\n</${tag}>`;
 /** The last six, oldest first: the newest at length, the others by their start; what isn't here is said (D1192). */
+const TOLD_ROOM = 14_000;
+const TOLD_CHARS = 1_200;
 const toldLines = (i: LookInput) => {
   const all = i.told ?? [];
-  const last = all.slice(-6);
   const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()}… (cut)` : s);
+  // D1220: all of it still holds, so all of it is here as far as there is room, the newest first in line for it.
+  let room = TOLD_ROOM;
+  const last = all.slice(all.findLastIndex((t, n) => (room -= Math.min((typeof t === "string" ? t : "note" in t ? t.note : t.relayed).length, n === all.length - 1 ? 3000 : TOLD_CHARS)) < 0) + 1);
   return [
     ...(all.length > last.length ? [`(${all.length - last.length} earlier things they said later than the request are not shown: never count something as missing or unasked because of them.)`] : []),
     ...last.map((t, n) => {
-      const max = n === last.length - 1 ? 3000 : 600;
+      const max = n === last.length - 1 ? 3000 : TOLD_CHARS;
       return typeof t === "string" ? `Later, the person said: ${cut(t, max)}` : "note" in t ? `Later, the person's assistant added a note of its own (it asks nothing for them: what is only in it is not part of what was asked): ${cut(t.note, max)}` : `Later, the person's assistant told the agent, for them: ${cut(t.relayed, max)}`;
     }),
   ];

@@ -67,7 +67,7 @@ beforeEach(() => {
   mkdirSync(folder, { recursive: true });
   core = createFakeCore(join(dir, "data"));
   // D1192: what they said in it is the task's record, read as the real core reads it.
-  Object.assign(core, { saidNow: (id: string) => saidText(saidSoFar(core.log, id), "en", (at) => at) || undefined });
+  Object.assign(core, { record: (id: string) => ({ text: saidText(saidSoFar(core.log, id), "en", (at) => at), pictures: "", files: [], news: "", mark: 0 }) });
   registerTaskTools(core);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -103,7 +103,7 @@ describe("carrying on an outside session", () => {
     expect(fake.specs).toHaveLength(1);
     expect(fake.specs[0]).toMatchObject({ harness: "claude-code", cwd: folder, resumeSessionId: "942ecde2-b387-45c2-bbc6-75da83748a7f" });
     await waitFor(() => fake.sessions[0]!.sent.length === 1);
-    expect(fake.sessions[0]!.sent[0]!.startsWith(ADOPTED)).toBe(true);
+    expect(fake.sessions[0]!.sent[0]).toContain(ADOPTED);
     expect(fake.sessions[0]!.sent[0]).toContain(`It began in Claude Code on 2026-11-12, in ${folder}; this is that same session`);
     const open = core.log.read({ kinds: ["task_open"] }).at(-1)!.body as Bodies["task_open"];
     expect(open.outside).toEqual({ agent: "claude-code", sessionId: "942ecde2-b387-45c2-bbc6-75da83748a7f", startedAt: "2026-11-12T09:00:00.000Z" });
@@ -123,7 +123,7 @@ describe("carrying on an outside session", () => {
     const { fake } = await adopt("claude-code", new FakePort(), "Add the missing tests too.");
     await waitFor(() => fake.sessions[0]!.sent.length === 1);
     const first = fake.sessions[0]!.sent[0]!;
-    expect(first.startsWith(ADOPTED)).toBe(true);
+    expect(first).toContain(ADOPTED);
     expect(first.endsWith("The latest message for you:\nAdd the missing tests too.")).toBe(true);
     const blocks = blocksOf("claude-code", core.log.read({ stream: "task:tsk00001", kinds: ["task_event"] }) as never, false);
     // Ducter's hairline (picked up in Ducter), then the ask as Ducter's words to it.
@@ -138,7 +138,7 @@ describe("carrying on an outside session", () => {
     expect(fake.specs[0]!.resumeSessionId).toBeUndefined();
     await waitFor(() => fake.sessions[0]!.sent.length === 1);
     const first = fake.sessions[0]!.sent[0]!;
-    expect(first.startsWith(ADOPTED)).toBe(true);
+    expect(first).toContain(ADOPTED);
     expect(first).toContain("This work began in Claude Code");
     expect(first).toContain("Add a fence and a test for it.");
     expect(first).toContain("The last thing it said: Added the fence in snapshot.go");

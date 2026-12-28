@@ -261,8 +261,13 @@ export interface CoreApi {
   endTask?(taskId: string, reason?: string): Promise<"done" | "dropped" | "ended">;
   /** D593: whether an Auto drives this task in rounds: its wake already says what the person asks now. */
   inRounds?(taskId: string): boolean;
-  /** D1192: what the person has said about a task that still holds, newest first, for any task: said again before its brief after a compaction, in a new session and on another computer; absent when nothing was said since the brief. */
-  saidNow?(taskId: string): string | undefined;
+  /**
+   * D1220: the record of what the person has said about a task that still holds, for any task: its text whole,
+   * with the pictures they gave to go by (`files`: on the home; a worker's session brings them there and
+   * names its own paths), and what changed since `since` (the `mark` it came with). The runner alone
+   * decides which of the two a session gets (runner/src/told.ts). Absent in tests and stubs.
+   */
+  record?(taskId: string, o?: { without?: number[]; since?: unknown }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown };
   /** D1194: a task's own words as it says them, a whole piece at a time, for a message of the person's that went straight to it (core/src/straight.ts). */
   taskSaid?(taskId: string, text: string, end?: "theirs" | "own"): void;
   /** D1194: a message of theirs was meant for other work (or, with no task, for Ducter). */

@@ -1174,8 +1174,9 @@ describe("small windows (D135): save before a compaction, the brief and progress
     await waitFor(() => s.sent.length === 3);
     const back = s.sent[2]!;
     expect(back.mode).toBe("steer");
-    expect(back.text).toBe(afterCompaction("Port the parser to Rust; tests green.", "lexer ported; parser next"));
-    expect(back.text).toContain("<brief>\nPort the parser to Rust; tests green.\n</brief>");
+    // D1220: the brief is in its instructions through a compaction, so it isn't said again.
+    expect(back.text).toBe(afterCompaction(null, "lexer ported; parser next"));
+    expect(fake.specs[0]!.appendSystemPrompt).toContain("Port the parser to Rust; tests green.");
     expect(compactions(card.taskId)[0]).toMatchObject({ role: "system", text: "compaction completed", raw: { compactions: 1, contextTokens: 150_000, trigger: "auto" } });
     // The next approach asks again; the next compaction counts 2.
     s.emit(usage(145_000));
@@ -1189,7 +1190,7 @@ describe("small windows (D135): save before a compaction, the brief and progress
   test("D1192: what the person has said since goes before the brief after a compaction, and into a new session; once is logged as once", async () => {
     const fake = new FakePort();
     const now = "NOW: by person, no more polish";
-    const runner = createRunner(Object.assign(Object.create(core), { saidNow: () => now }) as typeof core, { harness: fake, newId: nextId });
+    const runner = createRunner(Object.assign(Object.create(core), { record: () => ({ text: now, pictures: "", files: [], news: "", mark: 0 }) }) as typeof core, { harness: fake, newId: nextId });
     const card = await runner.openTask({ persona: "p1", title: "t", brief: "THE BRIEF" });
     await runner.whenStarted(card.taskId);
     const s = fake.sessions[0]!;
@@ -1199,7 +1200,7 @@ describe("small windows (D135): save before a compaction, the brief and progress
     await runner.send(card.taskId, "keep it small", undefined, undefined, undefined, undefined, { conversation: true });
     const text = s.sent[1]!.text;
     expect(text.indexOf(now)).toBeGreaterThan(-1);
-    expect(text.indexOf(now)).toBeLessThan(text.indexOf("<brief>"));
+    expect(text.indexOf(now)).toBeLessThan(text.indexOf("Your context was just compacted"));
     const inputs = taskEvents(card.taskId).filter((b) => b.role === "user" && b.conversation);
     expect(inputs.map((b) => [b.text, b.once])).toEqual([["run it again", true], ["keep it small", undefined]]);
     await runner.dispose();
@@ -1217,7 +1218,7 @@ describe("small windows (D135): save before a compaction, the brief and progress
     await runner.send(card.taskId, "also update the README");
     const turn = s.sent[1]!;
     expect(turn.mode).toBe("turn");
-    expect(turn.text.startsWith(afterCompaction("THE BRIEF", undefined))).toBe(true);
+    expect(turn.text.startsWith(afterCompaction(null, undefined))).toBe(true);
     expect(turn.text.endsWith("also update the README")).toBe(true);
     const inputs = taskEvents(card.taskId).filter((b) => b.role === "user");
     // D1155: the words are on the Log when they are accepted, before what goes with them is put together.

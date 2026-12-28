@@ -44,13 +44,13 @@ export interface Work {
   wakes(e: LogEvent): boolean;
   setJudge(j: Judge | undefined): void;
   /** D533: a Keep's rules as they are now, told to each round of a task in rounds (or a routine's run) once the person changed them. */
-  setKeepRules(f: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined): void;
+  setKeepRules(f: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing") => string | undefined) | undefined): void;
   /** D1067: the goal a routine's Keep works toward; its rounds then go on with the work in one task. */
   setKeepGoal(f: ((routineId: string) => string | undefined) | undefined): void;
   /** D1115: whether a goal's work can still be advanced now, so its next round starts at once. */
   setKeepGoOn(f: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined): void;
   /** D533: a Keep's rules as they are now, told to each round of a task in rounds (or a routine's run) once the person changed them. */
-  setKeepRules(f: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined): void;
+  setKeepRules(f: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing") => string | undefined) | undefined): void;
   /** D612: the small app a round of this task should fill (its own or its Keep's), or "". */
   setAppNote(f: ((taskId: string) => string | undefined) | undefined): void;
   /** D628: the true state of a hand-off whose PR merged or closed, told to the task when it wakes anyway. */
@@ -429,7 +429,7 @@ export function createWork(o: WorkOptions): Work {
   const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.clock ? { clock: o.clock } : {}) });
-  let keepRules: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined;
+  let keepRules: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing") => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
   let keepGoOn: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined;
   let appNote: ((taskId: string) => string | undefined) | undefined;
@@ -443,7 +443,7 @@ export function createWork(o: WorkOptions): Work {
     }
     for (const id of ids) o.connections?.grant(to, id);
   };
-  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId) => keepRules?.({ routineId }), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
+  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId, part) => keepRules?.({ routineId }, part), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
   const owned = createOwned({ log, tasks, runner: o.runner, check, clock: o.clock, ...(o.ownedEveryMs ? { everyMs: o.ownedEveryMs } : {}) });
   // D528: a time as the person reads it, in their zone ("15:13"; another day: "2026-11-25 15:13", with the zone named).
   const localTime = (ms: number, from?: number): string => {

@@ -4,6 +4,7 @@ import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { inputTokens, stillInstructed, stillTold, type Told } from "./told.ts";
 import { ADOPTED, carriedOn, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
@@ -435,6 +436,10 @@ interface TaskRt {
   // D135: the harness compacted this many times; asked to save before the next one; what the
   // next turn starts with (the save ask, the brief and progress again after a compaction).
   compactions: number;
+  /** D1220: what its session was told of what the person has said (told.ts); nothing after a restart, so it is told again. */
+  told?: Told;
+  /** The instructions the session it has was started with. */
+  startedWith?: string;
   /** D394: the compaction count when the task's last round began, and whether the next one starts afresh. */
   roundFrom?: number;
   roundArmedAt?: number;
@@ -1455,8 +1460,12 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // they read the reply (the agent's input only: the Log keeps their words alone).
     const said = from === "user" ? withDirectNote(text, conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
     let sent = said;
-    if (mode === "turn" && t.prefix.length && !t.compactTurn) {
-      const pre = t.prefix.splice(0).join("\n\n");
+    // D1220: what the person has said that still holds comes first of all, where the session lacks it.
+    // Only their own words into a running turn go alone: it hears it with the next.
+    const told = !t.compactTurn && (mode === "turn" || from !== "user") ? tell(t, owed) : { words: "", files: [] };
+    const waits = mode === "turn" && !t.compactTurn ? t.prefix.splice(0) : [];
+    if (told.words || waits.length) {
+      const pre = [told.words, ...waits].filter(Boolean).join("\n\n");
       logInput(t, pre, "runner", "prefix");
       // #295: what waits for the next turn (the save ask, the brief and progress after a compaction)
       // goes after a /command the person typed, so the command stays the message's first word.
@@ -1467,6 +1476,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (pics.note) sent = `${sent}\n\n${pics.note}`;
     const docs = filesFor(media);
     if (docs.note) sent = `${sent}\n\n${docs.note}`;
+    docs.files.push(...told.files);
+    const list = t.told;
+    if (list) list.since += inputTokens(sent);
     // D549: its process may have ended between the start and this send (Claude Code as root exits
     // at once): the agent's own reason, never a TypeError on the gone session.
     const s = t.session;
@@ -1507,6 +1519,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (mode === "turn" && (s.linkKey || t.ops.device) && got?.since === undefined) for (const o of took) o.unsure = true;
       carried(t, took);
     } catch (err) {
+      if (t.told === list) t.told = undefined; // whether it has it isn't sure: said again
       if (isUnanswered(err) && s && t.session === s && t.stops === stops0 && !t.moving && owed.length && owed.every((o) => t.steers.includes(o))) {
         if (mode !== "turn") {
           // Said into a turn, and no answer: its session may be deep in one long command, so it is kept.
@@ -2502,6 +2515,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
   /** The task's session from now on, new or taken up again. */
   function hold(t: TaskRt, session: HarnessSession) {
+    t.startedWith = t.spec.appendSystemPrompt;
     const key = session.linkKey;
     const close = session.close.bind(session);
     onWhich.set(session, standsOn(t));
@@ -2688,8 +2702,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         : t.roundSeed
           ? core.inRounds?.(t.id)
             ? ((t.seedAfter = true), freshRoundAfter(progress.slice(-CARRY_CHECKPOINTS)))
-            : freshRound(progress.slice(-CARRY_CHECKPOINTS), core.saidNow?.(t.id))
-          : await carryOver(t).then((c) => startedAfresh(progress, c.report, c.now));
+            : freshRound(progress.slice(-CARRY_CHECKPOINTS))
+          : await carryOver(t).then((c) => startedAfresh(progress, c.report));
     // #363: what the seed says is kept until a session takes it (a start that failed is tried again with it).
     const kept = { roundSeed: t.roundSeed, movedFrom: t.movedFrom, outsideOver: t.outsideOver, was: t.was };
     t.roundSeed = undefined;
@@ -2962,7 +2976,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
   /**
    * D282: the task's own history, condensed for another agent: its last report and its questions,
-   * what the person has said that still holds, the agent's last words, and what the branch holds. From the Log, so
+   * the agent's last words, and what the branch holds (what the person said goes in by itself: told.ts). From the Log, so
    * it holds after a restart too; the branch only when it answers within two seconds.
    */
   async function carryOver(t: TaskRt): Promise<CarryOver> {
@@ -2976,9 +2990,6 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       out.report = { state: r.state, summary: clip(r.summary, 600), questions: (r.questions ?? []).map((q) => clip(`${q.text}${q.default ? ` (default: ${q.default})` : ""}`, 300)) };
       break;
     }
-    // D1192: all that still holds, passed on or their own, before or after that report.
-    const now = core.saidNow?.(t.id);
-    if (now) out.now = now;
     for (let i = evs.length - 1; i >= 0; i--) {
       const b = evs[i]!.body as Bodies["task_event"];
       if (evs[i]!.kind === "task_event" && b.role === "assistant" && b.text?.trim()) {
@@ -3328,12 +3339,30 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.context = undefined; // unknown until the harness's next call
     t.prefix = t.prefix.filter((p) => p !== SAVE_BEFORE_COMPACT); // too late for it now
     const { brief, progress } = briefAndProgress(t);
-    // The person's own Compact now: the brief again goes before their next words, never into
+    // D1220: what the agent still has word for word isn't said again: the list of what the person said
+    // goes in with this (deliver) only where the session let it go, the brief only where its instructions did.
+    if (!stillTold(t.spec.harness, t.told)) t.told = undefined;
+    const text = afterCompaction(stillInstructed(t.spec.harness, t.startedWith, brief) ? null : brief, progress);
+    // The person's own Compact now: this goes before their next words, never into
     // the compacting turn itself (steered in, it reads as "carry on" and the agent redoes the work).
-    // D1192: before the brief, what the person has said since: any task, in rounds or not.
-    const now = core.saidNow?.(t.id);
-    if (t.compactTurn) t.prefix.push(afterCompaction(brief, progress, now));
-    else sayBeforeNextInput(t, afterCompaction(brief, progress, now));
+    if (t.compactTurn) t.prefix.push(text);
+    else sayBeforeNextInput(t, text);
+  }
+
+  /**
+   * D1220: what of the person's record goes in with this message: all of it into a session that doesn't
+   * have it, else what is new since. Every way into a session comes through deliver, so none can start,
+   * resume, move or change hands without it.
+   */
+  function tell(t: TaskRt, owed: Owed[]): { words: string; files: SendFile[] } {
+    const s = t.session;
+    if (!s || !core.record) return { words: "", files: [] };
+    const had = t.told?.session === s ? t.told : undefined;
+    // What is on its way comes as itself, with this message or right after it.
+    const coming = [...new Set([...owed, ...t.owed].map((o) => o.seq))];
+    const r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}) });
+    t.told = { session: s, since: had?.since ?? 0, mark: r.mark };
+    return had ? { words: r.news, files: [] } : { words: [r.text, r.pictures].filter(Boolean).join("\n\n"), files: r.files };
   }
 
   /** D1194: a whole piece of its own words, for the person who spoke to it in the conversation. */
@@ -5746,7 +5775,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const own = ownId && h === fromHarness && canThere?.sessions ? await bringSession({ harness: h, sessionId: ownId, account: leaves.account, old: leaves.ops, ops, cwd: resolved.cwd }) : undefined;
         if (own?.ok) {
           t.sessionId = ownId;
-          t.carried = carriedOn({ how: "own", moved: { from: t.movedFrom.from, to: to.name, ...(to.signIn ? { signIn: to.signIn } : {}) }, was: leaves.cwd, now: resolved.cwd, ...(files ? { files } : {}), ...((now) => (now ? { carry: { now } } : {}))(core.saidNow?.(taskId)) });
+          t.carried = carriedOn({ how: "own", moved: { from: t.movedFrom.from, to: to.name, ...(to.signIn ? { signIn: to.signIn } : {}) }, was: leaves.cwd, now: resolved.cwd, ...(files ? { files } : {}) });
         }
         logEvent(t, {
           role: "system",

@@ -44,15 +44,16 @@ export function judgePrompt(q: Parameters<Judge>[0]): string {
   ].join("\n");
 }
 
-/** D1192: the condition is judged by what the person has said, not by its first words alone. */
-const SAID_ROOM = 6_000;
+/** D1192, D1220: the condition is judged by all that still holds of what the person has said, not by its first words alone. */
+const SAID_ROOM = 14_000;
+const SAID_CHARS = 1_200;
 function saidAsked(said: { at: string; text: string; own: boolean }[]): string[] {
   const out: string[] = [];
   let room = SAID_ROOM;
   for (const [i, x] of said.entries()) {
-    const text = x.text.length > (i ? 600 : 3_000) ? `${x.text.slice(0, i ? 600 : 3_000).trimEnd()}… (cut)` : x.text;
+    const text = x.text.length > (i ? SAID_CHARS : 3_000) ? `${x.text.slice(0, i ? SAID_CHARS : 3_000).trimEnd()}… (cut)` : x.text;
     if (text.length > room) {
-      out.push(`(${said.length - i} earlier ones are not shown.)`);
+      out.push(`(${said.length - i} earlier ones that hold too are not shown.)`);
       break;
     }
     room -= text.length;

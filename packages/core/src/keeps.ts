@@ -37,7 +37,7 @@ import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import type { NextAsk } from "./next-ask.ts";
 import type { NextSteps } from "./next-step.ts";
-import { beganText, openingOf, partsOf, partsOfKeep, saidSoFar, saidText, wordsOfKeep, type SaidWord } from "./said-so-far.ts";
+import { beganText, changedKeys, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, saidSoFar, saidText, wordsOfKeep, type SaidWord } from "./said-so-far.ts";
 import { helperItems, type Helpers } from "./helpers.ts";
 import type { Loops } from "./loops.ts";
 import { sayOngoing, type Ongoing } from "./ongoing.ts";
@@ -84,10 +84,10 @@ const W = {
     nextRound: "这一轮先做对方刚交代的：「{ask}」。做完它，再照常做这一轮。",
     nextNow: "对方刚交代，这一轮先做：「{ask}」。做完它，再接着做这一轮。",
     // D593: what every round of a task in rounds hears first: the Keep as it stands now, verbatim.
-    standingHead: "「{title}」现在的要求（每一轮都以这里为准）：",
+    standingHead: "「{title}」现在的要求：Ducter 给过你的那一份「对方说过、仍然算数的话」，加上对方之后说的，新的为准，都高过最初的交代。你之前的笔记、检查点、上一轮给自己记下要查的事，都只是你的笔记：和对方说的不一样时以对方为准，对方没要的事不再做。",
+    standingBegan: "「{title}」现在的要求：就是最初交代的那些。你之前的笔记、检查点、上一轮给自己记下要查的事，都只是你的笔记：和它不一样时以它为准，它没要的事不再做。",
     standingSaid: "对方的话：「{said}」",
     standingUntil: "整件事做到：{until}。只有它成立、这件事从此不用再做时才报 done；报 done 这件事就彻底停了，不再有下一轮。",
-    standingNotes: "你之前的笔记、检查点、上一轮给自己记下要查的事，都只是你的笔记：和上面不一样时以上面为准，上面没要求的事不再做。",
     standingNow: "这一轮对方交代先做（只限这一轮）：「{ask}」。",
     alsoNow: "对方刚补充，从现在起每一轮都照这个做：「{also}」。这一轮也是。",
     // D598: a helper's pieces of work hear a rule added from now on, once, and act on it now.
@@ -136,10 +136,10 @@ const W = {
     limitsLine: "Limits: {limits}.",
     nextRound: 'First this round, what the person just asked: "{ask}". Do it, then the round as usual.',
     nextNow: 'The person just asked for this round, first: "{ask}". Do it, then carry on with the round.',
-    standingHead: "What “{title}” asks now (every round goes by this):",
+    standingHead: "What “{title}” asks now: the list Ducter gave you of what the person said that still holds, and what they said after it; the newer holds, and all of it holds over the opening brief. Your earlier notes, checkpoints and what you noted to check last round are only your notes: where they differ from the person's words, those hold, and work they don't ask for is not done any more.",
+    standingBegan: "What “{title}” asks now: what your brief asks. Your earlier notes, checkpoints and what you noted to check last round are only your notes: where they differ from it, it holds, and work it doesn't ask for is not done any more.",
     standingSaid: "The person's words: “{said}”",
     standingUntil: "The whole thing ends when: {until}. Report done only once that holds and nothing is left to do for good: done stops it for good, with no next round.",
-    standingNotes: "Your earlier notes, checkpoints and what you noted to check last round are only your notes: where they differ from the above, the above holds, and work it doesn't ask for is not done any more.",
     standingNow: 'First, this round only, the person asked: "{ask}".',
     alsoNow: 'The person just added, from now on, every round: "{also}". This round too.',
     alsoItem: 'The person just added to what “{title}” asks, from now on: "{also}". Look at the work you hold again by it, and carry on now.',
@@ -201,7 +201,7 @@ export type Keeps = KeepsApi & {
   /** Experiment (research/277): the same for a new file (the plan), with the examples either file holds. */
   replaySpec(id: string, want: KeepSpec, extra?: KeepSpec["examples"]): Promise<{ breaks: KeepExampleBreak[]; replayed: { n: number; capped: number } } | undefined>;
   /** D533: a Keep's rules as they are now, for its next round, once the person (or the partner) changed it. */
-  rulesFor(of: { taskId: string } | { routineId: string }): string | undefined;
+  rulesFor(of: { taskId: string } | { routineId: string }, part?: "ring" | "standing"): string | undefined;
   /** D1067: the goal its rounds work toward ("keep at it until …"), when its Keep has one and is on or paused. */
   goalFor(of: { routineId: string }): string | undefined;
   /** The partner's view of its newest round (keep_list): its line to the person, else its report's first line. */
@@ -211,15 +211,20 @@ export type Keeps = KeepsApi & {
   /** D540: the one-off ask kept for this task's next round, taken (it is gone once a round has it). */
   takeNext(taskId: string): string | undefined;
   /**
-   * D593: what every round of a task in rounds hears first, verbatim: the person's words as they are
-   * now (with what they added since), its end, when it speaks, its limits, and the ask the round
-   * under way took (`now`). Absent when the task isn't a Keep's or the Keep isn't on.
+   * D593, D1220: what every round of a task in rounds hears first: that it goes by what the person said
+   * (recordFor, which its session has or gets with this), and the ask the round under way took (`now`).
+   * Absent when the task isn't a Keep's or the Keep isn't on.
    */
-  standingFor(taskId: string, lang?: LangTag, opening?: boolean): string | undefined;
+  standingFor(taskId: string, lang?: LangTag): string | undefined;
   /** D1192: what the person has said about a task that still holds, newest first (said-so-far.ts): any task, in rounds or not. */
   wordsOf(taskId: string, o?: { atReport?: boolean }): SaidWord[];
-  /** D1192: the same as its agent hears it, without the opening brief (which the caller gives beside it): a Keep's standing words, else the record alone. */
-  saidFor(taskId: string, lang?: LangTag): string | undefined;
+  /**
+   * D1220: the whole record as an agent gets it once for as long as it remembers it (the runner decides
+   * when): what holds, and an Auto's own end, limits and when it speaks. "" when there is nothing beyond
+   * the brief. without: words on their way in this very message. since: what it was given, and `news` is
+   * then what changed after.
+   */
+  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** What its routine holds it to (routines.ts standingOf). */ also?: string[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
   /** D829 (research/266): its rules and words as a keep/1 file, from the Keep and its mechanism's record. */
   specOf(id: string): { ok: true; spec: KeepSpec } | { ok: false; error: string };
   /** D829: bind it to a file (undefined: unbind). */
@@ -1336,14 +1341,14 @@ export function createKeeps(o: {
   /** The person's newest line since this start, and the one each open card was last looked at under. */
   let wordSeq = 0;
   const cardRead = new Map<string, number>();
-  /** D1192: what a round hears first: what the person has said, newest first, then how the work began (left out where the brief follows). */
-  function standingWords(k: KeepBody, taskId: string, l: LangTag, opening: boolean): string[] {
-    const said = saidText(wordsOf(taskId), l, whenWords);
-    // A file's rules are its words as they are, whatever was said to the task since.
-    if (k.spec) return [fill(words(W, l).standingSaid, { said: k.said }), said].filter(Boolean);
-    const began = partsOfKeep(log, k).filter((p) => p.began);
-    if (!said) return opening || !began.length ? [fill(words(W, l).standingSaid, { said: k.said })] : [];
-    return [said, opening && began.length ? beganText({ at: began[0]!.at, text: began.map((p) => p.text).join("\n\n") }, l, whenWords) : ""].filter(Boolean);
+  /** D1220: what an Auto asks of its rounds that no message of the task's own holds: a file's words, its end, when it speaks, its limits, what they said elsewhere about it. */
+  function rulesOfRecord(k: KeepBody, taskId: string, l: LangTag): string[] {
+    const w = words(W, l);
+    const end = endSentenceOf(k); // D650: only a testable end; a rule or a no-end is not the loop's condition
+    // Words of its own that aren't in the brief nor said since (a Keep's words rewritten as a whole).
+    const said = wordsOf(taskId);
+    const own = k.spec ? k.said : partsOfKeep(log, k).filter((p) => !p.began && !said.some((x) => x.keep && x.text === p.text)).map((p) => p.text).join("\n\n");
+    return [own ? fill(w.standingSaid, { said: own }) : "", end ? fill(w.standingUntil, { until: end }) : "", k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : "", k.limits ? fill(w.limitsLine, { limits: k.limits }) : "", ...toldLines(k, l)].filter(Boolean);
   }
   /** D1130: a card nobody answered yet, after the person said or changed something: is it still true? */
   function lookAgain(k: KeepBody, card: OpenAsk, work: string | null | undefined) {
@@ -2998,7 +3003,7 @@ export function createKeeps(o: {
   }
 
   /** D533: what a round is told once the Keep was changed: its words and every rule as it is now. */
-  function rulesFor(of: { taskId: string } | { routineId: string }): string | undefined {
+  function rulesFor(of: { taskId: string } | { routineId: string }, part?: "ring" | "standing"): string | undefined {
     // D892: an inbox Auto's own clock's rounds hear its rules as they are now too.
     const id = "taskId" in of ? byFrom.get(`loop:${of.taskId}`) : (byFrom.get(`routine:${of.routineId}`) ?? byClock.get(of.routineId));
     const k = id ? byId.get(id) : undefined;
@@ -3007,7 +3012,8 @@ export function createKeeps(o: {
     if (!k || (k.life !== "on" && k.life !== "paused")) return undefined;
     const w = words(W, lang());
     // D620: a ring wakes its next run, and that run hears the static line, never the label.
-    const ring = rungNow(k) ? [w.ringLine] : [];
+    const ring = rungNow(k) && part !== "standing" ? [w.ringLine] : [];
+    if (part === "ring") return ring[0];
     // D1130: what they already said about what holds it, said again to each round until the next reading.
     const told = toldLines(k);
     if (!k.editedAt) return ring.length || told.length ? [...ring, ...told].join("\n") : undefined;
@@ -3255,28 +3261,32 @@ export function createKeeps(o: {
       return ask;
     },
     wordsOf,
-    saidFor(taskId, l) {
-      return this.standingFor(taskId, l, false) ?? (saidText(wordsOf(taskId), l ?? lang(), whenWords) || undefined);
+    recordFor(taskId, r = {}) {
+      const l = r.lang ?? lang();
+      const id = byFrom.get(`loop:${taskId}`);
+      const k = id ? byId.get(id) : undefined;
+      const on = k?.life === "on" ? k : undefined;
+      const all = wordsOf(taskId);
+      // What is being said right now is its own message.
+      const said = r.without?.length ? all.filter((x) => x.keep || !r.without!.includes(x.seq)) : all;
+      const rules = [...(on ? rulesOfRecord(on, taskId, l) : []), ...(r.also ?? [])];
+      // Words added to an Auto reach its task in no message either.
+      const apart = [...all.filter((x) => x.keep).map((x) => x.text), ...rules];
+      return {
+        // The round's own ask is in its wake; a session that forgot the wake gets it back with the list.
+        text: [saidText(said, l, whenWords), ...rules, on?.now ? fill(words(W, l).standingNow, { ask: on.now.text }) : ""].filter(Boolean).join("\n"),
+        news: r.since ? recordNews(said, apart, r.since, l, whenWords) : "",
+        mark: { rules: apart, changed: changedKeys(all) },
+        said: all,
+      };
     },
-    standingFor(taskId, l, opening = true) {
+    standingFor(taskId, l) {
       const id = byFrom.get(`loop:${taskId}`);
       const k = id ? byId.get(id) : undefined;
       if (!k || k.life !== "on") return undefined;
       const w = words(W, l ?? lang());
-      return [
-        rungNow(k) ? w.ringLine : "",
-        fill(w.standingHead, { title: k.title }),
-        ...standingWords(k, taskId, l ?? lang(), opening),
-        // D650: only a testable end is said; a rule or a no-end is not the loop's condition.
-        endSentenceOf(k) ? fill(w.standingUntil, { until: endSentenceOf(k)! }) : "",
-        k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : "",
-        k.limits ? fill(w.limitsLine, { limits: k.limits }) : "",
-        ...toldLines(k, l),
-        k.now ? fill(w.standingNow, { ask: k.now.text }) : "",
-        w.standingNotes,
-      ]
-        .filter(Boolean)
-        .join("\n");
+      const any = wordsOf(taskId).length > 0 || rulesOfRecord(k, taskId, l ?? lang()).length > 0;
+      return [rungNow(k) ? w.ringLine : "", fill(any ? w.standingHead : w.standingBegan, { title: k.title }), k.now ? fill(w.standingNow, { ask: k.now.text }) : ""].filter(Boolean).join("\n");
     },
     hold: () => {
       held = true;

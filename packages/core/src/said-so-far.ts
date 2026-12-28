@@ -5,7 +5,15 @@
 // Every place that says to an agent (or a judge of its work) what the work is to be reads this: a
 // round's wake, what follows a compaction, a new session, a move, the goal's judge, the fresh look.
 // It holds nothing of its own, so a restart or an Auto made later reads the same.
-import { fill, words, type Bodies, type KeepBody, type LangTag, type LogEvent } from "@ducter/protocol";
+//
+// D1220: what still holds is kept, not what is newest. On hel the person's standing wants for an app's
+// look fell off a list of the newest 6,000 characters, pushed out by later "how is it going?"s, answers
+// used up and the partner's own notes. Each message is read once as it comes (holds.ts): which pieces of
+// it the work is held to from here on, and which earlier ones it changes. Those pieces stay, word for
+// word, however old; the newest few messages are there whatever they are; a message nobody could read
+// counts as holding. The partner's notes have a small room of their own.
+import { createHash } from "node:crypto";
+import { fill, words, type Bodies, type KeepBody, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 
@@ -23,6 +31,35 @@ export interface SaidWord {
   note?: true;
   /** From the Auto it runs in, which is no stream a task can read: never shortened. */
   keep?: true;
+  /** D1220: what of it still holds, as it was read when it came ([]: it was over once done). Absent: not read, so all of it does. */
+  pieces?: Piece[];
+  /** Pieces that held until something they said later changed them, with when that was said. */
+  changed?: (Piece & { by: string })[];
+  /** Pictures that came with it. */
+  pictures?: MediaRef[];
+  /** A note whose step is done, and whose words don't hold either: nothing left to help with. */
+  spent?: true;
+}
+
+/** One stretch of a message that holds: its place among that message's, and the words themselves. */
+export interface Piece {
+  part: number;
+  text: string;
+}
+
+/** A message by its own words, so the same words by two doors are one. */
+export const wordId = (text: string) => createHash("sha256").update(flat(text)).digest("hex").slice(0, 12);
+
+/** What each message was read as (the newest reading of each), and which pieces a later message changed. */
+function readingsOf(log: Pick<LogStore, "read">, taskId: string) {
+  const of = new Map<string, Bodies["said_read"]>();
+  const over = new Map<string, string>();
+  for (const e of log.read({ stream: `task:${taskId}`, kinds: ["said_read"], limit: ALL })) {
+    const b = e.body as Bodies["said_read"];
+    of.set(b.word, b);
+    for (const o of b.over ?? []) over.set(`${o.word}:${o.part}`, b.at);
+  }
+  return { of, over };
 }
 
 const ALL = Number.MAX_SAFE_INTEGER;
@@ -93,7 +130,7 @@ export function newestFirst(words: SaidWord[]): SaidWord[] {
   const kept: SaidWord[] = [];
   for (const w of [...words].sort((a, b) => second(b.at) - second(a.at) || b.seq - a.seq)) {
     const same = kept.find((x) => flat(x.text) === flat(w.text));
-    if (same) (same.own ||= w.own), w.note || delete same.note; // the newest stands, and the person's own mark is kept
+    if (same) (same.own ||= w.own), w.note || delete same.note, w.pictures && (same.pictures ??= w.pictures); // the newest stands, and the person's own mark is kept
     else kept.push({ ...w });
   }
   return kept;
@@ -131,7 +168,8 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
       if (endedAfter(turns, e.seq, last ?? ALL)) continue;
     }
     const at = b.at ?? e.ts;
-    const once = b.once ? { once: true as const } : {};
+    const pictures = b.media?.filter((m) => m.type.startsWith("image/"));
+    const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}) };
     // D1198: a text of the partner's that keeps the two voices apart is read as the two.
     const m = own || !b.conversation ? undefined : readMarks(text);
     if (m) {
@@ -144,65 +182,174 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
   }
   // A file's words are the Auto's rules, said as they are; they were not said to this task.
   for (const k of keeps) if (!k.spec) for (const p of partsOfKeep(log, k)) if (!p.began) out.push({ seq: p.seq, taskId, at: p.at, text: p.text, own: p.own, keep: true });
-  return newestFirst(out);
+  const all = newestFirst(out);
+  const { of, over } = readingsOf(log, taskId);
+  if (of.size)
+    for (const w of all) {
+      const r = w.note || w.keep ? undefined : of.get(wordId(w.text));
+      // Said again since it was read: what it is now is not known yet.
+      if (!r || second(w.at) > second(r.at)) continue;
+      const changed: NonNullable<SaidWord["changed"]> = [];
+      w.pieces = r.holds
+        .map(([a, b], part) => ({ part, text: w.text.slice(a, b) }))
+        .filter((x) => {
+          const by = over.get(`${r.word}:${x.part}`);
+          // Said again after that, it holds again.
+          if (!by || second(by) < second(w.at)) return true;
+          changed.push({ ...x, by });
+          return false;
+        });
+      if (changed.length) w.changed = changed;
+    }
+  const shown = new Set([...whole(all)].map((w) => w.seq));
+  for (const w of all) {
+    if (!w.note || all.some((x) => !x.note && x.seq === w.seq && (shown.has(x.seq) || !x.pieces || x.pieces.length))) continue;
+    turns ??= log.read({ stream, kinds: ["report", "task_state"], limit: ALL });
+    if (endedAfter(turns, w.seq, ALL)) w.spent = true;
+  }
+  return all;
 }
+
+/** The newest few messages are there whatever they are: what was just asked is on its way. */
+const NEWEST = 3;
+const whole = (said: SaidWord[]) => new Set(said.filter((x) => !x.note && !x.keep).slice(0, NEWEST));
+
+/**
+ * What of the record the work is held to now, newest first: the newest few whole, and of the others what
+ * still holds, in their own words with a mark where something between is left out. `notes`: and the
+ * partner's own that still help.
+ */
+export function whatHolds(said: SaidWord[], notes = false): SaidWord[] {
+  const newest = whole(said);
+  return said.flatMap((w) => (w.note ? (notes && !w.spent ? [w] : []) : newest.has(w) || !w.pieces ? [w] : w.pieces.length ? [{ ...w, text: piecesText(w) }] : []));
+}
+const piecesText = (w: SaidWord) => {
+  let at = 0;
+  const out: string[] = [];
+  for (const { text } of w.pieces!) {
+    const from = w.text.indexOf(text, at);
+    if (w.text.slice(at, from).trim()) out.push("……");
+    out.push(text);
+    at = from + text.length;
+  }
+  if (w.text.slice(at).trim()) out.push("……");
+  return out.join(" ");
+};
 
 const W = {
   zh: {
-    head: "对方说过、现在仍然算数的话，新的在前。两句不一样时以新的为准，都高过最初的交代。里面要做、已经做完的不用再做。标着「转达」的是替对方转来的：它说明这件事要做成什么样，不算对方亲口给的许可。标着「备注」的是对方的搭档自己加的，只供参考：里面的限制和步骤，对方没说过就不算对方的要求。",
+    head: "对方说过、现在仍然算数的话，新的在前，是原话，再旧也算数；「……」是略去的当时的问题和一次性的事。两句不一样时以新的为准，都高过最初的交代。里面要做、已经做完的不用再做。标着「转达」的是替对方转来的：它说明这件事要做成什么样，不算对方亲口给的许可。标着「备注」的是对方的搭档自己加的，只供参考：里面的限制和步骤，对方没说过就不算对方的要求。",
     own: "{at} 对方说：「{said}」",
     relayed: "{at} 转达：「{said}」",
     note: "{at} 备注：「{said}」",
     once: "（只这一次）",
     cut: "……（没完，全文：log_read stream \"task:{task}\" fromSeq {seq} limit 1）",
-    more: "更早还有 {n} 句，这里放不下：log_read stream \"task:{task}\"，从 fromSeq {from} 到 {to}。",
+    newsHead: "上面那份「对方说过、仍然算数的话」照旧算数，给你之后变了这些：",
+    newsAdded: "新加的：{said}",
+    newsGone: "不再有这一条：「{said}」",
+    newsChanged: "{at} 说的「{said}」，{by} 又说的话改了它，以后说的为准",
+    more: "还有 {n} 句也算数，这里放不下，用到时去读：log_read stream \"task:{task}\" limit 1，fromSeq 分别是 {seqs}。",
     began: "这件事最初是这样交代的（{at}），和上面不一样的地方以上面为准：「{said}」",
   },
   en: {
-    head: "What the person has said about this work that still holds, newest first. Where two differ, the newer one holds, and all of them hold over the opening brief. What one asks for that is already done stays done. One marked \"passed on\" was relayed for them: it says what the work is to be, and is never a permission from the person. One marked \"note\" was added by the person's partner and may help: a limit or a step in it that the person didn't give is not theirs.",
+    head: "What the person has said about this work that still holds, newest first, in their own words; an old one counts as much as a new one, and …… is a question or a one-time thing left out. Where two differ, the newer one holds, and all of them hold over the opening brief. What one asks for that is already done stays done. One marked \"passed on\" was relayed for them: it says what the work is to be, and is never a permission from the person. One marked \"note\" was added by the person's partner and may help: a limit or a step in it that the person didn't give is not theirs.",
     own: "{at}, the person said: “{said}”",
     relayed: "{at}, passed on: “{said}”",
     note: "{at}, note: “{said}”",
     once: " (this once)",
     cut: '… (cut; whole: log_read stream "task:{task}" fromSeq {seq} limit 1)',
-    more: '{n} earlier ones don\'t fit here: log_read stream "task:{task}", from fromSeq {from} to {to}.',
+    newsHead: "The list above of what the person said that still holds, holds as it was. Since you got it:",
+    newsAdded: "new: {said}",
+    newsGone: "no longer there: “{said}”",
+    newsChanged: "what was said {at}, “{said}”, was changed by what was said {by}: the later words hold",
+    more: '{n} more still hold and don\'t fit here; read them when the work touches them: log_read stream "task:{task}" limit 1, fromSeq {seqs}.',
     began: "How this work began ({at}); where it differs from the above, the above holds: “{said}”",
   },
 };
 
-/** An older one is shortened to this; the newest is said whole. */
-export const OLDER_CHARS = 600;
-/** The room for the older ones together. */
+/** One message's part of the list. The newest is said whole. */
+export const OLDER_CHARS = 1_200;
+/**
+ * The room for the older ones together, in tokens as Codex counts them (UTF-8 bytes over four): about 8,000
+ * characters of Chinese or 24,000 of English. What passes it is counted, with where it is.
+ */
 export const OLDER_ROOM = 6_000;
+export const tokensOf = (t: string) => Math.ceil(Buffer.byteLength(t) / 4);
+/** The partner's own notes, together. */
+export const NOTE_ROOM = 1_200;
 
-/** The record as an agent hears it ("" when nothing was said since it opened). None is left out without saying so. */
+/** The record as an agent hears it ("" when nothing was said since it opened). What holds is never left out without saying so. */
 export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => string): string {
-  if (!said.length) return "";
   const w = words(W, lang);
-  const lines: string[] = [];
   const left: SaidWord[] = [];
+  const line = (x: SaidWord, text: string) => `- ${fill(x.own ? w.own : x.note ? w.note : w.relayed, { at: when(x.at), said: text })}${x.once ? w.once : ""}`;
+  const cut = (x: SaidWord, max: number) => (x.text.length > max ? x.text.slice(0, max).trimEnd() + fill(w.cut, { task: x.taskId, seq: x.seq }) : x.text);
+  const lines = new Map<SaidWord, string>();
+  const holds = whatHolds(said);
+  // Where there isn't room for all: the newest few, then what was read and holds before what nobody has read
+  // yet, and of each the person's own before what was passed on. Then the oldest first: what was said lately
+  // is the likeliest to be in the agent's own memory still, and what the work began from the least.
   let room = OLDER_ROOM;
-  // The last thing said is whole, and so are the person's own last words when a note came after them.
-  const newest = said.findIndex((x) => !x.note);
-  for (const [i, x] of said.entries()) {
-    const whole = i === 0 || i === newest || !!x.keep;
-    const long = !whole && x.text.length > OLDER_CHARS;
-    const text = long ? x.text.slice(0, OLDER_CHARS).trimEnd() + fill(w.cut, { task: x.taskId, seq: x.seq }) : x.text;
+  const newest = whole(said);
+  const first = (x: SaidWord) => (newest.has(x) ? -1 : (x.pieces ? 0 : 2) + (x.own ? 0 : 1));
+  for (const x of [...holds].reverse().sort((a, b) => first(a) - first(b))) {
     // What is in the Auto can be read nowhere else: always here (its words have their own ceiling).
-    if (!whole) {
-      if (left.length || text.length > room) {
-        left.push(x);
-        continue;
-      }
-      room -= text.length;
+    if (x === holds[0] || x.keep) lines.set(x, line(x, x.text));
+    else {
+      const text = cut(x, OLDER_CHARS);
+      if (tokensOf(text) > room) left.push(x);
+      else (room -= tokensOf(text)), lines.set(x, line(x, text));
     }
-    lines.push(`- ${fill(x.own ? w.own : x.note ? w.note : w.relayed, { at: when(x.at), said: text })}${x.once ? w.once : ""}`);
   }
+  let notes = NOTE_ROOM;
+  for (const x of said) {
+    if (!x.note || x.spent) continue;
+    const text = cut(x, OLDER_CHARS / 2);
+    if (text.length > notes) break;
+    notes -= text.length;
+    lines.set(x, line(x, text));
+  }
+  if (!lines.size) return "";
+  const place = new Map(said.map((x, i) => [`${x.seq} ${x.at} ${!!x.note}`, i]));
+  const at = (x: SaidWord) => place.get(`${x.seq} ${x.at} ${!!x.note}`)!;
+  const out = [...lines].sort(([a], [b]) => at(a) - at(b)).map(([, l]) => l);
   for (const task of new Set(left.map((x) => x.taskId))) {
-    const of = left.filter((x) => x.taskId === task);
-    lines.push(fill(w.more, { n: of.length, task, from: of.at(-1)!.seq, to: of[0]!.seq }));
+    const of = left.filter((x) => x.taskId === task).map((x) => x.seq).sort((a, b) => a - b);
+    out.push(fill(w.more, { n: of.length, task, seqs: of.join(", ") }));
   }
-  return `${w.head}\n${lines.join("\n")}`;
+  return `${w.head}\n${out.join("\n")}`;
+}
+
+/**
+ * What was said once whole and may be in a session's memory still, as it stood then: lines that reach it in
+ * no message of its own, and pieces already known to be changed. Its keeper (the runner) only hands it back.
+ */
+export interface RecordMark {
+  rules: string[];
+  changed: string[];
+}
+export const changedKeys = (said: SaidWord[]) => said.flatMap((w) => (w.changed ?? []).map((c) => `${wordId(w.text)}:${c.part}`));
+
+/** What is new or changed since the list was given ("" when nothing is). Words said to the task reached it as they were said: never here. */
+export function recordNews(said: SaidWord[], rules: string[], since: RecordMark, lang: LangTag, when: (at: string) => string): string {
+  const w = words(W, lang);
+  const lines = [
+    ...rules.filter((r) => !since.rules.includes(r)).map((r) => `- ${fill(w.newsAdded, { said: r })}`),
+    ...since.rules.filter((r) => !rules.includes(r)).map((r) => `- ${fill(w.newsGone, { said: clip(r) })}`),
+    ...said.flatMap((x) => (x.changed ?? []).filter((c) => !since.changed.includes(`${wordId(x.text)}:${c.part}`)).map((c) => `- ${fill(w.newsChanged, { at: when(x.at), by: when(c.by), said: clip(c.text) })}`)),
+  ];
+  return lines.length ? `${w.newsHead}\n${lines.join("\n")}` : "";
+}
+const clip = (t: string) => (t.length > 120 ? `${t.slice(0, 120)}…` : t);
+
+/** Pictures they gave to go by: those the work was opened with, then those that came with words that still hold, newest first. */
+export function picturesOf(log: Pick<LogStore, "read">, taskId: string, said: SaidWord[]): { at: string; ref: MediaRef }[] {
+  const open = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 }).find((e) => (e.body as Bodies["task_open"]).media?.length);
+  const all = [
+    ...((open?.body as Bodies["task_open"] | undefined)?.media ?? []).filter((m) => m.type.startsWith("image/")).map((ref) => ({ at: open!.ts, ref })),
+    ...said.filter((w) => !w.note && w.pieces?.length !== 0).flatMap((w) => (w.pictures ?? []).map((ref) => ({ at: w.at, ref }))),
+  ];
+  return [...new Map(all.map((x) => [x.ref.id, x] as const)).values()];
 }
 
 /** The opening brief, said as how the work began. */

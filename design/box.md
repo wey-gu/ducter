@@ -123,8 +123,8 @@ local again (`move.md` §3).
 **Nothing that is only here is deleted.** When Ducter comes back to a folder, the rule is the other way round from a
 list of what to keep: what no move carries stays, whatever its name; folders of work (task folders, evidence,
 pictures, saved work, snapshots, the Ducter folder) get what they lack, one level after another, and the arrived one
-wins where both have a file; only then does the rest go. A file of work that both changed keeps the folder set aside
-as `<folder>.before-<time>`.
+wins where both have a file; only then does the rest go. A file of work that both changed is kept beside,
+alone, in `<folder>.before-<time>`.
 
 **On a home network the page is plain http.** The transfer is encrypted whatever the address (X25519; someone who
 only listens learns nothing even with the code). Over http the move is refused unless both ends are on private

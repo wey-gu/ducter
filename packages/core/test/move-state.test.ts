@@ -303,6 +303,8 @@ test("a file of work that both changed: the arrived one counts, and the other is
   expect(all(dir)).toMatchObject({ "evidence/e": "there, since", "scratch/t/x": "0" });
   const aside = here().find((n) => n.startsWith("home.before-"))!;
   expect(readFileSync(join(root, aside, "evidence/e"), "utf8")).toBe("here, since");
+  // Not a second copy of the whole Ducter: a home of gigabytes would lie there twice after every way back.
+  expect(Object.keys(all(join(root, aside)))).toEqual(["evidence/e"]);
 });
 
 test("one that 0.1.324 let go, without a list of what went: every folder only here comes over", () => {

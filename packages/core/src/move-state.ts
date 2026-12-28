@@ -5,7 +5,7 @@
 // rename there; whoever starts next puts it in this one's place (settleMove).
 import { createHash, randomInt } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync, type Stats } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { constants, Database } from "bun:sqlite";
 import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
 import type { MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
@@ -201,6 +201,7 @@ export const NOT_CARRIED = new Set([
   "kept-keys",
   "key-grants.json",
   "link.db",
+  "login-path", // this computer's own folders of programs (agent-path.ts)
   ...MOVE_FILES,
   "own-phone.json",
   "phone",
@@ -245,22 +246,22 @@ export function settleMove(dataDir: string): void {
 const has = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 
 /**
- * What `from` has and `to` hasn't goes there; what both have is `to`'s. False: something of here differs, and is
- * still in `from`. `newer`: only what was written since: the rest went along, and what the other one deleted stays so.
+ * What `from` has and `to` hasn't goes there; what both have is `to`'s. Returned: what differs, still in `from`.
+ * `newer`: only what was written since: the rest went along, and what the other one deleted stays so.
  */
-function bringOver(from: string, to: string, since: number, newer = false): boolean {
-  let all = true;
+function bringOver(from: string, to: string, since: number, newer = false): string[] {
+  const left: string[] = [];
   for (const n of readdirSync(from)) {
     const [a, b] = [join(from, n), join(to, n)];
     const [x, y] = [has(a)!, has(b)];
     const went = x.isFile() && x.mtimeMs <= since;
     if (newer && (went || (x.isDirectory() && !y && !writtenSince(a, since)))) continue;
     if (!y) renameSync(a, b);
-    else if (x.isDirectory() && y.isDirectory()) all = bringOver(a, b, since, newer) && all;
+    else if (x.isDirectory() && y.isDirectory()) left.push(...bringOver(a, b, since, newer));
     // Not touched since it went along: the one that came back is this one, or newer.
-    else if (n !== ".DS_Store" && !(went && y.isFile()) && !sameFile(a, b, x, y)) all = false;
+    else if (n !== ".DS_Store" && !(went && y.isFile()) && !sameFile(a, b, x, y)) left.push(a);
   }
-  return all;
+  return left;
 }
 /** A file, or anything else that isn't a folder, that wasn't there when it left. */
 const writtenSince = (dir: string, since: number): boolean =>
@@ -280,7 +281,7 @@ function tidyBefore(dir: string, before: string): void {
   // Something was said to the one that ran here after all: it is kept, whole, but for this computer's own tools.
   const kept = !gone && !isNewHome(before);
   const since = out ? Date.parse(out.at) : 0;
-  let all = true;
+  const left: string[] = [];
   for (const n of readdirSync(before)) {
     const [a, b] = [join(before, n), join(dir, n)];
     const [x, y] = [has(a)!, has(b)];
@@ -294,12 +295,20 @@ function tidyBefore(dir: string, before: string): void {
     if (went && !x.isDirectory()) continue;
     if (!y) {
       if (!went || writtenSince(a, since)) renameSync(a, b);
-    } else if (x.isDirectory() && y.isDirectory()) all = bringOver(a, b, since, went) && all;
-    else if (!NOT_CARRIED.has(n) && !sameFile(a, b, x, y)) all = false;
+    } else if (x.isDirectory() && y.isDirectory()) left.push(...bringOver(a, b, since, went));
+    else if (!NOT_CARRIED.has(n) && !sameFile(a, b, x, y)) left.push(a);
   }
   syncDir(dir);
-  if (kept || (gone && !all)) renameSync(before, `${before}-${Date.now()}`);
+  const aside = `${before}-${Date.now()}`;
+  if (kept) renameSync(before, aside);
   else {
+    // Only what differs is kept beside: the rest of a folder that had let go is all in the one that came back.
+    if (gone)
+      for (const a of left) {
+        const to = join(aside, relative(before, a));
+        mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+        renameSync(a, to);
+      }
     // One rename, then the deleting: half a folder is never looked at again.
     const trash = `${before}.old`;
     rmSync(trash, { recursive: true, force: true });

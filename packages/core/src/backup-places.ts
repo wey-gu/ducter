@@ -118,7 +118,7 @@ const SHARE = /^(smbfs|smb3?|cifs|nfs4?|afpfs|webdav|davfs|sshfs|fuse\.(sshfs|da
 const LINUX_AT = /^\/(media|run\/media|mnt|volumes?|volume\d+|backups?|srv)(\/|$)/;
 
 function disks(o: PlacesInput, platform: string): Found[] {
-  if (platform === "win32") return [];
+  if (platform === "win32" || (o.env ?? process.env).DUCTER_BACKUP_DISKS === "off") return [];
   let words = o.mounts;
   if (words === undefined) {
     try {
@@ -139,6 +139,7 @@ function disks(o: PlacesInput, platform: string): Found[] {
 
 /** What this computer has, drives first. Names only; a NAS that has gone quiet holds nothing up. */
 export async function findPlaces(o: PlacesInput): Promise<Found[]> {
+  if (process.env.NODE_ENV === "test" && o.home === undefined) return []; // a test never sees this computer's own
   const platform = o.platform ?? process.platform;
   const letters = o.letters ?? (platform === "win32" ? "DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`).filter((d) => existsSync(d)) : []);
   const all = [...drives(o.home ?? homedir(), platform, o.env ?? process.env, letters), ...disks(o, platform)];

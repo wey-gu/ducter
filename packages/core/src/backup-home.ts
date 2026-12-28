@@ -50,8 +50,8 @@ export interface BackupConfig {
 }
 export interface BackupStatus {
   last?: { at: string; sent: number; name: string };
-  /** `days`: each with a try that failed. */
-  trouble?: { why: BackupWhy; since: string; days: string[] };
+  /** `days`: each with a try that failed. `tries`: how many in a row. */
+  trouble?: { why: BackupWhy; since: string; days: string[]; tries: number };
   tried?: string;
   /** Up to where what was forgotten here has left the backups too (log.ts forgetIn). */
   forgot?: number;
@@ -351,7 +351,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
 export function noteTrouble(dataDir: string, why: BackupWhy, now: number): void {
   const s = readStatus(dataDir);
   const at = new Date(now).toISOString();
-  writeStatus(dataDir, { ...s, tried: at, trouble: { why, since: s.trouble?.since ?? at, days: [...new Set([...(s.trouble?.days ?? []), at.slice(0, 10)])].slice(-30) } });
+  writeStatus(dataDir, { ...s, tried: at, trouble: { why, since: s.trouble?.since ?? at, days: [...new Set([...(s.trouble?.days ?? []), at.slice(0, 10)])].slice(-30), tries: (s.trouble?.tries ?? 0) + 1 } });
 }
 /** Seven days with a try in each, and none that worked. */
 export const TOO_LONG = 7;

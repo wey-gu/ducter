@@ -900,12 +900,15 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       const goesOn = sure.length > 0 && (was?.on || (mine && there.some((l) => sure.some((x) => x.salt === l.salt))));
       const never = was && !was.written ? was.fresh : undefined;
       const beside = joinLocks(sure, there.filter((l) => l.salt !== never));
-      const made = goesOn ? undefined : ((passphrase) => ({ passphrase, ...lockMaster(master, passphrase, beside) }))(newPassphrase());
+      const made = goesOn ? undefined : ((passphrase) => ({ passphrase, ...lockMaster(master, passphrase, beside, [...sure, ...there, ...mineIn(was)]) }))(newPassphrase());
       const lock = made?.file ?? lockFile(master, beside);
+      // Beside whatever opens it now: this may yet fail, and then that place is as it was. The first backup there takes an older one out.
+      const held = readKeyFile(lock)!.locks;
+      const both = lockFile(master, [...held, ...there.filter((l, i) => l.salt !== never && !held.some((x) => x.salt === l.salt) && there.findIndex((x) => x.salt === l.salt) === i)]);
       // It takes, keeps and gives back. key.json first: of two at once, whose it is then is whose place it is.
       for (const [i, f] of KEY_FILES.entries()) {
-        if (!same(into.keys.files[i], lock)) await into.store.put(f, lock);
-        if (!same(await into.store.get(f), lock)) throw new StoreError("failed", "it gave back something else");
+        if (!same(into.keys.files[i], both)) await into.store.put(f, both);
+        if (!same(await into.store.get(f), both)) throw new StoreError("failed", "it gave back something else");
       }
       return { lock, passphrase: made?.passphrase, fresh: made?.lock.salt, before: sure.length > 0 };
     });
@@ -979,7 +982,8 @@ export async function newLock(dataDir: string, o: EngineOpts = {}): Promise<{ ok
       if ((await whose(master, there.lock, store)) === "theirs") throw new PlaceError("another");
       const never = c.written ? undefined : c.fresh;
       const passphrase = newPassphrase();
-      const made = lockMaster(master, passphrase, joinLocks(mineIn(c), locksIn(master, there)).filter((l) => l.salt !== never));
+      const all = joinLocks(mineIn(c), locksIn(master, there));
+      const made = lockMaster(master, passphrase, all.filter((l) => l.salt !== never), all);
       const next: BackupConfig = { ...c, lock: made.file.toString("base64"), written: false, handed: undefined, fresh: made.lock.salt, ...(c.written || c.before ? { before: true as const } : {}) };
       writeConfig(dataDir, next);
       try {

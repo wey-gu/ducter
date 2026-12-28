@@ -1032,3 +1032,22 @@ test("one that is cleared after it was offered isn't called damaged: a night goe
   expect(await bringBack({ ...fast, dataDir: join(dir, "old"), at: there.at, passphrase: pass, id: first })).toEqual({ ok: false, why: "failed" });
   expect(await bringBack({ ...fast, dataDir: join(dir, "new"), at: there.at, passphrase: pass, id: safe })).toMatchObject({ ok: true });
 });
+
+test("back to an earlier place: the passphrase it had opens it until the first backup there, then only the one the person has", async () => {
+  const data = home();
+  mkdirSync(join(dir, "disk2"));
+  const second = { folder: join(dir, "disk2") };
+  const old = await passphrase(data, folder());
+  await runBackup(data, { ...fast, now: runs });
+  expect(await setUpBackup(data, second, { ...fast, now: runs })).toMatchObject({ ok: true });
+  const now = await newLock(data, fast);
+  if (!now.ok) throw new Error(now.why);
+  confirmLock(data);
+  const opens = async (words: string) => (await lookBack(join(dir, "x"), folder(), words, fast)).ok;
+  expect([await opens(old), await opens(now.passphrase)]).toEqual([true, false]);
+  expect(await setUpBackup(data, folder(), { ...fast, now: runs })).toEqual({ ok: true, place: expect.any(Object) } as never);
+  expect([await opens(old), await opens(now.passphrase)]).toEqual([true, true]);
+  night = 1;
+  expect((await runBackup(data, { ...fast, now: runs })).ok).toBe(true);
+  expect([await opens(old), await opens(now.passphrase)]).toEqual([false, true]);
+});

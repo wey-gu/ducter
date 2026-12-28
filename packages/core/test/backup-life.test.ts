@@ -21,6 +21,12 @@ afterAll(() => {
 
 /** Each found by the long run, and cut down by it. */
 const ONCE: Record<string, Step[]> = {
+  "back to an earlier place, cut off half way: the passphrase of then still opens what is there": [
+    { do: "place", r: 0.38808954623527825 },
+    { do: "place", r: 0.974568139994517 },
+    { do: "relock", fault: { kind: "late" } },
+    { do: "place", r: 0.3369563175365329, fault: { kind: "fail", at: 9 } },
+  ],
   "words forgotten here don't come back from what another place still has of them": [
     { do: "say", n: 6 },
     { do: "say", n: 4 },

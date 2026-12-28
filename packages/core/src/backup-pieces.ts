@@ -107,12 +107,12 @@ export function readKeyFile(file: Uint8Array | undefined): KeyFile | undefined {
 export const isKeyFile = (file: Uint8Array): boolean => Boolean(readKeyFile(file));
 /** Locked in this file: this very key? */
 export const isKeyOf = (master: Buffer, file: Uint8Array): boolean => readKeyFile(file)?.id === idOf(master);
-/** The passphrase only opens the key, so a new one can be made while Ducter still runs, and nothing is sent again. `beside`: the ways that go on opening it. */
-export function lockMaster(master: Buffer, passphrase: string, beside: Lock[] = []): { file: Buffer; lock: Lock } {
+/** The passphrase only opens the key, so a new one can be made while Ducter still runs, and nothing is sent again. `beside`: the ways that go on opening it. `before`: every way there was, so that this one counts as newer than each. */
+export function lockMaster(master: Buffer, passphrase: string, beside: Lock[] = [], before = beside): { file: Buffer; lock: Lock } {
   const salt = randomBytes(16);
   const { N, r, p } = SCRYPT;
   const key = scryptSync(normalizePassphrase(passphrase), salt, 32, SCRYPT);
-  const lock: Lock = { n: Math.max(0, ...beside.map((x) => x.n)) + 1, N, r, p, salt: salt.toString("base64"), key: encrypt(key, KEY_FILE, master).toString("base64") };
+  const lock: Lock = { n: Math.max(0, ...before.map((x) => x.n)) + 1, N, r, p, salt: salt.toString("base64"), key: encrypt(key, KEY_FILE, master).toString("base64") };
   return { file: packKeys({ id: idOf(master), locks: [lock, ...beside] }), lock };
 }
 /** `mine`, and what was made after them elsewhere: with an older copy of this home, the passphrase the person has now is only in the place. */

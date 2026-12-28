@@ -2,16 +2,28 @@
 // running Ducter and on the stand-in that takes its port while it may not run (move-away.ts), so a page
 // keeps one code path through every stop and start. GET says where this folder stands; POST is one verb.
 // Both are for a paired device or this computer itself, never a stranger, never another site's page.
+import type { BackupPlace, BackupWhy, PlaceOffer, PlacePick } from "./backup.ts";
+
 export const MOVE_PATH = "/move";
 
 /** What ended the last try. Nothing is lost in any of them; the words say so first. */
-export type MoveBroke = "wrong_code" | "unreachable" | "broke_off" | "damaged" | "no_space" | "older" | "expired" | "passphrase" | "not_home_network" | "other_runs" | "tasks_lent" | "failed";
+export type MoveBroke = "wrong_code" | "unreachable" | "broke_off" | "damaged" | "no_space" | "older" | "expired" | "passphrase" | "not_home_network" | "other_runs" | "tasks_lent" | "failed" | BackupBroke;
+/** From a backup (D1212): what is wrong with the place, in the words backups use. `passphrase`, `damaged`, `unreachable` and `failed` are the same as above. */
+export type BackupBroke = Exclude<BackupWhy, "passphrase" | "damaged" | "unreachable" | "failed" | "another">;
 
 /** Something to sign in to again, from the bundle's own list. */
 export interface MoveRedo {
   /** An agent's id, "github" or "mem": the page opens that sign-in. */
   id: string;
   name: string;
+}
+/** One backup there, as it can be brought back. */
+export interface BackupDay {
+  id: string;
+  /** ISO: when it was made. Always on the screen: a place can only ever hide newer ones, not make one up. */
+  at: string;
+  entries: number;
+  bytes: number;
 }
 export interface MoveCopy {
   /** The file's name in this Ducter's folder, never a path. */
@@ -23,7 +35,11 @@ export interface MoveCopy {
 /** The new computer. */
 export type Arriving =
   /** Nothing has been said to this Ducter yet. `fresh`: the person chose to start here (and may still change that). */
-  | { at: "choose"; fresh?: boolean; copies: MoveCopy[] }
+  | { at: "choose"; fresh?: boolean; copies: MoveCopy[]; /** Places on this computer a backup may be in (D1212). */ places?: PlaceOffer[] }
+  /** From a backup: looks what is there and whether the passphrase opens it. `asks`: this Mac may be showing its own question about the folder. */
+  | { at: "looking"; place: BackupPlace; asks?: boolean }
+  /** The newest first, never empty. "The latest one: {time}", the others folded. `from`: the computer it was made on. */
+  | { at: "found"; place: BackupPlace; from: string; backups: BackupDay[] }
   /** `code` lasts until `until`, then a new one is here by itself. */
   | { at: "waiting"; address: string; code: string; until: string }
   /** The old one proved the code and is bringing its work to a stopping point. */
@@ -67,6 +83,9 @@ export type MoveVerb =
   /** `address`: the one this page was opened by, which is the one the old computer types. */
   | { do: "wait"; address: string; /** Say exactly this one, also when only this computer can open it (the command line's own `--at`, `--host`). */ exact?: boolean }
   | { do: "copy"; name: string; passphrase: string }
+  /** From a backup: then `found`, then `bring` one of them. From there on it is a copy's way: receiving, checking, received (`copy`, `asOf`). */
+  | { do: "look"; place: PlacePick; passphrase: string }
+  | { do: "bring"; id: string }
   /** The release, typed by hand. */
   | { do: "let_in"; code: string }
   | { do: "close" }

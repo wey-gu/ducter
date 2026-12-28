@@ -6,8 +6,10 @@
 // DEMO_MOVE: a scene below. DEMO_STEP_MS: how long each step takes (default 1500). DEMO_STILL=1: nothing walks.
 // While it runs, `/move/demo?scene=<name>` goes to another scene; `/move/demo` lists them. With ?still=1 it stays.
 //   The code that works from the old computer is any; ZZZZ-ZZZZ-ZZZZ is a wrong one. A passphrase "wrong" is wrong.
+// Backups (D1212): DEMO_BACKUP and `/backup/demo` (demo-backup.ts); `looking`, `found` and `found_one` here.
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
+import { backupDemo, offers, placeOf } from "./demo-backup.ts";
 import { MOVE_PATH, type Arriving, type Leaving, type MoveBroke, type MoveVerb, type MoveView } from "@ducter/protocol/src/arrive.ts";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
@@ -32,7 +34,10 @@ const CODES = ["K7PM-3XQD-R9TW", "B4HN-W8CE-6JYA", "Q2VX-T5GK-M3RD"];
 let codeAt = 0;
 let address = NEW;
 const waiting = (): Arriving => ({ at: "waiting", address, code: CODES[codeAt % CODES.length]!, until: new Date(Date.now() + 10 * 60_000).toISOString() });
-const choose = (fresh?: boolean): Arriving => ({ at: "choose", copies, ...(fresh ? { fresh } : {}) });
+const choose = (fresh?: boolean): Arriving => ({ at: "choose", copies, places: offers(zh), ...(fresh ? { fresh } : {}) });
+const place = placeOf({ offer: "gd-1" }, zh);
+const days = Array.from({ length: 14 }, (_, i) => (i < 7 ? i : i < 11 ? (i - 5) * 7 : (i - 9) * 31)).map((d, i) => ({ id: `m/${String(300 - i).padStart(8, "0")}-demo`, at: new Date(Date.now() - (d * 24 + 5) * 3_600_000).toISOString(), entries: 48_213 - d * 260, bytes: Math.round((1.31 - d * 0.004) * GB) }));
+const found = (n = days.length): Arriving => ({ at: "found", place, from, backups: days.slice(0, n) });
 const received = (copy?: boolean): Arriving => ({ at: "received", from, asOf, entries: 48_213, ...(copy ? { copy } : {}) });
 const gone = (taken: boolean): Leaving => ({ at: "gone", address, taken, since: new Date().toISOString(), ...(taken ? {} : { code: "H6TR-9WMX-C4PN-E8KD" }) });
 const broke = (why: MoveBroke): NonNullable<MoveView["broke"]> => ({
@@ -43,6 +48,7 @@ const broke = (why: MoveBroke): NonNullable<MoveView["broke"]> => ({
   ...(why === "tasks_lent" ? { tasks: running.slice(0, 1) } : {}),
 });
 
+const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
 const WHYS: MoveBroke[] = ["wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 /** Every scene. `<side>_<why>`: the state a broken try goes back to, with its `broke`. */
 const SCENES: Record<string, () => MoveView> = {
@@ -50,6 +56,13 @@ const SCENES: Record<string, () => MoveView> = {
   choose_no_copies: () => ({ arriving: { at: "choose", copies: [] } }),
   fresh: () => ({ arriving: choose(true) }),
   waiting: () => ({ arriving: waiting() }),
+  looking: () => ({ arriving: { at: "looking", place } }),
+  looking_asks: () => ({ arriving: { at: "looking", place, asks: true } }),
+  found: () => ({ arriving: found() }),
+  found_one: () => ({ arriving: found(1) }),
+  found_damaged: () => ({ arriving: found(), broke: broke("damaged") }),
+  receiving_copy: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE, copy: true, asOf: days[0]!.at } }),
+  ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w) })])),
   connected: () => ({ arriving: { at: "connected" } }),
   receiving: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE } }),
   checking: () => ({ arriving: { at: "checking" } }),
@@ -124,6 +137,14 @@ function verb(v: MoveVerb): void {
     case "copy":
       if (v.passphrase === "wrong") return to({ arriving: choose(), broke: broke("passphrase") });
       return to({ arriving: { at: "checking" } }), walk(() => to({ arriving: received(true) }));
+    case "look":
+      if (v.passphrase === "wrong") return to({ arriving: { at: "looking", place: placeOf(v.place, zh) } }), walk(() => to({ arriving: choose(), broke: broke("passphrase") }));
+      return to({ arriving: { at: "looking", place: placeOf(v.place, zh) } }), walk(() => to({ arriving: found() }));
+    case "bring": {
+      const asOf = days.find((d) => d.id === v.id)?.at ?? days[0]!.at;
+      to({ arriving: { at: "receiving", got: 0, size: SIZE, copy: true, asOf } });
+      return walk(bytes((got) => to({ arriving: { at: "receiving", got, size: SIZE, copy: true, asOf } })), () => to({ arriving: { at: "checking", copy: true, asOf } }), () => to({ arriving: { ...received(true), asOf } as Arriving }));
+    }
     case "let_in":
       if (/^Z+/i.test(v.code)) return to({ ...view, broke: broke("wrong_code") });
       return to({ arriving: { at: "starting" } }), walk(...start);
@@ -150,6 +171,8 @@ core.setRunner(stubRunner(core));
 core.settings.set({ language: zh ? "zh" : "en" } as never);
 core.setPartner({ onTrigger() {} });
 
+const backup = backupDemo({ zh, step, still: () => still, ...(process.env.DEMO_BACKUP ? { first: process.env.DEMO_BACKUP } : {}) });
+
 type Pipe = { to?: WebSocket; held: (string | Uint8Array)[]; path: string };
 Bun.serve<Pipe>({
   hostname: process.env.DUCTER_HOST || "127.0.0.1",
@@ -168,6 +191,8 @@ Bun.serve<Pipe>({
       return Response.json({ scenes: Object.keys(SCENES), view });
     }
     if (quiet) return new Response("starting\n", { status: 503, headers: { "retry-after": "1" } });
+    const b = await backup(req, url);
+    if (b) return b;
     if (url.pathname === MOVE_PATH) {
       if (req.method === "POST") {
         // What broke belongs to the last try: the next verb starts clean.

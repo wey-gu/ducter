@@ -14,9 +14,7 @@ line.
 - [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
 - [ ] **The line where something is forgotten** (Tonight it leaves the backups too), on both clients; and with the release that has the screens, `docs/backup.md` gets its
   `order` and its line in `docs/README.md`.
-- [ ] **A new key after a leak.** A new place, and stopping and starting, go on with the key the home has, so someone with the old passphrase and an old `key.json` who gets into the
-  new place too can open it. Then: a verb that starts over with a key of its own, and the words under New passphrase can offer it.
-- [ ] **A region the store asked for, told apart from a bucket that isn't there.** Both arrive as `no_bucket`, so the Region field comes after either. Then: a sign of its own in `broke`.
+- [ ] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**: the engine and the contract have them (`fresh`, `region`, `flaws.again`).
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
   addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.
@@ -25,9 +23,9 @@ line.
   Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
 - [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
 - [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
-- [ ] **Two names that are one on a Mac** (`A.txt` and `a.txt`, or two ways to write é) from a Linux home: the second one stops a restore there. Trigger: a real move or restore from Linux to a Mac that says "damaged". Then: bring the second under another name, and say it.
+- [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.
 - [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
-- [ ] **A folder a *move* can't open** is passed over without a word (a backup says it, D1212). Trigger: the next change to `carried`.
+- [ ] **What a move couldn't take** is in its file, and the terminal says it. Trigger: the next change to the move's page. Then: the page says it too.
 - [ ] **OpenDAL**: only when `backup.md` "The store" says so.
 - [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
 

@@ -1,6 +1,6 @@
 // D1212 (design/backup.md): `ducter backup`, for a server, a container, or a hand that is in a terminal anyway.
 //   ducter backup                      where backups stand, and the places this computer has
-//   ducter backup to <place>           Google Drive, a disk by its name, a folder's path; or <address> <bucket>
+//   ducter backup to <place>           Google Drive, a disk by its name, a folder's path; or <address> <bucket>, and its region when the store doesn't say it
 //   ducter backup now | passphrase | stop
 //   ducter backup restore <place>      the latest one, or --at 2026-12-01
 //   ducter backup job                  (hidden) one job of a running Ducter, in a process of its own (backup-job.ts)
@@ -345,11 +345,11 @@ const nameOf = (pick: PlacePick, words: string[]) => ("bucket" in pick ? pick.bu
 /** The words after `to` or `restore`: an address and a bucket, a folder, or a place by its name. */
 async function findPick(words: string[], c: BackupCtx, line: (prompt: string, hidden: boolean) => Promise<string>): Promise<PlacePick | undefined> {
   const said = words.join(" ");
-  const bucket = /^https?:\/\//i.test(words[0]!) || (words.length === 2 && !existsSync(said) && /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(words[0]!));
+  const bucket = /^https?:\/\//i.test(words[0]!) || ((words.length === 2 || words.length === 3) && !existsSync(said) && /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(words[0]!));
   if (bucket) {
     const id = await line(c.t("backup.key.id"), false);
     const secret = await line(c.t("backup.key.secret"), true);
-    return id && secret ? pickOf({ bucket: { address: words[0], bucket: words[1] ?? "", id, secret } }) : undefined;
+    return id && secret ? pickOf({ bucket: { address: words[0], bucket: words[1] ?? "", id, secret, ...(words[2] ? { region: words[2] } : {}) } }) : undefined;
   }
   const same = (o: PlaceOffer, by: string) => by.toLowerCase() === said.toLowerCase();
   const offers = await offersOf(c.dataDir, c.places).offers();

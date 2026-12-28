@@ -171,3 +171,10 @@ test("somebody else may have the passphrase: a new place with one of its own, un
   expect([said.code, said.out]).toEqual([1, expect.stringContaining("everything is as it was")]);
   expect(JSON.parse((await ducter([], { json: true })).out)).toMatchObject({ unconfirmed: true, place: { name: "disk2" }, next: { name: "disk" } });
 });
+
+test("a bucket whose store wants a region and doesn't say which: that is what it says, and the region goes last", async () => {
+  bucket = fakeS3({ region: "eu-made-1", mute: true });
+  const stdin = "made-up-id\nmade-up-secret\n";
+  expect((await ducter(["to", bucket.url, "bk"], { stdin })).out).toContain("the store doesn't say which");
+  expect((await ducter(["to", bucket.url, "bk", "eu-made-1"], { stdin })).code).toBe(0);
+});

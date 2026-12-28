@@ -41,10 +41,13 @@ Ducter, saved sign-ins and cards, your paired devices, chat apps, and what Ducte
 **Your code repositories aren't in it**, and neither is work that is only in a task's own folder. Push what matters.
 Your AI agents' sign-ins stay out too: you sign in to them again on the new computer.
 
-Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself.
+A folder you moved to another disk and linked back, such as your media, goes along. Other links don't, and Ducter names them.
+
+Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself. So a file, a saved sign-in or a card you
+**delete** stays in older backups for up to 6 months, locked. Only what you have Ducter [forget](#when-you-have-something-forgotten) leaves them sooner.
 
 Every night it also reads back a little of what is there, so that everything has been read again within a month. What went
-bad is sent again from this computer. If it isn't here any more either, Ducter tells you what is missing.
+bad is sent again from this computer. If it isn't here any more either, Ducter looks again for three days, as a drive may only be late, and then tells you what is missing.
 
 ## When a night doesn't work
 
@@ -58,12 +61,18 @@ If files or older backups are lost for good, the Backup row says so, and its pag
 
 ## Lost the passphrase?
 
-While Ducter still runs, choose **New passphrase**. It opens every backup there is, and the old one no longer opens what is there. Nothing is
-sent again. If both the computer and the passphrase are gone, the backup can't be opened.
+While Ducter still runs, choose **New passphrase**. It opens every backup there is, and nothing is sent again. Until you say that you've written it down, the old one still
+opens them too. After that it no longer opens what is there. If both the computer and the passphrase are gone, the backup can't be opened.
 
-A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the file `key.json`: their own copy, or
+A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the file `key.json` or `key-copy.json`: their own copy, or
 one from the drive's or bucket's version history. With both, and a way into the folder, they can open every backup in it, also later ones.
-If that may have happened, choose **Change place**, take one they can't get into, and delete the old folder.
+If that may have happened, start in a new place with a passphrase of its own:
+
+```sh
+ducter backup to <place> --new-passphrase
+```
+
+Backups go there once you have written the new passphrase down, and everything is sent again. The old folder still opens with the old passphrase, so delete it.
 
 Whenever the passphrase or the place is changed, your partner says so once in the conversation. If it wasn't you, you know.
 
@@ -72,6 +81,8 @@ Whenever the passphrase or the place is changed, your partner says so once in th
 On the new computer, open Ducter and choose **The old computer is gone, I have a backup**. Choose the place, type the passphrase, and take the
 latest one or an earlier one. One that is missing files says how many. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
 read, or a file couldn't be brought back, Ducter says so.
+
+If the passphrase opens more than one folder there, Ducter names the computer each came from. You can also choose the folder itself.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
 chats, every Auto runs twice, and the two drift apart.
@@ -82,7 +93,7 @@ What happened after that backup isn't in it. The new one goes on backing up to t
 
 Your provider gives you four things: the **address**, the **bucket**'s name, an **Access Key ID** and a **Secret Access Key**.
 
-If your provider names a **region** too, Ducter asks for it when the bucket can't be found without.
+Most providers tell Ducter the **region** by themselves. If yours doesn't, Ducter asks for it, and your provider's page shows it.
 
 For Cloudflare R2: make a bucket, then an API token with **Object Read & Write** for that one bucket. The address looks like
 `https://<account id>.r2.cloudflarestorage.com`.
@@ -91,7 +102,7 @@ Give the key only this one bucket. Ducter keeps it on its own computer, never sh
 an AI model.
 
 If you want backups to survive somebody taking over the computer Ducter runs on, lock objects in the bucket for 90 days in your provider's
-own settings. Leave out `key.json`, so a new passphrase still works. Ducter then clears old backups later, when the lock allows it.
+own settings. Leave out `key.json` and `key-copy.json`, so a new passphrase still works. Ducter then clears old backups later, when the lock allows it.
 What you have Ducter forget stays in the locked ones until then too.
 
 ## Google Drive or OneDrive on a server
@@ -114,11 +125,14 @@ For a server, or because you are there anyway:
 ```sh
 ducter backup                                # how it stands, and the places this computer has
 ducter backup to "Google Drive"              # or a disk's name, or a folder: ducter backup to /mnt/nas
-ducter backup to https://<address> <bucket>  # asks for the key
+ducter backup to https://<address> <bucket>  # asks for the key; a region, if it wants one, goes last
 ducter backup now
 ducter backup passphrase                     # a new one
+ducter backup to /mnt/new --new-passphrase   # a new place that the old passphrase doesn't open
 ducter backup stop                           # what is there stays
 ```
+
+If a new passphrase was never written down, `ducter backup` says so and ends with 1.
 
 In a script, the key comes as two lines on standard input, never as an argument.
 
@@ -128,6 +142,8 @@ Start from a backup on a new computer:
 ducter backup restore /mnt/nas               # the latest one; an earlier one: --at 2026-12-01
 ducter move --other-is-gone                  # once you are sure the other one is
 ```
+
+`--at` is the day on this computer's clock. With several folders there, name the one you mean: `ducter backup restore "/mnt/nas/Ducter Backup 2"`.
 
 **In a container**, mount the folder beside Ducter's own and name it:
 

@@ -136,7 +136,8 @@ ducter move --receive --listen
 
 Then run what it prints on the computer Ducter is on now. Everything is sent again, with all that
 happened since. The old computer keeps its data as it was when it let go until you do
-this; nothing deletes it by itself.
+this; nothing deletes it by itself. When Ducter comes back, that older copy stays beside it as a folder named
+`.ducter.before-…`; delete it yourself when you no longer want it.
 
 ## Keep a backup file
 

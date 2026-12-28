@@ -218,7 +218,7 @@ const NOT_CARRIED = new Set([
 const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
 
 /** This computer's own, kept beside a folder that comes back to it (the way back). */
-const STAYS_HERE = ["bin", "browser", "browser-profiles", "handsets.json", "kept-keys", "key-grants.json", "own-phone.json", "phone", "task-keys", "tools"];
+const STAYS_HERE = ["bin", "browser", "browser-profiles", "handsets.json", "kept-keys", "key-grants.json", "own-phone.json", "phone", "scratch", "task-keys", "tools"];
 
 
 const isTransient = (n: string) =>
@@ -817,7 +817,8 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     renameSync(incoming, target);
     syncDir(parent);
     if (was === "gone") for (const n of STAYS_HERE) if (existsSync(join(aside, n)) && !existsSync(join(target, n))) renameSync(join(aside, n), join(target, n));
-    if (was) rmSync(aside, { recursive: true, force: true });
+    // One that was a home may hold work the bundle never carried: it stays beside this one.
+    if (was && was !== "gone") rmSync(aside, { recursive: true, force: true });
     return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length };
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };

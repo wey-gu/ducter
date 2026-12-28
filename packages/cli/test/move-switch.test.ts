@@ -199,6 +199,10 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   // The same process, now the one that says where it went. It proves nothing and starts nothing.
   expect(old.exitCode).toBeNull();
   expect(await isAway("old", "gone")).toBe(true);
+  // A task's own folder never travels: the way back keeps it, and whatever else was in the old folder.
+  mkdirSync(join(data("old"), "scratch", "made"), { recursive: true });
+  writeFileSync(join(data("old"), "scratch", "made", "letter.md"), "hello");
+  writeFileSync(join(data("old"), "something-else"), "kept");
   expect((await fetch(`${at("old")}/.well-known/ducter-home?n=abcdefghijklmnop`)).status).toBe(503);
   expect(await (await fetch(at("old"))).text()).toContain(at("new"));
   expect((await run("old", "--other-is-gone", "--yes")).out).toContain("still there");
@@ -208,6 +212,9 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const back = await listen("old");
   await done(send("new", back));
   await moved("new", "old");
+  expect(readFileSync(join(data("old"), "scratch", "made", "letter.md"), "utf8")).toBe("hello");
+  const aside = readdirSync(dir).find((n) => n.startsWith("old.before-"))!;
+  expect(readFileSync(join(dir, aside, "something-else"), "utf8")).toBe("kept");
   await until("the worker is back", () => online("old"));
   expect(old.exitCode).toBeNull();
   expect(await back.p.exited).toBe(0);

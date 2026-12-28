@@ -14,7 +14,7 @@ import type { BackupPlace, BackupWhy, PlacePick } from "@ducter/protocol/src/bac
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, type Found, type PlacesInput } from "./backup-places.ts";
-import { type About, type BackupSource, forgetRows, isKeyOf, KEY_FILE, keyFrom, lineOf, lockMaster, type LogRow, newMaster, NewerError, type PieceStore, type SourceFile, sweep, writeBackup } from "./backup-pieces.ts";
+import { type About, type BackupSource, forgetRows, GoneError, isKeyOf, KEY_FILE, keyFrom, lineOf, lockMaster, type LogRow, newMaster, NewerError, type PieceStore, type SourceFile, sweep, writeBackup } from "./backup-pieces.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, StoreError, sweepFolder } from "./backup-store.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
@@ -95,7 +95,7 @@ export interface EngineOpts {
   pieceBytes?: number;
   /** What to sign in to again after bringing it back, as a move lists it. */
   redo?: () => Promise<BundleItem[]>;
-  /** Test seam: before each write there. */
+  /** Test seam: before each thing asked of the place (not a list). */
   step?: (what: string) => Promise<void> | void;
 }
 
@@ -119,9 +119,29 @@ export function openWhere(w: Where, key: BucketKey | undefined, o: EngineOpts = 
   const store = "root" in w ? folderStore(w.root) : key ? bucketStore(w.bucket, key, o.store) : undefined;
   if (!store) throw new StoreError("key_refused", "no key here");
   if (!o.step) return store;
-  const { put, del } = store;
-  return { ...store, put: async (n, b) => (await o.step!(`put ${n}`), put(n, b)), del: async (n) => (await o.step!(`del ${n}`), del(n)) };
+  const { put, del, get } = store;
+  return { ...store, get: async (n) => (await o.step!(`get ${n}`), get(n)), put: async (n, b) => (await o.step!(`put ${n}`), put(n, b)), del: async (n) => (await o.step!(`del ${n}`), del(n)) };
 }
+/** For whoever finds the folder while they tidy up. */
+export const NOTE_FILE = "README.txt";
+const NOTE = `These are Ducter's backups. Please keep this whole folder.
+
+Everything in it is locked, so the names say nothing and no other program can open it.
+To bring Ducter back from it: start Ducter on a new computer, choose "From a backup", choose this place,
+and type the passphrase you wrote down.
+If you no longer need these backups, turn them off in Ducter first, then delete the folder.
+https://ducter.ai/docs/backup
+
+这里是 Ducter 的备份，请整个留着。
+
+里面的东西都锁着，所以名字看不出是什么，别的程序也打不开。
+要用它找回 Ducter：在新电脑上启动 Ducter，选“从备份”，选这个地方，输入你抄下的口令。
+不再需要的话，先在 Ducter 里停止备份，再删掉这个文件夹。
+https://ducter.ai/docs/backup
+`;
+/** Nothing depends on it, so nothing stops for it. */
+const leaveNote = (store: PieceStore) => store.put(NOTE_FILE, Buffer.from(NOTE)).catch(() => {});
+
 const bucketKey = (dataDir: string): BucketKey | undefined => {
   const k = readKeys(dataDir);
   return k[BUCKET_ID] && k[BUCKET_SECRET] ? { id: k[BUCKET_ID], secret: k[BUCKET_SECRET] } : undefined;
@@ -187,7 +207,12 @@ export function copyTables(log: string, dest: string): number {
 }
 
 const part = (path: string, offset: number, length: number): Uint8Array => {
-  const fd = openSync(path, "r");
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch (e) {
+    throw (e as { code?: string }).code === "ENOENT" ? new GoneError(path) : e;
+  }
   try {
     const b = Buffer.alloc(Math.min(length, Math.max(0, statSync(path).size - offset)));
     return b.subarray(0, readSync(fd, b, 0, b.length, offset));
@@ -313,7 +338,11 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const place = openWhere(c.on.where, bucketKey(dataDir), o);
     const lock = await place.get(KEY_FILE);
     if (lock && !isKeyOf(master, lock)) throw new PlaceError("another");
-    if (!lock) await place.put(KEY_FILE, Buffer.from(c.lock, "base64")); // emptied since: it begins again
+    if (!lock) {
+      // Emptied since: it begins again.
+      await place.put(KEY_FILE, Buffer.from(c.lock, "base64"));
+      await leaveNote(place);
+    }
     const store = remembering(place, join(work, `lists-${Bun.hash(JSON.stringify(c.on.where)).toString(36)}`));
     const { seqs, n } = forgotten(dataDir, status.forgot ?? 0);
     source = sourceOf(dataDir, work, aboutHome(dataDir, (await o.redo?.().catch(() => [])) ?? []), seqs);
@@ -488,6 +517,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     // It takes, keeps and gives back.
     if (!lock.equals((await spot.store.get(KEY_FILE)) ?? new Uint8Array())) throw new StoreError("failed", "it gave back something else");
     const newest = (await spot.store.list("m/")).sort((a, b) => (a.name < b.name ? 1 : -1))[0];
+    if (!mine) await leaveNote(spot.store);
     if (at.key) writeBucketKey(dataDir, at.key);
     writeConfig(dataDir, { v: 1, on: { place, where: spot.where }, writer: was?.writer ?? newWriter(), lock: lock.toString("base64"), written: !passphrase, ...(was?.after ? { after: was.after } : {}) });
     if (!at.key) writeBucketKey(dataDir, undefined);

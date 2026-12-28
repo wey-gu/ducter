@@ -293,7 +293,7 @@ export function keyNames(dataDir: string): string[] {
   return t
     .split("\n")
     .map((l) => /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=/.exec(l)?.[1])
-    .filter((x): x is string => Boolean(x));
+    .filter((x): x is string => Boolean(x) && !x!.startsWith("DUCTER_BACKUP_")); // the backups' own (D1212): they go, and say nothing to the person
 }
 
 const isHomeDevice = (d: string | undefined, homeNames: string[]) => !d || d === "local" || homeNames.some((n) => sameComputer(n, d));
@@ -582,7 +582,7 @@ function stopped(c: MoveCtx, stops: MoveItem[]): number {
 const lentStops = (lent: { taskId: string; title: string }[]): MoveItem[] => lent.map((x) => ({ id: `terminal:${x.taskId}`, what: x.title }));
 
 /** The items that stay behind or are redone, carried into the bundle so the new home can say them. */
-function bundleItem(it: MoveItem): BundleItem {
+export function bundleItem(it: MoveItem): BundleItem {
   return {
     id: it.id,
     what: it.what,
@@ -1199,7 +1199,7 @@ async function readPassphrase(c: MoveCtx, prompt: string): Promise<string> {
   return (await readHidden(prompt)).trim();
 }
 
-function readHidden(prompt: string): Promise<string> {
+export function readHidden(prompt: string): Promise<string> {
   return new Promise((resolve) => {
     process.stdout.write(prompt);
     const stdin = process.stdin;

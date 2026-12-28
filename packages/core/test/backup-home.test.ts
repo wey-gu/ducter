@@ -155,7 +155,9 @@ test("nothing outside our own folder is ever made, and it holds no name, word or
   await run(data);
   expect(readdirSync(join(dir, "disk")).sort()).toEqual(["Ducter Backup", "somebody's.txt"]);
   const root = join(dir, "disk", "Ducter Backup");
-  expect(readdirSync(root).sort()).toEqual(["key.json", "m", "p"]);
+  expect(readdirSync(root).sort()).toEqual(["README.txt", "key.json", "m", "p"]);
+  // Whoever finds it while tidying up can read what it is.
+  expect(readFileSync(join(root, "README.txt"), "utf8")).toMatch(/keep this whole folder[^]*请整个留着/);
   for (const f of readdirSync(root, { recursive: true }) as string[]) {
     const path = join(root, f);
     if (!statSync(path).isFile()) continue;
@@ -272,7 +274,7 @@ test("what the person has forgotten leaves the backups the next night, all of th
   log.close();
   // Cut off between the backup and the forgetting: the next one does it.
   let n = 0;
-  await runBackup(data, { ...fast, step: () => (++n > 4 ? Promise.reject(new Error("cut")) : undefined) });
+  await runBackup(data, { ...fast, step: (s) => (s.startsWith("put") && ++n > 4 ? Promise.reject(new Error("cut")) : undefined) });
   await run(data);
   for (const [i, b] of looked(await lookBack(join(dir, "x"), inBucket(), words, fast)).backups.entries()) {
     const { data: other } = await back(`other${i}`, inBucket(), words, i);
@@ -323,7 +325,7 @@ test("a moved Ducter goes on with its backups; the folder it left, and a second 
   // Held while one is being made: it stops there.
   let n = 0;
   say(data, "x".repeat(200), 60);
-  expect(await runBackup(data, { ...fast, step: () => void (++n === 3 && writeFileSync(join(data, "move-held.json"), "{}")) })).toEqual({ ok: false, quiet: true });
+  expect(await runBackup(data, { ...fast, step: (s) => void (s.startsWith("put") && ++n === 3 && writeFileSync(join(data, "move-held.json"), "{}")) })).toEqual({ ok: false, quiet: true });
   rmSync(join(data, "move-held.json"));
   renameSync(data, join(dir, "moved"));
   expect((await run(join(dir, "moved"))).name).toStartWith("m/00000003-");

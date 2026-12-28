@@ -20,6 +20,8 @@ export interface PieceStore {
 export const PIECE_BYTES = 8 * 1024 * 1024;
 export const KEY_FILE = "key.json";
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
+/** A source file that isn't there any more. */
+export class GoneError extends Error {}
 const IV = 12;
 const TAG = 16;
 
@@ -277,7 +279,11 @@ export async function writeBackup(o: { store: PieceStore; key: BackupKey; writer
   const files: FilePart[] = [];
   for (const f of source.files()) {
     const was = known.get(f.path);
-    files.push(was && f.stamp && was.stamp === f.stamp && was.pieces.every((p) => there.has(p)) ? was : await file(f));
+    try {
+      files.push(was && f.stamp && was.stamp === f.stamp && was.pieces.every((p) => there.has(p)) ? was : await file(f));
+    } catch (e) {
+      if (!(e instanceof GoneError)) throw e; // taken away while it was read: as if it had been a moment before
+    }
     did(f.size);
   }
 

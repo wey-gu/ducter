@@ -2,7 +2,7 @@
 // backup row, its page and its passphrase without a real place. Served by demo-move.ts, on the same port:
 //   DUCTER_PORT=7797 DEMO_LANG=zh DEMO_MOVE=idle DEMO_BACKUP=off bun apps/web/demo-move.ts
 // `/backup/demo?scene=<name>` goes to another scene, `/backup/demo` lists them, &still=1 stays there. The happy way
-// walks by itself. A bucket's secret "wrong" is refused; the offer "Backup Disk" holds another Ducter's backups.
+// walks by itself. A bucket's secret "wrong" is refused, "region" wants its region; the offer "Backup Disk" holds another Ducter's backups.
 import { BACKUP_PATH, type Backing, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Flaws, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
 
 const GB = 1024 ** 3;
@@ -37,8 +37,8 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   const SIZE = Math.round(1.31 * GB);
   const off = (): BackupView => ({ backup: { at: "off", offers: offers(zh) } });
   const on = (place = drive, more: Partial<Extract<Backing, { at: "on" }>> = {}): BackupView => ({ backup: { at: "on", place, last, offers: offers(zh), ...more } });
-  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "no_space", "failed"];
-  const about = (w: BackupWhy) => (["unreachable", "key_refused", "no_bucket", "clock", "bad_place"].includes(w) ? bucket : w === "not_there" || w === "another" ? disk : drive);
+  const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "region", "no_space", "failed"];
+  const about = (w: BackupWhy) => (["unreachable", "key_refused", "no_bucket", "clock", "bad_place", "region"].includes(w) ? bucket : w === "not_there" || w === "another" ? disk : drive);
 
   const secret = zh ? "私人/体检报告.pdf" : "Private/check-up.pdf";
   const FLAWS: Record<string, Flaws> = {
@@ -47,7 +47,9 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     gone: { gone: [hour(3, 12, 24)] },
     kept: { kept: hour(3, 12, 4) },
     kept_bucket: { kept: hour(3, 12, 4) },
-    all: { skipped: { n: 12, some: [secret, "apps/trip/", "media/2026-12/scan.png"] }, lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, gone: [hour(3, 12, 24), hour(3, 12, 31)], kept: hour(3, 12, 4) },
+    again: { again: { files: { n: 5, some: ["media/2026-12/scan.png", "media/2026-12/trip.mov", "saved/logins.json"] }, backups: [hour(3, 12)] } },
+    again_one: { again: { files: { n: 1, some: ["media/2026-12/scan.png"] } } },
+    all: { skipped: { n: 12, some: [secret, "apps/trip/", "media/2026-12/scan.png"] }, lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: { files: { n: 2, some: ["media/2026-12/scan.png", "media/2026-12/trip.mov"] } }, gone: [hour(3, 12, 24), hour(3, 12, 31)], kept: hour(3, 12, 4) },
   };
 
   const SCENES: Record<string, () => BackupView> = {
@@ -61,6 +63,10 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     passphrase_here: () => ({ backup: { at: "passphrase", place: folder, passphrase: words[0]! } }),
     passphrase_anew: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]!, anew: true } }),
     passphrase_elsewhere: () => ({ backup: { at: "passphrase", place: drive } }),
+    passphrase_fresh: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true, was: drive } }),
+    passphrase_fresh_off: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true } }),
+    passphrase_fresh_elsewhere: () => ({ backup: { at: "passphrase", place: bucket, fresh: true, was: drive } }),
+    passphrase_unseen: () => ({ backup: { at: "passphrase", place: drive }, broke: { why: "failed", place: drive } }),
     first_starting: () => ({ backup: { at: "first", place: drive } }),
     first: () => ({ backup: { at: "first", place: drive, going: { done: Math.round(SIZE * 0.42), size: SIZE } } }),
     first_waiting: () => ({ backup: { at: "first", place: disk, trouble: { why: "not_there", since: hour(2, 0) } } }),
@@ -73,12 +79,12 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     ...Object.fromEntries(WHYS.map((w) => [`broke_${w}`, () => ({ ...off(), broke: { why: w, place: about(w), ...(w === "another" ? { last: hour(4, 2, 1) } : {}) } })])),
     ...Object.fromEntries(Object.entries(FLAWS).map(([k, flaws]) => [`flaws_${k}`, () => on(k === "kept_bucket" ? bucket : k === "kept" ? disk : drive, { flaws })])),
     broke_anew: () => ({ ...on(), broke: { why: "unreachable", place: bucket } }),
-    broke_region: () => ({ ...off(), broke: { why: "no_bucket", place: bucket } }),
     broke_change: () => ({ ...on(), broke: { why: "key_refused", place: bucket } }),
   };
   const start = o.first ?? "off";
   if (!SCENES[start]) throw new Error(`DEMO_BACKUP is one of: ${Object.keys(SCENES).join(", ")}`);
   let view = SCENES[start]!();
+  let ownKey = false; // the change on its way brings a passphrase of its own
   let still = false;
   let run = 0;
   const to = (v: BackupView) => void (view = v);
@@ -107,21 +113,26 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
       case "use": {
         const place = v.place ? placeOf(v.place, zh) : (view0.broke?.place ?? ("place" in b ? b.place : disk));
         const back = view;
+        if (v.place) ownKey = !!v.fresh;
+        const own = ownKey;
         to({ backup: { at: "checking", place, ...(now ? { was: now } : {}) } });
         if (v.place && "bucket" in v.place && v.place.bucket.secret === "wrong") return walk(() => to({ ...back, broke: { why: "key_refused", place } }));
         if (place.kind === "disk" && !v.beside) return walk(() => to({ ...back, broke: { why: "another", place, last: hour(4, 2, 1) } }));
+        if (v.place && "bucket" in v.place && v.place.bucket.secret === "region" && !v.place.bucket.region) return walk(() => to({ ...back, broke: { why: "region", place } }));
+        if (own) return walk(() => to({ backup: { at: "passphrase", place, passphrase: words[1]!, fresh: true, ...(now ? { was: now } : {}) } }));
         return walk(() => to(now ? done(place) : { backup: { at: "passphrase", place, passphrase: words[0]! } }));
       }
       case "cancel":
-        return to(b.at === "checking" && b.was ? on(b.was) : off()), walk();
+        return to((b.at === "checking" || b.at === "passphrase") && b.was ? on(b.was) : off()), walk();
       case "written":
         if (b.at !== "passphrase") return;
+        if (!b.passphrase) return to({ backup: b, broke: { why: "failed", place: b.place } });
         if (b.anew) return to(on(b.place)), walk();
         to({ backup: { at: "first", place: b.place } });
         return walk(going((g) => ({ backup: { at: "first", place: b.place, going: g } }), () => done(b.place)));
       case "new_passphrase":
         if (b.at === "off" || b.at === "checking") return;
-        return to({ backup: { at: "passphrase", place: b.place, passphrase: words[1]!, ...(b.at === "on" ? { anew: true } : {}) } }), walk();
+        return to({ backup: { at: "passphrase", place: b.place, passphrase: words[1]!, ...(b.at === "on" ? { anew: true } : b.at === "passphrase" ? { ...(b.anew ? { anew: true } : {}), ...(b.fresh ? { fresh: true } : {}), ...(b.was ? { was: b.was } : {}) } : {}) } }), walk();
       case "now":
         if (b.at !== "on" && b.at !== "first") return;
         return walk(going((g) => (b.at === "on" ? on(b.place, { going: g }) : { backup: { at: "first", place: b.place, going: g } }), () => done(b.place)));

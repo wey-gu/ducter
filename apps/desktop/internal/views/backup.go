@@ -35,7 +35,9 @@ type backupState struct {
 	// anew: a new passphrase was asked for last, so what ended it is said where it was asked.
 	anew bool
 	// which ones: a flaw's names, opened.
-	names struct{ gone, lost, skipped bool }
+	names struct{ gone, lost, again, skipped bool }
+	// fresh: the new place gets a passphrase of its own.
+	fresh bool
 	sure  string // "", "new", "stop": asked in place
 	what  bool
 	seed  string // the try the form was filled from
@@ -46,11 +48,15 @@ type backupState struct {
 // placeForm is what is typed for a folder or a bucket. The secret leaves its field as soon as it was heard;
 // held keeps it in memory for another try, until the page closes or the key is refused.
 //
-// region has its field only after a store said there is no such bucket: some want it named, and say so with that same word.
-type placeForm struct{ folder, address, bucket, id, secret, held, region string }
+// region has its field only when the store wants one and didn't say which; asks: it did, now or in an earlier try.
+type placeForm struct {
+	folder, address, bucket, id, secret, held, region string
+	asks                                              bool
+}
 
 func (f *placeForm) wantsRegion(why string) bool {
-	return why == "no_bucket" || strings.TrimSpace(f.region) != ""
+	f.asks = f.asks || why == "region"
+	return f.asks
 }
 
 func (a *App) backupNow() backup.State {
@@ -111,7 +117,9 @@ func (a *App) backupDo(v protocol.BackupVerb) {
 	a.Backup.Do(v)
 }
 
-func (a *App) backupUse(p protocol.PlacePick) { a.backupDo(protocol.BackupVerb{Do: "use", Place: &p}) }
+func (a *App) backupUse(p protocol.PlacePick) {
+	a.backupDo(protocol.BackupVerb{Do: "use", Place: &p, Fresh: a.bk.fresh})
+}
 
 // backupBeside: next to another Ducter's. The door knows which place it refused, or found taken in the night.
 func (a *App) backupBeside() { a.backupDo(protocol.BackupVerb{Do: "use", Beside: true}) }
@@ -328,7 +336,7 @@ type flawSaid struct {
 	loud           bool
 }
 
-// flawsSaid: the losses first, a file that can't be read last.
+// flawsSaid: the losses first, then what may only be on its way still, a file that can't be read last.
 func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace) (out []flawSaid) {
 	if x == nil {
 		return nil
@@ -358,10 +366,67 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace) (o
 		}
 		out = append(out, flawSaid{id: "kept", title: a.L.T("bk.flaw.kept"), how: a.bkT(how, place.Name), loud: true})
 	}
+	if g := x.Again; g != nil {
+		n, names := len(g.Backups), []string{}
+		for _, at := range g.Backups {
+			names = append(names, upperFirst(a.bkT("bk.flaw.wait.day", a.backupWhenIn(at))))
+		}
+		if g.Files != nil && g.Files.N > 0 {
+			n, names = n+g.Files.N, append(names, a.namesSaid(g.Files)...)
+		}
+		if n > 0 {
+			out = append(out, flawSaid{"again", a.bkT(few("bk.flaw.wait", n), num(n)), a.bkT(few("bk.flaw.wait.how", n), place.Name), names, false})
+		}
+	}
 	if s := x.Skipped; s != nil {
 		out = append(out, flawSaid{"skipped", a.bkT(few("bk.flaw.skipped", s.N), num(s.N)), a.bkT(few("bk.flaw.skipped.how", s.N), home), a.namesSaid(s), false})
 	}
 	return out
+}
+
+// backupForgot is what a forgetting adds where backups work: when it leaves them, and who keeps it longer; ""
+// where it isn't so.
+func (a *App) backupForgot() string {
+	b := a.backupNow().View.Backup
+	if b.At != "on" || b.Trouble != nil || b.Place == nil {
+		return ""
+	}
+	if b.Place.Kind == "drive" {
+		return a.sentences(a.L.T("bk.forgot"), a.L.T("bk.forgot.drive"))
+	}
+	return a.L.T("bk.forgot")
+}
+
+// sentences is several on one line, as each language sets them.
+func (a *App) sentences(s ...string) string {
+	out := ""
+	for _, x := range s {
+		if out != "" && x != "" && !a.L.Han() {
+			out += " "
+		}
+		out += x
+	}
+	return out
+}
+
+// passSaid is the passphrase's page: old, what the one before still opens and what to do if somebody else has it.
+func (a *App) passSaid(b protocol.Backing) (title, lead, old string) {
+	place, until := a.L.T("bk.there"), ""
+	if b.Place != nil {
+		place = b.Place.Name
+	}
+	if b.Fresh && b.Was != nil {
+		until = a.bkT("bk.fresh.until", b.Was.Name)
+	}
+	switch {
+	case b.Passphrase == "":
+		return a.L.T("bk.pass.else"), a.sentences(a.L.T("bk.pass.else.how"), until), ""
+	case b.Fresh:
+		return a.L.T("bk.pass.anew"), a.sentences(a.bkT("bk.fresh", place), until), a.L.T("bk.fresh.old")
+	case b.Anew:
+		return a.L.T("bk.pass.anew"), a.L.T("bk.new.ask"), ""
+	}
+	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), ""
 }
 
 // driveSaid: a drive's folder is on that computer, and its own app sends it up from there.
@@ -386,6 +451,8 @@ func placeFieldOf(why, kind string) string {
 			return "address"
 		case "no_bucket":
 			return "bucket"
+		case "region":
+			return "region"
 		case "key_refused":
 			return "key"
 		}

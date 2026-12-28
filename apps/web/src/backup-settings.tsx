@@ -8,8 +8,8 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, driveSaid, emptyForm, flawsSaid, formPick, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
-import { BackRow, Btn, CodeToCopy, Fold, Notice } from "./controls.tsx";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 
@@ -17,8 +17,8 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 export const BACKUP_PANE = "backup";
 
 /** On this page only, and gone when it closes: what is being typed or asked. */
-const fresh = () => ({ ask: {} as BackupAsk, form: emptyForm(), sure: "" as "" | "new" | "stop" });
-export let BK = fresh();
+const empty = () => ({ ask: {} as BackupAsk, form: emptyForm(), /** The new place gets a passphrase of its own. */ fresh: false, sure: "" as "" | "new" | "stop" });
+export let BK = empty();
 const put = (x: Partial<typeof BK>) => (Object.assign(BK, x), A.changed());
 
 let client: BackupClient | undefined;
@@ -50,12 +50,12 @@ export function startBackup(base: () => URL, token: () => string | undefined) {
   document.addEventListener("visibilitychange", back);
   for (const e of ["online", "pageshow", "ducterresume"]) addEventListener(e, back);
 }
-const useBackup = () => (useEffect(() => client?.watch(), []), client);
+export const useBackup = () => (useEffect(() => client?.watch(), []), client);
 const say = async (v: BackupVerb) => (await client?.do(v)) ?? false;
 const busy = (d: BackupVerb["do"]) => client?.doing === d;
 
 async function use(place: PlacePick) {
-  if (client?.doing || !(await say({ do: "use", place }))) return;
+  if (client?.doing || !(await say({ do: "use", place, ...(BK.fresh ? { fresh: true } : {}) }))) return;
   if ("bucket" in place) sent(BK.form);
   // A key that was refused is never offered again.
   if (client?.view?.broke?.why === "key_refused") BK.form.held = undefined;
@@ -132,6 +132,8 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
     }
     const pick = formPick(kind, BK.form);
     const go = () => pick && void use(pick);
+    // The store asked for it once: the field stays for the tries after.
+    if (mine && fieldOf(mine.why, kind) === "region" && BK.form.region === undefined) BK.form = { ...BK.form, region: "" };
     return (
       <form onSubmit={(e) => (e.preventDefault(), go())}>
         {kind === "bucket" && (
@@ -142,7 +144,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
         <section class="set-card bkp-form">
           <PlaceFields kind={kind} form={BK.form} set={(f: Partial<PlaceForm>) => put({ form: { ...BK.form, ...f } })} why={mine?.why} place={mine?.place} />
         </section>
-        <Foot>
+        <Foot hint={BK.fresh ? t("bk.with.new.on") : undefined}>
           <Btn kind="primary" label={t("bk.use")} disabled={!pick} busy={busy("use")} onClick={go} />
         </Foot>
       </form>
@@ -165,6 +167,12 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
       )}
       {left && !why && <Lead s={left.last ? t("bk.left", left.place.name, backupWhenIn(A.L, left.last)) : t("bk.left.none", left.place.name)} />}
       <Places offers={offers} onOffer={(o) => void use({ offer: o.id })} onFolder={() => put({ ask: { open: "folder", shut: brokeKey(v) } })} onBucket={() => put({ ask: { open: "bucket", shut: brokeKey(v) } })} />
+      {/* By choice, and never what it starts as: there is one that opens what is there already. */}
+      {(s.change || left) && (
+        <Group label={t("bk.with.new")} class="bkp-fresh">
+          <Toggle label={t("bk.with.new")} help={t("bk.with.new.line")} checked={BK.fresh} onChange={(on) => put({ fresh: on })} />
+        </Group>
+      )}
       <div class="bkp-what">
         <What />
       </div>
@@ -211,27 +219,32 @@ function Checking({ b }: { b: Extract<Backing, { at: "checking" }> }) {
 type Ended = Extract<BackupScreen, { id: "pass" | "status" }>["broke"];
 /** A new passphrase that didn't come to be: said where it was asked for. */
 function NotAnew({ w }: { w: Ended }) {
-  const why = w && whySaid(A.L, w.why, w.place, homeFacts());
-  return why ? <Notice tone="alert" title={keepClauses(t("bk.new.no"))} body={keepClauses(t("bk.err", why.title, why.how))} /> : null;
+  const said = passWrong(A.L, w, !!BK.ask.anew, homeFacts());
+  return said ? <Notice tone="alert" title={keepClauses(said.title)} body={keepClauses(said.how)} /> : null;
 }
 
 function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: Ended }) {
   const { computer } = homeFacts();
-  const written = () => void say({ do: "written" });
+  const written = () => (put({ ask: {} }), void say({ do: "written" }));
+  const said = passSaid(A.L, b);
+  // Nothing has changed yet: the way back to how it was.
+  const no = b.fresh && <Btn kind="text" label={t("bk.cancel")} busy={busy("cancel")} onClick={() => (put({ ask: {} }), void say({ do: "cancel" }))} />;
   if (!b.passphrase)
     return (
       <>
-        <Lead s={t("bk.pass.else.how")} />
+        <Lead s={said.lead} />
         <NotAnew w={broke} />
         <Foot>
           <Btn kind="primary" label={t("bk.pass.new")} busy={busy("new_passphrase")} onClick={anew} />
           <Btn kind="text" label={t("bk.pass.done")} busy={busy("written")} onClick={written} />
+          {no}
         </Foot>
       </>
     );
   return (
     <>
-      <Lead s={t(b.anew ? "bk.new.ask" : "bk.pass.how")} />
+      <Lead s={said.lead} />
+      <NotAnew w={broke} />
       <section class="set-card mv-carry long bkp-pass">
         <div class="mv-field">
           <span class="k">{t("bk.pass.label")}</span>
@@ -245,10 +258,16 @@ function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: 
         <p>
           <Kept s={t("bk.pass.keep", computer)} />
         </p>
+        {said.old && (
+          <p>
+            <Kept s={said.old} />
+          </p>
+        )}
       </div>
       {b.place.here && <Notice body={keepClauses(t("bk.here", computer))} />}
       <Foot hint={t("bk.pass.hint")}>
         <Btn kind="primary" label={t("bk.pass.done")} busy={busy("written")} onClick={written} />
+        {no}
       </Foot>
     </>
   );
@@ -277,7 +296,9 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
   const going = b.going;
   const bad = b.trouble;
   const why = bad && !going ? whySaid(A.L, bad.why, b.place, f) : undefined;
-  const refused = bad?.why === "key_refused" && b.place.kind === "bucket";
+  // What only the form can put right: another key, or the region.
+  const inForm = b.place.kind === "bucket" && (bad?.why === "key_refused" || bad?.why === "region") ? bad.why : undefined;
+  const reform = () => put({ ask: { open: "bucket" }, fresh: false, form: { ...emptyForm(), address: b.place.at, bucket: b.place.name, ...(inForm === "region" ? { region: "" } : {}) } });
   const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now") || !!client?.making} onClick={() => void say({ do: "now" })} />;
   const title = first ? t(why ? "bk.first.wait" : "bk.first.now") : t(going ? "bk.going.title" : "bk.last");
   const line = first ? (why ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
@@ -309,7 +330,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
                 <Kept s={t("bk.since", backupWhenIn(A.L, bad!.since))} />
               </small>
             </span>
-            {bad!.why === "another" ? <Beside /> : refused ? <Btn kind="secondary" size="sm" label={t("bk.rekey")} onClick={() => put({ ask: { open: "bucket" }, form: { ...emptyForm(), address: b.place.at, bucket: b.place.name } })} /> : now("secondary", "bk.again")}
+            {bad!.why === "another" ? <Beside /> : inForm ? <Btn kind="secondary" size="sm" label={t(inForm === "region" ? "bk.reregion" : "bk.rekey")} onClick={reform} /> : now("secondary", "bk.again")}
           </div>
         )}
         {b.at === "on" && flawsSaid(A.L, b.flaws, b.place, f).map((x) => <Flaw key={x.id} x={x} />)}
@@ -330,7 +351,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
         ) : (
           <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}
-        <GoRow tile={null} title={t("bk.change")} line={t("bk.change.line")} onClick={() => put({ ask: { open: "places", shut: brokeKey(client?.view) }, sure: "" })} />
+        <GoRow tile={null} title={t("bk.change")} line={t("bk.change.line")} onClick={() => put({ ask: { open: "places", shut: brokeKey(client?.view) }, fresh: false, sure: "" })} />
         {BK.sure === "stop" ? (
           <GConfirm title={t("bk.stop")} ask={t("bk.stop.ask", b.place.name)} keep={t("bk.stop.keep")} go={t("bk.stop.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "", ask: {} }), void say({ do: "stop" }))} />
         ) : (
@@ -350,13 +371,13 @@ const titleOf = (s: BackupScreen, b: Backing) =>
   s.id === "places" ? t("bk.where")
   : s.id === "folder" ? t("bk.folder.title")
   : s.id === "bucket" ? t("bk.bucket.title")
-  : s.id === "pass" ? t(b.at !== "passphrase" || !b.passphrase ? "bk.pass.else" : b.anew ? "bk.pass.anew" : "bk.pass")
+  : s.id === "pass" && b.at === "passphrase" ? passSaid(A.L, b).title
   : t("bk.row");
 
 export function BackupSettings({ close }: { close: () => void }) {
   const c = useBackup();
   // Closed, nothing typed here stays, and it opens where the door stands.
-  useEffect(() => () => void (BK = fresh()), []);
+  useEffect(() => () => void (BK = empty()), []);
   const h2 = useRef<HTMLHeadingElement>(null);
   const v = c?.view;
   const s = v && backupScreen(v, BK.ask);

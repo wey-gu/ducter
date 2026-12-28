@@ -39,6 +39,11 @@ const choose = (fresh?: boolean): Arriving => ({ at: "choose", copies, places: o
 const place = placeOf({ offer: "gd-1" }, zh);
 const days = Array.from({ length: 14 }, (_, i) => (i < 7 ? i : i < 11 ? (i - 5) * 7 : (i - 9) * 31)).map((d, i) => ({ id: `m/${String(300 - i).padStart(8, "0")}-demo`, at: new Date(Date.now() - (d * 24 + 5) * 3_600_000).toISOString(), entries: 48_213 - d * 260, bytes: Math.round((1.31 - d * 0.004) * GB) }));
 const found = (n = days.length): Arriving => ({ at: "found", place, from, backups: days.slice(0, n) });
+/** The same drive has more folders this passphrase opens: another computer's, and an older one of this computer. */
+const others = [
+  { place: { ...place, at: `${place.at} 2` }, from: "studio-server", backups: days.slice(2, 9).map((d) => ({ ...d, id: `${d.id}#1` })) },
+  { place: { ...place, at: `${place.at} 3` }, from, backups: days.slice(12).map((d) => ({ ...d, id: `${d.id}#2` })) },
+];
 const received = (copy?: boolean): Arriving => ({ at: "received", from, asOf, entries: 48_213, ...(copy ? { copy } : {}) });
 const gone = (taken: boolean): Leaving => ({ at: "gone", address, taken, since: new Date().toISOString(), ...(taken ? {} : { code: "H6TR-9WMX-C4PN-E8KD" }) });
 const broke = (why: MoveBroke, at?: BackupPlace): NonNullable<MoveView["broke"]> => ({
@@ -50,7 +55,7 @@ const broke = (why: MoveBroke, at?: BackupPlace): NonNullable<MoveView["broke"]>
   ...(why === "tasks_lent" ? { tasks: running.slice(0, 1) } : {}),
 });
 
-const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
+const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "region", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
 /** The latest was tried and is damaged, as the door says it. */
 const firstDamaged = (a: Arriving): Arriving => (a.at === "found" ? { ...a, backups: a.backups.map((x, i) => (i ? x : { ...x, damaged: true as const })) } : a);
 /** The latest is without three files; the one before has them. */
@@ -71,8 +76,11 @@ const SCENES: Record<string, () => MoveView> = {
   found_less: () => ({ arriving: lessOf(found()) }),
   found_one_less: () => ({ arriving: lessOf(found(1)) }),
   found_unread: () => ({ arriving: { ...found(), unread: new Date(Date.now() - 3 * 3_600_000).toISOString() } as Arriving }),
+  found_more: () => ({ arriving: { ...found(), more: others } as Arriving }),
+  found_more_damaged: () => ({ arriving: { ...firstDamaged(found()), more: others } as Arriving, broke: broke("damaged") }),
   found_no_space: () => ({ arriving: found(), broke: broke("no_space") }),
   received_less: () => ({ arriving: { ...received(true), without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] } } as Arriving }),
+  moved_less: () => ({ arriving: { ...received(), without: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] } } as Arriving }),
   received_less_one: () => ({ arriving: { ...received(true), without: { n: 1, some: ["media/2026-10/beach.jpg"] } } as Arriving }),
   receiving_copy: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE, copy: true, asOf: days[0]!.at } }),
   ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w, place) })])),

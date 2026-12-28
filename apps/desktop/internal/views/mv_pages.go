@@ -571,6 +571,7 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 		}
 	}
 	return movePageIs{key: "arrived", face: theme.Done, title: title, leads: []string{lead}, body: func() {
+		a.moveLess(c, a.mv.without, true)
 		if len(redo) > 0 {
 			a.group(c, "redo", a.L.T("mv.plan.redo"), "", func() {
 				for i, x := range redo {
@@ -743,7 +744,12 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 				a.moveDo(move.Verb{Do: "let_in", Code: s})
 			}
 		}
-		return movePageIs{key: "stuck", face: theme.NeedsYou, title: a.L.T("mv.new.stuck"), leads: []string{a.L.T("mv.new.stuck.lead")}, body: func() {
+		how := a.L.T("mv.new.stuck.lead")
+		if r.Without != nil {
+			how = a.L.T("arr.moved.stuck")
+		}
+		return movePageIs{key: "stuck", face: theme.NeedsYou, title: a.L.T("mv.new.stuck"), leads: []string{how}, body: func() {
+			a.moveLess(c, r.Without, true)
 			a.moveCard(c, "release", true, func() {
 				a.moveField(c, "release", a.L.T("mv.new.stuck.code"), &m.release, "ABCD-EFGH-JKMN-PQRS", wrong, in)
 			})
@@ -794,11 +800,14 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 	}
 	// new.yes: the one thing only the person can say.
 	lead := a.mvT("mv.new.yes.net", from)
+	if r.Without != nil {
+		lead = a.bkT("arr.moved.sure", from)
+	}
 	if r.Copy {
 		lead = a.mvT("mv.new.yes.copy", a.when(store.ParseTime(r.AsOf)))
 	}
 	return movePageIs{key: "yes", face: theme.Waiting, back: again, title: a.mvT("mv.new.yes", from), leads: []string{lead, a.L.T("mv.new.yes.why")}, body: func() {
-		a.moveLess(c, r.Without)
+		a.moveLess(c, r.Without, !r.Copy)
 		a.moveActs(c, func() {
 			if a.buttonForState(c, a.L.T("mv.dead.go"), "", btnPrimary, t.ControlMD, t.Bg, st.Sending) {
 				m.refused = false

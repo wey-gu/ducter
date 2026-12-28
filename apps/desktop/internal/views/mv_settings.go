@@ -88,7 +88,11 @@ func (a *App) moveSub(c *ui.Context) {
 // moveGo is the line under a page: its one button, and what it does or doesn't do yet.
 func (a *App) moveGo(c *ui.Context, hint string, button func()) {
 	t := a.T
-	ui.Row(c.Key("move-go")).Gap(t.S4).AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).Children(func() {
+	row := ui.Row(c.Key("move-go")).Gap(t.S4).AlignItems(ui.Center).Padding(t.S2, 0, 0, 0)
+	if hint == "" {
+		row.Wrap() // three of them in the narrowest window
+	}
+	row.Children(func() {
 		button()
 		if hint == "" {
 			return

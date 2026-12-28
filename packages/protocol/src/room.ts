@@ -12,6 +12,23 @@ export function roomFor(c: { mem?: { total: number; free: number }; heavyNow?: n
   return c.mem.free >= HEAVY_FREE && (c.heavyNow ?? 0) < heavySlots(c.mem.total);
 }
 
+/**
+ * D1216: how busy a computer is, for heavy work. Load jumps (one compile fills a minute), so it counts
+ * only while both the last minute and the last five say so: a spike never reaches the five, and the
+ * end of the work shows in the one. No state is kept, so nothing goes back and forth. With either
+ * number missing (Windows, a worker from before) there is no opinion.
+ */
+export interface CpuLook {
+  cores: number;
+  load?: number;
+  load5?: number;
+}
+const loadPer = (c?: CpuLook): number | undefined => (c?.cores && c.load !== undefined && c.load5 !== undefined ? Math.min(c.load, c.load5) / c.cores : undefined);
+/** Every core taken (the card's "busy now"): new heavy work goes to another computer that has room, if one can do it. Never waited for. */
+export const loadFull = (c?: CpuLook): boolean => (loadPer(c) ?? 0) >= 1;
+/** Twice what its cores can run: what runs there waits more than it works. A task's own tests may well fill the cores; this is beyond that. */
+export const loadOver = (c?: CpuLook): boolean => (loadPer(c) ?? 0) >= 2;
+
 const GiB = 2 ** 30;
 /** D1174: the room every computer that runs tasks keeps on Ducter's disk: a tenth of it, 10 GB at least, 100 GB at most. */
 export const diskKeep = (total: number) => Math.max(10 * GiB, Math.min(100 * GiB, total * 0.1));

@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DeviceHarness, DeviceView, RuleView } from "@ducter/protocol";
 import type { ClonesAnswer } from "@ducter/protocol/src/clones.ts";
-import { createResourceProbe, heavySlots, meminfo, oomKills, ownCgroup, parseResources, resourcesMoved, roomFor, vmStatFree, type ResourceSys } from "@ducter/protocol/src/resources.ts";
+import { createResourceProbe, heavySlots, loadFull, loadOver, meminfo, oomKills, ownCgroup, parseResources, resourcesMoved, roomFor, vmStatFree, type ResourceSys } from "@ducter/protocol/src/resources.ts";
+import { createLoadout } from "../src/loadout.ts";
 import { chooseBody, computersOf, type BodyPick, type Computer } from "../src/candidates.ts";
 import { createPlaces, createRepoWhere, type WhereComputer } from "../src/repo-where.ts";
 import { openRules, placeRulesFor, placeRuleText } from "../src/rules.ts";
@@ -86,10 +87,101 @@ describe("the ranking (candidates.ts)", () => {
   });
 });
 
+describe("load (D1216)", () => {
+  /** A laptop (the home, 8 cores) and a big server, both with memory free; load as [1-minute, 5-minute]. */
+  const pair = (home: [number, number] | undefined, box: [number, number] | undefined): Computer[] => {
+    const cpu = (cores: number, l: [number, number] | undefined) => ({ cpu: { cores, ...(l ? { load: l[0], load5: l[1] } : {}) } });
+    return [
+      { id: "local", name: "laptop", home: true, state: "awake", alwaysOn: false, mac: true, harnesses: [h("codex")], mem: { total: 32 * GB, free: 16 * GB }, ...cpu(8, home) },
+      { id: "dev_box", name: "bigbox", home: false, state: "awake", alwaysOn: true, mac: false, harnesses: [h("codex")], mem: { total: 64 * GB, free: 41 * GB }, ...cpu(72, box) },
+    ];
+  };
+  const heavy = { work: { title: "run the browser tests" }, needs: { heavy: true } } as const;
+  const BUSY: [number, number] = [61, 58];
+  const FREE: [number, number] = [6, 5];
+
+  test("full only while both the last minute and the last five say so; unknown is never full", () => {
+    expect(loadFull({ cores: 8, load: 61, load5: 58 })).toBe(true);
+    expect(loadFull({ cores: 8, load: 30, load5: 3 })).toBe(false); // a spike
+    expect(loadFull({ cores: 8, load: 2, load5: 40 })).toBe(false); // it just ended
+    expect(loadFull({ cores: 72, load: 61, load5: 58 })).toBe(false); // the same load, more cores
+    expect(loadFull({ cores: 8, load: 61 })).toBe(false); // a worker from before: one number says nothing
+    expect(loadFull(undefined)).toBe(false);
+    expect(loadOver({ cores: 8, load: 12, load5: 10 })).toBe(false);
+    expect(loadOver({ cores: 8, load: 61, load5: 58 })).toBe(true);
+  });
+
+  test("heavy work leaves an overloaded computer for one with room, and says so; it never waits for load", () => {
+    const p = choose(pair(BUSY, FREE), heavy);
+    expect(p).toMatchObject({ device: "bigbox" });
+    expect(p.waits).toBeUndefined();
+    expect(p.why.where).toMatchObject({ device: "bigbox", kind: "busy", other: "laptop" });
+    // Both full, or the other without memory: as before, and it starts.
+    for (const c of [pair(BUSY, [200, 190]), pair(BUSY, FREE).map((x) => (x.home ? x : { ...x, mem: { total: 64 * GB, free: GB } }))]) {
+      const q = choose(c, heavy);
+      expect(q).toMatchObject({ device: "local" });
+      expect(q.waits).toBeUndefined();
+    }
+  });
+
+  test("light work, a spike and an unknown load place as before", () => {
+    expect(choose(pair(BUSY, FREE), { work: { title: "fix a typo" } })).toMatchObject({ device: "local" });
+    expect(choose(pair([30, 3], FREE), heavy)).toMatchObject({ device: "local" });
+    expect(choose(pair(undefined, FREE), heavy)).toMatchObject({ device: "local" });
+  });
+
+  test("a pin and a rule still win; New tasks start, only a default, gives way", () => {
+    expect(choose(pair(BUSY, FREE), { ...heavy, pinDevice: "laptop" })).toMatchObject({ device: "local" });
+    const more = [placeRule({ device: "laptop", text: "heavy work on laptop", where: { heavy: true } })];
+    expect(choose(pair(BUSY, FREE), { ...heavy, rules: more })).toMatchObject({ device: "local" });
+    const less = [placeRule({ device: "bigbox", text: "less on bigbox", where: { avoid: true } })];
+    expect(choose(pair(BUSY, FREE), { ...heavy, rules: less })).toMatchObject({ device: "local" });
+    expect(choose(pair(BUSY, FREE), { ...heavy, settings: { ...settings, newTasks: { where: "local" } } })).toMatchObject({ device: "bigbox" });
+  });
+
+  test("what a running task is told: its overloaded computer by name, and the free ones it may use", async () => {
+    const dv = (id: string, name: string, cores: number, load: number, o: { free?: number; state?: DeviceView["state"] } = {}): DeviceView => ({ id, name, kind: "server", home: id === "local", state: o.state ?? "awake", harnesses: [], abilities: [], resources: { at: "", memTotal: 64 * GB, memFree: (o.free ?? 40) * GB, cores, load, load5: load } });
+    let open: Record<string, unknown> = {};
+    let rules: RuleView[] = [];
+    let home = 58;
+    const lo = createLoadout({
+      log: { read: () => [{ body: { title: "Fix the list", brief: "", ...open } }] } as any,
+      tasks: { list: () => [] } as any,
+      settings: { get: () => settings } as any,
+      rules: { list: () => rules } as any,
+      devices: () => ({ frame: async () => ({ t: "devices", devices: [dv("local", "laptop", 8, home), dv("w1", "bigbox", 72, 6), dv("w2", "small", 4, 1), dv("w3", "full", 16, 30), dv("w4", "nomem", 32, 1, { free: 1 }), dv("w5", "asleep", 32, 1, { state: "asleep" })], reach: { clients: [] } }) }) as any,
+    });
+    const names = async () => (await lo.load("t1", "local"))?.free.map((x) => x.name);
+    expect(await lo.load("t1", "local")).toEqual({ name: "laptop", load: 58, cores: 8, free: [{ name: "bigbox", load: 6, cores: 72 }, { name: "small", load: 1, cores: 4 }] });
+    expect(await lo.load("t1", "w1")).toBeUndefined();
+    rules = [placeRule({ device: "bigbox", text: "no tests on bigbox", where: { avoid: true, heavy: true } })];
+    expect(await names()).toEqual(["small"]);
+    rules = [];
+    open = { bound: { only: "local" } };
+    expect(await names()).toEqual([]);
+    open = { untrusted: { from: "web" } };
+    expect(await names()).toEqual([]);
+    home = 12; // busy with its own tests, not overloaded
+    expect(await lo.load("t1", "local")).toBeUndefined();
+  });
+
+  test("measured, sent and shown: both loads on the look, an odd one dropped, the clients told when full begins or ends", async () => {
+    const sys = { platform: "linux", now: () => 0, totalmem: () => 8 * GB, freemem: () => 4 * GB, cores: () => 8, cpu: () => undefined, load: () => 61.234, load5: () => 58.5, read: () => undefined, statfs: () => undefined, run: async () => undefined } satisfies ResourceSys;
+    const r = await createResourceProbe({ dir: "/x", sys }).look();
+    expect(r).toMatchObject({ load: 61.23, load5: 58.5 });
+    expect(parseResources(r)).toMatchObject({ load: 61.23, load5: 58.5 });
+    expect(parseResources({ ...r, load5: "high" })!.load5).toBeUndefined();
+    expect(resourcesMoved(r, { ...r, load: 70 })).toBe(false);
+    expect(resourcesMoved(r, { ...r, load: 3 })).toBe(true);
+    const dv: DeviceView = { id: "w1", name: "bigbox", kind: "server", home: false, state: "awake", harnesses: [], abilities: [], resources: r };
+    expect(computersOf([dv])[0]!.cpu).toEqual({ cores: 8, load: 61.23, load5: 58.5 });
+  });
+});
+
 describe("repositories (repo-where.ts)", () => {
   const HEL: WhereComputer = { id: "local", name: "hel", home: true, online: true, build: 0 };
   const HASWELL: WhereComputer = { id: "dev_haswell", name: "haswell", home: false, online: true, build: 0 };
-  const repoWorld = (disk: Record<string, { clones: string[]; canRead?: boolean }>, o: { noRoom?: string[]; rules?: RuleView[] } = {}) =>
+  const repoWorld = (disk: Record<string, { clones: string[]; canRead?: boolean }>, o: { noRoom?: string[]; busy?: string[]; prefer?: string; rules?: RuleView[] } = {}) =>
     createRepoWhere({
       computers: () => [HEL, HASWELL],
       async clones(dev, remote, probe) {
@@ -102,6 +194,8 @@ describe("repositories (repo-where.ts)", () => {
       },
       rules: () => o.rules ?? [],
       noRoom: async () => o.noRoom ?? [],
+      busy: async () => o.busy ?? [],
+      prefer: () => o.prefer,
     });
 
   test("heavy work: hel's copy has no room, so the code is cloned on haswell; light work keeps hel's copy", async () => {
@@ -110,6 +204,55 @@ describe("repositories (repo-where.ts)", () => {
     expect(heavy).toMatchObject({ ok: true, how: "clone", computer: "haswell", placed: { roomless: ["hel"] } });
     const light = await repoWorld(disk, { noRoom: ["local"] }).resolve({ remote: "wey-gu/ducter", texts: ["改一个错字"] });
     expect(light).toMatchObject({ ok: true, how: "found", computer: "hel" });
+  });
+
+  test("D1216 load: heavy work takes the copy where there is room, or is cloned there; light work, a rule and nowhere better keep the busy one", async () => {
+    const both = { local: { clones: ["/root/dev/ducter"] }, dev_haswell: { clones: ["/home/wey/dev/ducter"] } };
+    const one = (canRead: boolean) => ({ local: { clones: ["/root/dev/ducter"] }, dev_haswell: { clones: [], canRead } });
+    const ask = { remote: "wey-gu/ducter", needs: { heavy: true }, texts: ["run the whole suite"] };
+    expect(await repoWorld(both, { busy: ["local"], prefer: "local" }).resolve(ask)).toMatchObject({ how: "found", computer: "haswell", placed: { busy: ["hel"] } });
+    expect(await repoWorld(one(true), { busy: ["local"] }).resolve(ask)).toMatchObject({ how: "clone", computer: "haswell", placed: { busy: ["hel"] } });
+    expect(await repoWorld(both, { busy: ["local"], prefer: "local" }).resolve({ remote: ask.remote, texts: ask.texts })).toMatchObject({ how: "prefer", computer: "hel" });
+    const rules = [placeRule({ device: "hel", text: "heavy work on hel", where: { heavy: true } })];
+    expect(await repoWorld(both, { busy: ["local"], rules }).resolve(ask)).toMatchObject({ computer: "hel", placed: { rule: { text: "heavy work on hel" } } });
+    // Nowhere better: the other can't read it, has no memory free, or is as busy. As before load was read.
+    expect(await repoWorld(one(false), { busy: ["local"] }).resolve(ask)).toMatchObject({ how: "found", computer: "hel" });
+    expect(await repoWorld(both, { busy: ["local"], noRoom: ["dev_haswell"] }).resolve(ask)).toMatchObject({ how: "found", computer: "hel" });
+    expect(await repoWorld(both, { busy: ["local", "dev_haswell"], prefer: "local" }).resolve(ask)).toMatchObject({ how: "prefer", computer: "hel" });
+  });
+
+  test("D1216 pre-flight: the partner's own pick of an overloaded computer goes back with the load; the person's word holds", async () => {
+    const both = { local: { clones: ["/root/dev/ducter"] }, dev_haswell: { clones: ["/home/wey/dev/ducter"] } };
+    const hot = [{ id: "local", load: 58, cores: 8 }];
+    const places = (o: { disk?: Parameters<typeof repoWorld>[0]; noRoom?: { id: string; free?: number }[]; rules?: RuleView[] } = {}) =>
+      createPlaces({
+        where: repoWorld(o.disk ?? both, { busy: ["local"], noRoom: (o.noRoom ?? []).map((x) => x.id), ...(o.rules ? { rules: o.rules } : {}) }),
+        computers: () => [HEL, HASWELL],
+        tasks: { get: () => undefined },
+        opened: () => undefined,
+        lang: () => "en",
+        rules: () => o.rules ?? [],
+        noRoom: async () => o.noRoom ?? [],
+        busy: async () => hot,
+      });
+    const ask = { place: { kind: "repo" as const, device: "hel", repoPath: "/root/dev/ducter" }, remote: "wey-gu/ducter", texts: ["run the whole suite"], userTexts: [], needs: { heavy: true } };
+    const back = await places().preflight(ask);
+    expect(back.ok).toBe(false);
+    if (!back.ok) {
+      expect(back.error).toContain("hel is overloaded now (load 58 on 8 cores)");
+      expect(back.error).toContain("haswell can take it");
+      expect(back.error).not.toContain("waits there");
+    }
+    const here = { ok: true, computer: "hel" };
+    expect(await places().preflight({ ...ask, where: { on: "hel" } })).toMatchObject(here);
+    expect(await places().preflight({ ...ask, needs: undefined })).toMatchObject(here);
+    // A 多放 rule for it is the person's word too.
+    expect(await places({ rules: [placeRule({ device: "hel", text: "heavy work on hel", where: { heavy: true } })] }).preflight(ask)).toMatchObject(here);
+    // Never sent back for a computer that couldn't take it: no memory free there, or it can't have the code.
+    expect(await places({ noRoom: [{ id: "dev_haswell", free: GB }] }).preflight(ask)).toMatchObject(here);
+    expect(await places({ disk: { ...both, dev_haswell: { clones: [], canRead: false } } }).preflight(ask)).toMatchObject(here);
+    // A folder lives on its computer.
+    expect(await places().preflight({ ...ask, remote: undefined, place: { kind: "folder", device: "hel", path: "/root/notes" } })).toMatchObject({ ok: true });
   });
 
   test("copies on both: heavy work takes haswell's; the person's 多放 rule names it with their words", async () => {

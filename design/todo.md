@@ -4794,6 +4794,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 - [ ] **Live on hel and haswell:** a heavy verification task the author asks for lands on haswell
   with **hel 内存不够**, and the card's 关于这台 shows both computers' real numbers. *Trigger:* due, D538 has shipped; the next live walk on hel and haswell.
+- [ ] **D1216 live:** one Claude Code task runs a command over a minute, and words sent meanwhile are
+  read when it goes to the background; the command's end wakes it. *Trigger:* due, before the release that carries D1216.
+- [ ] **D1216, words read in seconds:** Claude Code (2.1.286+) takes a message with `priority: "now"`, a
+  `uuid` and `origin: {kind: "human"}`: running commands go to the background and it is read at once; without
+  support it interrupts the turn instead. OAR's `steer` sends no priority, so this needs an option there, the
+  version checked, and only the person's own words sent so. *Trigger:* the next OAR change.
+- [ ] **D1216, heavy checks elsewhere from a running task:** no tool runs a command on another of the
+  person's computers on a pushed commit. *Trigger:* the author's yes to its shape (what it may run, who sees it).
 - [ ] **A real Mem write:** a computer rule mirrored into the author's Space, read back by his own
   Claude Code, then removed and archived (only fakes so far). *Trigger:* the author's go for one
   real write.

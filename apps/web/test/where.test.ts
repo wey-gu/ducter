@@ -79,3 +79,17 @@ describe("where a task runs (D157)", () => {
     expect(whereAsk({ kind: "pin", device: "MacBook", state: "unreachable", other: "hel", agent: "claude-code", otherAgent: "codex" }).go).toBe("Have Codex do it");
   });
 });
+
+test("D1216: a heavy task passed over a busy computer, and says which", async () => {
+  const { A } = await import("../src/app.ts");
+  const { whereReason } = await import("../src/where.ts");
+  const previous = A.L;
+  try {
+    for (const [lang, said] of [["zh", "MacBook 现在很忙"], ["en", "MacBook is busy now"]] as const) {
+      A.L = strings(lang);
+      expect(whereReason({ device: "hel", kind: "busy", other: "MacBook" })).toBe(said);
+    }
+  } finally {
+    A.L = previous;
+  }
+});

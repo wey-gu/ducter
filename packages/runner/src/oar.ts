@@ -854,6 +854,13 @@ function sandboxedMcp(servers: McpServer[]): McpServer[] {
   return servers.map((m) => ("url" in m && m.url && !/[?&]sandbox=read-only\b/.test(m.url) ? { ...m, url: m.url + (m.url.includes("?") ? "&" : "?") + "sandbox=read-only" } : m));
 }
 
+/**
+ * D1216: a task's command still running after this goes on in the background. Claude Code reads words
+ * sent to it only when the command it waits on returns (up to 10 minutes); its own move at the
+ * command's timeout is the same step, later. A minute: most commands end before it, so few cost a step more.
+ */
+export const LONG_COMMAND_MS = 60_000;
+
 /** Spec -> OAR options for one harness (exported for tests; no process is started). */
 export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string | null>; dataDir: string; refused?: Readonly<Record<string, string>>; inherited?: Record<string, string | undefined>; liveWindow?: number }): Adapted {
   const h = spec.harness;
@@ -897,6 +904,9 @@ export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string
       // behind tool search cost a model round trip (~3 s) before the partner's ack (live, sonnet).
       // A session's own value wins.
       if (clean && !(CLAUDE_SWITCHES.toolSearchEnv in (env ?? {}))) env = { ...env, [CLAUDE_SWITCHES.toolSearchEnv]: "false" };
+      // D1216: a task (the partner runs no commands); a value of the person's own stands.
+      if (spec.preCompactNote !== undefined && !(ctx.inherited ?? process.env)[CLAUDE_SWITCHES.autoBackgroundEnv] && !currentLoginEnv()?.[CLAUDE_SWITCHES.autoBackgroundEnv])
+        env = { [CLAUDE_SWITCHES.autoBackgroundEnv]: String(LONG_COMMAND_MS), ...env };
       if (knobs) {
         env = { ...env, ...knobs.env };
         if (spec.preCompactNote === undefined) {

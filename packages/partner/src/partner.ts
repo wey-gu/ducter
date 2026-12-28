@@ -66,7 +66,7 @@ import { boundWords } from "../../protocol/src/where.ts";
 import { untrustedOf, type TaskUntrusted, type UntrustedFrom } from "../../protocol/src/untrusted.ts";
 import { answerWakesPartner } from "../../protocol/src/answer-wake.ts";
 import { reportMayWake } from "../../protocol/src/report-wake.ts";
-import { diskLow, roomFor } from "../../protocol/src/room.ts";
+import { diskLow, loadFull, roomFor } from "../../protocol/src/room.ts";
 import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
 import type { CoreApi, HarnessEvent, HarnessSession, Partner, Runner, SendImage, ToolHandler, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
@@ -9043,14 +9043,14 @@ const codeWords = (code: { device: string; name: string; remote?: string }[] | u
   return `, code: ${shown.join(", ")}${here.length > CODE_MAX ? ` and ${here.length - CODE_MAX} more` : ""}`;
 };
 
-/** D538: a computer's memory, measured by itself: "memory 7.6 GB (1.0 GB free now, no room for heavy work)". */
+/** D538: a computer's memory, measured by itself: "memory 7.6 GB (1.0 GB free now, no room for heavy work)"; D1216: "8 cores, all busy now" (no number, so the line stays the same while it is so). */
 const GiB = 2 ** 30;
 const memWords = (r: DeviceResources | undefined, heavyNow = 0) => {
   if (!r) return "";
   const g = (n: number) => `${(n / GiB).toFixed(n < 10 * GiB ? 1 : 0)} GB`;
   const room = roomFor({ mem: { total: r.memTotal, free: r.memFree }, heavyNow });
   const stops = r.oom?.length ? `, ${r.oom.length} out-of-memory stop${r.oom.length > 1 ? "s" : ""} in the last day` : "";
-  return `, memory ${g(r.memTotal)} (${g(r.memFree)} free now${room ? "" : ", no room for heavy work"}), ${r.cores} cores${r.gpu ? `, ${r.gpu}` : ""}${stops}${diskLow(r) ? `, disk nearly full (${g(r.diskFree!)} free)` : ""}`;
+  return `, memory ${g(r.memTotal)} (${g(r.memFree)} free now${room ? "" : ", no room for heavy work"}), ${r.cores} cores${loadFull(r) ? ", all busy now" : ""}${r.gpu ? `, ${r.gpu}` : ""}${stops}${diskLow(r) ? `, disk nearly full (${g(r.diskFree!)} free)` : ""}`;
 };
 
 /** D538: the person's computer rules and Mem's hints, for the [devices] line. */

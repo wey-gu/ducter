@@ -501,8 +501,9 @@ free now*, *Room for 8 heavy jobs at once (builds, tests)*.
 
 Heavy work (a full test run, type checks, a build, a browser test, a dev server) goes to a computer
 with room for it. When none has room right now, the task waits, saying *Waiting for room on hel*, and
-starts by itself as soon as there is. A task on a roomier computer says why: *Why haswell: hel is
-short on memory*.
+starts by itself as soon as there is. A computer whose cores have all been busy for some minutes is
+passed over too, when another can do the work. A task on a roomier computer says why: *Why haswell:
+hel is short on memory*, or *hel is busy now*.
 
 To steer it yourself, say it once: *"haswell has lots of memory, put verification and test runs
 there"*, or *"no browsers on hel"*. Or, under **You said** on that computer's card, tap **Add one**

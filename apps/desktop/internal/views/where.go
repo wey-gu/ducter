@@ -122,6 +122,8 @@ func (a *App) whereReason(w *protocol.WhereWhy) string {
 	case "room":
 		// D538: heavy work, and the other computer hasn't the memory free for it now.
 		return a.L.T("where.reason.room", w.Other)
+	case "busy": // D1216: heavy work, and the other computer has every core taken
+		return a.L.T("where.reason.busy", w.Other)
 	case "disk": // D1174
 		return a.L.T("where.reason.disk", w.Other)
 	case "changes_here":

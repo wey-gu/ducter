@@ -316,11 +316,15 @@ const DSH_LIVE = (how: string): Evidence => ({ kind: "VERIFIED", how, date: "202
  *  - alwaysLoadMeta: the per-tool `_meta` key that keeps Ducter's own tools loaded in tasks,
  *    which keep the user's servers and so their tool search (2.1.319 binary strings, research/08).
  *  - readCapEnv: the cap on one Read's output, the partner's working-set rule (principle 5).
+ *  - autoBackgroundEnv (D1216): ms after which a foreground command of the main conversation goes on
+ *    in the background, if sooner than its own timeout. Unset by default. DOCUMENTED (code.claude.com
+ *    docs, env-vars and tools-reference, read 2026-12-28); the name is in 2.1.358; no live run yet.
  */
 export const CLAUDE_SWITCHES = {
   toolSearchEnv: "ENABLE_TOOL_SEARCH",
   alwaysLoadMeta: "anthropic/alwaysLoad",
   readCapEnv: "CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS",
+  autoBackgroundEnv: "CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS",
 } as const;
 
 /**

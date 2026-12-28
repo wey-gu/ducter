@@ -86,3 +86,12 @@ test("a place on another device is taken as given: its paths live on that disk",
   // local is unchanged
   expect(resolvePlace({ kind: "repo", device: "local", repoPath: "~/dev/foo" }, [], [], fs)).toEqual({ kind: "repo", device: "local", repoPath: "/Users/me/dev/foo" });
 });
+
+// D1216: load beside memory, in words, so the line stays the same while it is so.
+test("the devices line says when every core of a computer is busy, never its load", () => {
+  const r = (load?: number, load5?: number) => ({ at: "", memTotal: 32 * 2 ** 30, memFree: 16 * 2 ** 30, cores: 8, ...(load !== undefined ? { load } : {}), ...(load5 !== undefined ? { load5 } : {}) });
+  const line = (x: ReturnType<typeof r>) => renderDevices([{ id: "w1", name: "bigbox", online: true, resources: x }]);
+  expect(line(r(61, 58))).toContain("8 cores, all busy now");
+  expect(line(r(61, 58))).toBe(line(r(44, 40)));
+  for (const calm of [r(61, 3), r(61), r()]) expect(line(calm)).not.toContain("busy");
+});

@@ -54,6 +54,7 @@ import { createDevLook } from "./plugins/dev.ts";
 import { createTidied, holdOf } from "./tidied.ts";
 import { createResourceProbe, resourcesMoved } from "@ducter/protocol/src/resources.ts";
 import { roomFor } from "./candidates.ts";
+import { loadFull } from "@ducter/protocol/src/room.ts";
 import { createPlacementMem, HINTS_EVERY_MS, type PlacementMemClient } from "./placement-mem.ts";
 import { createRedo } from "./redo.ts";
 import { createOutside } from "./outside.ts";
@@ -2840,6 +2841,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D538: the awake computers without room for heavy work now, with their free memory (no frame: none).
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
+  // D1216: the awake ones with every core taken now, with their load.
+  const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
   const repoWhere = createRepoWhere({
     computers: whereComputers,
     async clones(dev, remote, probe, ms) {
@@ -2856,6 +2859,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     prefer: () => settings.get().newTasks?.where,
     // D538: heavy work goes where there is room (each computer's own measured memory, its heavy tasks).
     noRoom: async () => (await noRoomNow()).map((x) => x.id),
+    busy: async () => (await busyNow()).map((x) => x.id),
   });
   // D510: 以后默认在 hel 上跑，用 Codex: the partner sets New tasks start from the person's words.
   registerNewTasksTool(mcp, { settings, computers: whereComputers, partners, ...taskAgentCheck });
@@ -2907,6 +2911,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     computers: whereComputers,
     rules: () => rules.list(),
     noRoom: () => noRoomNow(),
+    busy: () => busyNow(),
     tasks,
     opened: (id) => {
       const b = log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;

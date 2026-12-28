@@ -37,6 +37,7 @@ test("put, get, list and delete, in a folder and in a bucket, many pages of it",
     await s.put("m/00000001-a", Buffer.from("again"));
     const list = await s.list("p/");
     expect(list.map((x) => x.name).sort()).toEqual(names);
+    expect(new Set(list.map((x) => x.size))).toEqual(new Set([names[0]!.length]));
     expect(Math.abs(list[0]!.at - Date.now())).toBeLessThan(60_000);
     expect((await s.list("m/")).map((x) => x.name)).toEqual(["m/00000001-a"]);
     expect(Buffer.from((await s.get("m/00000001-a"))!).toString()).toBe("again");
@@ -137,4 +138,32 @@ test("a drive that took the content out of this computer: the names are enough, 
   const s = folderStore(root, { waitMs: 60 });
   expect((await s.list("p/")).map((x) => x.name)).toEqual(["p/abc"]);
   expect(await why(s.get("p/abc"))).toBe("unreachable");
+  // Deleted, it goes with its stand-in: else it would be listed for ever.
+  await s.del("p/abc");
+  expect(await s.list("p/")).toEqual([]);
+});
+
+test("a slow line isn't a silent one: what keeps arriving is waited for, and each try says that it is at it", async () => {
+  let stops = false;
+  const slow = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () =>
+      new Response(
+        new ReadableStream({
+          async start(c) {
+            for (let i = 0; i < 6; i++) c.enqueue(new Uint8Array(1000)), await Bun.sleep(40);
+            if (!stops) c.close();
+          },
+        }),
+      ),
+  });
+  let alive = 0;
+  const s = bucketStore({ endpoint: `http://127.0.0.1:${slow.port}`, bucket: "bk", region: "auto", prefix: "" }, KEY, { timeoutMs: 120, tries: 2, waitMs: 5, alive: () => void alive++ });
+  expect((await s.get("p/1"))?.length).toBe(6000);
+  expect(alive).toBe(1);
+  stops = true;
+  expect(await why(s.get("p/1"))).toBe("unreachable");
+  expect(alive).toBe(3);
+  await slow.stop(true);
 });

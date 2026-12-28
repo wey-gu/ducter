@@ -163,11 +163,11 @@ test("A6: a card's or a task's text is never the person's words, however it is w
 
 test("A7: one time for the whole report, under the most impatient agent's; its questions are read at once", async () => {
   expect(ASK_READ_MS).toBeLessThan(Math.min(...Object.values(MCP_CALL_WAIT).map((f) => f.value)));
-  const b = boot({ during: () => new Promise(() => {}) });
+  const b = boot({ during: () => new Promise(() => {}), deps: { waitMs: 1000 } });
   const t0 = Date.now();
   const q = (id: string) => ({ id, text: `Push part ${id} to #41?`, blocking: true, reversible: false, default: "Push" });
   expect(await b.door.take("t1", { taskId: "t1", state: "needs_input", summary: "x", evidence: [], questions: [q("a"), q("b"), q("c")] } as never)).toBeUndefined();
-  expect(Date.now() - t0).toBeLessThan(450); // 200 ms once, not three times
+  expect(Date.now() - t0).toBeLessThan(2500); // 1 s once, not three times
   expect(b.prompts).toHaveLength(3);
 });
 

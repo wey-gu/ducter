@@ -102,6 +102,7 @@ export function aliveWords(a: Pick<PartnerActivity, "step"> & { about?: string; 
     case "checking_task":
     case "messaging_task":
     case "opening_task":
+    case "planning":
     case "web":
       return about ? { key: `activity.${a.step}.about`, arg: about } : { key: `activity.${a.step}` };
     case "looking":

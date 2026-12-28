@@ -121,7 +121,7 @@ func autoAskApp(t *testing.T, lang i18n.Lang, which, place, state string) *App {
 	app.Receive(protocol.ServerFrame{T: "events", Events: evs})
 	if state == "reading" {
 		since := at(0)
-		app.Receive(protocol.ServerFrame{T: "activity", Activity: &protocol.PartnerActivity{Step: "planning", Since: since, StepSince: since}})
+		app.Receive(protocol.ServerFrame{T: "activity", Activity: &protocol.PartnerActivity{Step: "planning", About: autoAskTitle(lang), Since: since, StepSince: since}})
 	}
 	app.Route = RouteConversation
 	switch place {

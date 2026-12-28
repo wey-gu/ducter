@@ -494,9 +494,9 @@ export function activityStep(tool: string): ActivityStep | undefined {
  * it), the question of a quick web look, or where it looks (your calendar, your to-dos, your
  * connected accounts). Never what was read, never a tool's name, a path or a query.
  */
-export function activityObject(tool: string, input: unknown, titleOf: (taskId: string) => string | undefined): { about?: string; source?: AliveSource } {
+export function activityObject(tool: string, input: unknown, titleOf: (taskId: string) => string | undefined, autoOf?: (id: string) => string | undefined): { about?: string; source?: AliveSource } {
   const name = tool.split("__").pop() ?? tool;
-  const i = (input ?? {}) as { taskId?: unknown; title?: unknown; question?: unknown };
+  const i = (input ?? {}) as { taskId?: unknown; title?: unknown; question?: unknown; id?: unknown };
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, 120) : undefined);
   switch (name) {
     case "task_read":
@@ -504,6 +504,12 @@ export function activityObject(tool: string, input: unknown, titleOf: (taskId: s
     case "task_fork": {
       const id = str(i.taskId);
       const about = id ? str(titleOf(id)) : undefined;
+      return about ? { about } : {};
+    }
+    // D1221: its change may be read for ten seconds: the line says which Auto it is about.
+    case "keep_change": {
+      const id = str(i.id);
+      const about = id ? str(autoOf?.(id)) : undefined;
       return about ? { about } : {};
     }
     case "task_open": {
@@ -2217,7 +2223,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // "Setting up a task…" flashes before it.
     if (ev.tool && !(TASK_OPEN_RE.test(ev.tool.name) && turn.pending?.trim())) {
       const step = activityStep(ev.tool.name);
-      if (step) showStep(step, activityObject(ev.tool.name, ev.tool.input, (id) => core.tasks.get(id)?.title));
+      if (step) showStep(step, activityObject(ev.tool.name, ev.tool.input, (id) => core.tasks.get(id)?.title, (id) => core.keeps?.get(id)?.title));
     }
     if (ev.role === "assistant" && ev.text !== undefined && !ev.tool) {
       // D490: the partner's own [[later]] (this line promises to come back) never reaches the person.

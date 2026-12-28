@@ -25,7 +25,7 @@ log.append({ stream: "task:t_words", origin: "task", kind: "report", body: { tas
 core.tasks.setState("t_words", "done", "parked");
 if (state === "reading") {
   const at = new Date(Date.now() - 7_000).toISOString();
-  (core as unknown as { activity: { set(a: unknown): void } }).activity.set({ step: "planning", since: at, stepSince: at });
+  (core as unknown as { activity: { set(a: unknown): void } }).activity.set({ step: "planning", about: titleOf(lang), since: at, stepSince: at });
 } else {
   const a = autoAsk(which, lang);
   const decisionId = "d_auto";

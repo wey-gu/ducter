@@ -12,9 +12,8 @@ line.
 ## Backups (D1212, a draft: `backup.md`)
 
 - [ ] **The author's five answers** (`backup.md` "For the author"). Then the words join the glossary, and phase 1.
-- [ ] **`ducter move --bundle` never finishes on a busy Ducter** (found for D1212, research/335 §6): SQLite's copy starts over whenever
-  another process writes; on 300 MB a write every 250 ms is enough. Fix in `snapshotDb`: `BEGIN` and one read on the same connection
-  before `backup()`, with a test that writes meanwhile. Trigger: due; it doesn't wait for D1212.
+- [x] **`ducter move --bundle` never finished on a busy Ducter** (research/335 §6): SQLite's copy starts over whenever another process
+  writes. One read is held open now, so the copy is of one moment (`move-bundle.test.ts`, with a process that keeps writing).
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
   addresses), Tencent COS. Trigger: phase 1 is built.

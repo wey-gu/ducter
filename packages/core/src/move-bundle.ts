@@ -275,7 +275,11 @@ export function snapshotDb(src: string, dest: string): void {
     const db = new DatabaseSync(src, live ? { readOnly: true } : {});
     try {
       db.exec("PRAGMA busy_timeout=5000");
+      // One read held open: the copy is of this moment. Without it, every write by the running Ducter
+      // starts the copy over, and a busy one never lets it end (research/335 §4).
+      db.exec("BEGIN; SELECT count(*) FROM sqlite_master");
       backup(db, dest);
+      db.exec("COMMIT");
       done = true;
     } catch (e) {
       last = e;

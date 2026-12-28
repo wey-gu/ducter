@@ -343,7 +343,7 @@ export function createFreshLook(d: LookDeps): FreshLookApi {
     const b: Bodies["report"] = look ? { ...body, look } : body;
     const card = d.tasks.get(taskId);
     d.log.append({ persona: card?.persona, stream: stream(taskId), origin: "task", kind: "report", body: b });
-    d.tasks.setState(taskId, ATTENTION[b.state], card?.residency ?? "hot");
+    if (card?.attention !== "dropped") d.tasks.setState(taskId, ATTENTION[b.state], card?.residency ?? "hot");
   };
   const track = <T>(p: Promise<T>) => {
     flying.add(p);

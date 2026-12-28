@@ -537,11 +537,12 @@ export function createDecisions(opts: {
       // answered before this reaction ran (a fast Go, a reply), the task is acting on that answer;
       // a stale 等你 must not move it back (the answer already left needs-you the moment it arrived).
       later(() => {
-        if (made.some((id) => !resolved.has(id))) setAttention(r.taskId, "needs_you");
+        if (!dropped(r.taskId) && made.some((id) => !resolved.has(id))) setAttention(r.taskId, "needs_you");
       });
       return;
     }
     later(() => {
+      if (dropped(r.taskId)) return; // put down by the person: its last report brings it back to nobody
       switch (r.state) {
         case "blocked":
           return setAttention(r.taskId, "blocked", r.summary.slice(0, 120));

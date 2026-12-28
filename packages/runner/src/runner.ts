@@ -949,6 +949,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const t = tasks.get(body.taskId);
     if (!t) return;
     t.reportedThisTurn = true;
+    if (t.dropped || currentAttention(t) === "dropped") return; // it stays put down
     t.attention = body.state === "done" && core.askedAside?.(body.taskId) ? "needs_you" : (REPORT_ATTENTION[body.state] ?? t.attention);
   });
 
@@ -1341,7 +1342,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       kind: "report",
       body: { taskId: t.id, state: "needs_input", summary: a.summary, questions: [{ id: "folder", text: a.question, blocking: true, reversible: false }], evidence: [] },
     });
-    setState(t, "needs_you", t.session ? "warm" : "parked");
+    if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
   /** issue #343: hold an ACP permission request as a question for the person (Go/Hold), never approve. */
@@ -1356,7 +1357,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       kind: "report",
       body: { taskId: t.id, state: "needs_input", summary: text, questions: [{ id: PERMISSION, text, blocking: true, reversible: false }], evidence: [] },
     });
-    setState(t, "needs_you", t.session ? "warm" : "parked");
+    if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
   /** Returns false when the turn was held for the folder question (askFirst). */

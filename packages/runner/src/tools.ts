@@ -582,6 +582,10 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
         if (!readied.left.length) (body.state = "progress"), (body.spared = true);
       }
       const card = core.tasks.get(ctx.taskId);
+      /** Where the report leaves its task. One the person put down stays down: its last words are kept, and wake nothing. */
+      const stands = (a: Attention) => {
+        if (core.tasks.get(ctx.taskId!)?.attention !== "dropped") core.tasks.setState(ctx.taskId!, a, card?.residency ?? "hot");
+      };
       // D609: a helper's task sends the work back with why (returned or declined) before the report:
       // the sender hears it once, in its own place, and the auto outcome that follows is not a second word.
       let backNote = "";
@@ -593,7 +597,7 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       // D339: the same wait said again, with no word from the person since, is not a new report: on
       // hel a phone task said 在等 three times in a row after a Stop (once per note it was told).
       if (!docAgain && sameWaitAgain(core, ctx.taskId, body)) {
-        core.tasks.setState(ctx.taskId, ATTENTION[body.state], card?.residency ?? "hot");
+        stands(ATTENTION[body.state]);
         return "Already reported: this says the same as your last report, and the user hasn't written since, so nothing new was sent to them. End your turn now; any answer will arrive as a new message.";
       }
       // D437: a result that changed code, or something a Go would send, is read once by another AI first.
@@ -611,7 +615,7 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       if (went) (body.went = went), (body.summary = `${body.summary}\n\n${went}`);
       core.log.append({ persona, stream: `task:${ctx.taskId}`, origin: "task", kind: "report", body });
       // No reason text: task_state.reason is user-facing copy (decisions.ts sets blocked/failed ones).
-      core.tasks.setState(ctx.taskId, body.state === "done" && core.askedAside?.(ctx.taskId) ? "needs_you" : ATTENTION[body.state], card?.residency ?? "hot");
+      stands(body.state === "done" && core.askedAside?.(ctx.taskId) ? "needs_you" : ATTENTION[body.state]);
       const notShown = refused.length ? ` Not shown: ${refused.join("; ")}.` : "";
       if (body.spared) return `Your report is kept; its questions were not sent.${notShown}${notLetGo}${backNote}${ruleNote}`;
       return body.state === "progress"

@@ -168,7 +168,7 @@ import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.t
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { ASK_READ_MS, createAskDoor, type AskDoor } from "./ask-door.ts";
-import type { SomeoneElse } from "./person-lines.ts";
+import { ownWordsOf, personTurn, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
@@ -2260,6 +2260,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1222: whether what was read still holds, right before a step or an answer.
   // D967: as it was when the event was written (D1222); now, without one.
   const elsesPartner: SomeoneElse = (p, seq) => ((w) => (w === undefined ? "unknown" : w === "other"))(partners.talkedBy(p, seq));
+  const personsLines = ownWordsOf(elsesPartner);
   const stillDeps = {
     log,
     on: () => true,
@@ -3130,7 +3131,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     mem: () => (memLookRef && settings.get().memory ? memLookRef : undefined),
     workingMemory: () => (settings.get().memory ? workingMemory.get() : undefined), // D1003
     tell: async (taskId, text) => void (await runner?.send(taskId, text, undefined, "ducter")),
-    needsYou: (taskId) => ((c) => c && tasks.setState(taskId, "needs_you", c.residency))(tasks.get(taskId)),
+    needsYou: (taskId) => ((c) => c && c.attention !== "dropped" && tasks.setState(taskId, "needs_you", c.residency))(tasks.get(taskId)),
   });
   api.standIn = standIn;
   // D1222: whether the person can write to a repository, read from GitHub and kept an hour.
@@ -3918,6 +3919,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   }, {
     isOf,
     nameOf: keepOwnerName,
+    theirTurn: () => personTurn(log, actingPersona() ?? persona.id, elsesPartner),
     // D846 §7: examples and the replay before a change, behind Settings' autos.examples (off by default).
     examples: settings.get().autos?.examples === true,
     // D890: 准备好了吗 / Is it ready, by their words.
@@ -3928,16 +3930,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     ownWords: () =>
       log
         .read({ kinds: ["user_msg"], limit: 200 })
-        .filter((e) => e.origin === "user" && (e.stream === "channel" || e.stream.startsWith("channel:")) && !(e.body as Bodies["user_msg"]).relayed)
-        .slice(-10)
-        .map((e) => String((e.body as { text?: unknown }).text ?? "")),
+        .flatMap((e) => personsLines.line(e)?.text ?? [])
+        .slice(-10),
     // The person's own latest messages, the words an example's want is checked against.
     userTexts: () =>
       log
         .read({ kinds: ["user_msg"], limit: 200 })
-        .filter((e) => e.origin === "user" && (e.stream === "channel" || e.stream.startsWith("channel:")))
-        .slice(-5)
-        .map((e) => String((e.body as { text?: unknown }).text ?? "")),
+        .flatMap((e) => personsLines.line(e)?.text ?? [])
+        .slice(-5),
     // D837: 以后 {name} 交来的都接 / Whatever {name} hands it (one rule per teammate + Auto).
     // D893: 把 #报销 交给报销核对 (the person's own words only).
     connectChannel: (keepId, channel) => chatGroups.connect(keepId, { name: channel }),

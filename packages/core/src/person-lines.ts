@@ -5,7 +5,8 @@
 // of a share, an answer given for them. The stand-in (D965) and an Auto's reading of its own rounds
 // (D1130) both stand on this one reading.
 import type { Bodies, LogEvent } from "@ducter/protocol";
-import { partnerOfStream } from "@ducter/protocol/src/partners.ts";
+import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 
 /** The one reading of whose words a line holds. */
 export type OwnWords = ReturnType<typeof ownWordsOf>;
@@ -61,4 +62,14 @@ export function ownWordsOf(someoneElse?: SomeoneElse) {
     /** One that may be theirs, though nobody can say so or when: it may hold something back, and lets nothing go. */
     maybe: (e: LogEvent, of?: string) => (whose(e, of).includes(true) || (e.origin !== "import" && !other(e, of)) ? undefined : typedLine(e)),
   };
+}
+
+/**
+ * D967, D1222: whether a turn their message opened (`personSaid`) was opened by the person this Ducter is for: it
+ * is they who talk to that partner, now and when the latest message there was typed. Not known is no.
+ */
+export function personTurn(log: Pick<LogStore, "read">, persona: string, someoneElse?: SomeoneElse): boolean {
+  if (someoneElse?.(persona)) return false;
+  const last = log.read({ stream: channelOf(persona), kinds: ["user_msg"], limit: 1 }).at(-1);
+  return !last || !ownWordsOf(someoneElse).other(last);
 }

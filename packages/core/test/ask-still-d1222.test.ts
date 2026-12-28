@@ -303,6 +303,30 @@ test("dropped while it was read: nothing goes out", async () => {
   expect(pushed).toEqual([]);
 });
 
+test("a task the person put down stays put down, whatever its last report says or asks", async () => {
+  const h = await whole(() => ({ acts: ["spend"] })); // the read says ask: the question would be a card
+  for (const [id, state] of [["t4", "needs_input"], ["t5", "progress"], ["t6", "blocked"], ["t7", "done"], ["t8", "failed"]] as const) {
+    h.marked(id);
+    h.core.tasks.setState(id, "dropped", "parked");
+    await h.ask(id, "Buy the paid plan?", {}, state === "needs_input" ? {} : { state, questions: [] });
+    for (let i = 0; i < 10; i++) await tick();
+    expect([state, h.core.tasks.get(id)?.attention]).toEqual([state, "dropped"]);
+    expect(h.core.tasks.get(id)?.lastReport?.state).toBe(state); // its last words are kept
+  }
+  // Dropped while its question was read.
+  let g!: Awaited<ReturnType<typeof whole>>;
+  g = await whole(() => (g.core.tasks.setState("t4", "dropped", "parked"), { acts: ["spend"] }));
+  g.marked("t4");
+  await g.ask("t4", "Buy the paid plan?");
+  for (let i = 0; i < 10; i++) await tick();
+  expect(g.core.tasks.get("t4")?.attention).toBe("dropped");
+  // One at work is asked about as before.
+  h.marked("t9");
+  await h.ask("t9", "Buy the paid plan?");
+  for (let i = 0; i < 10; i++) await tick();
+  expect(h.core.tasks.get("t9")?.attention).toBe("needs_you");
+});
+
 test("the read comes last: what they say while the report's files are taken in still counts, and what they must look at is asked", async () => {
   let h!: Awaited<ReturnType<typeof whole>>;
   let media: object[] = [];

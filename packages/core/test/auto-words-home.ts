@@ -3,6 +3,7 @@
 import { afterEach } from "bun:test";
 import type { Bodies, KeepBody } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
+import type { ExampleJudge } from "../src/keep-examples.ts";
 import type { KeepWordsAsk } from "../src/auto-words.ts";
 import { startCore } from "../src/core.ts";
 import type { CoreMcpHub } from "../src/mcp.ts";
@@ -29,12 +30,12 @@ export const settle = () => new Promise((r) => setTimeout(r, 40));
 export const fine = reading();
 
 type Ask<K extends "endAsk" | "briefAsk"> = NonNullable<NonNullable<Parameters<typeof startCore>[0]["keeps"]>[K]>;
-export function boot(dir: string, wordsAsk: KeepWordsAsk | undefined = fine, slow: { end?: Ask<"endAsk">; brief?: Ask<"briefAsk"> } = {}) {
+export function boot(dir: string, wordsAsk: KeepWordsAsk | undefined = fine, slow: { end?: Ask<"endAsk">; brief?: Ask<"briefAsk">; judge?: ExampleJudge } = {}) {
   const core = startCore({
     dataDir: dir,
     port: 0,
     batchMs: 5,
-    keeps: { endAsk: async (...a) => (slow.end ? slow.end(...a) : { none: true }), briefAsk: async (...a) => (slow.brief ? slow.brief(...a) : ""), ...(wordsAsk ? { wordsAsk } : {}) },
+    keeps: { endAsk: async (...a) => (slow.end ? slow.end(...a) : { none: true }), briefAsk: async (...a) => (slow.brief ? slow.brief(...a) : ""), ...(wordsAsk ? { wordsAsk } : {}), ...(slow.judge ? { exampleJudge: slow.judge } : {}) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" },
   });
   core.setPartner({ onTrigger() {} });

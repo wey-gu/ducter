@@ -170,6 +170,10 @@ agent, Mem's conflict pairs.
   stand-in's grounds and `said_find` skip every word said in a conversation whose partner someone
   else talks to; the default partner is always the person's own. Changing it gets one line from the
   partner (好，跟{name}说的话算那个人的，不会拿来替你答。).
+- **Nor are they the owner's word to an Auto** (2026-12-29, `personTurn`, `ownWordsOf`). That person still runs their
+  partner's Autos: pause, resume, a piece of work, a change on its card. What a tool takes as the owner's own word is not
+  theirs to give: a rule of an Auto's file, a teammate's standing yes or its end, a channel, an example, a change that
+  breaks one. A quote is found only in what the owner typed.
 
 ## It learns, and the person sees it
 

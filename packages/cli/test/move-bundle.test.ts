@@ -12,7 +12,8 @@ import { keySource } from "@ducter/protocol/src/lock-key.ts";
 import { parseArgs } from "../src/args.ts";
 import { translator } from "../src/i18n.ts";
 import { cmdMove, openRead, readLog } from "../src/move.ts";
-import { homeHasWork, normalizePassphrase, readBundleInfo } from "../src/move-bundle.ts";
+import { normalizePassphrase, readBundleInfo } from "@ducter/core/src/move-bundle.ts";
+import { incomingOf, isNewHome } from "@ducter/core/src/move-state.ts";
 
 const en = translator("en");
 const zh = translator("zh");
@@ -230,24 +231,24 @@ describe("ducter move --bundle and --receive", () => {
     expect(r.out).not.toContain("moving back");
 
     // The same events, in the same order, and the same projection of tasks, routines and Keeps.
-    expect(eventsOf(target)).toEqual(eventsOf(dataDir));
-    expect(readLog(target)).toEqual(readLog(dataDir));
-    expect((readLog(target)?.open ?? []).map((t) => t.taskId)).toEqual(["t1", "t2"]);
-    const keep = eventsOf(target).find((e: any) => e.kind === "keep") as any;
+    expect(eventsOf(incomingOf(target))).toEqual(eventsOf(dataDir));
+    expect(readLog(incomingOf(target))).toEqual(readLog(dataDir));
+    expect((readLog(incomingOf(target))?.open ?? []).map((t) => t.taskId)).toEqual(["t1", "t2"]);
+    const keep = eventsOf(incomingOf(target)).find((e: any) => e.kind === "keep") as any;
     expect(JSON.parse(keep.body).title).toBe("Watch the PR");
 
     for (const f of ["keys.env", "mcp.secret", "persona.json", "partners.json", "settings.json", "channels.json", "push.json", "connection-tokens.json", "home-key.pem", "device-name", "public-url", "doorbells.json", "media/a.png", "apps/a1/app.json", "apps/a1/index.html", "evidence/proof.txt"]) {
-      expect(readFileSync(join(target, f))).toEqual(readFileSync(join(dataDir, f)));
+      expect(readFileSync(join(incomingOf(target), f))).toEqual(readFileSync(join(dataDir, f)));
     }
-    expect(readFileSync(join(target, "devices.db")).length).toBeGreaterThan(0);
-    expect(existsSync(join(target, "browser-profiles"))).toBe(false);
-    expect(existsSync(join(target, "in-terminal.json"))).toBe(false); // D1161
-    expect(existsSync(join(target, "saved", "key"))).toBe(true);
-    expect(readFileSync(join(target, "saved", "key"))).not.toEqual(readFileSync(join(dataDir, "saved", "key")));
-    expect(readSaved(target, "default")).toEqual(VAULT);
-    expect(readFileSync(join(target, "saved", "default.enc"))).not.toEqual(readFileSync(join(dataDir, "saved", "default.enc")));
-    expect(JSON.parse(readFileSync(join(target, "move-receiving.json"), "utf8")).from.computer).toBe("Wey's MacBook Pro");
-    expect(homeHasWork(target)).toBe(true);
+    expect(readFileSync(join(incomingOf(target), "devices.db")).length).toBeGreaterThan(0);
+    expect(existsSync(join(incomingOf(target), "browser-profiles"))).toBe(false);
+    expect(existsSync(join(incomingOf(target), "in-terminal.json"))).toBe(false); // D1161
+    expect(existsSync(join(incomingOf(target), "saved", "key"))).toBe(true);
+    expect(readFileSync(join(incomingOf(target), "saved", "key"))).not.toEqual(readFileSync(join(dataDir, "saved", "key")));
+    expect(readSaved(incomingOf(target), "default")).toEqual(VAULT);
+    expect(readFileSync(join(incomingOf(target), "saved", "default.enc"))).not.toEqual(readFileSync(join(dataDir, "saved", "default.enc")));
+    expect(JSON.parse(readFileSync(join(incomingOf(target), "move-receiving.json"), "utf8")).from.computer).toBe("Wey's MacBook Pro");
+    expect(existsSync(target)).toBe(false); // beside it, until it is let in
   });
 
   test("a made passphrase is shown once, is nowhere in the file, and opens it", async () => {
@@ -308,7 +309,8 @@ describe("ducter move --bundle and --receive", () => {
     expect((await bundle(file)).code).toBe(0);
     const target = join(home, "occupied", ".ducter");
     mkdirSync(target, { recursive: true });
-    writeFileSync(join(target, "settings.json"), '{"language":"zh"}\n');
+    writeFileSync(join(target, "partners.json"), '{"others":[{"id":"p2"}]}\n');
+    expect(isNewHome(target)).toBe(false);
     const before = snapshot(target);
     const r = await receive(file, target);
     expect(r.code).toBe(1);
@@ -325,7 +327,7 @@ describe("ducter move --bundle and --receive", () => {
     expect(snapshot(dataDir)).toEqual(before);
     const target = join(home, "live-new", ".ducter");
     expect((await receive(file, target)).code).toBe(0);
-    expect(eventsOf(target)).toEqual(eventsOf(dataDir));
+    expect(eventsOf(incomingOf(target))).toEqual(eventsOf(dataDir));
     live.close?.();
   });
 

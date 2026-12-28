@@ -2,6 +2,8 @@
 // restores both. The work's clock is held (never a running turn's own timers), Keeps hold their
 // sweeps, and the chat apps stop polling.
 import { afterEach, expect, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Bodies, TaskCard } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { FakeClock } from "../src/clock.ts";
@@ -72,16 +74,24 @@ test("freeze holds a routine and refuses a new task; unfreeze restores both", as
   expect(allowed.ok).toBe(true);
 });
 
-test("a freeze survives a restart until --unfreeze", async () => {
+test("a freeze survives a restart while it is still being sent, and ends with the send", async () => {
   const { core, clock, dir } = boot();
   core.move.freeze();
   await core.stop();
-  const again = startCore({ dataDir: dir, port: 0, clock, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
+  const lock = join(dir, "move-send.lock");
+  writeFileSync(lock, String(process.pid));
+  const start = () => startCore({ dataDir: dir, port: 0, clock, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
+  let again = start();
   stops.push(() => again.stop());
   expect(again.move.frozen()).toBe(true);
   const refused = await again.newTask.open({ words: "after a restart", language: "en" });
   expect(refused.ok).toBe(false);
-  again.move.unfreeze();
+  rmSync(lock); // killed: the Ducter that ran on lets go by itself
+  for (const end = Date.now() + 5000; again.move.frozen() && Date.now() < end; ) await Bun.sleep(10);
+  expect(again.move.frozen()).toBe(false);
+  again.move.freeze();
+  await again.stop();
+  again = start();
   expect(again.move.frozen()).toBe(false);
 });
 

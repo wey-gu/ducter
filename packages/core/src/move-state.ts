@@ -142,12 +142,11 @@ export const sweepComing = (dataDir: string) => rmSync(comingOf(dataDir), { recu
 /** The folder can be put aside and replaced: asked before anything is sent, never found out after the old one let go. */
 export function canSwap(dataDir: string): boolean {
   const dir = real(dataDir);
-  const probe = `${dir}.coming`;
+  const probe = `${dir}.${process.pid}.probe`;
   try {
-    mkdirSync(probe, { recursive: true, mode: 0o700 });
     if (existsSync(dir) && statSync(dir).dev !== statSync(dirname(dir)).dev) return false; // itself a mount
-    renameSync(probe, `${probe}.0`);
-    renameSync(`${probe}.0`, probe);
+    mkdirSync(probe, { recursive: true, mode: 0o700 });
+    rmSync(probe, { recursive: true, force: true });
     return true;
   } catch {
     return false;
@@ -360,6 +359,7 @@ const lockHeld = (file: string, pid: number) => {
 /** One `ducter move --to` at a time in a folder. Undefined: another one runs. */
 export function sendLock(dataDir: string): (() => void) | undefined {
   const file = join(dataDir, MOVE_LOCK);
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // a new computer's isn't there yet
   for (let i = 0; i < 2; i++) {
     try {
       writeFileSync(file, String(process.pid), { flag: "wx", mode: 0o600 });

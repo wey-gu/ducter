@@ -5324,7 +5324,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         return srv.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       if (url.pathname === "/mcp") return mcp.handle(req);
-      if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { move: m } : {}))(moveDoor?.flag()) });
+      if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { moving: m } : {}))(moveDoor?.flag()) });
       return new Response("not found", { status: 404 });
     },
     // D228: the self-check's socket says the check string and closes; every other socket is Ducter's.

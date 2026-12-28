@@ -508,7 +508,7 @@ func main() {
 				// can follow the home to its best way without pairing again.
 				if f.T == "ways" && os.Getenv("DUCTER_URL") == "" {
 					if p, err := remote.Path(); err == nil {
-						if _, err := remote.Learn(p, f.Ways, f.FP); err != nil {
+						if _, err := remote.Learn(p, f.Ways, f.FP, f.Was); err != nil {
 							log.Printf("ducter: could not keep the home's addresses: %v", err)
 						}
 					}

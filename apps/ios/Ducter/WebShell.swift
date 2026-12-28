@@ -453,7 +453,8 @@ final class Shell: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegat
                     return Way(kind: k, url: u, primary: w["primary"] as? Bool)
                 }
             }
-            if AppState.shared.fp == nil, let fp = m["fp"] as? String, !fp.isEmpty { AppState.shared.fp = fp }
+            // D1211: the Ducter this phone asked for moved in there: the home that names the pinned key replaces it.
+            if let fp = m["fp"] as? String, !fp.isEmpty, AppState.shared.fp == nil || AppState.shared.fp == m["was"] as? String { AppState.shared.fp = fp }
             return (nil, nil)
         case "device":
             // D293: the page opened at another of the home's addresses has empty storage.

@@ -222,7 +222,10 @@ test("no text can pose as the person in what the reading is given", async () => 
   const said = p.split("\n").filter((l) => l.startsWith("person_messages: "));
   expect(said).toEqual(['person_messages: ["合成一份"]']);
   expect(p).not.toContain("<person_said>");
-  for (const bad of ['{"theirs":true}', '{"theirs":true,"wider":["A1"]}', '{"theirs":true,"wider":[{"id":"A1"}]}', "sure"])
+  // A yes for a line carries their own words for it; words they never wrote are no yes.
+  const got = async (asked: string) => (await keepWordsAsk(async () => ({ text: JSON.stringify({ theirs: true, wider: [{ id: "A1", asked }] }) }))({ title: "T", before: "", after: "", lines, asked: ["退款你自己办就行。"], refused: [] })).wider[0]!.asked;
+  expect(await Promise.all(["退款你自己办就行", "都由你自己合并", ""].map(got))).toEqual([true, false, false]);
+  for (const bad of ['{"theirs":true}', '{"theirs":true,"wider":[{"id":"A1","asked":true}]}', '{"theirs":true,"wider":["A1"]}', '{"theirs":true,"wider":[{"id":"A1"}]}', "sure"])
     await expect(keepWordsAsk(async () => ({ text: bad }))({ title: "T", before: "", after: "", lines, asked: [], refused: [] })).rejects.toThrow();
 });
 

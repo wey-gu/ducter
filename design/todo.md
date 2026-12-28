@@ -19,6 +19,10 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A task's folder changes undone** (Changes in the task), **a dropped task put back**, **a task reopened**, **a merge's
   tap**, **a start moved or a lock cleared**, **a background command stopped**: `task_action` has them, no partner
   tool does. Trigger: the first person told to go and press one; putting a task back comes first.
+- [ ] **Other doors to what an Auto may do, after D1221's gate.** A Go another program gives (`ducter answer`) is refused on
+  the words card only, not on a drafted rule's or the one that lets its rounds change code; and `keep_make` on a pull request an
+  Auto already looks after fills in its missing `until`, `speaks` or `limits` with no reading. Trigger: before either is
+  used by a program on its own, or the first one seen.
 - [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
   the reading's answers over the first ten changes (asked for nothing, or let a line through).
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.

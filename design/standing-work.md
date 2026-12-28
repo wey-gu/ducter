@@ -48,13 +48,17 @@
   is `until`; a round that finds it holds reports done, and that stops the Keep for good. A round's ask or a
   standing rule is never `until`.
 - **Its words are rewritten by Ducter, never pasted by the person (D1221).** `keep_change words`
-  (`auto-words.ts`): a file a task reported, whole and read by code; a piece of the person's own message in place
-  of an earlier one; or `undo`. A task that only reads writes the new text to a file and names it in its report's
-  evidence with `auto`; the partner puts it in that turn. Code finds in the Log whose word lets it, and that the
-  words are still the ones the task worked from (else it gets them whole and merges again). What lets the Auto do
-  more by itself, and isn't in the person's own words, is asked on one card (`keep.ask: "words"`) saying just that
-  line; its Go puts the text in. Whoever changes the words, a round under way or each piece a helper holds hears
-  them whole.
+  puts in a file a task reported, read by code (the exact path, else the one marked for this Auto),
+  or a piece of its words replaced. A task that only reads writes the new text to a file and names it in
+  its report's evidence with `auto`; the partner puts it in that turn. Every change a partner makes to what an Auto is told, `also`,
+  `until`, `speaks` and its name too, passes one gate (`auto-words.ts`): a cheap reading compares the
+  words before and after with the person's own messages since they last said no, and names each line
+  that lets the Auto do more. What they asked for in so many words goes in with one line said; what
+  they didn't, and whatever can't be read, is one card that shows those lines whole under their
+  headings, and its Go does it. Code may only turn a yes into an ask. Words changed after the task
+  began are never written over: it is handed them and merges again. The change is recorded with the
+  words it replaced before anything waits, so 改回去 puts those back whole. Whoever changes the
+  words, a round under way or each piece a helper holds hears them whole.
 - **Every round hears the Keep first (D593).** A round's wake is one line naming the Keep (the transcript and
   the keeper read it as a wake), then **「{title}」现在的要求（每一轮都以这里为准）**: what the person has said
   that still holds, newest first, then the brief it opened with as how it began (D1192, `focus-window.md`; with

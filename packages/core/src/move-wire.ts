@@ -12,7 +12,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, createPublicK
 import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 import type { BundleReadResult } from "./move-bundle.ts";
-import { mayDial, normalizeBase, resolveHost, type Resolve } from "./move-net.ts";
+import { bodyWithin, jsonWithin, mayDial, normalizeBase, resolveHost, type Resolve } from "./move-net.ts";
 
 /** No I, L, O, U, 0, 1: the same alphabet as a pairing code (D83). */
 export const MOVE_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
@@ -82,6 +82,8 @@ type Say =
 
 export type ReceiverEvent =
   | { at: "connected" }
+  /** Somebody typed another code than the one shown here. */
+  | { at: "missed" }
   | { at: "receiving"; got: number; size: number }
   | { at: "checking" }
   | { at: "received" }
@@ -190,7 +192,7 @@ export function createReceiver(o: ReceiverInput): Receiver {
   const ended = (r: BundleReadResult) => (r.ok ? undefined : json({ error: r.error, ...(r.detail ? { detail: r.detail } : {}), ...(r.need ? { need: r.need, free: r.free } : {}) }, 422));
 
   async function hear(req: Request, wrong: () => void): Promise<Response> {
-    const no = () => (wrong(), json({ error: "wrong_code" }, 403));
+    const no = () => (wrong(), o.moved({ at: "missed" }), json({ error: "wrong_code" }, 403));
     const who = req.headers.get("x-ducter-hello") ?? "";
     const [pub = "", nonce = ""] = who.split(".");
     let key: Buffer;
@@ -225,8 +227,8 @@ export function createReceiver(o: ReceiverInput): Receiver {
         if (x.id !== m.id) x.feed?.close("broke"), begin(x, m);
         return json({ got: x.got });
       case "part": {
-        if (Number(req.headers.get("content-length") ?? 0) > 2 * PART_MAX) return json({ error: "bad_request" }, 413);
-        const body = new Uint8Array(await req.arrayBuffer());
+        const body = await bodyWithin(req, 2 * PART_MAX);
+        if (!body) return json({ error: "bad_request" }, 413);
         if (x.result) return ended(x.result) ?? json({ got: x.got });
         if (!x.feed || x.over || s !== x) return json({ error: "gone" }, 410);
         // Said twice (its answer was lost), out of step, or changed on the way: it is told where this one is.
@@ -256,7 +258,9 @@ export function createReceiver(o: ReceiverInput): Receiver {
   return {
     async handle(req, wrong) {
       if (new URL(req.url).pathname === SEND_PATH) return hear(req, wrong);
-      const b = (await req.json().catch(() => undefined)) as { v?: unknown; clientPub?: unknown; nonce?: unknown } | undefined;
+      const b = (await jsonWithin(req, 4096)) as { v?: unknown; clientPub?: unknown; nonce?: unknown; missed?: unknown } | undefined;
+      // Only the old one can tell that the code typed there isn't this one's. It proves nothing, so it counts for nothing but the words.
+      if (b?.missed === true) return o.moved({ at: "missed" }), json({ ok: true });
       if (b?.v !== WIRE || typeof b.clientPub !== "string" || typeof b.nonce !== "string" || b.nonce.length < 8 || b.nonce.length > 80) return json({ error: "bad_request", version: o.version }, 400);
       const clientPub = unb64(b.clientPub);
       if (clientPub.length !== 32) return json({ error: "bad_request", version: o.version }, 400);
@@ -333,7 +337,11 @@ async function greet(base: string, code: string, o: OpenMoveInput): Promise<Move
   const serverPub = unb64(h.serverPub);
   if (serverPub.length !== 32) return { ok: false, error: "refused" };
   const hands: Hands = { clientPub, serverPub, clientNonce, serverNonce: h.nonce };
-  if (!sameBytes(unb64(h.proof), serverProof(code, hands))) return { ok: false, error: "wrong_code" };
+  if (!sameBytes(unb64(h.proof), serverProof(code, hands))) {
+    // The person may be looking at the other screen: it says so too.
+    await fetch(`${base}${HELLO_PATH}`, { method: "POST", redirect: "manual", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: WIRE, missed: true }), signal: AbortSignal.timeout(3000) }).catch(() => {});
+    return { ok: false, error: "wrong_code" };
+  }
   // An older Ducter can't read what a newer one wrote.
   if (typeof h.version !== "string" || (isVersion(h.version) && isVersion(o.version) && compareVersions(h.version, o.version) < 0)) return { ok: false, error: "older", ...(typeof h.version === "string" ? { detail: h.version } : {}) };
   const key = sharedKey(pair.privateKey, serverPub, code, hands);

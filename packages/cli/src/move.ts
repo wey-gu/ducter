@@ -49,6 +49,8 @@ import {
   type MoveProgress,
   type MoveReceived,
 } from "@ducter/core/src/move-state.ts";
+import { movedReader, readMoves } from "@ducter/core/src/home-moves.ts";
+import { defaultBrain } from "@ducter/core/src/settings.ts";
 import { brokeOf, CODE_ENV, DOOR_ENV, otherRuns, proves, type Broke } from "@ducter/core/src/move-door.ts";
 import { isLoopbackHost, normalizeBase, onOwnCard } from "@ducter/core/src/move-net.ts";
 import { openMove, type MoveChannel, type MoveSendResult } from "@ducter/core/src/move-wire.ts";
@@ -91,10 +93,9 @@ export interface MoveWork {
   /** home: runs on this computer's Ducter; worker: on another computer that does tasks for it. */
   on: "home" | "worker";
   device?: string;
-  /** carry: continues on the new computer; branch: its branch is pushed, then continues there;
-   *  stays: its folder is on this computer, it continues here once this computer does tasks for the new home;
+  /** goes_on: its files are on this computer, where it goes on, for the Ducter on the new one;
    *  keeps: nothing changes (its computer follows the new address). */
-  then: "carry" | "branch" | "stays" | "keeps";
+  then: "goes_on" | "keeps";
   line: string;
 }
 export interface MovePlan {
@@ -200,10 +201,13 @@ export function readLog(dataDir: string): LogFacts | undefined {
   try {
     db = openRead(path);
     const events = (db.query("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
+    // Read as the Ducter here reads them: what an earlier move left on another computer isn't here.
+    const moved = movedReader(readMoves(db));
+    const read = (kind: string, r: { seq: number; body: string }): any => (moved ? moved(r.seq, kind, r.body) : JSON.parse(r.body));
     const opens = new Map<string, any>();
-    for (const r of db.query("SELECT body FROM events WHERE kind = 'task_open' ORDER BY seq").all() as { body: string }[]) {
+    for (const r of db.query("SELECT seq, body FROM events WHERE kind = 'task_open' ORDER BY seq").all() as { seq: number; body: string }[]) {
       try {
-        const b = JSON.parse(r.body);
+        const b = read("task_open", r);
         if (b?.taskId) opens.set(b.taskId, b);
       } catch {}
     }
@@ -221,9 +225,9 @@ export function readLog(dataDir: string): LogFacts | undefined {
       open.push({ taskId: id, title: String(o.title ?? id), place: o.place ?? { kind: "none" }, attention: s.attention });
     }
     const routines = new Map<string, any>();
-    for (const r of db.query("SELECT body FROM events WHERE kind = 'routine' ORDER BY seq").all() as { body: string }[]) {
+    for (const r of db.query("SELECT seq, body FROM events WHERE kind = 'routine' ORDER BY seq").all() as { seq: number; body: string }[]) {
       try {
-        const b = JSON.parse(r.body);
+        const b = read("routine", r);
         if (b?.routineId) routines.set(b.routineId, b);
       } catch {}
     }
@@ -359,7 +363,9 @@ export function planMove(i: PlanMoveInput): MovePlanResult {
   if (profiles.length && sameOs === true) goes.push({ id: "browser", what: t("move.goes.browser", { n: profiles.length }), detail: t("move.goes.browser.sameOs"), bytes: browserBytes });
 
   // ---------- what is done again there ----------
-  for (const a of i.agents ?? []) {
+  // The one the partner thinks with first: nothing works before it.
+  const brain = json(at("settings.json"))?.brain?.harness ?? defaultBrain(i.env ?? process.env).harness;
+  for (const a of [...(i.agents ?? [])].sort((x, y) => Number(y.harness === brain) - Number(x.harness === brain))) {
     if (!a.signedIn) continue;
     // An agent that signs in with a key in keys.env goes with it (the registry says which keys are whose).
     const viaKey = a.harness !== undefined && isHarnessId(a.harness) && HARNESS_KEYS[a.harness].some((k) => keys.includes(k));
@@ -403,14 +409,12 @@ export function planMove(i: PlanMoveInput): MovePlanResult {
       work.push({ id: o.taskId, title: o.title, on: "worker", device: p.device, then: "keeps", line: t("move.work.keeps", { device: p.device }) });
       continue;
     }
-    if (p.kind === "folder") work.push({ id: o.taskId, title: o.title, on: "home", then: "stays", line: t("move.work.stays", { computer, target }) });
-    else if (p.kind === "repo") work.push({ id: o.taskId, title: o.title, on: "home", then: p.hasRemote === false ? "stays" : "branch", line: t(p.hasRemote === false ? "move.work.noRemote" : "move.work.branch", { computer, target }) });
-    else work.push({ id: o.taskId, title: o.title, on: "home", then: "carry", line: t("move.work.carry", { target }) });
+    work.push({ id: o.taskId, title: o.title, on: "home", then: "goes_on", line: t("move.work.goesOn", { computer }) });
   }
 
   // ---------- what stays on this computer ----------
   const folders = worktreesRoots(ducterFolder({ ...(i.home ? { home: i.home } : {}), dataDir, env: i.env ?? process.env }).path); // D1002
-  const hereTasks = work.filter((w) => w.then === "stays").length + (log?.routines.here ?? 0);
+  const hereTasks = work.filter((w) => w.on === "home").length + (log?.routines.here ?? 0);
   if (hereTasks) stays.push({ id: "local-work", what: t("move.stays.local", { n: hereTasks }), detail: t("move.stays.local.why", { computer }), key: "move.stays.local", detailKey: "move.stays.local.why", vars: { n: hereTasks, computer } });
   // D1161: the new home would open its session beside the person. A cancelled one is opened by nobody.
   const stops: MoveItem[] = [];
@@ -666,6 +670,7 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
   out.push(`  ${t("move.receive.checked", counts(t, r.files, r.events))}`);
   if (r.relocked) out.push(`  ${t("move.receive.autofill")}`);
   out.push(`  ${t("move.receive.notRunning", { computer: m.from.computer })}`);
+  if (r.apart) out.push(`  ${t("move.receive.apart", { computer: m.from.computer })}`);
   if (m.redo.length) {
     out.push("", t("move.section.redo"));
     out.push(...itemLines(m.redo, t));
@@ -682,10 +687,10 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
   return out.join("\n");
 }
 /** The same for one that came straight from the old computer: the rest is said there. */
-function arrivedWords(r: MoveReceived, t: T, dir: string): string {
+function arrivedWords(r: MoveReceived, t: T, dir: string, letIn = false): string {
   const out = [t("move.receive.head", { name: r.from.partner, computer: r.from.computer, dir }), `  ${t("move.receive.entries", { entries: counts(t, 0, r.log?.events ?? 0).entries })}`];
   if (r.redo?.length) out.push("", t("move.section.redo"), ...r.redo.map((x) => `  ${x.name}`));
-  out.push("", t("move.receive.afterSend", { computer: r.from.computer }));
+  if (!letIn) out.push("", t("move.receive.afterSend", { computer: r.from.computer }));
   return out.join("\n");
 }
 
@@ -800,7 +805,7 @@ function standWords(c: MoveCtx): string[] {
 export const standText = (t: T, dataDir: string): string => standWords({ t, dataDir } as MoveCtx).join("\n");
 
 /** Asked for from the app, tasks may take this long to come to a stop; there they can be stopped at any moment. */
-const DOOR_WAIT_MS = 2 * 60 * 60_000;
+const WAIT_MS = 10 * 60_000;
 
 async function cmdSend(c: MoveCtx, address: string): Promise<number> {
   const print = say(c);
@@ -817,7 +822,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
   let host: MoveHost | undefined;
   let to: MoveChannel | undefined;
   let frozen = false;
-  const now = (p: MoveProgress) => sayProgress(dataDir, p);
+  const now = (p: MoveProgress) => sayProgress(dataDir, { ...p, address });
   /** Before it stopped, whatever goes wrong leaves it running as it was. */
   const goesOn = async () => {
     if (frozen && moveStand(dataDir) === "home") await host?.unfreeze().catch(() => undefined);
@@ -836,7 +841,8 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
       if (moveStand(dataDir) !== "gone") await to?.bye();
       await goesOn();
       rmSync(work, { recursive: true, force: true });
-      sayProgress(dataDir, undefined);
+      if (moveStand(dataDir) === "held") now({ at: "ended" }); // where it was going, for the next try
+      else sayProgress(dataDir, undefined);
       unlock();
       process.exit(143);
     })();
@@ -874,7 +880,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
       }
       if (state.lent?.length) return await to.bye(), lent(lentStops(state.lent));
       frozen = true;
-      const until = Date.now() + (c.waitMs ?? (door ? DOOR_WAIT_MS : 10 * 60_000));
+      const until = Date.now() + (c.waitMs ?? WAIT_MS);
       let nowSaid = false;
       while (state.running.length && Date.now() < until && !(nowSaid = existsSync(join(dataDir, MOVE_NOW)))) {
         now({ at: "finishing", running: state.running.map((r) => r.title) });
@@ -885,8 +891,9 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
           return await fail("no_core", { why: "failed" }, t("move.send.failed", { detail: (e as Error).message }));
         }
       }
-      if (state.running.length && !nowSaid) {
-        if (door || (!c.ask && !process.stdin.isTTY)) return await fail("running", { why: "failed" }, t("move.send.stillRunning", { n: state.running.length }));
+      // The page said ten minutes at most before the person pressed Start, and they may have walked away.
+      if (state.running.length && !nowSaid && !door) {
+        if (!c.ask && !process.stdin.isTTY) return await fail("running", { why: "failed" }, t("move.send.stillRunning", { n: state.running.length }));
         if (!(await answerYes(c, t("move.send.ask", { n: state.running.length })))) {
           const n = await fail("cancelled", { why: "failed" }, t("move.send.cancelled"));
           sayProgress(dataDir, undefined); // their own word, nothing to explain later
@@ -912,7 +919,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
     await c.stopSessions?.();
     await c.step?.("still");
     // Its place in the list that is packed next: it does tasks for the new one, with nothing to pair.
-    mintAfter(dataDir, { computer: c.computer, platform: `${c.platform}-${process.arch}`, app: c.app === true });
+    const after = mintAfter(dataDir, { computer: c.computer, platform: `${c.platform}-${process.arch}`, app: c.app === true });
     p = plan();
     if (!p.ok) return await fail("no_home", { why: "failed" }, t("move.noHome", { dir: dataDir }));
     if (!c.json) print(t("move.send.sending"));
@@ -931,6 +938,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
       notes: bundleNotes(dataDir),
       includeBrowser: p.goes.some((g) => g.id === "browser"),
       stopped: true,
+      device: after.worker.id,
       platform: c.platform,
       env,
       ...(c.now ? { now: c.now } : {}),
@@ -958,7 +966,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
     // Written before letting go: from then on it is the only way in for the new one.
     const at = c.at ? normalizeBase(c.at) : undefined;
     const ways: ReachWay[] = [...(at ? [wayTo(at)] : []), ...sent.ways.filter((x) => !at || wayBase(x.url) !== at)];
-    saveOut(dataDir, { v: 1, id, code, address: to.base, ways, events: w.events, at: new Date().toISOString() });
+    saveOut(dataDir, { v: 1, id, code, address: to.base, ways, events: w.events, at: new Date().toISOString(), carried: [...new Set(w.manifest.files.map((f) => f.path.split("/")[0]!))] });
     if (!letGo(dataDir)) return await fail("taken_back", { why: "failed" }, t("move.send.takenBack"));
     sayProgress(dataDir, undefined);
     await c.step?.("gone");
@@ -1081,7 +1089,7 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
       }
       code = a.code;
     }
-    if (v?.broke && v.broke.why !== broke && !c.json) print(brokeWords(v.broke, t));
+    if (v?.broke && v.broke.why !== broke && !c.json) print(v.broke.why === "wrong_code" ? t("move.listen.missed") : brokeWords(v.broke, t));
     broke = v?.broke?.why ?? "";
     const r = received ? undefined : readReceived(dataDir);
     if (r && r.id !== had) {
@@ -1089,6 +1097,9 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
       print(c.json ? JSON.stringify({ ok: true, dataDir, events: r.log?.events ?? 0, from: r.from, redo: r.redo ?? [] }) : arrivedWords(r, t, dataDir));
     }
     if (a?.at === "starting" || a?.at === "arrived" || incomingStand(dataDir) === "arrived" || (received && !readReceived(dataDir) && readArrived(dataDir))) {
+      // Let in between two looks: what came is said all the same.
+      const came = received ? undefined : (readArrived(incomingOf(dataDir)) ?? readArrived(dataDir));
+      if (came) print(c.json ? JSON.stringify({ ok: true, dataDir, events: came.log?.events ?? 0, from: came.from, redo: came.redo ?? [] }) : arrivedWords(came, t, dataDir, true));
       if (!c.json) print(t("move.arrived"));
       return up ?? 0;
     }
@@ -1234,7 +1245,7 @@ async function cmdBundle(c: MoveCtx, file: string): Promise<number> {
     from: { computer: p.from.computer, os: p.from.os, partner: p.from.partner },
     goes: p.goes.map(bundleItem),
     redo: p.redo.map(bundleItem),
-    stays: p.stays.map(bundleItem),
+    stays: p.stays.map(bundleItem).map((x) => (x.id === "local-work" || x.id === "worktrees" ? { ...x, detailKey: "move.stays.notInFile" as const, detail: c.t("move.stays.notInFile") } : x)),
     notes: bundleNotes(c.dataDir),
     includeBrowser: p.goes.some((g) => g.id === "browser"),
     platform: c.platform,

@@ -267,6 +267,12 @@ describe("Keep local-device pin regression", () => {
     });
   });
 
+  test("a repository known from an earlier task is named with the computer it is on", () => {
+    const fs = { isDir: () => false, isRepo: () => false, home: "/Users/demo" };
+    const known = [{ place: { kind: "repo", repoPath: "/Users/demo/dev/kettle", device: "dev-mac" } }] as never;
+    expect(resolvePlace(undefined, ["Fix the tests in kettle"], known, fs)).toEqual({ kind: "repo", device: "dev-mac", repoPath: "/Users/demo/dev/kettle" });
+  });
+
   test("end-to-end Keep flow: keep_change(computer: 'local', agent: 'pi') -> routine firing -> runner.openTask lands on Mac mini with pi", async () => {
     const t = tempDir();
     stops.push(() => {

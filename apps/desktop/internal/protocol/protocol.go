@@ -55,6 +55,8 @@ type Place struct {
 	BaseBranch string `json:"baseBranch,omitempty"`
 	Path       string `json:"path,omitempty"`
 	Profile    string `json:"profile,omitempty"`
+	// Dir: the task's own folder on Device, when Ducter ran there and has moved since (D1211).
+	Dir string `json:"dir,omitempty"`
 	// Clone: the code is cloned from this address onto Device before the task starts (D395, D1142).
 	Clone string `json:"clone,omitempty"`
 	// HasRemote: the repo has an origin to push to (nil: unknown, a task from before it).

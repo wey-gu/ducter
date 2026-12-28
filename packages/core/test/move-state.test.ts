@@ -2,9 +2,9 @@
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
 import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
@@ -243,4 +243,73 @@ test("gone, and another came back: the release lets it in once, over the network
   settleMove(dir);
   expect(moveStand(dir)).toBe("home");
   Bun.serve({ port: Number(new URL(url).port), hostname: "127.0.0.1", fetch: () => new Response("") }).stop(true);
+});
+
+/** Every file under a folder with what is in it. */
+function all(d: string, rel = ""): Record<string, string> {
+  return Object.assign({}, ...readdirSync(join(d, rel), { withFileTypes: true }).map((e) => (e.isDirectory() ? all(d, join(rel, e.name)) : { [join(rel, e.name)]: readFileSync(join(d, rel, e.name), "utf8") })));
+}
+const fill = (d: string, files: Record<string, string>) => {
+  for (const [f, text] of Object.entries(files)) mkdirSync(dirname(join(d, f)), { recursive: true }), writeFileSync(join(d, f), text);
+};
+
+test("back again: nothing that was only here is lost, at whatever step it is killed", () => {
+  // What went along, what never does, and what this computer's tasks made while Ducter was elsewhere.
+  const went = { "persona.json": "old", "settings.json": "old", "media/a/pic": "p", "evidence/t1/run.log": "e", "media-in/x": "i", "saved-work/w/f": "s", "snapshots/s1/HEAD": "h", "apps/one/index.html": "old", "apps/gone/index.html": "deleted there" };
+  const here_ = { "scratch/t1/report.md": "only here", "scratch/t1/.git/HEAD": "ref", "ducter/projects/app/src.ts": "code", "ducter/.worktrees.noindex/app/x/build.log": "b", "worktrees/w/bun.lock": "l", "link.db": "frames", "accounts/2/auth.json": "own", "tools/agent": "t", "task-keys/k": "k", "surprise/deep/file": "a new kind of folder", "surprise-file": "x" };
+  const since = { "scratch/t2/new.md": "made since", "media/b/pic": "since", "evidence/t1/more.log": "since", "saved-work/w/g": "since", "apps/one/kept.db": "since" };
+  fill(dir, { ...went, ...here_ });
+  const carried = [...new Set(Object.keys(went).map((f) => f.split("/")[0]!))];
+  hold(dir, 1);
+  saveOut(dir, out({ at: new Date(Date.now() + 1000).toISOString(), carried }));
+  letGo(dir);
+  fill(dir, since);
+  for (const f of Object.keys(since)) utimesSync(join(dir, f), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
+  const { "apps/gone/index.html": _, ...stayed } = went;
+  const came = { ...stayed, "persona.json": "new", "settings.json": "new", "apps/one/index.html": "new", "media/c/pic": "made there" };
+  received();
+  fill(incomingOf(dir), came);
+  arrive(dir);
+  const [incoming, before] = [incomingOf(dir), incomingOf(dir).replace(/incoming$/, "before")];
+  cpSync(root, `${root}-kept`, { recursive: true, preserveTimestamps: true });
+  stops.push(() => rmSync(`${root}-kept`, { recursive: true, force: true }));
+  const swapped = () => (renameSync(dir, before), renameSync(incoming, dir));
+  for (const kill of [() => {}, swapped, () => (swapped(), renameSync(join(before, "scratch"), join(dir, "scratch"))), () => (swapped(), renameSync(join(before, "media/b"), join(dir, "media/b")))]) {
+    for (const n of readdirSync(root)) rmSync(join(root, n), { recursive: true, force: true });
+    cpSync(`${root}-kept`, root, { recursive: true, preserveTimestamps: true });
+    kill();
+    settleMove(dir);
+    settleMove(dir);
+    expect(all(dir)).toMatchObject({ ...came, ...here_, ...since });
+    expect(existsSync(join(dir, "apps/gone"))).toBe(false);
+    expect(existsSync(join(dir, "move-gone.json"))).toBe(false);
+    expect(here()).toEqual(["home"]);
+  }
+});
+
+test("a file of work that both changed: the arrived one counts, and the other is kept beside", () => {
+  fill(dir, { "scratch/t/x": "0", "evidence/e": "here, since" });
+  hold(dir, 1);
+  saveOut(dir, out({ carried: ["evidence"] }));
+  letGo(dir);
+  received();
+  fill(incomingOf(dir), { "evidence/e": "there, since" });
+  arrive(dir);
+  settleMove(dir);
+  expect(all(dir)).toMatchObject({ "evidence/e": "there, since", "scratch/t/x": "0" });
+  const aside = here().find((n) => n.startsWith("home.before-"))!;
+  expect(readFileSync(join(root, aside, "evidence/e"), "utf8")).toBe("here, since");
+});
+
+test("one that 0.1.324 let go, without a list of what went: every folder only here comes over", () => {
+  fill(dir, { "scratch/t/x": "0", "surprise/f": "1", "persona.json": "old" });
+  hold(dir, 1);
+  saveOut(dir, out());
+  letGo(dir);
+  received();
+  fill(incomingOf(dir), { "persona.json": "new" });
+  arrive(dir);
+  settleMove(dir);
+  expect(all(dir)).toMatchObject({ "scratch/t/x": "0", "surprise/f": "1", "persona.json": "new" });
+  expect(here()).toEqual(["home"]);
 });

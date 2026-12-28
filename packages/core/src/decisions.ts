@@ -785,6 +785,8 @@ export function createDecisions(opts: {
     const evs = log.read({ stream: `task:${taskId}`, fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"] });
     // D939 (H): at a restart the Auto's door may not know its runs yet: the scoped text counts as the same input.
     const plain = forwardText(d, e.body);
+    // Said to the partner, who passed it on in a message of its own just before this was written (answeredByMessage).
+    if (e.body.option === "reply" && e.body.text && evs.some((x) => x.seq < e.seq && (x.body as Bodies["task_event"]).role === "user" && (x.body as Bodies["task_event"]).from === "partner" && (x.body as Bodies["task_event"]).text?.includes(e.body.text!))) continue;
     const isInput = (b: Bodies["task_event"]) => b.role === "user" && (b.text === text || b.text === plain || b.text === scopedForAuto(plain) || (e.body.option === "reply" && b.text === e.body.text));
     const input = evs.findLast((x) => isInput(x.body as Bodies["task_event"]));
     if (!input) {

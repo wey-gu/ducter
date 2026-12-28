@@ -78,8 +78,9 @@ does tasks for another Ducter (`worker.json`) is not new, and shows no choice.
    a wrong code or a change of mind deletes that folder and changes nothing else.
 3. The release turns `incoming/move-receiving.json` into `move-arrived.json`: one rename, and the answer goes out
    after it. From then on that folder is the home. Whoever starts next finishes the swap (folder aside, incoming
-   in its place), so a kill anywhere leaves the move before it or after it. The folder set aside is deleted only
-   if it was new or had let go; one with words in it is kept as `<folder>.before-<time>`. A data folder that is
+   in its place), so a kill anywhere leaves the move before it or after it. The folder set aside is
+   deleted only if it was new or had let go, and only after everything that is only in it came over (below); one
+   with words in it is kept as `<folder>.before-<time>`. A data folder that is
    itself a mount can't be swapped: that is probed and refused before the wait begins.
 4. The browser or app that asked for the move goes along: its own device row, no other, is put in the moved list,
    and it is given the moved Ducter's key over its own connection (`ways.was` names the key it replaces; a client
@@ -97,6 +98,12 @@ computer) says at once when the first screen is a move: `new`, `arrived` or `lea
 a state; it only shows the one on disk. The code travels in the process's environment, never on its command line. If
 that process dies before anything was stopped, the running Ducter unfreezes by itself within a second.
 
+**Ten minutes at most, and it goes on by itself.** The page says so before Start, and the person may walk away. Tasks
+still at it then are stopped where they are, as *Don't wait, move now* does, and carry on after the move. In a terminal
+it asks at ten minutes; a script stops there. `held` keeps the address it was being sent to, so nobody types it twice.
+A wrong code is said on both screens: only the old one can tell, so it tells the new one, which proves nothing and
+counts for nothing but the words.
+
 **The line may be bad.** The bundle goes in numbered parts, each asked again until the other end says it has it, half
 the size after each break (a proxy's own limit is found that way). Three minutes of silence end the try there, and
 two here. A try that ended starts from the beginning; nothing is resumed.
@@ -106,6 +113,18 @@ list as one that does tasks, and its own app a place as a device. Once the new o
 worker, and the app opens the new address (`move-app.json`, readable by the person only, in the shape the app keeps
 its connection in). Nobody pairs anything. If it stays after all, both places are taken off the list; if it moves
 back, the worker is stopped before the folder is a home again.
+
+**Work stays with its folder.** Every task and project whose place was the old computer ("local" in the Log) goes on
+there: same folder, same agent session, nothing pushed first. It is said once, in the arriving Log, as a row beside
+the events (`home_moves`: up to this event, "local" was that computer), and every event is read through it. No event
+is rewritten and no reader knows about moves. Rows add up, so Mac → NAS → server → Mac ends with the Mac's own places
+local again (`move.md` §3).
+
+**Nothing that is only here is deleted.** When Ducter comes back to a folder, the rule is the other way round from a
+list of what to keep: what no move carries stays, whatever its name; folders of work (task folders, evidence,
+pictures, saved work, snapshots, the Ducter folder) get what they lack, one level after another, and the arrived one
+wins where both have a file; only then does the rest go. A file of work that both changed keeps the folder set aside
+as `<folder>.before-<time>`.
 
 **On a home network the page is plain http.** The transfer is encrypted whatever the address (X25519; someone who
 only listens learns nothing even with the code). Over http the move is refused unless both ends are on private

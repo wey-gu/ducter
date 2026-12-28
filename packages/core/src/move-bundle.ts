@@ -47,7 +47,11 @@ import { dirname, join, resolve, sep } from "node:path";
 import { open } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { comingOf, incomingOf, isCopy, isNewHome, MOVE_FILES, MOVE_RECEIVED, moveStand, syncDir, sweepComing, writeDurable, type MoveReceived } from "./move-state.ts";
+import { addMove, renameInFiles } from "./home-moves.ts";
+import { addDevice, newPlace } from "./auth.ts";
+import { machineId } from "./machine.ts";
+import { thisComputer } from "./this-computer.ts";
+import { comingOf, incomingOf, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, WORK, writeDurable, type MoveReceived } from "./move-state.ts";
 import { HARNESS_IDS, harnessName } from "@ducter/protocol";
 import type { MoveRedo } from "@ducter/protocol/src/arrive.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
@@ -109,6 +113,9 @@ export interface BundleManifest {
   v: 1;
   createdAt: string;
   from: { computer: string; os: string; partner: string };
+  /** D1211: the computer it leaves, where its tasks' folders are: which it is, its data folder there, and what
+   *  the new Ducter calls it (a move; a backup file is of a computer nobody knows of there). */
+  left?: { dir: string; machine?: string; device?: string };
   log: { events: number; last: { seq: number; hash: string } };
   files: BundleFile[];
   goes: BundleItem[];
@@ -146,6 +153,10 @@ export interface BundleWriteInput {
   redo: BundleItem[];
   stays: BundleItem[];
   notes: BundleNote[];
+  /** What the Ducter it goes to will call this computer. */
+  device?: string;
+  /** A test seam: which computer this is (machine.ts). */
+  machine?: string;
   /** Stopped for good before this (held): its Log is read where it is, never copied first. */
   stopped?: boolean;
   /** True only when the plan says the browser profiles go (the same kind of system). */
@@ -172,12 +183,14 @@ export interface BundleReadInput {
   progress?(got: number, checking: boolean): void;
   /** The last look before it counts, in the same moment: false, and it is thrown away. */
   still?(): boolean;
+  /** A test seam: which computer this is (machine.ts). */
+  machine?: string;
   /** A test seam: bytes free where the data folder will go (else measured). */
   freeBytes?: number;
 }
 
 export type BundleReadResult =
-  | { ok: true; manifest: BundleManifest; bytes: number; files: number; events: number; relocked: number }
+  | { ok: true; manifest: BundleManifest; bytes: number; files: number; events: number; relocked: number; /** From a file, on another computer: its tasks' folders are on one that isn't connected. */ apart?: boolean }
   | { ok: false; error: BundleError; detail?: string; need?: number; free?: number };
 
 interface SrcFile {
@@ -190,56 +203,8 @@ interface SrcFile {
 const sha256 = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const sha256Text = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** What stays on this computer, or is made again there (D504 §2). */
-const NOT_CARRIED = new Set([
-  "agents-seen.json",
-  "alive.json",
-  "bin",
-  "browser",
-  "checks",
-  "doctor-data",
-  "ducter.db",
-  "ducter.db-journal",
-  "ducter.db-shm",
-  "ducter.db-wal",
-  "devices.db",
-  "devices.db-journal",
-  "devices.db-shm",
-  "devices.db-wal",
-  "handsets.json",
-  "holders",
-  "holders-home",
-  "home.json",
-  "in-terminal.json",
-  "kept-keys",
-  "key-grants.json",
-  "link.db",
-  ...MOVE_FILES,
-  "own-phone.json",
-  "phone",
-  "scratch",
-  "saved",
-  "task-keys",
-  "tools",
-  "updates",
-  "web-look",
-  "worker.json",
-]);
-
 /** Never written from a bundle: the old home's own locks, keys and transients. */
 const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
-
-const isTransient = (n: string) =>
-  n === ".DS_Store" ||
-  n.endsWith(".log") ||
-  n.endsWith(".tmp") ||
-  isCopy(n) ||
-  n.endsWith(".lock") ||
-  n.endsWith(".pid") ||
-  n.endsWith(".sock") ||
-  n.endsWith(".db-journal") ||
-  n.endsWith(".db-wal") ||
-  n.endsWith(".db-shm");
 
 function hashBytes(b: Buffer): string {
   return sha256(b);
@@ -283,6 +248,16 @@ function foldWal(path: string): void {
     db.close();
   }
 }
+
+const isSqlite = (path: string): boolean => {
+  const fd = openSync(path, "r");
+  try {
+    const b = Buffer.alloc(16);
+    return readSync(fd, b, 0, 16, 0) === 16 && b.toString("latin1") === "SQLite format 3\0";
+  } finally {
+    closeSync(fd);
+  }
+};
 
 /** The backup API's snapshot of a SQLite file; a running home is only read. */
 export function snapshotDb(src: string, dest: string): void {
@@ -427,7 +402,8 @@ function walk(root: string, rel = ""): SrcFile[] {
       out.push(...walk(root, r));
       continue;
     }
-    if (!st.isFile() || isTransient(name)) continue;
+    // In the person's work a build.log or a bun.lock is work.
+    if (!st.isFile() || (WORK.has(r.split(sep)[0]!) ? name === ".DS_Store" : isTransient(name))) continue;
     out.push({ path: r, abs });
   }
   return out;
@@ -508,6 +484,15 @@ function collect(dataDir: string, o: { includeBrowser: boolean; stopped?: boolea
       continue;
     }
     if (!st.isFile()) continue;
+    if (name.endsWith(".db") && isSqlite(abs)) {
+      // Its newest rows can be in a -wal beside it.
+      if (o.stopped) foldWal(abs);
+      else {
+        snapshotDb(abs, join(work, name));
+        files.push({ path: name, abs: join(work, name) });
+        continue;
+      }
+    }
     files.push({ path: name, abs });
   }
   return { files, snapshots };
@@ -554,13 +539,14 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
       v: 1,
       createdAt: new Date(i.now ?? Date.now()).toISOString(),
       from: i.from,
+      left: { dir: home, ...((m) => (m ? { machine: m } : {}))(i.machine ?? machineId()), ...(i.device ? { device: i.device } : {}) },
       log,
       files: manifestFiles,
       goes: i.goes,
       redo: i.redo,
       stays: i.stays,
       notes: i.notes,
-      notCarried: ["browser-profiles when not the same system", "saved/key", "move-frozen.json", "kept-keys", "task-keys", "key-grants.json", "phone", "handsets.json", "holders", "in-terminal.json", "own-phone.json", "bin", "browser", "checks", "doctor-data", "scratch", "tools", "updates", "web-look", "logs"],
+      notCarried: ["browser-profiles when not the same system", "saved/key", "move-frozen.json", "kept-keys", "task-keys", "key-grants.json", "phone", "handsets.json", "holders", "in-terminal.json", "own-phone.json", "bin", "browser", "checks", "doctor-data", "scratch", "worktrees", "the Ducter folder", "accounts", "tools", "updates", "web-look", "logs"],
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8");
     const lenBuf = Buffer.alloc(4);
@@ -865,6 +851,24 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
       }
     }
 
+    // The computer it left, by its name here, in everything that said "local" there. A backup file's isn't one of
+    // this Ducter's yet: it gets a place in the list, away, so a task whose folder is on it says so. Back on the
+    // same computer the folders are here.
+    const mine = i.machine ?? machineId();
+    const here = manifest.left?.machine ? manifest.left.machine === mine : !mine && thisComputer() === manifest.from.computer;
+    let from = manifest.left?.device;
+    if (!from && manifest.left && !here) {
+      const p = newPlace();
+      addDevice(staging, p, { name: manifest.from.computer, kind: "worker", platform: manifest.from.os, computer: manifest.from.computer });
+      from = p.id;
+    }
+    if (from && manifest.left) {
+      const to = moveStand(target) === "gone" ? readAfter(target)?.worker.id : undefined;
+      const m = { from, dir: manifest.left.dir, ...(to ? { to } : {}), ...(manifest.left.device ? {} : { copy: true }) };
+      addMove(join(staging, "ducter.db"), m);
+      renameInFiles(staging, m, writeDurable);
+    }
+
     if (taken()) return { ok: false, error: "not_empty" };
     // Received, and nobody's home until it is let in (move-state.ts).
     writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: manifest.from.computer, partner: manifest.from.partner }, at: manifest.createdAt, log: manifest.log, redo: redoOf(manifest.redo), ...i.move } satisfies MoveReceived);
@@ -872,7 +876,7 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     rmSync(incoming, { recursive: true, force: true });
     renameSync(staging, incoming);
     syncDir(dirname(incoming));
-    return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length };
+    return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length, ...(from && !manifest.left?.device ? { apart: true } : {}) };
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };
   } finally {

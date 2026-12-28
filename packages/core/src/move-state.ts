@@ -4,9 +4,10 @@
 // D1211 (design/box.md): what arrives is checked beside this folder, in `<folder>.incoming`, and let in by one
 // rename there; whoever starts next puts it in this one's place (settleMove).
 import { createHash, randomInt } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync, type Stats } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { constants, Database } from "bun:sqlite";
+import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
 import type { MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { kindOfUrl, normalizeBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
 import { addDevice, carryDevice, forgetDevices, newPlace, openDeviceAuth } from "./auth.ts";
@@ -48,6 +49,8 @@ export interface MoveOut {
   ways: ReachWay[];
   events: number;
   at: string;
+  /** What of this folder went along, by its first names: the rest is only here. */
+  carried?: string[];
   /** ISO: the new one said it has the release. */
   taken?: string;
 }
@@ -179,8 +182,44 @@ export function isNewHome(dataDir: string): boolean {
   }
 }
 
-/** This computer's own, kept when another folder takes this one's place. */
-const STAYS_HERE = ["bin", "browser", "browser-profiles", "handsets.json", "kept-keys", "key-grants.json", "own-phone.json", "phone", "task-keys", "tools"];
+/** What a move never carries: it stays with this computer, or is made again there (D504 §2). */
+export const NOT_CARRIED = new Set([
+  "accounts",
+  "agents-seen.json",
+  "alive.json",
+  "bin",
+  "browser",
+  "checks",
+  "doctor-data",
+  FOLDER_NAME, // the Ducter folder (projects, working copies) when it is in here: code stays where it is
+  ...["ducter.db", "devices.db"].flatMap((db) => [db, `${db}-journal`, `${db}-shm`, `${db}-wal`]), // by their own way (move-bundle.ts)
+  "handsets.json",
+  "holders",
+  "holders-home",
+  "home.json",
+  "in-terminal.json",
+  "kept-keys",
+  "key-grants.json",
+  "link.db",
+  ...MOVE_FILES,
+  "own-phone.json",
+  "phone",
+  "scratch",
+  "saved", // by its own way
+  "task-keys",
+  "tools",
+  "updates",
+  "web-look",
+  "worker.json",
+  "worktrees",
+]);
+/** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
+const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json"].includes(n);
+/** This computer's own, whoever runs on it. */
+const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db");
+/** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */
+export const WORK: ReadonlySet<string> = new Set([FOLDER_NAME, "evidence", "media", "media-in", "saved-work", "scratch", "snapshots", "worktrees"]);
+export const isTransient = (n: string) => n === ".DS_Store" || isCopy(n) || /\.(log|tmp|lock|pid|sock|db-journal|db-wal|db-shm)$/.test(n);
 export const isCopy = (name: string) => /^[^/\\]{1,200}\.ducter$/.test(name) && !name.startsWith(".");
 
 /**
@@ -189,6 +228,7 @@ export const isCopy = (name: string) => /^[^/\\]{1,200}\.ducter$/.test(name) && 
  */
 export function settleMove(dataDir: string): void {
   const [dir, incoming, before] = [real(dataDir), incomingOf(dataDir), beforeOf(dataDir)];
+  rmSync(`${before}.old`, { recursive: true, force: true });
   // 0.1.324 put what it received in place at once.
   if (existsSync(join(dir, MOVE_RECEIVED)) && !existsSync(incoming)) renameSync(dir, incoming);
   if (existsSync(join(incoming, MOVE_ARRIVED))) {
@@ -202,12 +242,70 @@ export function settleMove(dataDir: string): void {
   if (existsSync(before) && existsSync(dir)) tidyBefore(dir, before);
   if (existsSync(join(dir, MOVE_AFTER)) && moveStand(dir) === "home" && !sending(dir)) dropAfter(dir);
 }
+const has = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+
+/**
+ * What `from` has and `to` hasn't goes there; what both have is `to`'s. False: something of here differs, and is
+ * still in `from`. `newer`: only what was written since: the rest went along, and what the other one deleted stays so.
+ */
+function bringOver(from: string, to: string, since: number, newer = false): boolean {
+  let all = true;
+  for (const n of readdirSync(from)) {
+    const [a, b] = [join(from, n), join(to, n)];
+    const [x, y] = [has(a)!, has(b)];
+    const went = x.isFile() && x.mtimeMs <= since;
+    if (newer && (went || (x.isDirectory() && !y && !writtenSince(a, since)))) continue;
+    if (!y) renameSync(a, b);
+    else if (x.isDirectory() && y.isDirectory()) all = bringOver(a, b, since, newer) && all;
+    // Not touched since it went along: the one that came back is this one, or newer.
+    else if (n !== ".DS_Store" && !(went && y.isFile()) && !sameFile(a, b, x, y)) all = false;
+  }
+  return all;
+}
+/** A file, or anything else that isn't a folder, that wasn't there when it left. */
+const writtenSince = (dir: string, since: number): boolean =>
+  readdirSync(dir).some((n) => {
+    const x = has(join(dir, n))!;
+    return x.isDirectory() ? writtenSince(join(dir, n), since) : x.mtimeMs > since;
+  });
+const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink() && y.isSymbolicLink() ? readlinkSync(a) === readlinkSync(b) : x.isFile() && y.isFile() && x.size === y.size && readFileSync(a).equals(readFileSync(b)));
+
+/**
+ * The folder that was here goes, but nothing in it that is only here: what no move carries, whatever its name,
+ * and what tasks made here since. A kill in between: the next start goes on.
+ */
 function tidyBefore(dir: string, before: string): void {
-  for (const n of readdirSync(before)) if ((STAYS_HERE.includes(n) || isCopy(n)) && !existsSync(join(dir, n))) renameSync(join(before, n), join(dir, n));
+  const gone = existsSync(join(before, MOVE_GONE));
+  const out = read<MoveOut>(before, MOVE_OUT);
+  // Something was said to the one that ran here after all: it is kept, whole, but for this computer's own tools.
+  const kept = !gone && !isNewHome(before);
+  const since = out ? Date.parse(out.at) : 0;
+  let all = true;
+  for (const n of readdirSync(before)) {
+    const [a, b] = [join(before, n), join(dir, n)];
+    const [x, y] = [has(a)!, has(b)];
+    if (OVER(n) || (isTransient(n) && !isCopy(n))) continue;
+    if (kept) {
+      if (!y && TOOLS(n)) renameSync(a, b);
+      continue;
+    }
+    // Without a list of what went along (a new Ducter, or one that left before there was one): a file that could have, did.
+    const went = !WORK.has(n) && (out?.carried ? out.carried.includes(n) : !NOT_CARRIED.has(n) && !isCopy(n) && !x.isDirectory());
+    if (went && !x.isDirectory()) continue;
+    if (!y) {
+      if (!went || writtenSince(a, since)) renameSync(a, b);
+    } else if (x.isDirectory() && y.isDirectory()) all = bringOver(a, b, since, went) && all;
+    else if (!NOT_CARRIED.has(n) && !sameFile(a, b, x, y)) all = false;
+  }
   syncDir(dir);
-  // Something was said to the one that ran here after all: it is kept, whole.
-  if (existsSync(join(before, MOVE_GONE)) || isNewHome(before)) rmSync(before, { recursive: true, force: true });
-  else renameSync(before, `${before}-${Date.now()}`);
+  if (kept || (gone && !all)) renameSync(before, `${before}-${Date.now()}`);
+  else {
+    // One rename, then the deleting: half a folder is never looked at again.
+    const trash = `${before}.old`;
+    rmSync(trash, { recursive: true, force: true });
+    renameSync(before, trash);
+    rmSync(trash, { recursive: true, force: true });
+  }
 }
 
 export function moveStand(dataDir: string): MoveStand {
@@ -389,6 +487,8 @@ export function sendLock(dataDir: string): (() => void) | undefined {
 export interface MoveProgress {
   at: "connecting" | "finishing" | "packing" | "sending" | "checking" | "ended";
   running?: string[];
+  /** Where it is sent, as it was typed. */
+  address?: string;
   sent?: number;
   size?: number;
   broke?: MoveView["broke"];

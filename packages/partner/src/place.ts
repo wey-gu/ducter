@@ -90,13 +90,13 @@ export function resolvePlace(
     }
   }
   // Known repos from earlier tasks, matched by folder name as a whole word.
-  const repos = new Map<string, string>();
-  for (const c of known) if (c.place.kind === "repo") repos.set(basename(c.place.repoPath), c.place.repoPath);
+  const repos = new Map<string, { device: string; repoPath: string }>();
+  for (const c of known) if (c.place.kind === "repo") repos.set(basename(c.place.repoPath), { device: c.place.device || "local", repoPath: c.place.repoPath });
   for (const text of texts) {
-    for (const [name, path] of repos) {
+    for (const [name, at] of repos) {
       if (name.length < 2) continue;
       const re = new RegExp(`(^|[^A-Za-z0-9_-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_-])`);
-      if (re.test(text)) return { kind: "repo", device: "local", repoPath: path };
+      if (re.test(text)) return { kind: "repo", ...at };
     }
   }
   return explicit?.kind === "none" && device === "local" ? { kind: "none", device: "local" } : { kind: "none" };

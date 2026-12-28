@@ -71,33 +71,46 @@ Everything below lives in `<dataDir>` (default `~/.ducter`) unless said.
 | Cloudflare tunnel | `anywhere/` (credentials, state) (D228) | **Yes** | Tunnel credentials run from any computer: the hostname stays, nothing re-points |
 | Ducter's own browser | `browser-profiles/<name>` (D151) | **Same system only** | Chrome runs with `--password-store=basic` (and `--use-mock-keychain` on a Mac), so cookies are locked with a fixed per-system key: Linux → Linux and Mac → Mac open; across systems they don't (INFERRED from Chromium's OSCrypt; checked live in the bundle slice) |
 | Address book | `reach.json`, `public-url` | Partly | The tunnel way goes with the tunnel; a domain needs its DNS record changed; a Tailscale name belongs to the old machine (a new one is made) |
-| Caches, tools, logs | `bin`, `tools`, `updates`, `scratch`, `*.log`, `checks` | **No** | Made again on the new computer |
+| Caches, tools, logs | `bin`, `tools`, `updates`, `*.log`, `checks` | **No** | Made again on the new computer |
+| The tasks' own folders | `scratch/<task>`, `link.db`; the Ducter folder when it is in the data folder | **Stay** | Tens of GB, and the tasks go on there (§3). Kept when Ducter comes back |
+| Other accounts of an agent | `accounts/` (D820) | **No: redo** | Sign-ins, as any other |
 | AI agents' sign-ins | each agent's own (`~/.claude`, `~/.codex`, Keychain) | **No: redo** | Not Ducter's (principle 17); except Claude Code when `CLAUDE_CODE_OAUTH_TOKEN` is in `keys.env` |
 | GitHub sign-in | `gh`'s own | No: redo | `ducter git login` there (D272) |
 | Mem sign-in | Mem's credential home | No: redo | Never in Ducter's folder (D393: "read per request, never written") |
-| Working copies and local repos | `~/ducter/worktrees`, the person's repos (D204) | **Stay** | Code stays; a repo task pushes its branch (D157's `moveTask`) |
+| Working copies and local repos | `~/ducter/worktrees`, the person's repos (D204) | **Stay** | Code stays, and its tasks go on there (§3) |
 | Tasks in the person's terminal (D1161) | `in-terminal.json`: who has which session | **They stop the move** | The new home would open the same session beside the person. `--plan` lists them first; `--bundle` and `--to` refuse and name each task, on its way there or back too. The home itself refuses to hold still while any is lent, and lends none once it does. A cancelled one is opened by nobody and stops nothing |
 | Mac-only abilities | the person's Chrome (D130), computer use (D235), Ducter's own phone (D217), iMessage (D277) | **Stay** | Only a Mac does them. The old Mac becomes a computer that does tasks for the new home (D155), so they keep working. iMessage is the Mac app's (a client), so it follows by itself |
 
 ## 3. Work under way
 
-> The design. Built so far (D1210): every task reaches a turn end and its record goes; a task without a folder
-> carries on there. Pushing branches and the old computer doing tasks for the new home by itself are not built; the plan says so per task.
+> Built (D1211). It replaces the first design's four fates (push the branch, carry on from the record), which asked the
+> person to do something before the move and lost uncommitted work's place.
 
-At the freeze (§5 step 3) every task on the home gets one of four fates, said per task in the plan:
+**Work stays with its folder.** The old computer goes on as one that does tasks, so everything recorded as on it is still
+there: the folder, the working copy with its uncommitted changes, the agent's own session, `link.db`. A task
+recorded as "local" up to the move is that computer's, and it goes on there.
 
 - **On another computer** (a worker): keeps going; its computer reconnects to the new address
   (D293's blip grace covers the switch).
-- **No place, or a browser place**: pauses after its current step and carries on on the new
-  home from its saved progress (`runner.moveTask`'s path).
-- **A repo with a remote**: its branch is pushed first, then it carries on there; uncommitted
-  changes stay (D157: uncommitted work stops a move, so the task is asked to commit at its step end).
-- **A folder on this computer, or a repo with nowhere to push**: carries on here, because this
-  computer keeps doing tasks for the new home. If the person declines that, the plan says such
-  tasks wait for it and lists them.
+- **On the old home, with a folder, a repository or neither**: pauses after its current step and goes on there, open or
+  picked up again later. A task without a folder too: its files and its session are in `scratch/<task>` there.
+- **That computer is off**: as for any computer that does tasks (`where.md` §11): the task says which one it waits for,
+  goes on when it is back, or is moved with **搬到…** / Move to.
+- **An Auto**: one with a place goes on at that place; one without runs where Ducter runs, now the new computer.
+- **New tasks** start where Ducter runs.
 
-Default: wait for the tasks on the home to reach a turn end, up to 10 minutes, then park the rest
-(the plan says the count). Routines whose place is on this computer stay here the same way.
+**Said once.** `packages/core/src/home-moves.ts`: `home_moves(seq, device, dir, came_to)` in `ducter.db`, one row a move,
+written while what arrives is checked, before it counts. The Log's one read (`log.ts`) turns "local" in an event
+up to `seq` into `device`, and `came_to` (what this computer was called while it did tasks) back into "local". The
+rows travel with the Log, so several moves add up. A person's and an agent's words are never touched. The lists beside the
+Log (projects, rules, groups) are files, renamed once as they arrive.
+
+**From a backup file** there is no such computer yet. On another computer, the one it was made on gets a place in the
+list, away: a task with a folder or a repository says it can't reach it, and the person moves it or removes the
+computer. A task without a folder goes on here from its record. Restored on the same computer, everything is here.
+
+Default: wait for the tasks on the home to reach a turn end, up to 10 minutes, then stop the rest where they are (asked
+first in a terminal). Those go on by themselves after the move.
 
 ## 4. Mem, Bridge and helpers: one connection, handed over
 
@@ -284,6 +297,9 @@ cut-over is what adds the rest.
   nothing; a broken line leaves the old home held and `--unfreeze` restores it.
 - `packages/core/test/move-door.test.ts` (D1211): who may ask, addresses, a line that loses, repeats, changes or refuses
   parts, guesses, copies, and what goes along to the device that asked.
-- `packages/core/test/move-state.test.ts` (D1211): the swap of the two folders, killed after each of its renames.
+- `packages/core/test/move-state.test.ts` (D1211): the swap of the two folders, killed after each of its renames; every kind
+  of work folder, and one nobody has heard of, there and back.
+- `packages/core/test/home-moves.test.ts` (D1211): where each task is after Mac → NAS → server → Mac and away again; a
+  backup on another computer and on the same one; no word of a person or an agent changed.
 - `packages/cli/test/move-switch.test.ts` (D1210, D1211): two real processes; three tests in every run, five that kill
   each side at each step with `LINK_FAULTS=all`.

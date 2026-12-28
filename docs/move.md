@@ -54,12 +54,12 @@ The plan comes in your language (`DUCTER_LOCALE=zh` or `en` picks one) and has t
   do tasks are told the new address by the old computer, with no pairing again. A web page stays on its
   address; the old one shows a link to the new one. Telegram, Slack, Feishu / Lark and WeChat need
   nothing changed in the apps. If you use your own domain, its DNS record has to point at the new computer.
-- **Work under way:** what happens to each task that's open. A task on another computer
-  keeps going there. A task with no folder carries on on the new computer. A task in a repository or a
-  folder on the old computer can't take that folder with it: push its branch, or finish it first.
-- **Stays on this computer:** the code in your repositories, and what only a Mac can do (your
-  Chrome, your Mac apps, and on Apple silicon Ducter's own phone). To keep using those, connect the old
-  computer to the moved Ducter [as a computer that does tasks](add-a-computer.md).
+- **Work under way:** what happens to each task that's open. Each one goes on where its files are: a task on
+  the old computer goes on there, in the same folder and the same conversation with its agent, and a task on
+  another computer keeps going there. There is nothing to push or finish first.
+- **Stays on this computer:** the code in your repositories, the folders your tasks work in, and what only a
+  Mac can do (your Chrome, your Mac apps, and on Apple silicon Ducter's own phone). The old computer goes on
+  doing tasks for your Ducter, so all of it keeps working while that computer is on.
 - **Worth knowing:** tasks under way, devices that haven't connected for a month, how much free
   space the new computer needs.
 
@@ -103,7 +103,9 @@ At the end the old computer lists what to sign in to again on the new one. On a 
 
 **Leave `ducter up` running on the old computer for a few days.** It is no longer your Ducter, but it
 tells your phone, apps and other computers where it went, the next time each one looks. It also goes on
-doing tasks for your Ducter, as one of [your computers](add-a-computer.md), with nothing to connect. If you
+doing tasks for your Ducter, as one of [your computers](add-a-computer.md), with nothing to connect. Tasks whose
+files are there wait for it while it is off, and you can move one to another computer. New tasks start on the new
+one. If you
 gave the new computer its address only later (your own domain, or Tailscale), tell the old one:
 
 ```sh
@@ -140,6 +142,10 @@ Then run what it prints on the computer Ducter is on now. Everything is sent aga
 happened since, and the old computer stops doing tasks for the other one first. The old computer keeps its data as it was when it let go until you do
 this; nothing deletes it by itself.
 
+What only that computer has stays there: the folders your tasks worked in, before the move and since, and
+anything Ducter doesn't know. Those tasks go on in them. If the same file of a task's work changed on both sides,
+the one that arrives counts, and the other is kept beside the data folder, in a folder ending in `.before-` and a number.
+
 ## Keep a backup file
 
 Write everything into one file, whenever you like:
@@ -163,7 +169,7 @@ partner is in Nowledge Mem, what Ducter made for you, and the Cloudflare tunnel 
 use one.
 
 **What it leaves out, and says so:** the AI agents' sign-ins, GitHub's and Nowledge Mem's
-sign-ins, the code in your repositories, the tasks' working copies, the keys Ducter keeps on this
+sign-ins, the code in your repositories, the tasks' working copies and folders, the keys Ducter keeps on this
 computer for its tasks, the sign-ins in Ducter's own browser (unless `--to` names a computer that already does
 tasks for you and is the same kind of system), and programs, updates and logs that are made
 again there.
@@ -195,6 +201,10 @@ In a script, both steps are one line:
 ```sh
 ducter move --receive ducter.ducter --passphrase-stdin --other-is-gone --yes < passphrase.txt
 ```
+
+The code and folders your tasks worked in aren't in the file. On another computer, a task that works in a folder or a
+repository says that the old computer can't be reached; you can have it go on on another one. A task without
+a folder goes on from its record.
 
 Your phone and apps look for Ducter at the addresses they know. Give the new computer one of those (point
 your domain at it), or open its new address on each device once.

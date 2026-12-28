@@ -72,3 +72,24 @@ export const isLoopbackHost = (h: string | undefined) => !h || /^(127\.|localhos
 export const isLoopback = (base: string) => isLoopbackHost(hostOf(base));
 /** An address on this computer's own network card: nothing answers there while Ducter listens only to itself. */
 export const onOwnCard = (base: string, nets: ReturnType<typeof networkInterfaces> = networkInterfaces()) => Object.values(nets).some((l) => l?.some((n) => !n.internal && n.address === hostOf(base)));
+
+/** A request's body, read no further than `max` bytes whatever it says of itself: a stranger may be sending it. */
+export async function bodyWithin(req: Request, max: number): Promise<Uint8Array | undefined> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return undefined;
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for await (const b of req.body ?? []) {
+    if ((n += b.length) > max) return undefined; // leaving the loop ends the stream
+    parts.push(b);
+  }
+  return parts.length === 1 ? parts[0]! : new Uint8Array(Buffer.concat(parts));
+}
+/** The same as JSON; undefined when it is too long or not JSON. */
+export async function jsonWithin(req: Request, max: number): Promise<unknown> {
+  try {
+    const b = await bodyWithin(req, max);
+    return b && JSON.parse(new TextDecoder().decode(b));
+  } catch {
+    return undefined;
+  }
+}

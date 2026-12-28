@@ -193,17 +193,17 @@ describe("ducter move --plan", () => {
     expect(readdirSync(home)).not.toContain("out.ducter");
   });
 
-  test("work under way: a repo pushes its branch, place-less carries, a folder stays, a worker's keeps going", () => {
+  test("work under way: each goes on where its files are, on this computer or a worker", () => {
     const p = plan({ to: "hel" });
     expect(p.work.map((w) => [w.title, w.then])).toEqual([
-      ["Fix the CI on ducter", "branch"],
-      ["Sum up today's HN thread", "carry"],
-      ["Tidy the Downloads folder", "stays"],
+      ["Fix the CI on ducter", "goes_on"],
+      ["Sum up today's HN thread", "goes_on"],
+      ["Tidy the Downloads folder", "goes_on"],
       ["Translate the report", "keeps"],
     ]);
-    expect(p.work[1]!.line).toContain("on hel");
+    expect(p.work[1]!.line).toContain("on Wey's MacBook Pro");
     expect(ids(p.stays)).toEqual(["local-work", "mac"]);
-    expect(p.stays[0]!.what).toBe("Tasks and routines that use folders on this computer (2)");
+    expect(p.stays[0]!.what).toBe("Tasks and routines that use folders on this computer (4)");
     expect(p.risks.find((r) => r.id === "busy")!.what).toContain("Tasks under way on this computer: 3");
     expect(p.risks.find((r) => r.id === "quiet")!.what).toContain("Old iPad");
   });
@@ -218,7 +218,7 @@ describe("ducter move --plan", () => {
     expect(out.trimEnd().endsWith("This is only the plan. Nothing was changed, and nothing was sent anywhere.")).toBe(true);
     const z = formatMovePlan(planMove({ dataDir, t: zh, computer: "Mac", platform: "darwin", now: NOW, home, env: {} }) as MovePlan, zh);
     expect(z).toContain("把小鸭从 Mac 搬到另一台电脑：会怎样");
-    expect(z).toContain("到新电脑上从停下的地方接着做");
+    expect(z).toContain("搬完后还在 Mac 上接着做");
     expect(z).not.toMatch(/\d+ ?件/); // D434: no counter 件
     expect(z).toContain("小鸭、Home");
     expect(z).toContain("聊天软件：Telegram");

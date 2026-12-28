@@ -309,6 +309,8 @@ What came from an Auto is never cut: a task can't read that stream, and an Auto'
 An Auto's end, limits and when it speaks, and a changed brief of a goal's work, are part of the record. One that is paused or
 over keeps its words and its limits there; "no longer there" is said only of a rule the person took away: what a session
 was told is kept by what the rule is, whatever language the app speaks, and one that was also said to the task holds from there.
+A line of the opening brief that was taken out of its Auto is said to be out, line by line, in the list and as news, and said to
+hold again when it is put back: that brief stays in the Log as it was, so silence would leave a permission standing (0.1.332).
 Messages are read as they were said, up to 60,000 characters; a longer one is a pasted file and is never read.
 
 *The pictures they gave* (with the opening, or with words that hold) are named with the list, by a path on the

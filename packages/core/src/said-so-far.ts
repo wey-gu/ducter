@@ -127,6 +127,20 @@ export function partsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): KeepPart[
 }
 
 /**
+ * What an Auto began with and no longer says, line by line: those lines stand in the opening brief for good, so
+ * a session that goes by the brief has to be told each one is out, or it goes on with a permission taken back.
+ */
+export function goneOfOpening(log: Pick<LogStore, "read">, k: KeepBody): string[] {
+  const opening = k.from.kind === "loop" && !k.spec ? openingOf(log, k.from.taskId) : undefined;
+  const first = opening && log.read({ stream: `keep:${k.keepId}`, kinds: ["keep"], limit: ALL })[0];
+  if (!first) return [];
+  const linesOf = (t: string) => t.split("\n").map(flat).filter(Boolean);
+  const began = partsOf((first.body as KeepBody).said ?? "").filter((t) => flat(opening.text).includes(flat(t)));
+  const now = flat(k.said);
+  return [...new Set(began.flatMap(linesOf))].filter((t) => !now.includes(t));
+}
+
+/**
  * Words read in any order, from one task or several, as one record: newest first, the same words by two
  * doors said once. By when they were said (D1198): words the partner passes on reach the task after
  * newer ones that went straight to it, and an earlier message it cites is no newer for being cited.
@@ -412,6 +426,8 @@ export interface RecordMark {
 export interface Rule {
   key: string;
   text: string;
+  /** What is said when it no longer applies, where "no longer there" would say the opposite of what is so. */
+  back?: string;
 }
 /** The language keys are written in: any one, always the same. */
 export const KEY_LANG: LangTag = "en";
@@ -429,7 +445,7 @@ export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, l
   const more = back.filter((b) => !shown.includes(b)).map((b) => b.x);
   const lines = [
     ...rules.filter((r) => !since.rules.some((x) => x.key === r.key)).map((r) => `- ${fill(w.newsAdded, { said: r.text })}`),
-    ...since.rules.filter((r) => !still.includes(r.key)).map((r) => `- ${fill(w.newsGone, { said: clip(r.text) })}`),
+    ...since.rules.filter((r) => !still.includes(r.key)).map((r) => `- ${r.back ?? fill(w.newsGone, { said: clip(r.text) })}`),
     ...said.flatMap((x) => (x.changed ?? []).filter((c) => !since.changed.includes(`${wordId(x.text)}:${c.part}`)).map((c) => `- ${fill(w.newsChanged, { at: when(x.at), by: when(c.by), said: clip(c.text) })}`)),
     ...shown.map((b) => b.line),
     ...whereIs(more, w.more),

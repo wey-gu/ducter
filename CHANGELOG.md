@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.332 - 2026-12-29
+
+<!-- whats-new
+zh: 从 Auto 里拿掉的规则，它不会再照着做
+en: A rule you take out of an Auto is out for its agent too
+-->
+
+**A rule you take out is really out**
+- When you took a line out of what an Auto started with, such as "you may merge typo fixes yourself", its page was
+  right but its agent was never told, and could go on by the old line. Now it hears that the line no longer holds, and
+  a fresh start hears it too. Autos changed this way before the update are told the next time they work.
+
 ## 0.1.331 - 2026-12-28
 
 <!-- whats-new

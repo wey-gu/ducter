@@ -279,3 +279,39 @@ test("passed-on words are the person's own, the note beside them is marked, and 
   expect(text).toContain("对方说：「字再大一号」");
   expect(text).not.toContain("user-words");
 });
+
+// Found by a check of 0.1.331: the opening brief keeps every line for good, so a permission taken out of an Auto
+// in rounds was said nowhere to its agent, neither as news nor in the list a new session gets.
+for (const how of ["a paragraph", "a line inside one"] as const)
+  test(`D1220: ${how} of what an Auto began with, taken out, is told as out, stays so, and is told back`, async () => {
+    const may = "错别字的留言可以自己改。";
+    const brief = how === "a paragraph" ? `${BRIEF}\n\n${may}\n\n别的先问我。` : `${BRIEF}\n${may}\n别的先问我。`;
+    let b = boot();
+    b.core.log.append({ stream: `task:${T}`, origin: "partner", kind: "task_open", body: { taskId: T, title: "浇水日历", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief } } as never);
+    b.core.tasks.setState(T, "working", "hot");
+    await b.core.mcp.call({ role: "task", taskId: T }, "wait_for", { reason: "45 分钟后再看", afterMinutes: 45 });
+    b.core.tasks.setState(T, "blocked", "warm");
+    await flush();
+    b.core.keeps.sync();
+    const id = b.core.keeps.ofTask(T)!.id;
+    const had = b.core.record(T);
+    expect(had.text).not.toContain("拿掉");
+    const said = b.core.keeps.get(id)!.said;
+    await b.core.keeps.change(id, { said: said.replace(how === "a paragraph" ? `${may}\n\n` : `${may}\n`, "") }, { by: "you" });
+    const out = b.core.record(T, { since: had.mark });
+    expect(out.news).toContain(`最初交代里的这一句已经拿掉，不再算数：「${may}」`);
+    expect(out.text).toContain(`已经拿掉，不再算数：「${may}」`);
+    // Only what is gone: the lines that stay are never said to be out.
+    expect(out.text).not.toContain("不再算数：「别的先问我。");
+    expect(b.core.record(T, { since: out.mark }).news).toBe("");
+    // A new start of Ducter, and an agent whose mark is from before this was told.
+    await b.stop();
+    b = boot({ dir: b.dir, clock: b.clock });
+    expect(b.core.record(T).text).toContain(`已经拿掉，不再算数：「${may}」`);
+    expect(b.core.record(T, { since: had.mark }).news).toContain(may);
+    await b.core.keeps.change(id, { said }, { by: "you" });
+    const back = b.core.record(T, { since: out.mark });
+    expect(back.news).toContain(`最初交代里的这一句又算数了：「${may}」`);
+    expect(back.news).not.toContain("不再算数");
+    expect(back.text).not.toContain("拿掉");
+  });

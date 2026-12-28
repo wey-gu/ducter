@@ -47,6 +47,29 @@
   compacted) and gone at the next wake; a round under way hears it at once. **When it all ends** ("盯到 #10932 合并")
   is `until`; a round that finds it holds reports done, and that stops the Keep for good. A round's ask or a
   standing rule is never `until`.
+- **Its words are rewritten by Ducter, never pasted by the person (D1221).** `keep_change words`
+  puts in a file a task reported, read by code (the exact path, else the one marked for this Auto),
+  or a piece of its words replaced. A task that only reads writes the new text to a file and names it in
+  its report's evidence with `auto`; the partner puts it in that turn. Every change a partner makes to what an Auto is told, `also`,
+  `until`, `speaks` and its name too, passes one gate (`auto-words.ts`): a cheap reading compares the
+  words before and after with the person's own messages since they last said no, and names each line
+  that lets the Auto do more. What they asked for in so many words goes in with one line said; what
+  they didn't, and whatever can't be read, is one card that shows those lines whole under their
+  headings, then the rest of the change, and its Go does it. Code may only turn a yes into an ask: only
+  words they typed count, a yes to one question lets one thing through once, and what their own hand took
+  out stays out until they ask again. A second change joins the card that waits, or the partner is told
+  what waits. More often, more pieces a day, another agent or computer in a turn that isn't theirs is a
+  card of its own. Words changed after the task
+  began are never written over: it is handed them and merges again. The change is recorded with the
+  words it replaced before anything waits, so 改回去 puts those back whole. **Nothing goes round the
+  reading to save a tap.** Taking back the last change, by 改回去 or by naming the line, is read like any
+  other change; the reading is given one fact, what that change was, by whom, and what else changed
+  since, and for those lines only what the person said after it counts. When something of another kind
+  changed since, 改回去 asks which they mean. Any change by their own hand ends an older yes, one letter
+  or not. What they type on the card about how it runs counts for how it runs alone. A line taken off a
+  waiting card puts back the line it stood in for; what is left is read and asked again, and nothing left
+  closes the card. Whoever changes the
+  words, a round under way or each piece a helper holds hears them whole.
 - **Every round goes by the Keep first (D593, D1220).** A round's wake is one line naming the Keep (the transcript and
   the keeper read it as a wake), then **「{title}」现在的要求**: the list the session was given of what the person said that
   still holds, and what they said after it, over the brief and over the agent's own earlier notes and checkpoints (work

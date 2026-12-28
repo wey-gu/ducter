@@ -287,7 +287,7 @@ const SAID_HOME = [
   { harness: "codex", installed: true, loggedIn: true, canBePartner: true, billing: "plan" as const },
 ];
 
-function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, firstErrand = false, restarts = false) {
+function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, firstErrand = false, restarts = false, files: Record<string, string> = {}) {
   const opened: Opened[] = [];
   // D372: who does it, as core's ranking would pick on a home with Claude Code (Opus, Sonnet) and
   // Codex: an errand on Sonnet by the default. The first one on a home is marked (Ducter then says
@@ -360,6 +360,11 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
       sent.push({ taskId, text, step: cur.step, from });
       core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "user", from, text } });
       return { delivered: "steered" };
+    },
+    async fileOpen(path, taskId) {
+      const text = files[path];
+      if (text === undefined) throw new Error(`no such file: ${path}`);
+      return core.media.put(new TextEncoder().encode(text), { name: path.split("/").at(-1)!, sent: true, ...(taskId ? { from: { taskId } } : {}) });
     },
     async interrupt(taskId) {
       stopped.push(taskId);
@@ -805,7 +810,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         return { code, out, err };
       }
     : async () => ({ missing: true as const });
-  const core = startCore({ ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: inertAutoSeams(), work: { exec: ownedExec(sc) }, ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
+  const core = startCore({ ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
     taskSources: { ghRun: todoGh?.run ?? (async () => ({ code: 127, out: "", err: "", missing: true as const })), ghEnv: {}, home: join(dataDir, "no-home"), pollMs: 3_600_000, ask: sc.todosPile ? pileAsk : async () => ({ text: "[]", tokens: 1 }) }, ...(sc.second ? { partners: true } : {}), ownPhone: { platform: "darwin", arch: "arm64" }, ...(calOo ? { ooSource: calOo.source } : sc.phone ? { ooSource: { detect: () => ({ installed: false, account: false }), read: () => undefined } } : {}) });
   undo.push(() => core.stop());
   // D376: the home's name as the records' computer: a fixed fake one, never this machine's own name.
@@ -929,7 +934,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       else if (ev.tool.input && typeof ev.tool.input === "object" && Object.keys(ev.tool.input).length >= Object.keys((head.input ?? {}) as object).length) head.input = ev.tool.input;
     }
   });
-  const fr = fakeRunner(core, port, cur, !!sc.firstErrand, !!sc.world);
+  const fr = fakeRunner(core, port, cur, !!sc.firstErrand, !!sc.world, sc.files);
   // D478: the home's account reads come from the world (never this machine's own accounts).
   if (sc.world) {
     const usage = sc.world.usage ?? {};
@@ -1103,6 +1108,14 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       const r = await core.keeps!.make({ title: a.title, said: a.said, brief: a.said, wake: { address: true } });
       if (!r.ok) throw new Error(`autoBound seed: ${r.error}`);
       core.keeps!.bind(r.keep.keepId, { repo: a.repo, path: a.path, sha: "0".repeat(40), at: new Date().toISOString(), keeper: a.keeper, version: "auto/1" });
+    } else if ("auto" in s) {
+      const r = await core.keeps!.make({ title: s.auto.title, said: s.auto.said, brief: s.auto.said, wake: { at: { kind: "time", every: s.auto.every, time: s.auto.time, zone: "personal", tz: "UTC" } } });
+      if (!r.ok) throw new Error(`auto seed: ${r.error}`);
+    } else if ("answered" in s) {
+      const taskId = idOf.get(s.answered.task)!;
+      const decisionId = `d_${crypto.randomUUID().slice(0, 8)}`;
+      core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId, taskId, question: s.answered.question, goLabel: s.answered.go, defaultOption: "go", reversible: true } });
+      core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId, option: "reply", text: s.answered.text, by: "user" } });
     } else if ("autoRun" in s) {
       // D939 (D): the door's claim on a bound post (channel-door.ts logOut): how the Log knows the task is the Auto's run.
       const h = core.helpers.byName(s.autoRun.helper);
@@ -1350,6 +1363,8 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("loop" in s) lines.push(`(earlier) task "${s.loop.task}" runs in rounds, every ${s.loop.everyMin} min (it rests on "${s.loop.reason}" between them)`);
     else if ("rule" in s) lines.push(`(earlier) the user saved a rule: ${s.rule.text}`);
     else if ("helper" in s) lines.push(`(earlier) the user's helper "${s.helper.name}" exists on this home (takes: ${s.helper.about}; its rule: ${s.helper.brief})`);
+    else if ("auto" in s) lines.push(`(earlier) the user's Auto "${s.auto.title}" runs every ${s.auto.every} at ${s.auto.time}; it is told: ${s.auto.said}`);
+    else if ("answered" in s) lines.push(`(earlier) task "${s.answered.task}" asked: "${s.answered.question}"; the user answered: "${s.answered.text}"`);
     else if ("autoBound" in s) lines.push(`(earlier) the user's Auto "${s.autoBound.title}" runs on this home; its rules live in ${s.autoBound.repo}/${s.autoBound.path}`);
     else if ("helperMuted" in s) lines.push(`(earlier) a message to "${s.helperMuted.helper}" from ${s.helperMuted.from} in "${s.helperMuted.spaceLabel}" came and was not read: the user had chosen 不理 for that sender`);
     else if ("autoRun" in s) lines.push(`(earlier) the user's Auto "${s.autoRun.helper}" took ${s.autoRun.who}'s post in ${s.autoRun.channel} (a team chat channel bound to it) as seeded task "${s.autoRun.task}", which answers there in that thread`);

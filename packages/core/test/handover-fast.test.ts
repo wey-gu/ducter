@@ -147,6 +147,8 @@ test("the answer comes back before any task opens, however slow the reads and th
     // Now the slow work is done: the plan task opened, and the group carries its plan.
     expect(b.opened.length).toBe(1);
     expect(b.opened[0]!.title).toContain("方案");
+    // D1221: of its brief, only the note is the person's own words.
+    expect(b.opened[0]!.own).toBe("先别动数据库迁移，验证都去 haswell 上跑。");
     expect(b.groups()!.hand!.plan).toMatchObject({ taskId: "t1", state: "planning" });
     // One per-step line the lead can read: the reply, then every slow step with its own time.
     const reply = lines.find((l) => l.includes("hand reply"));

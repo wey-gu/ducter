@@ -93,7 +93,7 @@ beforeEach(() => {
   files = [];
   core.record = (id, o) => {
     const said = saidSoFar(core.log, id).filter((x) => !o?.without?.includes(x.seq));
-    return { text: [saidText(said, "en", (at) => at), ...rules].filter(Boolean).join("\n"), pictures: files.map((f) => f.path).join("\n"), files, news: o?.since ? recordNews(said, rules.map((text) => ({ key: text, text })), o.since as RecordMark, "en", (at) => at) : "", mark: { rules: rules.map((text) => ({ key: text, text })), changed: [] } };
+    return { text: [saidText(said, "en", (at) => at), ...rules].filter(Boolean).join("\n"), pictures: files.map((f) => f.path).join("\n"), files, news: o?.since ? recordNews(said, rules.map((text) => ({ key: text, text })), o.since as RecordMark, "en", (at) => at, undefined, o.saying) : "", mark: { rules: rules.map((text) => ({ key: text, text })), changed: [] } };
   };
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -134,6 +134,16 @@ async function tenRounds(port: Port, runner: Awaited<ReturnType<typeof open>>["r
   }
   return s;
 }
+
+test("an Auto's new line told to a round under way isn't said again above it (D1221)", async () => {
+  const { port, runner, id } = await open("codex");
+  await runner.send(id, "Round 1: look again.", undefined, "partner");
+  rules = ["Weekends count too.", "Two pages at most."];
+  await runner.send(id, "The person just added: “Weekends count too.” This round too.", undefined, "ducter");
+  expect(copies(all(port.sessions[0]!), "Weekends count too.")).toBe(1);
+  expect(copies(all(port.sessions[0]!), "Two pages at most.")).toBe(1);
+  await runner.dispose();
+});
 
 test("ten rounds and three compactions on an agent that keeps messages leave one copy of their words", async () => {
   const { port, runner, id } = await open("codex");

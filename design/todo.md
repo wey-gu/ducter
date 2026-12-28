@@ -9,6 +9,27 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Still only a page's to do, after D1221
+
+What the partner can still only answer with "open it and press". Each needs a door of its own.
+
+- [ ] **An Auto's limits** (绝不做): adding one by talking works (`also`); dropping or loosening one is the page's. It lets
+  the Auto do more, so it needs D1221's one card.
+- [ ] **Undo a partner's change from its line** on the Auto's page: by talking it works; the page's Undo is for its own.
+- [ ] **A task's folder changes undone** (Changes in the task), **a dropped task put back**, **a task reopened**, **a merge's
+  tap**, **a start moved or a lock cleared**, **a background command stopped**: `task_action` has them, no partner
+  tool does. Trigger: the first person told to go and press one; putting a task back comes first.
+- [ ] **Other doors to what an Auto may do, after D1221's gate.** A Go another program gives (`ducter answer`) is refused on
+  the words and settings cards only, not on a drafted rule's or the one that lets its rounds change code; and an ask for one
+  round (`once`, `look_now`) reaches a task in rounds from any turn with no reading. Trigger: before either is
+  used by a program on its own, or the first one seen.
+- [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
+  the reading's answers over the first ten changes (asked for nothing, or let a line through).
+- [ ] **Small ones on the cards (D1221's last check):** "after each round" isn't on the settings card's row; what is left of a card
+  made from outside words, after a line came off, should carry that it came from outside; a card another change joined
+  forgets that its file changed after it was handed in. Trigger: the next change to these cards.
+- Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
+
 ## The next step, after D1214
 
 - [ ] **Count again two weeks after it is out** (the author's server, counts only): rests of half an hour or more with nobody's step (20 in four

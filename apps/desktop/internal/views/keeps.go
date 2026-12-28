@@ -548,9 +548,6 @@ func (a *App) keepMain(c *ui.Context, k *protocol.KeepPage, w float32) {
 			})
 		})
 	})
-	a.keepSaid(c, k, w)
-	// D890: 准备好了吗 / Ready check.
-	a.keepReady(c, k, w)
 	// 在等你: its tasks' questions, answered in place (the same card as in 等你).
 	// Its tasks' questions: its items', and its own loop's (D519), each once.
 	var asking []*store.Task
@@ -565,17 +562,38 @@ func (a *App) keepMain(c *ui.Context, k *protocol.KeepPage, w float32) {
 			asking = append(asking, task)
 		}
 	}
-	if len(asking) > 0 {
+	// D1221: a change to what it is told, or to how it runs, has no task: it is asked here too.
+	var own []*store.DecisionState
+	for _, d := range a.S.OpenDecisions() {
+		if d.Keep != nil && d.Keep.ID == k.ID && (d.Keep.Ask == "words" || d.Keep.Ask == "set") {
+			own = append(own, d)
+		}
+	}
+	waiting := func() {
 		a.keepH2(c, "waiting", a.L.T("keep.waiting"))
 		prev := a.oh.listW
 		a.oh.listW = w
 		// The asks share the board's card gap: S5, the air a card's ledge needs.
 		ui.Column(c.Key("keep-asking")).Gap(t.S5).Children(func() {
+			for _, d := range own {
+				a.decisionCard(c.Key("own:"+d.DecisionID), d, "")
+			}
 			for _, task := range asking {
 				a.needsCard(c.Key("ask:"+task.ID), task)
 			}
 		})
 		a.oh.listW = prev
+	}
+	// D1221: a change to the Auto itself is asked before what it is told now.
+	if len(own) > 0 {
+		waiting()
+		ui.Box(c.Key("own-gap")).Height(t.S3)
+	}
+	a.keepSaid(c, k, w)
+	// D890: 准备好了吗 / Ready check.
+	a.keepReady(c, k, w)
+	if len(own) == 0 && len(asking) > 0 {
+		waiting()
 	}
 	// A Keep in rounds is its one task, never an item: it holds something
 	// only when that task keeps a PR open (D519). A helper's page groups its

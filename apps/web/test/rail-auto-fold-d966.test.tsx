@@ -383,7 +383,7 @@ test("an Auto's page is asked once while its answer is on the way", async () => 
   await draw();
   await draw();
   expect(asks("kp_rev")).toBe(2);
-  onKeepFrame({ t: "keep_result", id: "kp_rev", keep: { ...sheet(0, 3), said: [], rounds: [], decisions: [] } } as never);
+  onKeepFrame({ t: "keep_result", id: "kp_rev", keep: { ...sheet(0, 3), said: "Look at the open PRs.", rounds: [], decisions: [] } } as never);
   K.askedAt = 0;
   await draw();
   expect(asks("kp_rev")).toBe(2); // answered: nothing more while nothing changes

@@ -360,6 +360,7 @@ export function createOutside(d: OutsideDeps): Outside {
         ...(model ? { model } : to === agent && s.model ? { model: s.model } : {}),
         language: lang,
         origin: "you",
+          ...(o.ask?.trim() ? { own: o.ask.trim() } : {}),
         adopt: { agent, sessionId: id, startedAt: s.startedAt, turns: Array.isArray(r.turns) ? r.turns : [], ...(o.ask?.trim() ? { ask: o.ask.trim() } : {}), ...handed(o, r.compaction?.text, large) },
       });
       return { ok: true, taskId: card.taskId };
@@ -511,6 +512,7 @@ export function createOutside(d: OutsideDeps): Outside {
           ...(model ? { model } : to === agent && s.model ? { model: s.model } : {}),
           language: lang,
           origin: "you",
+          ...(o.ask?.trim() ? { own: o.ask.trim() } : {}),
           adopt: { agent, sessionId: id, startedAt: s.startedAt, turns: d.reader.history(agent, id, { turns: 60 }), ...(o.ask?.trim() ? { ask: o.ask.trim() } : {}), ...handed(o, d.reader.compaction(agent, id)?.text, large) },
         });
         return { ok: true, taskId: card.taskId };

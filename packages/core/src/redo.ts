@@ -79,7 +79,7 @@ export function createRedo(d: RedoDeps): Redo {
       const model = typeof input.model === "string" && input.model ? input.model : harness === c.harness ? c.model : undefined;
       const lang = d.lang(words);
       const brief = d.past.forkBrief(c.taskId, n, words, lang, full ? { sha: full.sha.slice(0, 7), at: new Date(full.at).toISOString().slice(0, 16).replace("T", " ") } : undefined);
-      const r = await d.open({ words, place, harness, ...(model ? { model } : {}), from: c.taskId, brief, fromStep: n, ...(full ? { fromCommit: full.sha } : {}) });
+      const r = await d.open({ words, ...(typeof input.words === "string" && input.words.trim() && input.words.trim() !== step.text.trim() ? { typed: true as const } : {}), place, harness, ...(model ? { model } : {}), from: c.taskId, brief, fromStep: n, ...(full ? { fromCommit: full.sha } : {}) });
       if (!r.ok) return { ok: false, step: n, message: r.message };
       if (!("card" in r)) return { ok: false, step: n, message: "It opened as a routine, not a task." };
       return { ok: true, card: r.card, step: n };

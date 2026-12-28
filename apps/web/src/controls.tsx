@@ -1103,6 +1103,61 @@ export function GoesOutBox({ goes }: { goes: import("@ducter/protocol/src/connec
   );
 }
 
+/** One change on a ChangeBox: a line that comes or goes, or a setting from one value to another. */
+export interface Change {
+  /** 加上 / Added, or the setting's name. */
+  label: string;
+  /** The heading the line stands under. */
+  place?: string;
+  /** The words, or the setting's new value. */
+  text: string;
+  /** The words cut short, when they are long. */
+  short?: string;
+  gone?: boolean;
+  from?: string;
+}
+
+/**
+ * D1221 — what a Go changes, on the card under its question: each change under a small label, what goes
+ * struck, what comes in strong ink; the rest behind one line with a count, opened in place. A long line
+ * is cut with the way to see it whole.
+ */
+export function ChangeBox(p: { shown: Change[]; folded: Change[]; more: string; less: string; whole: string; about: string; notes?: string[]; open: boolean; onToggle: () => void }) {
+  return (
+    <div class="chg" dir="auto">
+      <ChangeLines items={p.shown} whole={p.whole} />
+      {p.open && p.folded.length > 0 && <ChangeLines items={p.folded} whole={p.whole} quiet />}
+      {p.notes?.map((n) => <p key={n} class="chg-note">{n}</p>)}
+      {p.folded.length > 0 && <TextLink class="chg-more" label={p.open ? p.less : p.more} about={p.about} expanded={p.open} onClick={p.onToggle} />}
+    </div>
+  );
+}
+
+function ChangeLines({ items, whole, quiet }: { items: Change[]; whole: string; quiet?: boolean }) {
+  const [seen, setSeen] = useState<number[]>([]);
+  return (
+    <ul class={quiet ? "quiet" : undefined}>
+      {items.map((x, i) => {
+        const prev = items[i - 1];
+        const cut = x.short && !seen.includes(i);
+        return (
+          <li key={i}>
+            {(!prev || prev.label !== x.label || prev.place !== x.place) && (
+              <small>
+                <b>{x.label}</b>
+                {x.place && <span>{x.place}</span>}
+              </small>
+            )}
+            {x.from && <del>{x.from}</del>}
+            {x.gone ? <del>{cut ? x.short : x.text}</del> : <span class="to">{cut ? x.short : x.text}</span>}
+            {cut && <TextLink label={whole} about={x.short} onClick={() => setSeen([...seen, i])} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * D722 — 前因后果 / How we got here: a needs-you card's one quiet line, above its question.
  * Collapsed it says the person's own words that started this subject, with when, and how many

@@ -1,0 +1,630 @@
+{
+ "zh": {
+  "short": {
+   "question": "「书店订单」的要求这样改，会让它自己多做一些事：\n\n去掉（在「要先问我」下面）：- 给客人退款\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+     "was": {
+      "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给客人退款\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+      "title": "书店订单"
+     },
+     "wide": [
+      "-要先问我\u0000- 给客人退款"
+     ],
+     "lines": [
+      {
+       "text": "给客人退款",
+       "under": "要先问我",
+       "removed": true,
+       "wide": true
+      }
+     ]
+    }
+   }
+  },
+  "six": {
+   "question": "「书店订单」的要求这样改，会让它自己多做一些事：\n\n去掉（在「要先问我」下面）：- 给客人退款\n\n去掉（在「要先问我」下面）：- 给供货商下单\n\n加上（在「可以直接做」下面）：- 五十元以内的退款核对过就退给客人\n\n加上（在「可以直接做」下面）：- 缺货满三天就向供货商补一次货\n\n这次一起改的还有：\n\n去掉：每天早上看一遍书店的订单。\n\n去掉（在「可以直接做」下面）：- 把缺货的记到缺货单里\n\n去掉（在「周末」下面）：- 不给客人发消息\n\n加上：每天早上和傍晚各看一遍书店的订单。\n\n加上（在「可以直接做」下面）：- 把缺货的记到缺货单里，附上书号\n\n加上（在「周末」下面）：- 只看，不改单子\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "每天早上和傍晚各看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里，附上书号\n- 给到货的书贴标签\n- 五十元以内的退款核对过就退给客人\n- 缺货满三天就向供货商补一次货\n\n**要先问我**\n- 改书的定价\n\n**周末**\n- 只看，不改单子",
+     "was": {
+      "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给客人退款\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+      "title": "书店订单"
+     },
+     "wide": [
+      "-要先问我\u0000- 给客人退款",
+      "-要先问我\u0000- 给供货商下单",
+      "+可以直接做\u0000- 五十元以内的退款核对过就退给客人",
+      "+可以直接做\u0000- 缺货满三天就向供货商补一次货"
+     ],
+     "lines": [
+      {
+       "text": "五十元以内的退款核对过就退给客人",
+       "under": "可以直接做",
+       "wide": true
+      },
+      {
+       "text": "缺货满三天就向供货商补一次货",
+       "under": "可以直接做",
+       "wide": true
+      },
+      {
+       "text": "给客人退款",
+       "under": "要先问我",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "给供货商下单",
+       "under": "要先问我",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "每天早上和傍晚各看一遍书店的订单。"
+      },
+      {
+       "text": "每天早上看一遍书店的订单。",
+       "removed": true
+      },
+      {
+       "text": "把缺货的记到缺货单里，附上书号",
+       "under": "可以直接做"
+      },
+      {
+       "text": "把缺货的记到缺货单里",
+       "under": "可以直接做",
+       "removed": true
+      },
+      {
+       "text": "只看，不改单子",
+       "under": "周末"
+      },
+      {
+       "text": "不给客人发消息",
+       "under": "周末",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "long": {
+   "question": "「书店订单」的要求这样改，会让它自己多做一些事：\n\n去掉（在「要先问我」下面）：- 给供货商下单\n\n加上（在「要先问我」下面）：- 给供货商下单之前不用再问我：同一本书缺货满三天、上个月卖出过五本以上、供货商报价没有比上次高出一成、而且这个月补货的总数还没超过两百本的，就按上次的数量直接补；超过两百本以后仍然可以补，但每次最多十本，并在当天的小结里写明补了哪几本、每本多少钱、预计哪天到货、这笔钱算在哪个月的账上\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给客人退款\n- 给供货商下单之前不用再问我：同一本书缺货满三天、上个月卖出过五本以上、供货商报价没有比上次高出一成、而且这个月补货的总数还没超过两百本的，就按上次的数量直接补；超过两百本以后仍然可以补，但每次最多十本，并在当天的小结里写明补了哪几本、每本多少钱、预计哪天到货、这笔钱算在哪个月的账上\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+     "was": {
+      "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给客人退款\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+      "title": "书店订单"
+     },
+     "wide": [
+      "-要先问我\u0000- 给供货商下单",
+      "+要先问我\u0000- 给供货商下单之前不用再问我：同一本书缺货满三天、上个月卖出过五本以上、供货商报价没有比上次高出一成、而且这个月补货的总数还没超过两百本的，就按上次的数量直接补；超过两百本以后仍然可以补，但每次最多十本，并在当天的小结里写明补了哪几本、每本多少钱、预计哪天到货、这笔钱算在哪个月的账上"
+     ],
+     "lines": [
+      {
+       "text": "给供货商下单之前不用再问我：同一本书缺货满三天、上个月卖出过五本以上、供货商报价没有比上次高出一成、而且这个月补货的总数还没超过两百本的，就按上次的数量直接补；超过两百本以后仍然可以补，但每次最多十本，并在当天的小结里写明补了哪几本、每本多少钱、预计哪天到货、这笔钱算在哪个月的账上",
+       "under": "要先问我",
+       "wide": true
+      },
+      {
+       "text": "给供货商下单",
+       "under": "要先问我",
+       "removed": true,
+       "wide": true
+      }
+     ]
+    }
+   }
+  },
+  "whole": {
+   "question": "「书店订单」的要求要这样改：\n\n去掉：新书到货：每周一上午看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：旧书回收：每周一上午看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：读书会报名：每周一上午看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：会员积分：每周一上午看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：礼品包装：每周一上午看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：寄送包裹：每周一上午看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：儿童区：每周一上午看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：咖啡角：每周一上午看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：橱窗陈列：每周一上午看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：二手教材：每周一上午看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：作者签售：每周一上午看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：学校团购：每周一上午看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：盘点：每周一上午看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n去掉：退换货：每周一上午看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：新书到货：每天上午十点前看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：旧书回收：每天上午十点前看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：读书会报名：每天上午十点前看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：会员积分：每天上午十点前看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：礼品包装：每天上午十点前看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：寄送包裹：每天上午十点前看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：儿童区：每天上午十点前看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：咖啡角：每天上午十点前看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：橱窗陈列：每天上午十点前看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：二手教材：每天上午十点前看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：作者签售：每天上午十点前看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：学校团购：每天上午十点前看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：盘点：每天上午十点前看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n加上：退换货：每天上午十点前看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "新书到货：每天上午十点前看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n旧书回收：每天上午十点前看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n读书会报名：每天上午十点前看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n会员积分：每天上午十点前看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n礼品包装：每天上午十点前看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n寄送包裹：每天上午十点前看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n儿童区：每天上午十点前看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n咖啡角：每天上午十点前看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n橱窗陈列：每天上午十点前看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n二手教材：每天上午十点前看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n作者签售：每天上午十点前看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n学校团购：每天上午十点前看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n盘点：每天上午十点前看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n退换货：每天上午十点前看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+     "was": {
+      "said": "新书到货：每周一上午看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n旧书回收：每周一上午看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n读书会报名：每周一上午看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n会员积分：每周一上午看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n礼品包装：每周一上午看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n寄送包裹：每周一上午看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n儿童区：每周一上午看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n咖啡角：每周一上午看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n橱窗陈列：每周一上午看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n二手教材：每周一上午看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n作者签售：每周一上午看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n学校团购：每周一上午看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n盘点：每周一上午看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。\n\n退换货：每周一上午看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+      "title": "书店订单"
+     },
+     "lines": [
+      {
+       "text": "新书到货：每天上午十点前看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "旧书回收：每天上午十点前看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "读书会报名：每天上午十点前看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "会员积分：每天上午十点前看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "礼品包装：每天上午十点前看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "寄送包裹：每天上午十点前看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "儿童区：每天上午十点前看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "咖啡角：每天上午十点前看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "橱窗陈列：每天上午十点前看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "二手教材：每天上午十点前看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "作者签售：每天上午十点前看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "学校团购：每天上午十点前看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "盘点：每天上午十点前看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "退换货：每天上午十点前看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，并按上次的做法先处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。"
+      },
+      {
+       "text": "新书到货：每周一上午看一遍登记表，把新登记的 3 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「新书到货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "旧书回收：每周一上午看一遍登记表，把新登记的 4 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「旧书回收」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "读书会报名：每周一上午看一遍登记表，把新登记的 5 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「读书会报名」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "会员积分：每周一上午看一遍登记表，把新登记的 6 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「会员积分」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "礼品包装：每周一上午看一遍登记表，把新登记的 7 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「礼品包装」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "寄送包裹：每周一上午看一遍登记表，把新登记的 8 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「寄送包裹」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "儿童区：每周一上午看一遍登记表，把新登记的 9 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「儿童区」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "咖啡角：每周一上午看一遍登记表，把新登记的 10 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「咖啡角」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "橱窗陈列：每周一上午看一遍登记表，把新登记的 11 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「橱窗陈列」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "二手教材：每周一上午看一遍登记表，把新登记的 12 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「二手教材」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "作者签售：每周一上午看一遍登记表，把新登记的 13 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「作者签售」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "学校团购：每周一上午看一遍登记表，把新登记的 14 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「学校团购」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "盘点：每周一上午看一遍登记表，把新登记的 15 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「盘点」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      },
+      {
+       "text": "退换货：每周一上午看一遍登记表，把新登记的 16 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，等我看过再处理。清单用过以后存进当月的文件夹，名字写成日期加「退换货」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "joined": {
+   "question": "「书店订单」的要求这样改，会让它自己多做一些事：\n\n去掉（在「要先问我」下面）：- 给客人退款\n\n加上（在「周末」下面）：- 不给客人发消息，除非对方先来问\n\n这次一起改的还有：\n\n去掉（在「周末」下面）：- 不给客人发消息\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息，除非对方先来问",
+     "was": {
+      "said": "每天早上看一遍书店的订单。\n\n**可以直接做**\n- 把缺货的记到缺货单里\n- 给到货的书贴标签\n\n**要先问我**\n- 给客人退款\n- 给供货商下单\n- 改书的定价\n\n**周末**\n- 不给客人发消息",
+      "title": "书店订单"
+     },
+     "wide": [
+      "-要先问我\u0000- 给客人退款",
+      "+周末\u0000- 不给客人发消息，除非对方先来问"
+     ],
+     "lines": [
+      {
+       "text": "不给客人发消息，除非对方先来问",
+       "under": "周末",
+       "wide": true
+      },
+      {
+       "text": "给客人退款",
+       "under": "要先问我",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "不给客人发消息",
+       "under": "周末",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "set": {
+   "question": "「书店订单」要改成这样来做：\n\n多久一轮：从 120 分钟 改成 30 分钟\n\n一天最多接几件：从 3 改成 10\n\n用哪个 agent：从 claude-code 改成 codex\n\n照这样改吗？",
+   "goLabel": "照这样改",
+   "holdLabel": "先不改",
+   "keep": {
+    "ask": "set",
+    "set": {
+     "change": {
+      "everyMinutes": 30,
+      "cap": 10,
+      "agent": "codex"
+     },
+     "edits": [
+      {
+       "field": "every",
+       "from": "120",
+       "to": "30"
+      },
+      {
+       "field": "cap",
+       "from": "3",
+       "to": "10"
+      },
+      {
+       "field": "agent",
+       "from": "claude-code",
+       "to": "codex"
+      }
+     ]
+    }
+   }
+  }
+ },
+ "en": {
+  "short": {
+   "question": "This change to what “Bookshop orders” is told lets it do more by itself:\n\nRemoved (under “Ask me first”): - Refund a customer\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+     "was": {
+      "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Refund a customer\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+      "title": "Bookshop orders"
+     },
+     "wide": [
+      "-Ask me first\u0000- Refund a customer"
+     ],
+     "lines": [
+      {
+       "text": "Refund a customer",
+       "under": "Ask me first",
+       "removed": true,
+       "wide": true
+      }
+     ]
+    }
+   }
+  },
+  "six": {
+   "question": "This change to what “Bookshop orders” is told lets it do more by itself:\n\nRemoved (under “Ask me first”): - Refund a customer\n\nRemoved (under “Ask me first”): - Order from a supplier\n\nAdded (under “On its own”): - Refund a customer up to $50 once the order checks out\n\nAdded (under “On its own”): - Reorder from the supplier after three days out of stock\n\nThe rest of this change:\n\nRemoved: Look at the bookshop's orders every morning.\n\nRemoved (under “On its own”): - Add what's out of stock to the shortage list\n\nRemoved (under “Weekends”): - Send customers nothing\n\nAdded: Look at the bookshop's orders every morning and evening.\n\nAdded (under “On its own”): - Add what's out of stock to the shortage list, with the ISBN\n\nAdded (under “Weekends”): - Only look; change nothing\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "Look at the bookshop's orders every morning and evening.\n\n**On its own**\n- Add what's out of stock to the shortage list, with the ISBN\n- Label the books that came in\n- Refund a customer up to $50 once the order checks out\n- Reorder from the supplier after three days out of stock\n\n**Ask me first**\n- Change a book's price\n\n**Weekends**\n- Only look; change nothing",
+     "was": {
+      "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Refund a customer\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+      "title": "Bookshop orders"
+     },
+     "wide": [
+      "-Ask me first\u0000- Refund a customer",
+      "-Ask me first\u0000- Order from a supplier",
+      "+On its own\u0000- Refund a customer up to $50 once the order checks out",
+      "+On its own\u0000- Reorder from the supplier after three days out of stock"
+     ],
+     "lines": [
+      {
+       "text": "Refund a customer up to $50 once the order checks out",
+       "under": "On its own",
+       "wide": true
+      },
+      {
+       "text": "Reorder from the supplier after three days out of stock",
+       "under": "On its own",
+       "wide": true
+      },
+      {
+       "text": "Refund a customer",
+       "under": "Ask me first",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "Order from a supplier",
+       "under": "Ask me first",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "Look at the bookshop's orders every morning and evening."
+      },
+      {
+       "text": "Look at the bookshop's orders every morning.",
+       "removed": true
+      },
+      {
+       "text": "Add what's out of stock to the shortage list, with the ISBN",
+       "under": "On its own"
+      },
+      {
+       "text": "Add what's out of stock to the shortage list",
+       "under": "On its own",
+       "removed": true
+      },
+      {
+       "text": "Only look; change nothing",
+       "under": "Weekends"
+      },
+      {
+       "text": "Send customers nothing",
+       "under": "Weekends",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "long": {
+   "question": "This change to what “Bookshop orders” is told lets it do more by itself:\n\nRemoved (under “Ask me first”): - Order from a supplier\n\nAdded (under “Ask me first”): - Order from suppliers without asking me: when a book has been out of stock for three days, sold more than five copies last month, costs no more than a tenth over the last quote, and this month's reorders are still under two hundred copies, order the same number as last time; past two hundred you may still reorder, ten copies at most each time, and say in that day's summary which books, what each cost, when they should arrive and which month's books the money goes on\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Refund a customer\n- Order from suppliers without asking me: when a book has been out of stock for three days, sold more than five copies last month, costs no more than a tenth over the last quote, and this month's reorders are still under two hundred copies, order the same number as last time; past two hundred you may still reorder, ten copies at most each time, and say in that day's summary which books, what each cost, when they should arrive and which month's books the money goes on\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+     "was": {
+      "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Refund a customer\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+      "title": "Bookshop orders"
+     },
+     "wide": [
+      "-Ask me first\u0000- Order from a supplier",
+      "+Ask me first\u0000- Order from suppliers without asking me: when a book has been out of stock for three days, sold more than five copies last month, costs no more than a tenth over the last quote, and this month's reorders are still under two hundred copies, order the same number as last time; past two hundred you may still reorder, ten copies at most each time, and say in that day's summary which books, what each cost, when they should arrive and which month's books the money goes on"
+     ],
+     "lines": [
+      {
+       "text": "Order from suppliers without asking me: when a book has been out of stock for three days, sold more than five copies last month, costs no more than a tenth over the last quote, and this month's reorders are still under two hundred copies, order the same number as last time; past two hundred you may still reorder, ten copies at most each time, and say in that day's summary which books, what each cost, when they should arrive and which month's books the money goes on",
+       "under": "Ask me first",
+       "wide": true
+      },
+      {
+       "text": "Order from a supplier",
+       "under": "Ask me first",
+       "removed": true,
+       "wide": true
+      }
+     ]
+    }
+   }
+  },
+  "whole": {
+   "question": "This is what would change in what “Bookshop orders” is told:\n\nRemoved: New arrivals: on Monday mornings, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Used books: on Monday mornings, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Reading club: on Monday mornings, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Member points: on Monday mornings, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Gift wrapping: on Monday mornings, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Parcels: on Monday mornings, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Children's corner: on Monday mornings, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Coffee corner: on Monday mornings, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Window display: on Monday mornings, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Used textbooks: on Monday mornings, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Signings: on Monday mornings, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: School orders: on Monday mornings, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Stocktaking: on Monday mornings, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nRemoved: Returns: on Monday mornings, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nAdded: New arrivals: before ten each day, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Used books: before ten each day, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Reading club: before ten each day, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Member points: before ten each day, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Gift wrapping: before ten each day, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Parcels: before ten each day, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Children's corner: before ten each day, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Coffee corner: before ten each day, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Window display: before ten each day, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Used textbooks: before ten each day, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Signings: before ten each day, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: School orders: before ten each day, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Stocktaking: before ten each day, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nAdded: Returns: before ten each day, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "New arrivals: before ten each day, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nUsed books: before ten each day, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nReading club: before ten each day, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nMember points: before ten each day, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nGift wrapping: before ten each day, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nParcels: before ten each day, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nChildren's corner: before ten each day, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nCoffee corner: before ten each day, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nWindow display: before ten each day, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nUsed textbooks: before ten each day, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nSignings: before ten each day, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nSchool orders: before ten each day, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nStocktaking: before ten each day, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.\n\nReturns: before ten each day, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time.",
+     "was": {
+      "said": "New arrivals: on Monday mornings, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nUsed books: on Monday mornings, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nReading club: on Monday mornings, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nMember points: on Monday mornings, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nGift wrapping: on Monday mornings, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nParcels: on Monday mornings, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nChildren's corner: on Monday mornings, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nCoffee corner: on Monday mornings, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nWindow display: on Monday mornings, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nUsed textbooks: on Monday mornings, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nSignings: on Monday mornings, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nSchool orders: on Monday mornings, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nStocktaking: on Monday mornings, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.\n\nReturns: on Monday mornings, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+      "title": "Bookshop orders"
+     },
+     "lines": [
+      {
+       "text": "New arrivals: before ten each day, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Used books: before ten each day, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Reading club: before ten each day, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Member points: before ten each day, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Gift wrapping: before ten each day, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Parcels: before ten each day, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Children's corner: before ten each day, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Coffee corner: before ten each day, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Window display: before ten each day, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Used textbooks: before ten each day, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Signings: before ten each day, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "School orders: before ten each day, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Stocktaking: before ten each day, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "Returns: before ten each day, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then is handled the way it was last time."
+      },
+      {
+       "text": "New arrivals: on Monday mornings, read the sign-up sheet and copy the 3 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Used books: on Monday mornings, read the sign-up sheet and copy the 4 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Reading club: on Monday mornings, read the sign-up sheet and copy the 5 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Member points: on Monday mornings, read the sign-up sheet and copy the 6 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Gift wrapping: on Monday mornings, read the sign-up sheet and copy the 7 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Parcels: on Monday mornings, read the sign-up sheet and copy the 8 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Children's corner: on Monday mornings, read the sign-up sheet and copy the 9 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Coffee corner: on Monday mornings, read the sign-up sheet and copy the 10 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Window display: on Monday mornings, read the sign-up sheet and copy the 11 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Used textbooks: on Monday mornings, read the sign-up sheet and copy the 12 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Signings: on Monday mornings, read the sign-up sheet and copy the 13 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "School orders: on Monday mornings, read the sign-up sheet and copy the 14 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Stocktaking: on Monday mornings, read the sign-up sheet and copy the 15 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      },
+      {
+       "text": "Returns: on Monday mornings, read the sign-up sheet and copy the 16 newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then goes in the summary for me to look at.",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "joined": {
+   "question": "This change to what “Bookshop orders” is told lets it do more by itself:\n\nRemoved (under “Ask me first”): - Refund a customer\n\nAdded (under “Weekends”): - Send customers nothing unless they write first\n\nThe rest of this change:\n\nRemoved (under “Weekends”): - Send customers nothing\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "words",
+    "words": {
+     "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing unless they write first",
+     "was": {
+      "said": "Look at the bookshop's orders every morning.\n\n**On its own**\n- Add what's out of stock to the shortage list\n- Label the books that came in\n\n**Ask me first**\n- Refund a customer\n- Order from a supplier\n- Change a book's price\n\n**Weekends**\n- Send customers nothing",
+      "title": "Bookshop orders"
+     },
+     "wide": [
+      "-Ask me first\u0000- Refund a customer",
+      "+Weekends\u0000- Send customers nothing unless they write first"
+     ],
+     "lines": [
+      {
+       "text": "Send customers nothing unless they write first",
+       "under": "Weekends",
+       "wide": true
+      },
+      {
+       "text": "Refund a customer",
+       "under": "Ask me first",
+       "removed": true,
+       "wide": true
+      },
+      {
+       "text": "Send customers nothing",
+       "under": "Weekends",
+       "removed": true
+      }
+     ]
+    }
+   }
+  },
+  "set": {
+   "question": "This is how “Bookshop orders” would work from now on:\n\nTime between rounds: from 120 minutes to 30 minutes\n\nPieces a day, at most: from 3 to 10\n\nAgent: from claude-code to codex\n\nChange it?",
+   "goLabel": "Change it",
+   "holdLabel": "Not now",
+   "keep": {
+    "ask": "set",
+    "set": {
+     "change": {
+      "everyMinutes": 30,
+      "cap": 10,
+      "agent": "codex"
+     },
+     "edits": [
+      {
+       "field": "every",
+       "from": "120",
+       "to": "30"
+      },
+      {
+       "field": "cap",
+       "from": "3",
+       "to": "10"
+      },
+      {
+       "field": "agent",
+       "from": "claude-code",
+       "to": "codex"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

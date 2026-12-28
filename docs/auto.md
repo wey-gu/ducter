@@ -59,6 +59,17 @@ euros", "pause it until tomorrow".
 - **End** asks once and ends it for good. A round never ends an Auto by itself: it ends when the end
   you gave it is met, or when you end it.
 
+To change what an Auto is told, say so: "drop the part about weekends", or "merge this with the shop's
+guide". Ducter makes the change and tells you in one line; there is nothing to paste.
+
+If a change would let the Auto do something by itself that you didn't ask for, a card shows you first:
+what it could now do at the top, the rest of the change one tap away. It waits for you to tap
+**Change it**, in the conversation or on the Auto's page.
+
+- A yes to one thing is for that one thing. Approve a refund today, and it still asks about the next.
+- What you take out on its page stays out until you ask for it again.
+- Say "put it back" and the earlier text returns.
+
 You can also change a rule yourself. Under **How it runs**, each rule has **Change** beside its name: how often it wakes (a number of minutes,
 or every day or weekdays at a time), when it ends, when it speaks (when there's news, only when you
 need to decide, or after every round), its limit (for one your agents hand work to, how many pieces

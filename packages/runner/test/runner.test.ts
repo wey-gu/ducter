@@ -460,11 +460,12 @@ describe("send: steer vs queue", () => {
     const fake = new FakePort();
     (core as any).bodies = { choose: async (w: any) => ({ harness: "claude-code", model: "opus", effort: w.effort, why: { kind: "you" } }) };
     const runner = createRunner(core, { harness: fake, newId: nextId });
-    const card = await runner.openTask({ persona: "p1", title: "深想一下", brief: "b", harness: "claude-code", model: "opus", effort: "high", origin: "you" });
+    const card = await runner.openTask({ persona: "p1", title: "深想一下", brief: "b", harness: "claude-code", model: "opus", effort: "high", origin: "you", own: "深想一下" });
     await runner.whenStarted(card.taskId);
     expect(fake.specs[0]).toMatchObject({ harness: "claude-code", model: "opus", effort: "high" });
     const open = core.events.find((e) => e.kind === "task_open")!.body as Bodies["task_open"];
     expect(open.effort).toBe("high");
+    expect(open.own).toBe("深想一下"); // D1221
     expect((core.events.find((e) => e.kind === "body_selected")!.body as Bodies["body_selected"]).effort).toBe("high");
     // The process dies mid-turn; the next one resumes the session with the same effort.
     const fake2 = new FakePort();

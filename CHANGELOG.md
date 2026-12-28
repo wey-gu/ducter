@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.333 - 2026-12-29
+
+<!-- whats-new
+zh: 要改 Auto 的规则，跟 Ducter 说一句就行，不用再复制粘贴
+en: Change an Auto's rules by telling Ducter; no more copying and pasting
+-->
+
+**Change an Auto by saying so**
+- Tell your partner what should change and it goes in at once. When a task writes the new text, Ducter puts it in from
+  the file. "Put it back" brings the earlier words back whole.
+- If a change would let the Auto do more by itself than you asked for, you get a card first. It starts with what the
+  Auto may now do, then the limits that go, struck through; the rest is one tap away. If you don't answer, nothing
+  changes.
+- The card stands in the conversation, on the Auto's page and on the task that wrote the text. If the Auto was changed
+  after the card was shown, your yes never overwrites the newer words.
+- Running more often, taking more a day, or moving to another computer or agent asks the same way when you didn't ask
+  for it yourself.
+- **In your words** on an Auto's page now shows headings and lists as they are meant to look.
+
 ## 0.1.332 - 2026-12-29
 
 <!-- whats-new

@@ -435,7 +435,7 @@ export const ruleOfWord = (w: SaidWord): Rule => ({ key: `word:${wordId(w.text)}
 export const changedKeys = (said: SaidWord[]) => said.flatMap((w) => (w.changed ?? []).map((c) => `${wordId(w.text)}:${c.part}`));
 
 /** What is new or changed since the list was given ("" when nothing is). `still`: the key of every rule there is now, said or not: one that isn't said for the moment isn't gone. Words said to the task reached it as they were said: never here. */
-export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules.map((r) => r.key)): string {
+export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules.map((r) => r.key), saying = ""): string {
   const w = words(W, lang);
   // Ended, as it was told, and not any more: the words that ended it were taken back.
   const ends = new Set(changedKeys(said));
@@ -444,7 +444,8 @@ export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, l
   const shown = back.filter((b) => (room -= tokensOf(b.line)) >= 0);
   const more = back.filter((b) => !shown.includes(b)).map((b) => b.x);
   const lines = [
-    ...rules.filter((r) => !since.rules.some((x) => x.key === r.key)).map((r) => `- ${fill(w.newsAdded, { said: r.text })}`),
+    // What the message itself says whole (an Auto's new line, told to a round under way) is not said again above it.
+    ...rules.filter((r) => !since.rules.some((x) => x.key === r.key) && !(r.text.trim() && saying.includes(r.text.trim()))).map((r) => `- ${fill(w.newsAdded, { said: r.text })}`),
     ...since.rules.filter((r) => !still.includes(r.key)).map((r) => `- ${r.back ?? fill(w.newsGone, { said: clip(r.text) })}`),
     ...said.flatMap((x) => (x.changed ?? []).filter((c) => !since.changed.includes(`${wordId(x.text)}:${c.part}`)).map((c) => `- ${fill(w.newsChanged, { at: when(x.at), by: when(c.by), said: clip(c.text) })}`)),
     ...shown.map((b) => b.line),

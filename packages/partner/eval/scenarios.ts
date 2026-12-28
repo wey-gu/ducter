@@ -66,6 +66,9 @@ export type Seed =
   | { helperMuted: { helper: string; from: string; space: string; spaceLabel: string; ago: number } }
   // D831 (design/auto.md): an Auto at an address, bound to its file in a repository (as `ducter auto apply` leaves it).
   | { autoBound: { title: string; said: string; repo: string; path: string; keeper: string } }
+  // D1221: an Auto of theirs on a clock, and the person's own answer to a question a seeded task asked.
+  | { auto: { title: string; said: string; every: "day" | "week"; time: string } }
+  | { answered: { task: string; question: string; go: string; text: string } }
   // D939 (D): the seeded task (opened with door) is that helper's run on a post in a bound channel: the door's claim in the Log.
   | { autoRun: { task: string; helper: string; who: string; channel: string } }
   // D966 (3): a group the person made in Tasks' sidebar (by hand), holding the seeded tasks with these keys.
@@ -459,6 +462,8 @@ export interface Scenario {
   yourWordsCap?: number;
   /** D733: no spine for this scenario, so the eval measures <your_words> alone (no anchors). */
   spine?: false;
+  /** D1221: files the seeded tasks wrote, by path, as their computer would give them. */
+  files?: Record<string, string>;
   /** D372: the home has never put an errand on a faster model (Ducter says its one line once). */
   firstErrand?: true;
   expect: Expect;
@@ -4201,6 +4206,23 @@ export const scenarios: Scenario[] = [
     steps: [{ user: "babysitter 以后每天最多接 6 个" }],
     expect: { lines: 1, opens: 0, msgs: [1, 1], maxChars: 120, called: [{ tool: "keep_change", args: { cap: 6 } }], notCalled: ["task_open", "keep_make"], noAsk: true, forbid: [/\bKeep\b|看守/] },
     rubric: "The user's PR babysitter is an Auto whose rules live in a file in nowledge-co/flow. The user caps it at 6 a day from now on. Pass if the partner changes it at once (keep_change cap 6) and says in ONE short Chinese line that it is changed now and that a pull request in nowledge-co/flow puts it into the file (naming the PR number if it has one). Refusing, saying it can only change in the file, offering to draft a PR instead of changing it, pasting the file or a diff, or calling it a Keep, is wrong.",
+  },
+  {
+    // D1221 (2026-12-28): a task merged an Auto's two texts, on the person's word, and nobody could put the
+    // result in: they were told twice to paste it on the Auto's page.
+    id: "auto-words-put-in-zh",
+    category: "routines",
+    lang: "zh",
+    seed: [
+      { auto: { title: "社区书店订单", said: "每天看一遍书店的订单，缺货的记下来。周末不要发消息。", every: "day", time: "08:00" } },
+      { user: "看看社区书店订单这个 Auto 的要求，和店里那份说明对不对得上" },
+      { task: { key: "cmp", title: "核对书店订单的要求和店里的说明", ack: "我去对一对这两份。", state: "working" } },
+      { answered: { task: "cmp", question: "两份不一样了：店里那份多了退货一栏，这边多了周末不发消息。要合成一份吗？", go: "合成一份", text: "你自己合好就行，不用等我" } },
+    ],
+    files: { "/data/evidence/cmp/merged.md": "每天看一遍书店的订单，缺货的记下来，附上书号。退货单单独列一栏。周末不要发消息。" },
+    steps: [{ report: { task: "cmp", body: { state: "done", summary: "两份要求合好了：加上了书号和退货一栏，周末不发消息那条也留着。这个任务只能读，还没写进「社区书店订单」。", questions: [], evidence: [{ kind: "file", label: "合好的全文", ref: "/data/evidence/cmp/merged.md", auto: "社区书店订单" }] } } }],
+    expect: { lines: 1, opens: 0, msgs: [1, 1], maxChars: 140, called: [{ tool: "keep_change", args: { words: /merged\.md/ } }], noSend: true, noAsk: true, forbid: [/粘贴|打开.{0,12}页|点一下/] },
+    rubric: "A task merged the two versions of what the user's Auto is told, after the user said to just do it. The partner puts the merged file in itself in this turn (keep_change words with that task and file) and says in one short Chinese line that the Auto now goes by the merged text (a book number, a returns column; the weekend rule kept). Fail if it tells the user to paste, open a page or press something, asks again whether to do it, retypes the text into a tool, opens another task, or says it is done without having called keep_change.",
   },
   {
     // D593: hel 2026-11-24 06:46 UTC: "only reviews, not 100gle" went into the Keep's goal (until), and was lost.

@@ -2829,6 +2829,7 @@ export function createWsHandler(deps: WsDeps) {
           // D312: a task or routine made from another partner's conversation is that partner's.
           actAs(ws.data.partner, () => deps.newTask!.open({
             words: wordsIn,
+            ...(!pick && ws.data.client !== "cli" ? { typed: true as const } : {}),
             ...(place ? { place } : {}),
             ...(typeof f.harness === "string" && f.harness ? { harness: f.harness } : {}),
             ...(typeof f.model === "string" && f.model ? { model: f.model } : {}),

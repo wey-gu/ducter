@@ -8,6 +8,7 @@
     { "in": { "step": "checking_task", "about": "  " }, "key": "activity.checking_task" },
     { "in": { "step": "messaging_task", "about": "订京都的旅馆" }, "key": "activity.messaging_task.about", "arg": "订京都的旅馆" },
     { "in": { "step": "opening_task", "about": "Compare the movers' quotes" }, "key": "activity.opening_task.about", "arg": "Compare the movers' quotes" },
+    { "in": { "step": "planning", "about": "书店订单" }, "key": "activity.planning.about", "arg": "书店订单" },
     { "in": { "step": "web", "about": "明天（11 月 20 日）上海会下雨吗？" }, "key": "activity.web.about", "arg": "明天（11 月 20 日）上海会下雨吗" },
     { "in": { "step": "web", "about": "Will it rain in   Shanghai tomorrow (Nov 20)?" }, "key": "activity.web.about", "arg": "Will it rain in Shanghai tomorrow…" },
     { "in": { "step": "checking_task", "about": "把下个月去京都和大阪的酒店、新干线和寺庙门票都订好" }, "key": "activity.checking_task.about", "arg": "把下个月去京都和大阪的酒店、新干…" },

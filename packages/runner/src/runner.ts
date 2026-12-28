@@ -837,7 +837,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /** D1094: by computer, task and path, the media id each linked file last came as. */
   const brought = new Map<string, string>();
   /** The file a link names, kept in the home's media (fileOpen); `ahead`: read before a tap, only from another computer and at most this big. */
-  const openFile = (async (path: string, hint?: string, ahead?: number) => {
+  const openFile = (async (path: string, hint?: string, ahead?: number, only?: boolean) => {
     const fail = (code: FileOpenError, message?: string) => Object.assign(new Error(message ?? code), { code });
     if (!core.media) throw fail("unsupported");
     const raw = typeof path === "string" ? path.trim() : "";
@@ -846,9 +846,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const order: string[] = [];
     const add = (id: string | undefined) => void (id && known(id) && !order.includes(id) && order.push(id));
     add(hint);
-    add(/[\\/](?:scratch|evidence)[\\/]([A-Za-z0-9_-]{1,64})(?:[\\/]|$)/.exec(raw)?.[1]);
+    if (!only) add(/[\\/](?:scratch|evidence)[\\/]([A-Za-z0-9_-]{1,64})(?:[\\/]|$)/.exec(raw)?.[1]);
     // D1093: ids and places only; never every card copied on each open.
-    for (const card of core.tasks.places?.() ?? core.tasks.list()) {
+    for (const card of only ? [] : (core.tasks.places?.() ?? core.tasks.list())) {
       const p = card.place;
       const cwd = p?.kind === "repo" ? (p.worktree ?? p.repoPath) : p?.kind === "folder" ? p.path : "";
       // A Windows link may use the URL's forward slashes while the folder is recorded with
@@ -896,7 +896,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       }
     }
     throw last ?? fail("outside");
-  }) as { (path: string, hint?: string): Promise<MediaRef>; (path: string, hint: string | undefined, ahead: number): Promise<MediaRef | undefined> };
+  }) as { (path: string, hint?: string, ahead?: undefined, only?: boolean): Promise<MediaRef>; (path: string, hint: string | undefined, ahead: number): Promise<MediaRef | undefined> };
 
   const unsubscribe = core.log.subscribe((e: LogEvent) => {
     if (e.kind === "bridge_msg") {
@@ -1477,7 +1477,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // Only their own words into a running turn go alone: it hears it with the next.
     // Nor before a command that empties it: it comes with the next words.
     const command = t.compactTurn || empties(t.spec.harness, text);
-    const told = !command && (mode === "turn" || from !== "user") ? tell(t, owed) : { words: "", files: [] };
+    const told = !command && (mode === "turn" || from !== "user") ? tell(t, owed, from === "ducter" ? text : undefined) : { words: "", files: [] };
     const waits = mode === "turn" && !command ? t.prefix.splice(0) : [];
     if (told.words || waits.length) {
       const pre = [told.words, ...waits].filter(Boolean).join("\n\n");
@@ -3449,7 +3449,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * have it, else what is new since. Every way into a session comes through deliver, so none can start,
    * resume, move or change hands without it.
    */
-  function tell(t: TaskRt, owed: Owed[]): { words: string; files: SendFile[] } {
+  function tell(t: TaskRt, owed: Owed[], saying?: string): { words: string; files: SendFile[] } {
     const s = t.session;
     if (!s || !core.record) return { words: "", files: [] };
     const had = t.told.has(s);
@@ -3457,7 +3457,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const coming = [...new Set([...owed, ...t.owed].map((o) => o.seq))];
     let r: ReturnType<NonNullable<typeof core.record>>;
     try {
-      r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}) });
+      r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}), ...(had && saying ? { saying } : {}) });
     } catch (err) {
       // What is being said goes in all the same; this comes with the next.
       console.warn(`[runner] ${t.id}: what still holds couldn't be read: ${(err as Error).message}`);
@@ -4799,7 +4799,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const projectKey = input.projectKey ?? projectId?.key;
     const projectName = input.projectName ?? projectId?.name;
     const projectGroup = input.projectGroup ?? (projectKey ? undefined : workKind === "errand" ? "computer" : undefined);
-    const body: Bodies["task_open"] = { taskId: id, title, project, place: resolved.place, harness: h, model, ...(effort ? { effort } : {}), ...(account && h === pick?.harness ? { account } : {}), ...(projectKey ? { projectKey, ...(projectName ? { projectName } : {}) } : {}), ...(projectGroup ? { projectGroup } : {}), brief: typeof briefIn === "string" ? briefIn : "", ...(!later && input.media?.length ? { media: input.media } : {}), ...(input.language ? { language: input.language } : {}), ...(you ? { origin: "you" as const } : {}), ...(input.from ? { from: input.from } : {}), ...(input.from && input.fromStep ? { fromStep: input.fromStep, ...(input.fromCommit ? { fromCommit: input.fromCommit } : {}) } : {}), ...(input.needs && Object.keys(input.needs).length ? { needs: input.needs } : {}), ...(workKind ? { workKind } : {}), ...(input.bound ? { bound: input.bound } : {}), ...(input.replaces ? { replaces: input.replaces } : {}), ...(input.adopt ? { outside: { agent: input.adopt.agent, sessionId: input.adopt.sessionId, startedAt: input.adopt.startedAt, ...(input.adopt.note !== undefined || input.adopt.fresh ? { handed: true as const } : {}), ...(input.adopt.ongoing ? { ongoing: true as const } : {}) } } : {}), ...((u) => (u ? { untrusted: u } : {}))(untrustedOf(input.untrusted)) };
+    const body: Bodies["task_open"] = { taskId: id, title, project, place: resolved.place, harness: h, model, ...(effort ? { effort } : {}), ...(account && h === pick?.harness ? { account } : {}), ...(projectKey ? { projectKey, ...(projectName ? { projectName } : {}) } : {}), ...(projectGroup ? { projectGroup } : {}), brief: typeof briefIn === "string" ? briefIn : "", ...(!later && input.media?.length ? { media: input.media } : {}), ...(input.language ? { language: input.language } : {}), ...(you ? { origin: "you" as const, ...(input.own?.trim() ? { own: input.own.trim() } : {}) } : {}), ...(input.from ? { from: input.from } : {}), ...(input.from && input.fromStep ? { fromStep: input.fromStep, ...(input.fromCommit ? { fromCommit: input.fromCommit } : {}) } : {}), ...(input.needs && Object.keys(input.needs).length ? { needs: input.needs } : {}), ...(workKind ? { workKind } : {}), ...(input.bound ? { bound: input.bound } : {}), ...(input.replaces ? { replaces: input.replaces } : {}), ...(input.adopt ? { outside: { agent: input.adopt.agent, sessionId: input.adopt.sessionId, startedAt: input.adopt.startedAt, ...(input.adopt.note !== undefined || input.adopt.fresh ? { handed: true as const } : {}), ...(input.adopt.ongoing ? { ongoing: true as const } : {}) } } : {}), ...((u) => (u ? { untrusted: u } : {}))(untrustedOf(input.untrusted)) };
     // D890: an Auto's Ready check opens read-only to its computer (specFor), and stays so on every resume.
     if (input.readyCheck) body.readyCheck = true;
     if (input.forAuto) body.forAuto = input.forAuto;
@@ -6258,7 +6258,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // reads it where it works (its working copy, its own scratch or evidence, D206's rules), and
     // the home keeps the bytes for the viewer. Which task: the one the link was shown in, the
     // one its scratch or evidence folder names, then any whose working copy holds the path.
-    fileOpen: (path, hint) => openFile(path, hint),
+    fileOpen: (path, hint, only) => openFile(path, hint, undefined, only),
 
     async filesAhead(paths, hint) {
       for (const p of paths.slice(0, AHEAD_FILES)) {

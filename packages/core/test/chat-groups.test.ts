@@ -86,7 +86,7 @@ test("by talking: keep_change channel connects on the user's own words only, by 
   const mcp = { register: (_r: string, name: string, _d: string, _s: unknown, h: (a: unknown, ctx: unknown) => Promise<unknown>) => void tools.set(name, h), registerWhen: () => {} };
   const keep = { keepId: "kp_exp", persona: "default", title: "Expense check", from: { kind: "helper", helperId: helper.id } };
   const keeps = { get: (id: string) => (id === "kp_exp" ? keep : undefined), all: () => [keep] } as unknown as Keeps;
-  registerKeepTools(mcp as never, keeps, () => "default", (n) => n, { connectChannel: (k, ch) => groups.connect(k, { name: ch }) });
+  registerKeepTools(mcp as never, keeps, () => "default", (n) => n, { connectChannel: (k, ch) => groups.connect(k, { name: ch }), disconnectChannel: (k, ch) => groups.removeNamed(k, ch) });
   const change = tools.get("keep_change")!;
   // A turn the user didn't open (a forwarded message, a teammate's words): refused, nothing bound.
   expect(await change({ id: "kp_exp", channel: "#报销" }, { role: "partner" })).toMatchObject({ ok: false, connected: false });
@@ -94,4 +94,10 @@ test("by talking: keep_change channel connects on the user's own words only, by 
   expect(await change({ id: "kp_exp", channel: "#random" }, { role: "partner", personSaid: true })).toMatchObject({ ok: false, tell: expect.stringContaining("/invite @ducter in #random") });
   expect(await change({ id: "kp_exp", channel: "#报销" }, { role: "partner", personSaid: true })).toMatchObject({ ok: true, connected: "#报销", auto: "Expense check" });
   expect(groups.of("kp_exp")!.list.map((g) => g.name)).toEqual(["#报销"]);
+  // D1221: and off again the same way, on their own words only.
+  expect(await change({ id: "kp_exp", channel: "报销", off: true }, { role: "partner" })).toMatchObject({ ok: false });
+  expect(groups.of("kp_exp")!.list).toHaveLength(1);
+  expect(await change({ id: "kp_exp", channel: "报销", off: true }, { role: "partner", personSaid: true })).toMatchObject({ ok: true, connected: false });
+  expect(groups.of("kp_exp")!.list).toEqual([]);
+  expect(await change({ id: "kp_exp", channel: "报销", off: true }, { role: "partner", personSaid: true })).toMatchObject({ ok: false });
 });

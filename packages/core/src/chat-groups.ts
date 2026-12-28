@@ -29,6 +29,8 @@ export interface ChatGroups {
   connect(keepId: string, which: { chat?: string; name?: string }): Promise<ChatGroupConnect>;
   /** 移除 / Remove an app row on this Auto's page. */
   remove(keepId: string, id: string): boolean;
+  /** D1221: the same, by the channel's name (the person says it, never an id). */
+  removeNamed(keepId: string, name: string): boolean;
 }
 
 export function createChatGroups(d: {
@@ -48,7 +50,7 @@ export function createChatGroups(d: {
     }
     return n;
   };
-  return {
+  const self: ChatGroups = {
     of(keepId) {
       const a = d.autoOf(keepId);
       if (!a) return undefined;
@@ -92,5 +94,11 @@ export function createChatGroups(d: {
       if (!d.bind.groups(a.inbox).some((g) => g.id === id && g.from === "app")) return false;
       return d.bind.unbind(id);
     },
+    removeNamed(keepId, name) {
+      const bare = (x: string) => x.trim().replace(/^#/, "").toLowerCase();
+      const g = self.of(keepId)?.list.find((x) => x.from === "app" && bare(x.name) === bare(name));
+      return !!g && self.remove(keepId, g.id);
+    },
   };
+  return self;
 }

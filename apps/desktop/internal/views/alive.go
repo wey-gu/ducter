@@ -118,7 +118,7 @@ func clipAbout(s string) string {
 func aliveWords(step, about, source string) (key, arg string) {
 	about = strings.TrimSpace(about)
 	switch step {
-	case "checking_task", "messaging_task", "opening_task", "web":
+	case "checking_task", "messaging_task", "opening_task", "planning", "web":
 		if about != "" {
 			return "activity." + step + ".about", clipAbout(about)
 		}

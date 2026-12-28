@@ -525,7 +525,7 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   // Started by Ducter.app: stop when the app goes away (quit, crash), like any child of it.
   const parent = parentPid(process.env);
   if (parent) watchParent(parent, () => process.kill(process.pid, "SIGTERM"));
-  // D-PENDING: a folder being sent, let go of, or received and not let in yet is nobody's home.
+  // D1210: a folder being sent, let go of, or received and not let in yet is nobody's home.
   if (moveStand(ctx.dataDir) !== "home") {
     const stood = await standIn(ctx);
     if (stood !== "home") return stood;
@@ -591,7 +591,7 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
     runner,
     partner: partnerMod,
     stopSessions: () => stopHolders(ctx.dataDir),
-    // Sent to another computer (D-PENDING): the same process (a service or a container keeps it) starts
+    // Sent to another computer (D1210): the same process (a service or a container keeps it) starts
     // over as the one that says where it went, with nothing of the home left in it.
     stoodDown: () => {
       try {

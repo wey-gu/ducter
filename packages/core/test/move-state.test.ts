@@ -1,4 +1,4 @@
-// D-PENDING (design/move.md §5a): the states of a move, each change made by at most one, and the stand-in
+// D1210 (design/move.md §5a): the states of a move, each change made by at most one, and the stand-in
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";

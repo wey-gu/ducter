@@ -1,4 +1,4 @@
-// D-PENDING (design/move.md §5a): what `ducter up` runs on the home's port while this folder may not be a
+// D1210 (design/move.md §5a): what `ducter up` runs on the home's port while this folder may not be a
 // home: it is being sent, has let go, or was received and waits. No Log, no partner, no pollers. It never
 // proves the home's key (CHALLENGE_PATH) nor says a word on a device's standing, so no device takes it for
 // the home or drops its pairing over it; a device it knows is told the new address and dials there.

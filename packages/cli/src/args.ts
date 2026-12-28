@@ -54,8 +54,8 @@ export interface Args {
   receive?: string; // move --receive <file>: import a bundle into an empty data folder
   listen?: boolean; // move --receive --listen: wait once for the old home (D627)
   unfreeze?: boolean; // move --unfreeze: lift a frozen home (D627)
-  otherIsGone?: boolean; // move --other-is-gone: the other computer's Ducter is gone or will never run (D-PENDING)
-  at?: string; // move --at <address>: where devices reach the new one (D-PENDING)
+  otherIsGone?: boolean; // move --other-is-gone: the other computer's Ducter is gone or will never run (D1210)
+  at?: string; // move --at <address>: where devices reach the new one (D1210)
   stream?: string | true; // plugin check <dir> --stream [<folder>]: run the reader against its fixture or a folder
   passphraseStdin?: boolean; // move --bundle/--receive: read the passphrase from stdin, never an argument
   note?: string; // take --note <file> (D809): the conversation's own hand-over

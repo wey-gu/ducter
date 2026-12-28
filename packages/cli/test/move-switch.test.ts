@@ -1,4 +1,4 @@
-// D-PENDING (design/move.md §5a): a move and its way back between two real homes on this computer
+// D1210 (design/move.md §5a): a move and its way back between two real homes on this computer
 // (`ducter up`), with every process killed (SIGKILL) at every step of the switch-over. What only this
 // catches: two homes answering at once, a state with no way out, an event lost between the last write of
 // the old one and the bundle, and a stand-in that doesn't come up, step down or tell a worker the way.

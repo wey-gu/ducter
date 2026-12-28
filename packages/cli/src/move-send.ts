@@ -13,7 +13,7 @@
 // Resumable chunks are not here either: one request carries the bundle; a drop leaves the old home
 // held, and `--unfreeze` is the way back.
 //
-// D-PENDING: the bundle goes straight from file to file (a home's Log is gigabytes), what goes with it
+// D1210: the bundle goes straight from file to file (a home's Log is gigabytes), what goes with it
 // sealed in a header, and the new home's answer is signed with the channel's key: the old one lets go on
 // that word. What follows (letting go, the release) is move-state.ts and move-away.ts.
 import {
@@ -69,7 +69,7 @@ export interface MoveHost {
   freeze(): Promise<MoveState>;
   status(): Promise<MoveState>;
   unfreeze(): Promise<MoveState>;
-  /** D-PENDING: it writes that it is held and stops. */
+  /** D1210: it writes that it is held and stops. */
   still(): Promise<MoveState>;
   close(): void;
 }

@@ -1,4 +1,4 @@
-// D-PENDING (design/move.md §5a): where this data folder stands in a move, and the only ways that changes.
+// D1210 (design/move.md §5a): where this data folder stands in a move, and the only ways that changes.
 // Each state is one file; each change is one rename or one delete of it, so of two that race one wins,
 // and a kill leaves the state before or the one after. Only "home" may run (startCore asks here).
 import { createHash, randomInt } from "node:crypto";

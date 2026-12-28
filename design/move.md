@@ -5,7 +5,7 @@
 > `ducter move --receive <file>`, one encrypted file carried by hand. Third slice built
 > (D627): `ducter move --receive --listen` and `ducter move --to <address> --code <code>`,
 > the freeze, and the same bundle sent over one X25519 connection; `ducter move --unfreeze` is
-> the way back. Fourth slice built (D-PENDING): the switch-over, the restore from a file and the way back (§5a).
+> the way back. Fourth slice built (D1210): the switch-over, the restore from a file and the way back (§5a).
 > Tested over fake homes on localhost (`packages/cli/test/move.test.ts`,
 > `packages/cli/test/move-bundle.test.ts`, `packages/cli/test/move-send.test.ts`,
 > `packages/core/test/move-receiving.test.ts`, `packages/core/test/move-freeze.test.ts`), and over two real
@@ -79,7 +79,7 @@ Everything below lives in `<dataDir>` (default `~/.ducter`) unless said.
 
 ## 3. Work under way
 
-> The design. Built so far (D-PENDING): every task reaches a turn end and its record goes; a task without a folder
+> The design. Built so far (D1210): every task reaches a turn end and its record goes; a task without a folder
 > carries on there. Pushing branches and the old computer doing tasks for the new home by itself are not built; the plan says so per task.
 
 At the freeze (§5 step 3) every task on the home gets one of four fates, said per task in the plan:
@@ -158,16 +158,16 @@ worker; their task keys stay valid because `mcp.secret` moves.
 5. **Handover.** §4, then the tunnel: the old home stops cloudflared, the new home runs it with
    the same credentials (same hostname). A domain way: the plan's DNS line, checked by the
    new home's own `/.well-known/ducter-home` before it counts.
-6. **Switch-over (built, D-PENDING).** §5a. The old one lets go durably, then the new one starts. The old one
+6. **Switch-over (built, D1210).** §5a. The old one lets go durably, then the new one starts. The old one
    then tells its devices the new address and is nobody's home.
 7. **After.** The old computer keeps its data folder as it was at the moment it let go, and goes on
    telling devices the new address for as long as `ducter up` (or its service) runs there. Nothing deletes
    it by itself. Not built: making it a computer that does tasks (D155) by itself, and the 30 days.
-8. **The way back (built, D-PENDING).** The same move in the other direction: `--receive --listen` on the old
+8. **The way back (built, D1210).** The same move in the other direction: `--receive --listen` on the old
    computer, `--to` on the new one. The whole of it is sent again (only what changed since: `todo.md`). If
    the new computer is gone: `ducter move --other-is-gone` on the old one, which names what is lost.
 
-## 5a. The switch-over: who may run, and when (D-PENDING)
+## 5a. The switch-over: who may run, and when (D1210)
 
 **The rule: never two homes at once, whatever is killed or lost at whatever moment.** Each side keeps its state as one
 file in its data folder. A change of state is one rename (or one delete) of that file, so two commands
@@ -243,7 +243,7 @@ cut-over is what adds the rest.
 - **One request, no resume** (D627): the bundle crosses as one encrypted body. A drop
   leaves the old home held on purpose (nothing is half-switched), and `--unfreeze` is the way
   back; resumable chunks are next. It streams from file to file, so its size is the disk's matter.
-- **A yes nobody can check** (D-PENDING): `--other-is-gone` with the other one switched off, not gone, makes two
+- **A yes nobody can check** (D1210): `--other-is-gone` with the other one switched off, not gone, makes two
   homes when it comes back. Nothing on either computer can see that. It is asked in those words, never
   offered as the ordinary way, and refused whenever the other one answers.
 - **The known worker's shortcut** (D627): a computer that already does tasks for the home

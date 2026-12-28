@@ -15,7 +15,7 @@
 
 ## Where it stands
 
-- **A move ends and a bundle starts (D-PENDING, `move.md` §5a).** Only one of the two ever runs; tested between
+- **A move ends and a bundle starts (D1210, `move.md` §5a).** Only one of the two ever runs; tested between
   two real processes killed at every step. (VERIFIED)
 - **Never tried between two real computers.** (VERIFIED, `todo.md`)
 - **Today's Linux binary already runs in a plain container:** Debian 12, an ordinary user, a read-only
@@ -94,7 +94,7 @@ services:
 
 ## Order
 
-1. **Finish the move and the restore** (command line first; built, D-PENDING, except the try between two computers). Helps everyone, and the image is much less
+1. **Finish the move and the restore** (command line first; built, D1210, except the try between two computers). Helps everyone, and the image is much less
    useful without it. Proof: scratch homes on a real Mac and a real Linux computer, killed at every step,
    never two running, nothing lost; then the author's own next move.
 2. **The image**, with an update, a killed update and a restored volume tested in CI on both CPUs.

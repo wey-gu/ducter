@@ -2208,7 +2208,7 @@ export interface MoveControl {
   unfreeze(): MoveState;
   status(): MoveState;
   frozen(): boolean;
-  /** D-PENDING: frozen, it writes that it is held and stops: from then on this folder is nobody's home. */
+  /** D1210: frozen, it writes that it is held and stops: from then on this folder is nobody's home. */
   still(): MoveState;
 }
 
@@ -2554,7 +2554,7 @@ export type ClientFrame =
   | { t: "move_freeze" }
   | { t: "move_status" }
   | { t: "move_unfreeze" }
-  // D-PENDING: frozen, stop being the home so it can be sent whole (this computer's own socket only).
+  // D1210: frozen, stop being the home so it can be sent whole (this computer's own socket only).
   | { t: "move_still" }
   // D514: `ducter worktrees [--plan]`: every working copy Ducter made, what goes when and what stays and why; changes nothing. Answered with worktrees_plan_result.
   | { t: "worktrees_plan" }

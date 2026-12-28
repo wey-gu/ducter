@@ -13,7 +13,7 @@
 //   risks   what to know before going.
 // D621 adds the local half: `--bundle <file>` writes one encrypted archive of what goes, and
 // `--receive <file>` checks it into a fresh data folder and says what is still to be redone.
-// D-PENDING: the switch-over and the way back (design/move.md §5a). Who may run is decided only by
+// D1210: the switch-over and the way back (design/move.md §5a). Who may run is decided only by
 // packages/core/src/move-state.ts; this file asks, sends and says.
 import { Database } from "bun:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -525,7 +525,7 @@ export interface MoveCtx {
   now?: number;
   probe?: () => Promise<{ agents?: { name: string; harness?: string; signedIn: boolean }[]; github?: boolean }>;
   print?: (s: string) => void;
-  /** D-PENDING: the person says the other one is gone, or will never run again. */
+  /** D1210: the person says the other one is gone, or will never run again. */
   otherGone?: boolean;
   yes?: boolean;
   /** Where devices reach the new one. */

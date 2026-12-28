@@ -113,9 +113,9 @@ export function stubPartner(core: CoreApi): Partner {
 export interface BootModules {
   runner?: Record<string, any>;
   partner?: Record<string, any>;
-  /** D-PENDING: this Ducter is stopping to be sent to another computer: what else here must stop with it. */
+  /** D1210: this Ducter is stopping to be sent to another computer: what else here must stop with it. */
   stopSessions?(): Promise<void>;
-  /** D-PENDING: it has stopped for that. What the process does then (absent: it ends). */
+  /** D1210: it has stopped for that. What the process does then (absent: it ends). */
   stoodDown?(): void;
 }
 
@@ -268,7 +268,7 @@ export async function main(mods: BootModules = {}) {
     if (stopping) return;
     stopping = true;
     console.log(`[ducter] ${sig}: shutting down`);
-    const move = sig === "move"; // D-PENDING: its folder says so already: whatever starts here next is no home
+    const move = sig === "move"; // D1210: its folder says so already: whatever starts here next is no home
     const force = setTimeout(() => process.exit(1), move ? 20_000 : 5000);
     // D1057: the apps say "restarting, back in a moment" and dial again every second, never
     // "can't reach" with 15 s between tries while the home comes back.

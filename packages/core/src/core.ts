@@ -669,7 +669,7 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
-  /** D-PENDING: how this process stops when it is sent to another computer (main.ts). */
+  /** D1210: how this process stops when it is sent to another computer (main.ts). */
   onStill(fn: () => void): void;
   stop(): Promise<void>;
   /** D309: 伙伴们 / Partners. */
@@ -861,7 +861,7 @@ export function repoOfClone(clone: string): { owner: string; repo: string } | un
 
 export function startCore(opts: CoreOptions = {}): Core {
   const dataDir = opts.dataDir ?? defaultDataDir();
-  // D621, D-PENDING: never two homes. A folder that was received, is being sent or has let go would be a
+  // D621, D1210: never two homes. A folder that was received, is being sent or has let go would be a
   // second Ducter on the same chat apps, routines and Bridge mailbox (design/move.md §5a).
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
@@ -888,7 +888,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D627: the work's own clock, which a move freezes without touching a running turn's timers.
   const workClock = new HeldClock(clock);
   let frozen = false;
-  let stillFn: (() => void) | undefined; // D-PENDING: how this process stops being the home (main.ts)
+  let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock });

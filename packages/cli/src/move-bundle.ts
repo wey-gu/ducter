@@ -11,7 +11,7 @@
 // `--receive <file>` checks the passphrase, every file's SHA-256, and the Log's event count and
 // last-event hash; refuses a data folder that already has work; imports into a fresh folder with
 // 0600 files and 0700 folders; re-locks Autofill with the new home's own key; and writes a
-// receiving marker (D-PENDING, design/move.md §5a: received, and nobody's home until it is let in).
+// receiving marker (D1210, design/move.md §5a: received, and nobody's home until it is let in).
 import { constants, Database } from "bun:sqlite";
 import {
   createCipheriv,
@@ -163,7 +163,7 @@ export interface BundleReadInput {
   env?: Record<string, string | undefined>;
   /** A folder in one of these states may be replaced (default: a received one, which never ran). */
   over?: MoveStand[];
-  /** D-PENDING: what the received folder keeps of this move, to know its release by. */
+  /** D1210: what the received folder keeps of this move, to know its release by. */
   move?: Pick<MoveReceived, "id" | "release" | "listen" | "ways">;
   /** A test seam: bytes free where the data folder will go (else measured). */
   freeBytes?: number;

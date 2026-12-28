@@ -754,12 +754,40 @@ function StandInKinds() {
   );
 }
 
+const ASK_MARK = "M7 4.5h6q3 0 3 3V10q0 3-3 3H9l-3 3.5.2-3.5H7q-3 0-3-3V7.5q0-3 3-3z";
+
+/** One thing the person said, kept, with 收回. "Ask me first" (D1222) carries the ask mark and stands under 先问你. */
+function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
+  const sep = t("standing.sep");
+  return (
+    <li>
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <path d={x.action === "ask_first" ? ASK_MARK : "M5 10.5l3.5 3.5L15 6.5"} />
+      </svg>
+      <span class="grow">
+        <span>{t(`standing.${x.action}`)}</span>
+        {/* D424: "PRs that ask for your review" is what the title already means; the owners only when bounded. D499: one task's, by its name. */}
+        {x.keepId ? <small>{t("standing.where.auto", x.keepTitle ?? x.keepId, (x.orgs ?? []).join(sep))}</small> : x.taskId ? <small>{t("standing.where.task", x.taskTitle ?? x.taskId)}</small> : x.orgs?.length ? <small>{t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", x.orgs.join(sep))}</small> : null}
+        {/* D601: kept by a tap, said as a tap with its day; never as words they didn't say. */}
+        {x.by === "tap" ? (
+          <small class="tapped">
+            <span>{t("standing.tapped", x.text)}</span>
+            <span class="when">{day(A.L, x.createdAt)}</span>
+          </small>
+        ) : (
+          <small>{t("standing.said", x.text)}</small>
+        )}
+      </span>
+      <DangerButton quiet label={t("standing.revoke")} about={t(`standing.${x.action}`)} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t(x.action === "ask_first" ? "standing.revoked.ask_first" : "standing.revoked")))} />
+    </li>
+  );
+}
+
 /** D413: 不用问我的 / Without asking, inside 要不要先问: what the person said may go without asking, each with 收回. */
 function StandingList() {
-  const xs = A.standing;
+  const xs = A.standing.filter((x) => x.action !== "ask_first");
   const nevers = A.nevers;
   if (!xs.length && !nevers.length) return null;
-  const sep = t("standing.sep");
   return (
     <div class="trust own without" id="standing">
       <b>{t("standing.title")}</b>
@@ -768,26 +796,7 @@ function StandingList() {
           x.action === "connection_write" && x.conn ? (
             <WriteGoRow key={x.id} x={x} />
           ) : (
-          <li key={x.id}>
-            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5 10.5l3.5 3.5L15 6.5" />
-            </svg>
-            <span class="grow">
-              <span>{t(`standing.${x.action}`)}</span>
-              {/* D424: "PRs that ask for your review" is what the title already means; the owners only when bounded. D499: one task's, by its name. */}
-              {x.keepId ? <small>{t("standing.where.auto", x.keepTitle ?? x.keepId, (x.orgs ?? []).join(sep))}</small> : x.taskId ? <small>{t("standing.where.task", x.taskTitle ?? x.taskId)}</small> : x.orgs?.length ? <small>{t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", x.orgs.join(sep))}</small> : null}
-              {/* D601: kept by a tap, said as a tap with its day; never as words they didn't say. */}
-              {x.by === "tap" ? (
-                <small class="tapped">
-                  <span>{t("standing.tapped", x.text)}</span>
-                  <span class="when">{day(A.L, x.createdAt)}</span>
-                </small>
-              ) : (
-                <small>{t("standing.said", x.text)}</small>
-              )}
-            </span>
-            <DangerButton quiet label={t("standing.revoke")} about={t(`standing.${x.action}`)} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t(x.action === "ask_first" ? "standing.revoked.ask_first" : "standing.revoked")))} />
-          </li>
+            <StandingRow key={x.id} x={x} />
           ),
         )}
         {nevers.map((n) => (
@@ -858,8 +867,10 @@ function WriteGoRow({ x }: { x: StandingView }) {
 
 /** 要不要先问: the rules core keeps, in everyday words (read-only). */
 function TrustRows() {
+  // D1222: "ask me first", said about one task or everything, is one more thing it asks about.
+  const firsts = A.standing.filter((x) => x.action === "ask_first");
   const list = (head: string, prefix: string, cls: string) => (
-    <div class={`trust ${cls}`}>
+    <div class={`trust ${cls}${cls === "asks" && firsts.length ? " without" : ""}`}>
       <b>{t(head)}</b>
       <ul>
         {[1, 2, 3, 4].map((i) => (
@@ -868,11 +879,12 @@ function TrustRows() {
                 for what it does itself, a speech bubble for what it asks first (a check there read
                 as "allowed"). */}
             <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-              {cls === "own" ? <path d="M5 10.5l3.5 3.5L15 6.5" /> : <path d="M7 4.5h6q3 0 3 3V10q0 3-3 3H9l-3 3.5.2-3.5H7q-3 0-3-3V7.5q0-3 3-3z" />}
+              {cls === "own" ? <path d="M5 10.5l3.5 3.5L15 6.5" /> : <path d={ASK_MARK} />}
             </svg>
             <span>{t(`${prefix}.${i}`)}</span>
           </li>
         ))}
+        {cls === "asks" && firsts.map((x) => <StandingRow key={x.id} x={x} />)}
       </ul>
     </div>
   );

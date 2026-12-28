@@ -115,7 +115,7 @@ said. `/lgtm` can't name a commit, so one pushed in that second is said too.
 - **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**; a choice of method is in the task's report.
 - **Settings › Partner:** a switch, **在你交代的事里直接做 / Goes ahead inside what you handed over**.
 - **"先问我" / "ask me first"**, about one task or everything, holds at once and stays until taken back. It
-  also stops every kept permission it covers, and stands in the same list: **先问我，放行过的也不例外 / Ask me
+  also stops every kept permission it covers, and stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
   first, even about what I let go**.
 
 ## What it can still get wrong

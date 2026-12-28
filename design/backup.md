@@ -1,6 +1,6 @@
-# Backups (draft)
+# Backups
 
-> 2026-12-28 · **A draft waiting for the author (D1212).** Nothing here is in the product. Built and tested as a part of its
+> 2026-12-28 · **Agreed by the author with all five defaults (D1212);** phase 1 is being built. Nothing here is in the product yet. Built and tested as a part of its
 > own: the pieces (`packages/core/src/backup-pieces.ts`). Evidence, prices and measurements:
 > [research/335](../research/335-off-site-backups.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
@@ -166,10 +166,12 @@ behind the same four verbs.
 
 Not planned: continuous copying. A night is the most that can be lost, and what an agent did is mostly in GitHub too.
 
-## For the author
+## Agreed 2026-12-28 (each default)
 
 1. **A folder and a bucket both in the first version?** One engine, so the second is small. *Default: both, the folder first on screen.*
 2. **Every night, keeping 7 days, 4 weeks, 6 months?** *Default: yes, no setting for it.*
 3. **"All data": is what a move carries enough?** Code and unsaved work in working copies stay out. *Default: yes, said on screen; unsaved work later.*
 4. **A passphrase made by Ducter, shown once, and a new one any time while Ducter runs?** Lost with the computer, nothing opens it. *Default: yes.*
 5. **Our own small S3 client now, OpenDAL when a store needs it?** *Default: yes.*
+6. **Personal cloud drives** (Google Drive, Dropbox and the like), asked for by the author the same day. Phase 1: a drive whose app already keeps a
+   folder on this computer is offered by its own name, as a folder. Signing in to a drive directly, for a server without such an app: research/336 first.

@@ -373,10 +373,10 @@ export function standInMemQueries(question: string, title?: string): string[] {
 export function standInPrompt(o: { name: string; question: string; asker: string; grounds: readonly StandInGround[]; context?: string; askedAt?: string }): string {
   const g = (src: StandInSource) => o.grounds.filter((x) => x.source === src);
   const parting = partingWords(g("said"), o.askedAt);
-  const line = (x: StandInGround) => `- ${x.at ? `[${x.at.slice(0, 16).replace("T", " ")}] ` : ""}${x.where === "thread" ? "(in the thread) " : ""}${x.label ? `(${x.label}) ` : ""}${x.text.replace(/\s+/g, " ").slice(0, 600)}`;
+  const line = (x: StandInGround) => `- ${x.at ? `[${x.at.slice(0, 16).replace("T", " ")}] ` : ""}${x.where === "thread" ? "(in the thread) " : ""}${x.text.replace(/\s+/g, " ").slice(0, 600)}${x.label ? `\n    | about (written by an AI, never their words): ${x.label.replace(/\s+/g, " ")}` : ""}`;
   return [
-    `THE QUESTION (from ${o.asker}):`,
-    o.question,
+    `THE QUESTION (from ${o.asker}; an AI wrote it):`,
+    ...o.question.split(/\r?\n/).map((l) => `> ${l}`), // starts no section of its own
     ...(o.context ? ["", "WHAT THE AGENT SAID BEFORE IT (context, not the person's words):", o.context] : []),
     "",
     ...(parting.length ? [`WHAT ${o.name.toUpperCase()} SAID JUST BEFORE STEPPING AWAY (their freshest intent; they have been away since ${parting.at(-1)!.at!.slice(0, 16).replace("T", " ")}):`, ...parting.map(line), ""] : []),

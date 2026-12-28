@@ -273,7 +273,8 @@ own behind **More** — shown only once an AI agent is signed in.
   reads **Answered as you said** with your words under it and **Take back**. Take it back and the
   question comes back to you, and the task is told. It never answers a payment, a deletion, skipping
   a check, or an OK that has to be yours, and it is listed in **Done for you**. It is on from the
-  start; turn it off under **On my own, or ask you first** (on the web and the phone for now).
+  start; turn it off under **On my own, or ask you first** (on the web and the phone for now). See
+  [Answered as you said](answered-as-you-said.md).
 
 ### More than one partner
 

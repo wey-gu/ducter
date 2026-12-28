@@ -209,6 +209,23 @@ This server is in your tailnet (hel.tail1234.ts.net). To reach it from your phon
 
 Otherwise it lists your own domain and Tailscale, then an SSH tunnel for your computer alone.
 
+### Keep the clock right
+
+Ducter's times come from the server's clock: when a message came, when a task comes back, when an
+Auto runs. If the clock is off, all of those are off with it. The install and `ducter doctor` say
+so when a Linux server's clock is wrong, or when nothing keeps it right. Ducter never sets it
+for you.
+
+- **Nothing keeps it right:** `sudo timedatectl set-ntp true`. If that says NTP isn't supported,
+  add a time service first. On Ubuntu or Debian: `sudo apt install systemd-timesyncd`.
+- **Its time service gets no answer:** something blocks UDP port 123 on the way out, often the
+  firewall in your hosting provider's console. Allow outbound UDP 123 there.
+
+To check: `timedatectl` says `System clock synchronized: yes`.
+
+If the clock is far off, put it right while no task is working. It may jump, and tasks and their
+records go by it.
+
 ### Signed in as root
 
 Many servers let you in as `root` at first. Run the install line as `root` and it installs

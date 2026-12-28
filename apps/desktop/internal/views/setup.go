@@ -246,34 +246,32 @@ func (a *App) check() {
 // checked moves on from what the check said.
 func (a *App) checked(wasBlocked bool) {
 	r := a.setup.report
-	{
-		// The person may have said "my Ducter is on another computer" while doctor ran: settle the
-		// card for a return, but start nothing on this Mac (issue #303).
-		if a.setup.elsewhere || a.conn.firstRun {
-			switch {
-			case !r.OK:
-				a.setup.phase = setupBlocked
-			case a.needsName(r):
-				a.setup.phase = setupName
-			default:
-				a.setup.phase = setupIdle
-			}
-			return
-		}
+	// The person may have said "my Ducter is on another computer" while doctor ran: settle the
+	// card for a return, but start nothing on this Mac (issue #303).
+	if a.setup.elsewhere || a.conn.firstRun {
 		switch {
 		case !r.OK:
 			a.setup.phase = setupBlocked
-		case wasBlocked:
-			// The person just fixed something: a short "All set" first.
-			a.setup.phase, a.setup.readyAt = setupReady, a.Now()
-			if a.Win == nil {
-				a.afterReady() // tests: no frames to wait through
-			}
 		case a.needsName(r):
 			a.setup.phase = setupName
 		default:
-			a.launch()
+			a.setup.phase = setupIdle
 		}
+		return
+	}
+	switch {
+	case !r.OK:
+		a.setup.phase = setupBlocked
+	case wasBlocked:
+		// The person just fixed something: a short "All set" first.
+		a.setup.phase, a.setup.readyAt = setupReady, a.Now()
+		if a.Win == nil {
+			a.afterReady() // tests: no frames to wait through
+		}
+	case a.needsName(r):
+		a.setup.phase = setupName
+	default:
+		a.launch()
 	}
 }
 
@@ -332,7 +330,8 @@ func (a *App) launch() {
 		if a.Win == nil {
 			return // tests drive the rest
 		}
-		exited := a.Backend.Exited()
+		b := a.Backend // D1211: the window may be on another home before this ends
+		exited := b.Exited()
 		go func() {
 			for i := 0; i < 600; i++ { // up to a minute
 				select {
@@ -341,7 +340,7 @@ func (a *App) launch() {
 				default:
 				}
 				standIn := a.Move.StandIn != nil && a.Move.StandIn()
-				if standIn || a.Backend.Healthy() {
+				if standIn || b.Healthy() {
 					a.Win.Update(func() {
 						a.setup.everUp = true
 						if standIn {
@@ -361,7 +360,7 @@ func (a *App) launch() {
 			// A minute without an answer: say so, with the log.
 			a.Win.Update(func() {
 				if a.setup.phase == setupStarting && !a.S.Welcomed {
-					a.setup.phase, a.setup.err = setupFailed, a.Backend.ExitReason()
+					a.setup.phase, a.setup.err = setupFailed, b.ExitReason()
 				}
 			})
 		}()
@@ -374,6 +373,9 @@ func (a *App) launch() {
 
 // childExited: Ducter stopped. Quitting is quiet; anything else shows.
 func (a *App) childExited() {
+	if a.Backend == nil {
+		return // D1211: the window went along with a move; it is on another home now
+	}
 	if a.Backend.Stopping() {
 		return
 	}

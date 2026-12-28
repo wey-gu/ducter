@@ -174,8 +174,12 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   let shown: { passphrase: string; who: string; anew: boolean } | undefined;
   /** Who was shown one that isn't it any more, and hasn't looked since. */
   const stale = new Set<string>();
+  function unshow(): void {
+    if (shown) stale.add(shown.who);
+    shown = undefined;
+  }
   function show(passphrase: string, who: string, anew: boolean): void {
-    if (shown && shown.who !== who) stale.add(shown.who);
+    unshow();
     stale.delete(who);
     shown = { passphrase, who, anew };
     handOver(dataDir);
@@ -259,7 +263,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       if (r && !r.ok && r.why === "another") pending = { pick, fresh };
       if (!r?.ok) broke = { why: r?.why ?? "failed", place: mine.place, ...(r?.last ? { last: r.last } : {}) };
       else if (r.passphrase) show(r.passphrase, who, false);
-      else if (!on) shown = undefined;
+      else if (!on) unshow();
       make();
     });
     await Promise.race([ended, Bun.sleep(1500)]); // most answer at once, and that is this answer
@@ -291,7 +295,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       case "cancel":
         checking?.job.kill();
         checking = undefined;
-        if (readNext(dataDir)) dropNext(dataDir), (shown = undefined);
+        if (readNext(dataDir)) dropNext(dataDir), unshow();
         make();
         break;
       case "written": {
@@ -309,7 +313,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
           try {
             void o.start(dataDir, { do: "settle" }, () => {}).end;
           } catch {}
-        shown = undefined;
+        unshow();
         if (change) make();
         break;
       }
@@ -320,7 +324,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         if (!place || checking || !may()) break;
         const anew = !next && Boolean(readStatus(dataDir).last);
         // Killed half way, the one on the screen may be the one that opens nothing.
-        if (next || !(c!.written || c!.before)) shown = undefined;
+        if (next || !(c!.written || c!.before)) unshow();
         const job = o.start(dataDir, { do: "relock" }, () => {});
         // Given up on, it is stopped: a passphrase nobody was shown must not come to be later.
         let r = await Promise.race([job.end, Bun.sleep(o.giveUpMs ?? 50_000).then(() => job.kill())]);
@@ -337,7 +341,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         checking?.job.kill();
         checking = undefined;
         rest();
-        shown = undefined;
+        unshow();
         if (may()) stopBackups(dataDir);
         break;
       default:

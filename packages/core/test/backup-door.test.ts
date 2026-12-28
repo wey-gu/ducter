@@ -2,14 +2,14 @@
 // sentence after seven days. The work itself is a stand-in here; the real one is backup-home.test.ts, and with
 // real processes packages/cli/test/backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
 import type { MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { addDevice, newPlace } from "../src/auth.ts";
-import { backupDue, troubleWords } from "../src/backup-door.ts";
-import { readConfig, readStatus } from "../src/backup-home.ts";
+import { backupDue, createBackupDoor, keptWords, skippedWords, toldWords, troubleWords } from "../src/backup-door.ts";
+import { readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
 import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
@@ -191,4 +191,126 @@ test("from a backup, on a new Ducter's own page: looked for, chosen, brought, ch
   expect((await door({ do: "choose" })).arriving?.at).toBe("choose");
   expect(existsSync(join(root, "fresh.incoming"))).toBe(false);
   expect(readConfig(join(root, "fresh"))).toBeUndefined();
+});
+
+/** The door alone, with jobs that end as told and a clock of its own. */
+function alone(ends: (job: Job) => unknown) {
+  const dataDir = join(root, "alone");
+  mkdirSync(dataDir, { recursive: true });
+  const clock = new FakeClock(Date.parse("2026-12-01T03:00:00Z"));
+  const at: number[] = [];
+  const lines: string[] = [];
+  let room = true;
+  const start = ((_, job) => {
+    at.push(clock.now());
+    const r = ends(job as Job);
+    if (r instanceof Error) throw r;
+    return { end: Promise.resolve(r), kill() {} };
+  }) as StartJob;
+  const d = createBackupDoor({ dataDir, gate: () => undefined, start, frozen: () => false, quiet: () => ({ ...NIGHT }), zone: () => "UTC", clock, places, say: (text) => room && (lines.push(text("en")), true) });
+  stops.push(() => d.stop());
+  writeConfig(dataDir, { v: 1, on: { place: { kind: "disk", name: "Backup Disk", at: "/x" }, where: { root: "/x" } }, writer: "0".repeat(12), lock: "", written: true });
+  const view = async () => (await (await d.handle(new Request("http://127.0.0.1/backup", { headers: { host: "127.0.0.1" } }), "127.0.0.1")!).json()) as BackupView;
+  const days = async (n: number) => {
+    for (let m = 0; m < n * 24 * 12; m++) clock.advance(5 * 60_000), await Promise.resolve(), await Promise.resolve(), await Promise.resolve();
+  };
+  return { dataDir, clock, at, lines, view, days, room: (r: boolean) => void (room = r) };
+}
+
+for (const [how, end] of [["dies without a word", undefined], ["can't even be started", new Error("no such program")], ["fails and can't write it down", { ok: false, why: "no_space" }]] as const)
+  test(`a night that ${how} is a night that failed: waited after, on the page, and said after seven days, also with this disk full`, async () => {
+    const x = alone(() => end);
+    if (process.getuid?.() !== 0) chmodSync(x.dataDir, 0o500); // nothing can be written: as on a full disk
+    try {
+      await x.days(8);
+      expect(x.at.length).toBeLessThan(60); // 11,520 before
+      expect(x.at.length).toBeGreaterThan(8);
+      expect((await x.view()).backup).toMatchObject({ at: "first", trouble: { why: end && "why" in end ? "no_space" : "failed", long: true } });
+      expect(x.lines).toEqual([end && "why" in end ? "I haven't managed a backup for 7 days: this computer's disk is full." : "I haven't managed a backup for 7 days: something went wrong while making it."]);
+    } finally {
+      chmodSync(x.dataDir, 0o700);
+    }
+  });
+
+test("a new passphrase or another place is said once, when there is room; what stays unread here after a week too", async () => {
+  const last = { at: "2026-12-01T02:00:00.000Z", sent: 1, name: "m/1" };
+  const x = alone(() => {
+    writeStatus(x.dataDir, { last: { ...last, at: new Date(x.clock.now()).toISOString() }, flaws: { skipped: { n: 2, some: ["media/", "saved/vault.enc"] }, since: "2026-12-01T03:00:00.000Z" } });
+    return { ok: true };
+  });
+  writeStatus(x.dataDir, { last });
+  writeSaid(x.dataDir, { tell: { what: "passphrase" } });
+  x.room(false);
+  await x.days(1);
+  expect(x.lines).toEqual([]);
+  x.room(true);
+  await x.days(1);
+  expect(x.lines).toEqual([toldWords({ what: "passphrase" }, "en")]);
+  expect(readSaid(x.dataDir).tell).toBeUndefined();
+  expect((await x.view()).backup).toMatchObject({ at: "on", flaws: { skipped: { n: 2, some: ["media/", "saved/vault.enc"] } }, offers: [] });
+  await x.days(8);
+  expect(x.lines.slice(1)).toEqual(["My backups keep missing 2 things, because I can't read them on this computer: media/, saved sign-ins and cards."]);
+});
+
+test("those sentences in Chinese", () => {
+  expect(toldWords({ what: "passphrase" }, "zh")).toBe("备份换了新口令，之前的已经不用了。不是你换的话，告诉我。");
+  expect(toldWords({ what: "place", place: "Dropbox", was: "bk" }, "zh")).toBe("备份改放到 Dropbox 了，bk 里的还留着。不是你改的话，告诉我。");
+  expect(skippedWords({ n: 4, some: ["a", "b", "c", "d"] }, "zh")).toBe("备份里一直少 4 样东西，因为我在这台电脑上读不了：a、b、c…。");
+  expect(keptWords({ kind: "bucket", name: "bk", at: "x" }, "zh")).toBe("有让我忘掉的内容还留在 bk 的旧备份里，我在那里删不掉。");
+});
+
+test("another Ducter's place, then beside it without saying the place again; the places to change to while it is on; and two taps are one", async () => {
+  const one = core("one");
+  const words = ((await one.door({ do: "use", place: disk() })).backup as { passphrase: string }).passphrase;
+  await one.door({ do: "written" });
+  await until(async () => (await one.door()).backup.at === "on");
+  expect((await one.door()).backup).toHaveProperty("offers");
+  const two = core("two");
+  expect((await two.ask("/backup", { do: "use", beside: true })).status).toBe(400); // beside what?
+  expect(await two.door({ do: "use", place: disk() })).toMatchObject({ broke: { why: "another", place: { name: "disk" } } });
+  expect((await two.door({ do: "use", beside: true })).backup).toMatchObject({ at: "passphrase", place: { at: join(root, "disk", "Ducter Backup 2") } });
+  // The same later, when somebody else came to the place it has.
+  await two.door({ do: "written" });
+  await until(async () => (await two.door()).backup.at === "on");
+  writeStatus(join(root, "two"), { ...readStatus(join(root, "two")), trouble: { why: "another", since: "2026-12-01T00:00:00Z", days: [], tries: 1 }, tried: new Date().toISOString() });
+  expect((await two.door({ do: "use", beside: true })).backup).toMatchObject({ place: { at: join(root, "disk", "Ducter Backup 3") } });
+  expect(readdirSync(join(root, "disk")).sort()).toEqual(["Ducter Backup", "Ducter Backup 2", "Ducter Backup 3"]);
+  // Changed to another place: the partner has it to say, without the passphrase.
+  expect(readSaid(join(root, "two")).tell).toMatchObject({ what: "place" });
+
+  const fresh = core("fresh", { talked: false });
+  const move = async (v?: MoveVerb) => (await fresh.ask<MoveView>("/move", v)).body;
+  expect((await move({ do: "look", place: { folder: join(root, "nowhere") }, passphrase: words })).broke).toMatchObject({ why: "not_there", place: { name: "nowhere" } });
+  const found = (await move({ do: "look", place: disk(), passphrase: words })).arriving;
+  if (found?.at !== "found") throw new Error(JSON.stringify(found));
+  fresh.j.hold(true);
+  await move({ do: "bring", id: found.backups[0]!.id });
+  await move({ do: "bring", id: found.backups[0]!.id });
+  expect(fresh.j.names()).toEqual(["look", "look", "bring"]);
+  fresh.j.all.at(-1)!.go();
+  await until(async () => (await move()).arriving?.at === "received");
+});
+
+test("a computer that slept isn't stuck; a night that says nothing for twenty minutes awake is", async () => {
+  const x = alone(() => ({}));
+  let kills = 0;
+  const real = Date.now;
+  let more = 0;
+  Date.now = () => real() + more;
+  try {
+    const d = createBackupDoor({ dataDir: x.dataDir, gate: () => undefined, start: (() => ({ end: new Promise(() => {}), kill: () => void kills++ })) as StartJob, frozen: () => false, quiet: () => NIGHT, zone: () => "UTC", clock: x.clock, places, say: () => false });
+    stops.push(() => d.stop());
+    const minutes = (n: number, each: number) => {
+      for (let i = 0; i < n; i++) (more += each), x.clock.advance(60_000);
+    };
+    minutes(5, 60_000);
+    minutes(1, 9 * HOUR); // the lid was closed
+    minutes(10, 60_000);
+    expect(kills).toBe(0);
+    minutes(10, 60_000);
+    expect(kills).toBe(1);
+  } finally {
+    Date.now = real;
+  }
+  expect(readStatus(x.dataDir).trouble).toMatchObject({ why: "not_there" });
 });

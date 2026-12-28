@@ -2,13 +2,14 @@
 // our own. The same with real processes killed at every step: packages/cli/test/backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, type Looked, lookBack } from "../src/backup-back.ts";
-import { type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { type EngineOpts, flawsOf, newLock, openWhere, readConfig, readMaster, readSaid, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { type Backup, keyFrom, numberOf, Shelf } from "../src/backup-pieces.ts";
 import { openLog } from "../src/log.ts";
 import { arrive, incomingOf, readReceived, settleMove } from "../src/move-state.ts";
 import { fakeS3, type FakeS3 } from "./fake-s3.ts";
@@ -72,6 +73,10 @@ const passphrase = async (data: string, pick: PlacePick, o: Parameters<typeof se
   if (!r.ok) throw new Error(r.why);
   return r.passphrase!;
 };
+/** What the place holds for this Ducter, read from it. */
+async function listsOf(data: string, k = { id: "made-up-id", secret: "made-up-secret" }): Promise<{ name: string; b: Backup }[]> {
+  return (await new Shelf(openWhere(readConfig(data)!.on!.where, k, fast), keyFrom(readMaster(data)!)).open()).lists;
+}
 /** Each on a night of its own: of one day only the last stays. */
 let night = 0;
 const run = async (data: string, o: EngineOpts = {}) => {
@@ -295,7 +300,7 @@ test("a full disk here, a piece lost there, and one that was changed: nothing ar
   expect(await bring({ freeBytes: 1000 })).toMatchObject({ ok: false, why: "no_space", free: 1000 });
   expect(await bring({ passphrase: "ABCD-EFGH-JKMN-PQRS" })).toEqual({ ok: false, why: "passphrase" });
   const all = bucket!.all;
-  const piece = [...all.keys()].filter((k) => k.includes("/p/"))[3]!;
+  const piece = `ducter-backup/${(await listsOf(data))[0]!.b.log.parts[1]!.piece}`;
   const was = all.get(piece)!;
   all.delete(piece);
   expect(await bring()).toEqual({ ok: false, why: "damaged" });
@@ -331,14 +336,17 @@ test("a moved Ducter goes on with its backups; the folder it left, and a second 
   expect((await run(join(dir, "moved"))).name).toStartWith("m/00000003-");
 });
 
-test("the lists it has seen are never asked for again: a drive may keep them in the cloud", async () => {
+test("a night asks for nothing again but the key and a little to read back: a drive may keep the rest in the cloud", async () => {
   const data = home();
   await passphrase(data, inBucket());
   for (let i = 0; i < 4; i++) await run(data);
   const asked: string[] = [];
   bucket!.refuse = (m, k) => void (m === "GET" && k && asked.push(k));
   await run(data);
-  expect(asked).toEqual(["ducter-backup/key.json"]);
+  bucket!.refuse = undefined;
+  const [mine] = (await listsOf(data)).map((x) => `ducter-backup/${x.name}`);
+  expect(asked.filter((k) => !k.includes("/p/")).sort()).toEqual(["ducter-backup/key.json", mine!, mine!].sort()); // is the number free, and did it arrive
+  expect(asked.filter((k) => k.includes("/p/")).length).toBeLessThan(4);
 });
 
 test("a file that is as it was isn't read, one that grew is", async () => {
@@ -352,4 +360,290 @@ test("a file that is as it was isn't read, one that grew is", async () => {
   expect((await run(data)).sent).toBeLessThan(3000);
   writeFileSync(f, Buffer.from(Array.from({ length: 9000 }, (_, i) => (i * 7919) % 251)));
   expect((await run(data)).sent).toBeGreaterThan(300);
+});
+
+// ---------- what a review found (each of these lost something while saying all was well) ----------
+
+const root = () => join(dir, "disk", "Ducter Backup");
+const ls = (sub: string) => (existsSync(join(root(), sub)) ? readdirSync(join(root(), sub)).sort() : []);
+const NIGHT0 = Date.parse("2026-11-01T03:00:00Z");
+const nightOf = (data: string, day: number, o: EngineOpts = {}) => runBackup(data, { ...fast, now: () => NIGHT0 + day * DAY, ...o });
+/** Files there get the age their night would have given them. */
+const agedTo = (day: number) => {
+  for (const sub of ["m", "p"]) for (const f of ls(sub)) if (statSync(join(root(), sub, f)).mtimeMs > NIGHT0 + 200 * DAY || day < 0) utimesSync(join(root(), sub, f), 0, (NIGHT0 + Math.abs(day) * DAY) / 1000);
+};
+/** Every backup that is offered comes back; how many. */
+async function allComeBack(words: string, pick = folder()): Promise<number> {
+  const l = looked(await lookBack(join(dir, "x"), pick, words, fast));
+  for (const b of l.backups) expect(await bringBack({ ...fast, dataDir: join(dir, `all${++many}`), at: l.at, passphrase: words, id: b.id })).toMatchObject({ ok: true });
+  return l.backups.length;
+}
+let many = 0;
+
+test("a list kept here that went bad, or is of before a move, never costs a backup there", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  for (const day of [0, 10, 20, 29, 30]) say(data, `day ${day}`, 3), await nightOf(data, day), agedTo(-day);
+  const cache = readdirSync(join(data, "backup-work")).find((f) => f.startsWith("lists-"))!;
+  for (const f of readdirSync(join(data, "backup-work", cache))) writeFileSync(join(data, "backup-work", cache, f), "x");
+  const before = ls("m");
+  expect((await nightOf(data, 31)).ok).toBe(true);
+  expect(ls("m")).toHaveLength(before.length + 1);
+  await allComeBack(words);
+  // Another one with the same key wrote a list anew meanwhile (what was forgotten there): the old one here is no word for what to delete.
+  const list = join(root(), "m", ls("m")[0]!);
+  const shelf = await new Shelf(openWhere({ root: root() }, undefined), keyFrom(readMaster(data)!)).open();
+  const b = shelf.lists.at(-1)!;
+  const photo = b.b.files.find((f) => f.path === "media/a.jpg")!;
+  const fresh = `p/${"ab".repeat(32)}`;
+  writeFileSync(join(root(), fresh), "put by another");
+  utimesSync(join(root(), fresh), 0, NIGHT0 / 1000);
+  photo.pieces = [fresh];
+  photo.sealed = [14];
+  await shelf.putList(b.name, b.b);
+  expect(statSync(list).size).toBeGreaterThan(100);
+  await nightOf(data, 32);
+  expect(existsSync(join(root(), fresh))).toBe(true);
+});
+
+test("one piece of the Log cut short there is sent again the next night; one changed at its full size, within the days it takes to read all back", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  const [{ b }] = (await listsOf(data)) as [{ b: Backup }];
+  const [one, two] = [join(root(), b.log.parts[0]!.piece), join(root(), b.log.parts[1]!.piece)];
+  writeFileSync(one, "");
+  expect(await lookBack(join(dir, "x"), folder(), words, fast)).toEqual({ ok: false, why: "damaged" });
+  await nightOf(data, 1);
+  expect(await allComeBack(words)).toBe(2);
+  const was = readFileSync(two);
+  const bad = Uint8Array.from(was, (x, i) => (i === 50 ? x ^ 1 : x));
+  writeFileSync(two, bad);
+  let day = 1;
+  while (!readFileSync(two).equals(was) && readFileSync(two).equals(bad)) expect((await nightOf(data, ++day)).ok && day).toBeLessThan(30);
+  await allComeBack(words);
+});
+
+test("what can't be read here is left out as it last was, said by name, and stops nothing", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  // Saved sign-ins without the key that opens them, and a folder that is closed.
+  mkdirSync(join(data, "saved"));
+  writeFileSync(join(data, "saved", "vault.enc"), "{}");
+  const closed = process.getuid?.() !== 0;
+  if (closed) chmodSync(join(data, "media"), 0);
+  say(data, "this has to go along");
+  const r = await nightOf(data, 1);
+  if (closed) chmodSync(join(data, "media"), 0o700);
+  expect(r.ok).toBe(true);
+  expect(readStatus(data).trouble).toBeUndefined();
+  const some = closed ? ["media/", "saved/vault.enc"] : ["saved/vault.enc"];
+  expect(flawsOf(readStatus(data), NIGHT0 + DAY)!.skipped!.some.sort()).toEqual(some);
+  const l = looked(await lookBack(join(dir, "x"), folder(), words, fast));
+  expect(l.backups.map((x) => [x.entries, x.without])).toEqual([[41, 1], [40, undefined]]); // the photos are there from the night before
+  const { data: other, r: back1 } = await back("other", folder(), words);
+  expect(back1.without).toEqual({ n: 1, some: ["saved/vault.enc"] });
+  expect(readFileSync(join(other, "media", "a.jpg"))).toEqual(readFileSync(join(data, "media", "a.jpg")));
+  rmSync(join(data, "saved"), { recursive: true });
+  await nightOf(data, 2);
+  expect(flawsOf(readStatus(data), NIGHT0 + 2 * DAY)).toBeUndefined();
+});
+
+test("a photo that is gone here and went bad there: the older backups are without it and say so, and all come back", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  const piece = (await listsOf(data))[0]!.b.files.find((f) => f.path === "media/a.jpg")!.pieces[0]!;
+  rmSync(join(data, "media", "a.jpg"));
+  writeFileSync(join(root(), piece), "rot");
+  // On a new computer before Ducter here had a chance: everything else comes back.
+  expect((await back("early", folder(), words)).r.without).toEqual({ n: 1, some: ["media/a.jpg"] });
+  for (const day of [1, 2, 3, 4]) expect((await nightOf(data, day)).ok).toBe(true);
+  expect(flawsOf(readStatus(data), NIGHT0 + 4 * DAY)).toEqual({ lost: { n: 1, some: ["media/a.jpg"] } });
+  expect(looked(await lookBack(join(dir, "x"), folder(), words, fast)).backups.map((x) => x.without)).toEqual([undefined, undefined, undefined, undefined, 1]);
+  await allComeBack(words);
+  expect(existsSync(join(root(), piece))).toBe(false);
+});
+
+test("what is to be forgotten leaves also where a piece is bad, and what a night that was cut off left", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  say(data, "said on the second day", 30);
+  await nightOf(data, 1, { step: (s) => (s.startsWith("put m/") ? Promise.reject(new Error("cut")) : undefined) });
+  const [{ b }] = (await listsOf(data)) as [{ b: Backup }];
+  writeFileSync(join(root(), b.log.parts[0]!.piece), "rot");
+  const log = openLog({ path: join(data, "ducter.db"), persona: "p" });
+  for (const seq of [2, 60]) log.forgetIn!(seq, { text: "" } as never);
+  log.close();
+  expect((await nightOf(data, 2)).ok).toBe(true);
+  expect(readStatus(data).forgot).toEqual({ n: 2, seq: 60 });
+  const key = keyFrom(readMaster(data)!);
+  const store = openWhere({ root: root() }, undefined);
+  const { readPiece } = await import("../src/backup-pieces.ts");
+  for (const p of ls("p")) for (const line of (await readPiece(store, key, `p/${p}`)).toString().split("\n")) if (/^\[(2|60),"/.test(line)) expect(JSON.parse(line)[6]).toBe('{"text":""}');
+  expect(await allComeBack(words)).toBe(2);
+});
+
+test("only what has our own form is ours: anything else there is neither counted nor deleted", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  await nightOf(data, 0);
+  const theirs = ["p/family.jpg", "m/desktop.ini", "m/00000001-abc (conflicted copy)", `p/${"a".repeat(63)}`, "m/00000NaN-4f0c6f824615"];
+  for (const f of theirs) writeFileSync(join(root(), f), "x"), utimesSync(join(root(), f), 0, 1e9);
+  expect(((await nightOf(data, 40)) as { name: string }).name).toMatch(/^m\/00000002-/);
+  expect(theirs.filter((f) => !existsSync(join(root(), f)))).toEqual([]);
+  expect(readStatus(data).flaws).toBeUndefined();
+});
+
+test("a link in our folder is not ours: what it leads to is neither read nor deleted", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  await nightOf(data, 0);
+  mkdirSync(join(dir, "elsewhere"));
+  const target = join(dir, "elsewhere", "b".repeat(64));
+  writeFileSync(target, "theirs");
+  utimesSync(target, 0, 1e9);
+  const { symlinkSync } = await import("node:fs");
+  symlinkSync(target, join(root(), "p", "b".repeat(64)));
+  expect((await nightOf(data, 40)).ok).toBe(true);
+  expect(readFileSync(target, "utf8")).toBe("theirs");
+  renameSync(join(root(), "p"), join(dir, "elsewhere", "p"));
+  symlinkSync(join(dir, "elsewhere", "p"), join(root(), "p"));
+  const all = readdirSync(join(dir, "elsewhere", "p"));
+  expect((await nightOf(data, 41)).ok).toBe(false);
+  expect(readdirSync(join(dir, "elsewhere", "p"))).toEqual(all);
+});
+
+test("started from an older one, the newest of the one it was stays for four weeks more", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  for (const day of [0, 1]) say(data, `day ${day}`, 5), await nightOf(data, day), agedTo(-day);
+  const newest = ls("m").at(-1)!;
+  const { data: other } = await back("other", folder(), words, 1);
+  for (let day = 1.1; day < 28; day += 3) say(other, "on"), expect((await nightOf(other, day)).ok).toBe(true), agedTo(-day);
+  expect(ls("m")).toContain(newest);
+  await allComeBack(words);
+  for (let day = 29; day < 70; day += 5) await nightOf(other, day), agedTo(-day);
+  expect(ls("m")).not.toContain(newest);
+});
+
+test("a bucket whose key was taken away is still somebody's; its own Ducter puts the key back", async () => {
+  const [a, b] = [home("a"), home("b")];
+  const words = await passphrase(a, inBucket());
+  await run(a);
+  bucket!.all.delete("ducter-backup/key.json");
+  expect(await setUpBackup(b, inBucket(), fast)).toMatchObject({ ok: false, why: "another" });
+  expect(await lookBack(join(dir, "x"), inBucket(), words, fast)).toEqual({ ok: false, why: "damaged" });
+  await passphrase(b, inBucket(), { beside: true });
+  expect(Object.keys(readConfig(b)!.on!.where)).toEqual(["bucket"]);
+  expect((readConfig(b)!.on!.where as { bucket: { prefix: string } }).bucket.prefix).toBe("ducter-backup-2/");
+  await run(b);
+  await run(a);
+  expect(await allComeBack(words, inBucket())).toBe(2);
+  // Cut short instead: the same.
+  bucket!.all.set("ducter-backup/key.json", { bytes: new Uint8Array(10), at: 0 });
+  await run(a);
+  expect(await allComeBack(words, inBucket())).toBe(3);
+});
+
+test("a listing that is late: no number is used twice, and nothing the hidden backup needs is deleted", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  for (const day of [0, 1, 2]) say(data, `day ${day}`, 9), await nightOf(data, day), agedTo(-day);
+  const hidden = ls("m").at(-1)!;
+  const was = readFileSync(join(root(), "m", hidden));
+  const late: EngineOpts = { over: (s) => ({ ...s, list: async (p) => (await s.list(p)).filter((x) => !x.name.endsWith(hidden)) }) };
+  for (const forgets of [false, true]) {
+    // Also with nothing left here to say what was there.
+    if (forgets) rmSync(join(data, "backup-work"), { recursive: true }), writeFileSync(join(data, "backup-status.json"), "{}");
+    const r = await nightOf(data, 12, late);
+    expect(r.ok && numberOf(r.name)).toBeGreaterThan(3 + Number(forgets));
+    expect(readFileSync(join(root(), "m", hidden))).toEqual(was);
+  }
+  await allComeBack(words);
+});
+
+test("after a power cut, or with an older copy of this folder, it goes on by itself; beside is always a folder of its own", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  const { cpSync } = await import("node:fs");
+  cpSync(data, `${data}.older`, { recursive: true });
+  say(data, "lost with the power", 9);
+  await nightOf(data, 1);
+  rmSync(data, { recursive: true });
+  renameSync(`${data}.older`, data);
+  say(data, "said since", 2);
+  const all = ls("m");
+  const r = await nightOf(data, 2);
+  expect(r.ok && numberOf(r.name)).toBe(3);
+  expect(ls("m")).toEqual(expect.arrayContaining(all));
+  expect(looked(await lookBack(join(dir, "x"), folder(), words, fast)).backups.map((b) => b.entries)).toEqual([42, 49, 40]);
+  await allComeBack(words);
+  const beside = await setUpBackup(data, folder(), { ...fast, beside: true });
+  expect(beside).toMatchObject({ ok: true, place: { at: join(realpathSync(dir), "disk", "Ducter Backup 2") } });
+  expect((await nightOf(data, 3)).ok).toBe(true);
+  expect(readdirSync(join(dir, "disk", "Ducter Backup 2", "m"))).toHaveLength(1);
+});
+
+test("the bucket it has with a new key: only the key changes", async () => {
+  const data = home();
+  await passphrase(data, inBucket());
+  await run(data);
+  writeFileSync(join(data, "backup.json"), JSON.stringify({ ...readConfig(data)!, written: true }));
+  const before = { config: readConfig(data), all: bucket!.all };
+  const old = bucket!;
+  bucket = fakeS3({ page: 9, secret: "another-made-up-secret" });
+  for (const [k, v] of old.all) bucket.all.set(k, v);
+  old.stop();
+  const c = readConfig(data)!;
+  (c.on!.where as { bucket: { endpoint: string } }).bucket.endpoint = bucket.url;
+  writeFileSync(join(data, "backup.json"), JSON.stringify(c));
+  expect(await runBackup(data, fast)).toEqual({ ok: false, why: "key_refused" });
+  const b = (inBucket() as { bucket: Record<string, string> }).bucket;
+  expect(await setUpBackup(data, { bucket: { ...b, address: bucket.url, secret: "another-made-up-secret" } as never }, fast)).toMatchObject({ ok: true, place: { name: "bk" } });
+  expect(readConfig(data)!.lock).toBe(before.config!.lock);
+  expect(readStatus(data)).toMatchObject({ last: { name: expect.any(String) } });
+  expect(readSaid(data).tell).toBeUndefined();
+  expect((await run(data)).name).toStartWith("m/00000002-");
+});
+
+test("two brought to one folder at once: one of them, whole", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  for (let i = 0; i < 20; i++) writeFileSync(join(data, "media", `f${i}.jpg`), `photo ${i}`);
+  await nightOf(data, 0);
+  const to = join(dir, "to");
+  const l = looked(await lookBack(to, folder(), words, fast));
+  const bring = () => bringBack({ ...fast, dataDir: to, at: l.at, passphrase: words, id: l.backups[0]!.id });
+  const [one, two] = await Promise.all([bring(), bring()]);
+  expect([one.ok, two]).toEqual([true, { ok: false, why: "busy" }]);
+  expect(readdirSync(join(incomingOf(to), "media")).sort()).toEqual(readdirSync(join(data, "media")).sort());
+  expect(readdirSync(dir).filter((f) => f.endsWith(".lock"))).toEqual([]);
+});
+
+test("a full disk here is this computer's, whatever fails first, and no error gets away without a word", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  const full = () => Promise.reject(Object.assign(new Error("no space left on device, write"), { code: "ENOSPC" }));
+  expect(await nightOf(data, 0, { step: full })).toEqual({ ok: false, why: "no_space" });
+  // Before anything is tried: a file where the folder has to be.
+  rmSync(join(data, "backup-work"), { recursive: true });
+  writeFileSync(join(data, "backup-work"), "");
+  expect(await nightOf(data, 0)).toEqual({ ok: false, why: "failed" });
+  expect(readStatus(data).trouble).toMatchObject({ why: "failed", tries: 2 });
+});
+
+test("a newer one that can't be read is said when bringing one back", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  say(data, "one more");
+  await nightOf(data, 1);
+  const newest = join(root(), "m", ls("m").at(-1)!);
+  writeFileSync(newest, "rot");
+  utimesSync(newest, 0, (NIGHT0 + DAY) / 1000);
+  expect(looked(await lookBack(join(dir, "x"), folder(), words, fast))).toMatchObject({ unread: new Date(NIGHT0 + DAY).toISOString(), backups: [{ entries: 40 }] });
 });

@@ -8,10 +8,10 @@
 // started from here. Keys and passphrases come typed, or as lines on stdin: never as an argument.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
+import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import type { BackupDay, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { offersOf, pickOf } from "@ducter/core/src/backup-door.ts";
-import { type EngineOpts, readConfig, readStatus, stopBackups, writeConfig } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, flawsOf, readConfig, readStatus, stopBackups, writeConfig } from "@ducter/core/src/backup-home.ts";
 import { jobStarter, serveJob, type StartJob } from "@ducter/core/src/backup-job.ts";
 import type { PlacesInput } from "@ducter/core/src/backup-places.ts";
 import { incomingStand, isNewHome, moveStand } from "@ducter/core/src/move-state.ts";
@@ -46,7 +46,7 @@ export interface BackupCtx {
   job?: StartJob;
 }
 
-const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "failed"]);
+const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "no_space", "failed"]);
 export const whyWords = (why: string, place: string, t: T) => t(`backup.why.${WHYS.has(why as BackupWhy) ? why : "failed"}` as MsgKey, { place });
 
 export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
@@ -98,9 +98,11 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const n = await line(t("backup.restore.which"), false);
       return n ? all[Number(n) - 1] : all[0];
     };
-    const ended = async (asOf: string, from: string): Promise<number | "running"> => {
+    const newer = (unread: string | undefined) => unread && !c.json && print(t("backup.restore.unread", { time: local(unread) }));
+    const ended = async (asOf: string, from: string, without?: Some): Promise<number | "running"> => {
       progress(undefined, true);
-      print(c.json ? JSON.stringify({ ok: true, dataDir, at: asOf, from }) : t("backup.restore.done", { computer: from, time: local(asOf) }));
+      print(c.json ? JSON.stringify({ ok: true, dataDir, at: asOf, from, ...(without ? { without } : {}) }) : t("backup.restore.done", { computer: from, time: local(asOf) }));
+      if (without && !c.json) print(t("backup.restore.without", { n: String(without.n), names: namesOf(without) }));
       if (c.otherGone) return c.start();
       if (!c.json) print(t("backup.restore.next"));
       return 0;
@@ -108,12 +110,14 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     if (!(await c.running())) {
       const r = await startJob(dataDir, { do: "look", pick, passphrase }, () => {}).end;
       if (!r?.ok) return fail(r?.why ?? "failed", whyWords(r?.why ?? "failed", name, t));
+      newer(r.unread);
       const day = await chosen(r.backups, r.from);
       if (!day) return fail("no_such_day", t("backup.restore.noDay", { days: r.backups.map((b) => local(b.at)).join("\n  ") }));
       const b = await startJob(dataDir, { do: "bring", at: r.at, passphrase, id: day.id }, (s) => progress(s)).end;
-      if (b?.ok) return ended(b.at, r.from);
+      if (b?.ok) return ended(b.at, r.from, b.without);
       progress(undefined, true);
       if (b?.why === "no_space") return fail("no_space", t("backup.restore.noSpace", { size: human(b.need ?? 0), free: human(b.free ?? 0) }));
+      if (b?.why === "busy") return fail("busy", t("backup.restore.busy"));
       return fail(b?.why ?? "failed", b?.why === "not_empty" ? t("backup.restore.notEmpty", { dir: dataDir }) : whyWords(b?.why ?? "failed", name, t));
     }
     // One runs here with nothing in it yet (a new server, a container): it does the receiving.
@@ -133,10 +137,11 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     let v = await wait(await askDoor(c.port, { do: "look", place: pick, passphrase }), ["looking"]);
     const found = v?.arriving;
     if (found?.at !== "found") return said(v);
+    newer(found.unread);
     const day = await chosen(found.backups, found.from);
     if (!day) return fail("no_such_day", t("backup.restore.noDay", { days: found.backups.map((b) => local(b.at)).join("\n  ") }));
     v = await wait(await askDoor(c.port, { do: "bring", id: day.id }), ["receiving", "checking"]);
-    return v?.arriving?.at === "received" ? ended(day.at, found.from) : said(v);
+    return v?.arriving?.at === "received" ? ended(day.at, found.from, v.arriving.without) : said(v);
   }
 
   // ---------- there ----------
@@ -164,9 +169,10 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const s = readStatus(dataDir);
       const on = readConfig(dataDir)?.on;
       const going = running ? await door() : undefined;
+      const flaws = flawsOf(s, Date.now());
       const g = going && (going.backup.at === "first" || going.backup.at === "on") ? going.backup.going : undefined;
       if (c.json) {
-        print(JSON.stringify({ ok: true, on: Boolean(on), ...(on ? { place: on.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}) }, null, 2));
+        print(JSON.stringify({ ok: true, on: Boolean(on), ...(on ? { place: on.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}) }, null, 2));
         return s.trouble ? 1 : 0;
       }
       if (!on) {
@@ -180,6 +186,10 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       print(s.last ? t("backup.last", { time: local(s.last.at), sent: human(s.last.sent) }) : t("backup.none"));
       if (g) print(t("backup.going", { done: human(g.done), size: human(g.size) }));
       if (s.trouble) print(t("backup.trouble", { why: whyWords(s.trouble.why, on.place.name, t), time: local(s.trouble.since) }));
+      if (flaws?.skipped) print(t("backup.flaw.skipped", { n: String(flaws.skipped.n), names: namesOf(flaws.skipped) }));
+      if (flaws?.lost) print(t("backup.flaw.lost", { n: String(flaws.lost.n), names: namesOf(flaws.lost), place: on.place.name }));
+      if (flaws?.gone) print(t("backup.flaw.gone", { times: flaws.gone.map(local).join(", "), place: on.place.name }));
+      if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
       if (!running) print(t("backup.notRunning"));
       return s.trouble ? 1 : 0;
     }
@@ -275,6 +285,7 @@ export function local(iso: string): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+const namesOf = (s: Some) => `${s.some.join(", ")}${s.n > s.some.length ? ", …" : ""}`;
 const nameOf = (pick: PlacePick, words: string[]) => ("bucket" in pick ? pick.bucket.bucket : words.join(" "));
 
 /** The words after `to` or `restore`: an address and a bucket, a folder, or a place by its name. */

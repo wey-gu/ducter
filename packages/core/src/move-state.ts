@@ -5,10 +5,11 @@
 // rename there; whoever starts next puts it in this one's place (settleMove).
 import { createHash, randomInt } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, writeSync, type Stats } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { constants, Database } from "bun:sqlite";
 import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
 import type { MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
+import type { Some } from "@ducter/protocol/src/backup.ts";
 import { kindOfUrl, normalizeBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
 import { addDevice, carryDevice, forgetDevices, newPlace, openDeviceAuth } from "./auth.ts";
 import { readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
@@ -69,6 +70,8 @@ export interface MoveReceived {
   asked?: { device: string; fp: string };
   /** Where the old one reached this one while it waited, when that isn't the home's own port (move-door.ts). */
   listen?: { host: string; port: number };
+  /** From a backup: files that couldn't be brought back. */
+  without?: Some;
   /** The person has seen that it arrived. */
   closed?: string;
 }
@@ -141,6 +144,13 @@ export const outgoingOf = (dataDir: string) => `${real(dataDir)}.outgoing`;
 const beforeOf = (dataDir: string) => `${real(dataDir)}.before`;
 /** What a stopped or killed one left. */
 export const sweepComing = (dataDir: string) => rmSync(comingOf(dataDir), { recursive: true, force: true });
+/** One at a time comes in beside a folder, whoever brings it: this Ducter, another process, the command line. It can be busy for long without a word (search is made at once), so only a dead process or a day lets it go. */
+export const comingLock = (dataDir: string): (() => void) | undefined => ((dir) => sendLock(dirname(dir), `${basename(dir)}.coming.lock`, 86_400_000))(real(dataDir));
+/** The same at a start, when nobody can be at it but a process of its own. */
+export function sweepLeftComing(dataDir: string): void {
+  const unlock = existsSync(comingOf(dataDir)) ? comingLock(dataDir) : undefined;
+  if (unlock) sweepComing(dataDir), unlock();
+}
 
 /** The folder can be put aside and replaced: asked before anything is sent, never found out after the old one let go. */
 export function canSwap(dataDir: string): boolean {
@@ -216,7 +226,7 @@ export const NOT_CARRIED = new Set([
   "worktrees",
 ]);
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
-const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json"].includes(n);
+const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-work"].includes(n);
 /** This computer's own, whoever runs on it. */
 const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */
@@ -457,15 +467,15 @@ export function pidAlive(pid: number | undefined): boolean {
 const mine = new Set<string>();
 /** A send touches its lock every few seconds: a number alone can be another program's after a restart. */
 const LOCK_STALE_MS = 3 * 60_000;
-const lockHeld = (file: string, pid: number) => {
+const lockHeld = (file: string, pid: number, stale = LOCK_STALE_MS) => {
   try {
-    return pidAlive(pid) && Date.now() - statSync(file).mtimeMs < LOCK_STALE_MS;
+    return pidAlive(pid) && Date.now() - statSync(file).mtimeMs < stale;
   } catch {
     return false;
   }
 };
 /** One `ducter move --to` at a time in a folder. Undefined: another one runs. */
-export function sendLock(dataDir: string, name = MOVE_LOCK): (() => void) | undefined {
+export function sendLock(dataDir: string, name = MOVE_LOCK, stale = LOCK_STALE_MS): (() => void) | undefined {
   const file = join(dataDir, name);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // a new computer's isn't there yet
   for (let i = 0; i < 2; i++) {
@@ -486,7 +496,7 @@ export function sendLock(dataDir: string, name = MOVE_LOCK): (() => void) | unde
       if ((e as { code?: string }).code !== "EEXIST") throw e;
       const pid = Number(readFileSync(file, "utf8"));
       // In a container the next process often has the killed one's number.
-      if ((pid !== process.pid || mine.has(file)) && lockHeld(file, pid)) return undefined;
+      if ((pid !== process.pid || mine.has(file)) && lockHeld(file, pid, stale)) return undefined;
       rmSync(file, { force: true });
     }
   }

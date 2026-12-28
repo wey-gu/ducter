@@ -18,7 +18,7 @@ import { offerOf, type PlacesInput } from "./backup-places.ts";
 import { homeIdentity } from "./home-key.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
 import { isLoopback, isLoopbackHost, jsonWithin, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
-import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
+import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepLeftComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
 import { createReceiver, HELLO_PATH, isMoveCode, MOVE_CODE_TTL_MS, newMoveCode, SEND_PATH, type MoveSendError, type Receiver } from "./move-wire.ts";
 import { readWays } from "./reach-book.ts";
 
@@ -154,6 +154,8 @@ interface Back {
   pick: Extract<Job, { do: "look" }>["pick"];
   passphrase: string;
   since: number;
+  /** For how long its job has said nothing, while this computer was awake. */
+  quiet: number;
   job?: Running<Job>;
   found?: Extract<JobEnd["look"], { ok: true }>;
   got: number;
@@ -203,7 +205,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (back) {
       const b = back;
       if (b.phase === "looking") return { at: "looking", place: b.place, ...(mayAsk(b.pick, b.since, o.platform) ? { asks: true } : {}) };
-      if (b.phase === "found") return { at: "found", place: b.found!.at.place, from: b.found!.from, backups: b.found!.backups };
+      if (b.phase === "found") return { at: "found", place: b.found!.at.place, from: b.found!.from, backups: b.found!.backups, ...(b.found!.unread ? { unread: b.found!.unread } : {}) };
       return b.phase === "receiving" ? { at: "receiving", got: b.got, size: b.size, copy: true, asOf: b.asOf! } : { at: "checking", copy: true, asOf: b.asOf! };
     }
     if (coming) {
@@ -214,7 +216,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       return c.phase === "receiving" ? { at: "receiving", got: c.got, size: c.size, ...copy } : { at: "checking", ...copy };
     }
     const r = readReceived(dataDir);
-    if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }) };
+    if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }), ...(r.without ? { without: r.without } : {}) };
     if (moveStand(dataDir) !== "home" || sending(dataDir)) return undefined;
     const a = readArrived(dataDir);
     if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true }) };
@@ -431,13 +433,14 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (!canSwap(dataDir)) return void (broke = { why: "failed" });
     forget();
     await places.offers();
-    const job = startJob(dataDir, { do: "look", pick, passphrase }, () => {});
-    const mine: Back = (back = { phase: "looking", place: guess(pick, places.known()), pick, passphrase, since: Date.now(), job, got: 0, size: 0 });
+    const mine: Back = (back = { phase: "looking", place: guess(pick, places.known()), pick, passphrase, since: Date.now(), quiet: 0, got: 0, size: 0 });
+    const job = startJob(dataDir, { do: "look", pick, passphrase }, () => void (mine.quiet = 0));
+    mine.job = job;
     const ended = job.end.then((r) => {
       if (back !== mine) return;
       if (r?.ok) return void ((mine.found = r), (mine.phase = "found"));
       back = undefined;
-      broke = { why: r && r.why !== "another" ? r.why : "failed" };
+      broke = { why: r && r.why !== "another" ? r.why : "failed", place: mine.place };
       if (r?.why === "passphrase") wrong(who);
     });
     await Promise.race([ended, Bun.sleep(1500)]);
@@ -445,22 +448,23 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
   function bring(id: string, req: Request): void {
     const b = back;
     const day = b?.found?.backups.find((x) => x.id === id);
-    if (!b?.found || !day || !mayArrive()) return;
+    if (!b?.found || b.phase !== "found" || !day || !mayArrive()) return; // a second tap: one is on its way
     const asked = askedBy(req);
     b.phase = "receiving";
-    Object.assign(b, { got: 0, size: day.bytes, asOf: day.at, since: Date.now() });
+    Object.assign(b, { got: 0, size: day.bytes, asOf: day.at, quiet: 0 });
     const job = startJob(dataDir, { do: "bring", at: b.found.at, passphrase: b.passphrase, id, ...(asked ? { move: { asked } } : {}) }, (s) => {
+      b.quiet = 0;
+      if (s.alive) return;
       b.got = s.done;
       b.size = s.size;
       if (s.checking) b.phase = "checking";
-      b.since = Date.now();
     });
     b.job = job;
     void job.end.then((r) => {
       if (back !== b || b.job !== job) return;
       if (r?.ok) return void (back = undefined); // `received` is said by the folder itself
       b.phase = "found"; // another one can be tried, or this one again
-      broke = r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" ? "failed" : r.why };
+      broke = { place: b.found!.at.place, ...(r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" || r.why === "busy" ? "failed" : r.why }) };
     });
   }
 
@@ -595,7 +599,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
 
   // ---------- what changes by itself ----------
 
-  sweepComing(dataDir); // what a kill left half written
+  sweepLeftComing(dataDir); // what a kill left half written
   // A release whose answer was lost is said again to where it was first said.
   const arrived = readArrived(dataDir);
   if (arrived?.listen && moveStand(dataDir) === "home") {
@@ -603,15 +607,20 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (left > 0 && (near = nearAt(arrived.listen.host, arrived.listen.port))) near.until = Date.now() + left;
   }
   let told = false;
+  let ticked = Date.now();
   const tick = () => {
     try {
       if (!told && incomingStand(dataDir) === "arrived") (told = true), o.changed(); // let in by the command line
-      if (back?.job && back.phase !== "found" && Date.now() - back.since > (back.phase === "looking" ? 3 : 30) * 60_000) {
+      // Asleep, nothing waited. Search is made without a word, and takes as long as the Log is large.
+      const awake = Math.min(Date.now() - ticked, 120_000);
+      ticked = Date.now();
+      if (back?.job && back.phase !== "found" && (back.quiet += awake) > (back.phase === "looking" ? 3 : 30 + (back.phase === "checking" ? back.size / 20_000_000 : 0)) * 60_000) {
+        const { place } = back;
         const looking = back.phase === "looking";
         back.job.kill();
         if (looking) back = undefined;
         else back.phase = "found";
-        broke = { why: "unreachable" };
+        broke = { why: "unreachable", place };
       }
       if (coming?.receiver && coming.phase === "waiting" && Date.now() >= coming.until && !coming.receiver.busy()) listen(coming);
       if (near?.until === Infinity && !coming && !readReceived(dataDir)) near.until = Date.now() + LINGER_MS;

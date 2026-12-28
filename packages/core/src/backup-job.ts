@@ -24,9 +24,12 @@ export interface Step {
   done: number;
   size: number;
   checking?: boolean;
+  /** Nothing new to show, only that it is at it: `done` and `size` say nothing. */
+  alive?: boolean;
 }
 
 export async function doJob<J extends Job>(dataDir: string, job: J, said: (s: Step) => void, o: EngineOpts = {}): Promise<JobEnd[J["do"]]> {
+  o = { ...o, alive: () => said({ done: 0, size: 0, alive: true }) };
   const end = async (): Promise<JobEnd[Job["do"]]> => {
     const j: Job = job;
     switch (j.do) {
@@ -55,11 +58,13 @@ export async function serveJob(dataDir: string, o: EngineOpts = {}): Promise<num
       setPriority(10); // whatever the person does on this computer goes first
     } catch {}
   let last = 0;
+  let lived = 0;
   const say = (x: object) => void process.stdout.write(`${JSON.stringify(x)}\n`);
   const end = await doJob(
     dataDir,
     job,
     (step) => {
+      if (step.alive) return void (Date.now() - lived > 5000 && ((lived = Date.now()), say({ step })));
       if (Date.now() - last < 250 && !step.checking) return;
       last = Date.now();
       say({ step });

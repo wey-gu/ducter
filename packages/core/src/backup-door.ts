@@ -1,12 +1,12 @@
 // D1212 (design/backup.md): `/backup` on a running Ducter (packages/protocol/src/backup.ts), and the nights. It shows
 // where backups stand, asks for the next step, and starts the process that does it (backup-job.ts); what is true is only
 // in backup-home.ts's files. The one thing kept here alone is a passphrase that was just made.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import { fill, type LangTag, words } from "@ducter/protocol";
-import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
+import { readKeys } from "@ducter/protocol/src/keys.ts";
+import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
-import { BACKUP_WORK, type BackupStatus, noteTrouble, readConfig, readStatus, stopBackups, TOO_LONG, writeConfig } from "./backup-home.ts";
+import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, flawsOf, readConfig, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeConfig, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { type Found, findPlaces, offerOf, type PlacesInput } from "./backup-places.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -18,8 +18,11 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 /** Without quiet hours of the person's own. */
 const NIGHT = { start: "01:00", end: "06:00" };
-/** A job that says nothing for this long is stuck in a disk or a question nobody answers. */
+/** A job that says nothing for this long is stuck in a disk or a question nobody answers. Counted while this computer
+ *  is awake; the slowest single request a night makes takes some 10 minutes, and says so before it begins. */
 const STUCK = { run: 20 * MIN, check: 3 * MIN };
+/** Another process is at it (a terminal): no use in asking every minute. */
+const BUSY = 10 * MIN;
 
 /** Whether it is time: at night, or at any hour once a night was missed. A failure waits longer each time. */
 export function backupDue(s: BackupStatus, now: number, night: Quiet): boolean {
@@ -43,8 +46,14 @@ const WORDS = {
       not_allowed: "这台电脑不让我进 {place}",
       another: "{place} 里现在是另一个 Ducter 的备份",
       newer: "{place} 里有更新版本的 Ducter 做的备份，要先更新",
-      failed: "往 {place} 放东西时出了错",
+      no_space: "这台电脑的硬盘满了",
+      failed: "备份时出了错",
     },
+    passphrase: "备份换了新口令，之前的已经不用了。不是你换的话，告诉我。",
+    place: "备份改放到 {place} 了，{was} 里的还留着。不是你改的话，告诉我。",
+    skipped: "备份里一直少 {n} 样东西，因为我在这台电脑上读不了：{names}。",
+    saved: "存好的登录和卡",
+    kept: "有让我忘掉的内容还留在 {place} 的旧备份里，我在那里删不掉。",
   },
   en: {
     line: "I haven't managed a backup for {n} days: {why}.",
@@ -59,8 +68,14 @@ const WORDS = {
       not_allowed: "this computer doesn't let me into {place}",
       another: "{place} now holds another Ducter's backups",
       newer: "{place} has backups made by a newer Ducter, so this one has to be updated first",
-      failed: "something went wrong while putting it in {place}",
+      no_space: "this computer's disk is full",
+      failed: "something went wrong while making it",
     },
+    passphrase: "Your backups have a new passphrase, and the one before is no longer in use. If that wasn't you, tell me.",
+    place: "Your backups go to {place} now. What's in {was} stays there. If that wasn't you, tell me.",
+    skipped: "My backups keep missing {n} things, because I can't read them on this computer: {names}.",
+    saved: "saved sign-ins and cards",
+    kept: "Something you had me forget is still in older backups in {place}. I can't delete it there.",
   },
 };
 export function troubleWords(why: BackupWhy, place: BackupPlace, days: number, lang: LangTag): string {
@@ -68,6 +83,18 @@ export function troubleWords(why: BackupWhy, place: BackupPlace, days: number, l
   const said: Record<string, string> = w.why;
   return fill(w.line, { n: String(days), why: fill(said[why === "not_there" && place.kind === "disk" ? "disk" : why] ?? said.failed!, { place: place.name }) });
 }
+
+/** Somebody made a new passphrase or chose another place: said once, so nobody else can do it unseen. */
+export function toldWords(t: NonNullable<BackupSaid["tell"]>, lang: LangTag): string {
+  const w = words(WORDS, lang);
+  return t.what === "passphrase" ? w.passphrase : fill(w.place, { place: t.place, was: t.was });
+}
+export function skippedWords(s: Some, lang: LangTag): string {
+  const w = words(WORDS, lang);
+  const names = [...new Set(s.some.map((p) => (p.startsWith("saved/") ? w.saved : p)))].slice(0, 3);
+  return fill(w.skipped, { n: String(s.n), names: names.join(lang.startsWith("zh") ? "、" : ", ") + (s.n > names.length ? "…" : "") });
+}
+export const keptWords = (place: BackupPlace, lang: LangTag): string => fill(words(WORDS, lang).kept, { place: place.name });
 
 export interface BackupDoorInput {
   dataDir: string;
@@ -132,17 +159,34 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   const clock = o.clock ?? realClock;
   const env = o.env ?? process.env;
   const places = offersOf(dataDir, o.places);
-  let checking: { job: Running<{ do: "use"; pick: PlacePick }>; pick: PlacePick; place: BackupPlace; since: number } | undefined;
+  let checking: { job: Running<{ do: "use"; pick: PlacePick }>; pick: PlacePick; place: BackupPlace; since: number; quiet: number } | undefined;
   interface Making {
     job: Running<{ do: "run" }>;
     going?: Going;
-    /** When it last said something. */
-    heard: number;
+    /** For how long it has said nothing, while this computer was awake. */
+    quiet: number;
   }
   let running: Making | undefined;
   let shown: { passphrase: string; who: string; anew: boolean } | undefined;
   let broke: BackupView["broke"];
   let stopped = false;
+  /** The place that was just refused as another Ducter's: `beside` means that one. */
+  let pending: PlacePick | undefined;
+  let notBefore = 0;
+  /** A failure is kept here too: with this computer's disk full its file can't be. */
+  let kept: BackupStatus | undefined;
+  const status = (): BackupStatus => {
+    const s = readStatus(dataDir);
+    return kept && (s.tried ?? "") < kept.tried! ? { ...s, tried: kept.tried!, trouble: kept.trouble! } : s;
+  };
+  function failed(why: BackupWhy): void {
+    kept = troubled(status(), why, clock.now());
+    try {
+      writeStatus(dataDir, kept);
+    } catch (e) {
+      console.warn("[backup]", (e as Error).message);
+    }
+  }
 
   const may = () => !stopped && !o.frozen() && moveStand(dataDir) === "home" && !sending(dataDir);
 
@@ -152,18 +196,32 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     if (checking) return { backup: { at: "checking", place: checking.place, ...(mayAsk(checking.pick, checking.since, o.platform) ? { asks: true } : {}), ...(c?.on ? { was: c.on.place } : {}) }, ...said };
     if (!c?.on) return { backup: { at: "off", offers: await places.offers(), ...(c?.left ? { left: { place: c.left.place, ...(c.left.last ? { last: c.left.last } : {}) } } : {}) }, ...said };
     const place = c.on.place;
-    const s = readStatus(dataDir);
+    const s = status();
     if (!c.written) return { backup: { at: "passphrase", place, ...(shown?.who === who ? { passphrase: shown.passphrase } : {}), ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
     const more = { ...(running?.going ? { going: running.going } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
-    return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more } : { at: "first", place, ...more }, ...said };
+    const offers = await places.offers();
+    const flaws = flawsOf(s, clock.now());
+    return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
   }
 
   function make(): void {
     if (running || !may() || !readConfig(dataDir)?.on) return;
-    const mine: Making = { heard: Date.now(), job: o.start(dataDir, { do: "run" }, (s) => ((mine.going = { done: s.done, size: s.size }), (mine.heard = Date.now()))) };
+    const before = readStatus(dataDir).tried;
+    const mine = { quiet: 0 } as Making;
+    try {
+      mine.job = o.start(dataDir, { do: "run" }, (s) => ((mine.quiet = 0), s.alive || (mine.going = { done: s.done, size: s.size })));
+    } catch (e) {
+      console.warn("[backup]", (e as Error).message);
+      return failed("failed");
+    }
     running = mine;
-    void mine.job.end.then(() => {
-      if (running === mine) running = undefined;
+    void mine.job.end.then((r) => {
+      if (running !== mine) return; // stopped from here
+      running = undefined;
+      // One that ends without a word, or couldn't write its own, has failed all the same.
+      if (!r) failed("failed");
+      else if (!r.ok && "quiet" in r) notBefore = clock.now() + BUSY;
+      else if (!r.ok && readStatus(dataDir).tried === before) failed(r.why);
     });
   }
   function rest(): void {
@@ -174,13 +232,16 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   async function use(pick: PlacePick, beside: boolean, who: string): Promise<void> {
     checking?.job.kill();
     await places.offers();
-    const job = o.start(dataDir, { do: "use", pick, ...(beside ? { beside } : {}) }, () => {});
-    const mine = (checking = { job, pick, place: guess(pick, places.known()), since: Date.now() });
+    const mine = { pick, place: guess(pick, places.known()), since: Date.now(), quiet: 0 } as NonNullable<typeof checking>;
+    const job = (mine.job = o.start(dataDir, { do: "use", pick, ...(beside ? { beside } : {}) }, () => void (mine.quiet = 0)));
+    checking = mine;
+    pending = undefined;
     const on = Boolean(readConfig(dataDir)?.on);
     rest(); // it would write its own end over the new beginning
     const ended = job.end.then((r) => {
       if (checking !== mine) return;
       checking = undefined;
+      if (r && !r.ok && r.why === "another") pending = pick;
       if (!r?.ok) broke = { why: r?.why ?? "failed", place: mine.place, ...(r?.last ? { last: r.last } : {}) };
       else shown = r.passphrase ? { passphrase: r.passphrase, who, anew: false } : on ? shown : undefined;
       make();
@@ -188,11 +249,21 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     await Promise.race([ended, Bun.sleep(1500)]); // most answer at once, and that is this answer
   }
 
+  /** The place there is, as a pick: to begin beside somebody who came to it since. */
+  function thisPlace(): PlacePick | undefined {
+    const c = readConfig(dataDir);
+    if (!c?.on || status().trouble?.why !== "another") return undefined;
+    const w = c.on.where;
+    if ("root" in w) return { folder: dirname(w.root) };
+    const k = readKeys(dataDir);
+    return { bucket: { address: w.bucket.endpoint, bucket: w.bucket.bucket, region: w.bucket.region, id: k[BUCKET_ID] ?? "", secret: k[BUCKET_SECRET] ?? "" } };
+  }
+
   async function act(v: BackupVerb, who: string): Promise<Response> {
     broke = undefined;
     switch (v.do) {
       case "use": {
-        const pick = pickOf(v.place);
+        const pick = v.place === undefined && v.beside === true ? (pending ?? thisPlace()) : pickOf(v.place);
         if (!pick) return json({ error: "bad_request" }, 400);
         if (!may()) broke = { why: "failed" };
         else if ("folder" in pick && !isAbsolute(pick.folder)) broke = { why: "bad_place", place: guess(pick, []) };
@@ -214,7 +285,9 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         const c = readConfig(dataDir);
         if (!c?.on || checking || !may()) break;
         const anew = Boolean(readStatus(dataDir).last);
-        const r = await Promise.race([o.start(dataDir, { do: "relock" }, () => {}).end, Bun.sleep(50_000).then(() => undefined)]);
+        const job = o.start(dataDir, { do: "relock" }, () => {});
+        // Given up on, it is stopped: a passphrase nobody was shown must not come to be later.
+        const r = await Promise.race([job.end, Bun.sleep(50_000).then(() => job.kill())]);
         if (r?.ok) shown = { passphrase: r.passphrase, who, anew };
         else broke = { why: r?.why ?? "unreachable", place: c.on.place };
         break;
@@ -248,12 +321,40 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
 
   // ---------- the nights ----------
 
-  const saidFile = join(dataDir, BACKUP_WORK, "said.json");
-  const saidOf = () => (existsSync(saidFile) ? readFileSync(saidFile, "utf8") : "");
+  /** One thing at most, when there is room for it; each of them once for each time it begins. */
+  let unsaved: BackupSaid | undefined; // the same: said, and this disk was full
+  function speak(s: BackupStatus, place: BackupPlace): void {
+    const save = () => (writeSaid(dataDir, unsaved!), (unsaved = undefined));
+    if (unsaved) save(); // nothing is said twice: until this works, nothing more is
+    const said = readSaid(dataDir);
+    const long = (since: string | undefined) => Boolean(since && clock.now() - Date.parse(since) >= TOO_LONG * 24 * HOUR);
+    const t = s.trouble;
+    const f = s.flaws;
+    const { tell } = said;
+    const now: [BackupSaid, (lang: LangTag) => string] | undefined = tell
+      ? [{ ...said, tell: undefined }, (lang) => toldWords(tell, lang)]
+      : t && t.days.length >= TOO_LONG && said.trouble !== t.since
+        ? // Never at the first failure: a disk in a drawer is life.
+          [{ ...said, trouble: t.since }, (lang) => troubleWords(t.why, place, Math.max(TOO_LONG, Math.floor((clock.now() - Date.parse(s.last?.at ?? t.since)) / (24 * HOUR))), lang)]
+        : f?.skipped && long(f.since) && said.skipped !== f.since
+          ? [{ ...said, skipped: f.since! }, (lang) => skippedWords(f.skipped!, lang)]
+          : f?.kept && long(f.kept) && said.kept !== f.kept
+            ? [{ ...said, kept: f.kept }, (lang) => keptWords(place, lang)]
+            : undefined;
+    if (!now || !o.say(now[1])) return;
+    unsaved = now[0];
+    save();
+  }
+  let ticked = Date.now();
   function tick(): void {
     if (stopped) return;
+    // A computer that slept between two ticks didn't wait for anything meanwhile.
+    const awake = Math.min(Date.now() - ticked, 2 * MIN);
+    ticked = Date.now();
+    if (checking) checking.quiet += awake;
+    if (running) running.quiet += awake;
     try {
-      if (checking && Date.now() - checking.since > STUCK.check) {
+      if (checking && checking.quiet > STUCK.check) {
         const { pick, place, job } = checking;
         job.kill();
         checking = undefined;
@@ -261,19 +362,13 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       }
       const c = readConfig(dataDir);
       if (c?.on) {
-        if (running && Date.now() - running.heard > STUCK.run) {
+        if (running && running.quiet > STUCK.run) {
           rest();
-          noteTrouble(dataDir, c.on.place.kind === "bucket" ? "unreachable" : "not_there", clock.now());
+          failed(c.on.place.kind === "bucket" ? "unreachable" : "not_there");
         }
-        const s = readStatus(dataDir);
-        if (!running && !checking && backupDue(s, clock.now(), o.quiet() ?? { ...NIGHT, tz: o.zone() })) make();
-        // Once for each time it stops working, and never at the first failure: a disk in a drawer is life.
-        const t = s.trouble;
-        if (t && t.days.length >= TOO_LONG && saidOf() !== t.since) {
-          const from = Date.parse(s.last?.at ?? t.since);
-          const days = Math.max(TOO_LONG, Math.floor((clock.now() - from) / (24 * HOUR)));
-          if (o.say((lang) => troubleWords(t.why, c.on!.place, days, lang))) mkdirSync(join(dataDir, BACKUP_WORK), { recursive: true, mode: 0o700 }), writeFileSync(saidFile, t.since);
-        }
+        const s = status();
+        if (!running && !checking && clock.now() >= notBefore && backupDue(s, clock.now(), o.quiet() ?? { ...NIGHT, tz: o.zone() })) make();
+        speak(s, c.on.place);
       }
     } catch (e) {
       console.warn("[backup]", (e as Error).message);

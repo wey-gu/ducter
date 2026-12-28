@@ -2,16 +2,16 @@
 // beside this folder as a bundle is (`<folder>.coming`, then `.incoming`; move-state.ts). Everything is read, checked
 // and made whole there, search too; from then on it is an arrival like any other. In a process of its own.
 import { Database } from "bun:sqlite";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, rmSync, statSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
-import type { BackupPlace, BackupWhy, PlacePick } from "@ducter/protocol/src/backup.ts";
-import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type EngineOpts, newWriter, openWhere, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
-import { type Backup, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, openMaster, readBackup, readBackups, readPiece } from "./backup-pieces.ts";
+import type { BackupPlace, BackupWhy, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
+import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, newWriter, openWhere, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
+import { type Backup, DamagedError, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, numberOf, openMaster, ours, readBackup, readPiece, Shelf, whole, withoutOf } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
 import { type BundleReadInput, finishReceived, FORBIDDEN_IN_BUNDLE, freeBytes, isSafeRel, logFacts, RECEIVE_HEADROOM } from "./move-bundle.ts";
-import { comingOf, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
+import { comingLock, comingOf, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
 
 /** Where the backups that were found are, for `bringBack`. Holds the bucket's key: never in a view. */
 export interface FoundAt {
@@ -19,7 +19,8 @@ export interface FoundAt {
   place: BackupPlace;
   key?: BucketKey;
 }
-export type Looked = { ok: true; at: FoundAt; from: string; backups: BackupDay[] } | { ok: false; why: BackupWhy };
+/** `unread`: about when a newer one was made that can't be read or can't come back. */
+export type Looked = { ok: true; at: FoundAt; from: string; backups: BackupDay[]; unread?: string } | { ok: false; why: BackupWhy };
 
 export async function lookBack(dataDir: string, pick: PlacePick, passphrase: string, o: EngineOpts = {}): Promise<Looked> {
   try {
@@ -27,23 +28,37 @@ export async function lookBack(dataDir: string, pick: PlacePick, passphrase: str
     if (!at.spots.length) return { ok: false, why: "nothing" };
     let opened = false;
     let damaged = false;
+    let best: Extract<Looked, { ok: true }> | undefined;
     for (const s of at.spots) {
-      const master = openMaster(s.lock!, passphrase);
+      const master = s.lock && openMaster(s.lock, passphrase);
+      if (!s.lock) damaged = true;
       if (!master) continue;
       opened = true;
-      const all = await readBackups(s.store, keyFrom(master), () => (damaged = true));
-      if (all.some(({ b }) => b.about.schema > SCHEMA_VERSION)) return { ok: false, why: "newer" };
-      if (!all.length) continue;
+      const shelf = await new Shelf(s.store, keyFrom(master)).open();
+      if (shelf.lists.some(({ b }) => b.about.schema > SCHEMA_VERSION)) return { ok: false, why: "newer" };
+      const all = await whole(shelf);
+      const good = all.filter((x) => !x.broken);
+      // The place's own time of a list that doesn't open is about when it was made.
+      const bad = [...all.filter((x) => x.broken).map((x) => ({ name: x.name, at: x.b.at })), ...shelf.damaged.map((x) => ({ name: x.name, at: new Date(x.at).toISOString() }))].sort((a, b) => (a.name < b.name ? 1 : -1))[0];
+      damaged ||= Boolean(bad);
+      if (!good.length || (best && best.backups[0]!.at > good[0]!.b.at)) continue; // of two folders this opens, the one that was last
       const place = { ...at.place, at: at.at(s.where) };
-      return { ok: true, at: { where: s.where, place, ...(at.key ? { key: at.key } : {}) }, from: all[0]!.b.about.computer, backups: all.map(({ name, b }) => ({ id: name, at: b.at, entries: b.log.events, bytes: b.bytes })) };
+      best = {
+        ok: true,
+        at: { where: s.where, place, ...(at.key ? { key: at.key } : {}) },
+        from: good[0]!.b.about.computer,
+        backups: good.map(({ name, b, without }) => ({ id: name, at: b.at, entries: b.log.events, bytes: b.bytes, ...(without.length ? { without: without.length } : {}) })),
+        ...(bad && numberOf(bad.name) > numberOf(good[0]!.name) ? { unread: bad.at } : {}),
+      };
     }
-    return { ok: false, why: opened ? (damaged ? "damaged" : "nothing") : "passphrase" };
+    return best ?? { ok: false, why: opened ? (damaged ? "damaged" : "nothing") : damaged && !at.spots.some((s) => s.lock) ? "damaged" : "passphrase" };
   } catch (e) {
     return { ok: false, why: whyOf(e) };
   }
 }
 
-export type Brought = { ok: true; events: number; files: number; at: string } | { ok: false; why: BackupWhy | "no_space" | "not_empty"; need?: number; free?: number };
+/** `without`: files that aren't in it or went bad in the place; everything else is here as it was. */
+export type Brought = { ok: true; events: number; files: number; at: string; without?: Some } | { ok: false; why: BackupWhy | "not_empty" /** Another one is being brought to this folder right now. */ | "busy"; need?: number; free?: number };
 
 export interface BringInput extends EngineOpts {
   dataDir: string;
@@ -77,6 +92,13 @@ export async function bringBack(o: BringInput): Promise<Brought> {
   const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || o.still?.() === false;
   if (taken()) return { ok: false, why: "not_empty" };
   const staging = comingOf(target);
+  let unlock: (() => void) | undefined;
+  try {
+    unlock = comingLock(target);
+  } catch (e) {
+    return { ok: false, why: whyOf(e) };
+  }
+  if (!unlock) return { ok: false, why: "busy" };
   let done = false;
   try {
     const store = openWhere(o.at.where, o.at.key, o);
@@ -88,7 +110,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     if (b.about.schema > SCHEMA_VERSION) return { ok: false, why: "newer" };
     const seen = new Set<string>();
     for (const f of b.files) {
-      if (!isSafeRel(f.path) || seen.has(f.path) || FORBIDDEN_IN_BUNDLE.has(f.path) || /^(kept-keys|task-keys)\//.test(f.path) || (f.saved && !f.path.startsWith("saved/"))) throw new Error("damaged");
+      if (!isSafeRel(f.path) || seen.has(f.path) || FORBIDDEN_IN_BUNDLE.has(f.path) || /^(kept-keys|task-keys)\//.test(f.path) || (f.saved && !f.path.startsWith("saved/"))) throw new DamagedError(f.path);
       seen.add(f.path);
     }
     const log = b.log.parts.reduce((n, p) => n + p.size, 0);
@@ -117,30 +139,45 @@ export async function bringBack(o: BringInput): Promise<Brought> {
           size += bytes.length;
           have(bytes.length);
         }
-        if (size !== f.size) throw new Error("damaged");
+        if (size !== f.size) throw new DamagedError(f.path);
         disk(() => fsyncSync(fd));
       } finally {
         closeSync(fd);
       }
     };
-    for (const f of b.files) await put(f);
+    const without = withoutOf(b);
+    for (const f of b.files)
+      try {
+        await put(f);
+      } catch (e) {
+        // One photo that went bad there doesn't keep the rest of a life from coming back. It is said.
+        if (!(e instanceof DamagedError)) throw e;
+        rmSync(join(staging, f.path), { force: true });
+        without.push(f.path);
+      }
     const tables = join(staging, "backup-work", "tables.db");
     await put(b.tables, tables);
     await makeLog(join(staging, "ducter.db"), tables, b, () => logRows(store, key, b), have, () => o.said?.(b.bytes, b.bytes, true));
     rmSync(join(staging, "backup-work"), { recursive: true, force: true });
 
+    // Every one of them, as long as it was.
+    for (const f of b.files) if (!without.includes(f.path) && lstatSync(join(staging, f.path), { throwIfNoEntry: false })?.size !== f.size) throw new DamagedError(f.path);
+    const some = without.length ? { n: without.length, some: without.slice(0, 5) } : undefined;
+
     // It goes on from the backup it was made of, in the same place, as a writer of its own.
     writeMaster(staging, master);
     writeBucketKey(staging, o.at.key);
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), lock: Buffer.from(lock).toString("base64"), written: true, after: o.id } satisfies BackupConfig);
-    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, forgot: 0 });
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
+    // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
+    const over = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
+    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, over } satisfies BackupStatus);
 
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, left, redo } = b.about;
-    const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left, log: facts, redo }, saved: b.files.filter((f) => f.saved).map((f) => f.path), taken, ...(o.move ? { move: o.move } : {}), ...(o.machine ? { machine: o.machine } : {}) });
+    const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left, log: facts, redo }, saved: b.files.filter((f) => f.saved).map((f) => f.path), taken, move: { ...o.move, ...(some ? { without: some } : {}) }, ...(o.machine ? { machine: o.machine } : {}) });
     if (!fin.ok) return { ok: false, why: fin.error === "not_empty" ? "not_empty" : "failed" };
     done = true;
-    return { ok: true, events: b.log.events, files: b.files.length, at: b.at };
+    return { ok: true, events: b.log.events, files: b.files.length, at: b.at, ...(some ? { without: some } : {}) };
   } catch (e) {
     if (e instanceof DiskError) return { ok: false, why: e.full ? "no_space" : "failed" };
     if (taken()) return { ok: false, why: "not_empty" };
@@ -148,6 +185,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     return { ok: false, why: e instanceof StoreError ? whyOf(e) : whyOf(e) === "newer" ? "newer" : "damaged" };
   } finally {
     if (!done) rmSync(staging, { recursive: true, force: true });
+    unlock();
   }
 }
 
@@ -177,7 +215,7 @@ async function makeLog(path: string, tables: string, b: Backup, rows: () => Retu
     });
     checking();
     const last = db.query("SELECT seq, ts, origin, kind FROM events ORDER BY seq DESC LIMIT 1").get() as { seq: number; ts: string; origin: string; kind: string } | null;
-    if ((last?.seq ?? 0) !== b.log.events || (last && lineOf(last.seq, last.ts, last.origin, last.kind) !== b.log.last)) throw new Error("damaged");
+    if ((last?.seq ?? 0) !== b.log.events || (last && lineOf(last.seq, last.ts, last.origin, last.kind) !== b.log.last)) throw new DamagedError("the end");
     disk(() => indexEvents(db));
     disk(() => db.exec("PRAGMA synchronous = FULL; PRAGMA wal_checkpoint(TRUNCATE)"));
   } finally {

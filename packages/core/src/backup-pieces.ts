@@ -7,13 +7,22 @@
 // A piece's name is a keyed hash, so the store's owner can't test it for a file they know, and an unchanged piece
 // is found there and not sent again. Everything is sealed before it leaves, together with its own name: a store that
 // changes a piece, or gives one for another, is noticed. Nothing here needs a store's conditional writes.
+//
+// The place is the truth (`Shelf`): nothing is deleted on the word of anything else, only names of our own form are
+// ours, and what a list names is read back in turn (`check`) and mended from here while the source still exists.
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scryptSync } from "node:crypto";
 import { normalizePassphrase, type BundleItem } from "./move-bundle.ts";
 
+export interface Entry {
+  name: string;
+  at: number;
+  /** Its sealed bytes. Absent: the place can't say without fetching it. */
+  size?: number;
+}
 export interface PieceStore {
   put(name: string, bytes: Uint8Array): Promise<void>;
   get(name: string): Promise<Uint8Array | undefined>;
-  list(prefix: string): Promise<{ name: string; at: number }[]>;
+  list(prefix: string): Promise<Entry[]>;
   del(name: string): Promise<void>;
 }
 
@@ -22,6 +31,10 @@ export const KEY_FILE = "key.json";
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 /** A source file that isn't there any more. */
 export class GoneError extends Error {}
+/** A source file that is there and can't be read: this computer's trouble, never the place's. */
+export class UnreadError extends Error {}
+/** The place gave bytes that aren't what was sealed, twice, or none. */
+export class DamagedError extends Error {}
 const IV = 12;
 const TAG = 16;
 
@@ -57,6 +70,15 @@ export function lockMaster(master: Buffer, passphrase: string): Buffer {
   const { N, r, p } = SCRYPT;
   const key = scryptSync(normalizePassphrase(passphrase), salt, 32, SCRYPT);
   return Buffer.from(JSON.stringify({ v: 1, id: idOf(master), N, r, p, salt: salt.toString("base64"), key: encrypt(key, KEY_FILE, master).toString("base64") }));
+}
+/** Not any more, when it was cut short or written over. */
+export function isKeyFile(file: Uint8Array): boolean {
+  try {
+    const f = JSON.parse(Buffer.from(file).toString("utf8")) as Record<string, unknown>;
+    return [f.id, f.salt, f.key].every((x) => typeof x === "string");
+  } catch {
+    return false;
+  }
 }
 /** Locked in this file: this very key? */
 export function isKeyOf(master: Buffer, file: Uint8Array): boolean {
@@ -96,6 +118,8 @@ export interface LogPart {
   from: number;
   to: number;
   piece: string;
+  /** Bytes of it as it is stored. */
+  sealed: number;
   /** Bytes of it, open. */
   size: number;
   /** Full: never sent again. The last one grows until it is. */
@@ -109,6 +133,8 @@ export interface FilePart {
   /** Saved sign-ins, open: locked again where they arrive. */
   saved?: boolean;
   pieces: string[];
+  /** Bytes of each as it is stored. */
+  sealed: number[];
 }
 /** Whose it is and what it was made with: what arriving needs to know, as in a bundle's manifest. */
 export interface About {
@@ -135,6 +161,10 @@ export interface Backup {
   /** `file`: how large the Log's whole file was, search and all: what it needs again. */
   log: { events: number; file?: number; last: string; parts: LogPart[] };
   files: FilePart[];
+  /** What couldn't be read when it was made ("folder/": all of it): in `files` as it last was, or not at all. */
+  skipped?: string[];
+  /** What went bad in the place later, and was no longer here either: not in `files` any more. */
+  lost?: string[];
 }
 
 export interface SourceFile {
@@ -161,6 +191,8 @@ export interface BackupSource {
     changed: number[];
   };
   files(): Iterable<SourceFile>;
+  /** Files and folders ("folder/") that couldn't even be looked at. Known once `files` has ended. */
+  unread?(): string[];
   /** Of all the files, for the bar. */
   size: number;
 }
@@ -168,89 +200,286 @@ export interface BackupSource {
 export const lineOf = (seq: number, ts: string, origin: string, kind: string) => createHash("sha256").update(`${seq}\n${ts}\n${origin}\n${kind}`).digest("hex").slice(0, 32);
 
 export const backupName = (n: number, writer: string) => `m/${String(n).padStart(8, "0")}-${writer}`;
-const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? -1 : 1);
+/** Only these are ours: whatever else lies there is neither counted, read nor deleted. */
+const LIST = /^m\/\d{8}-[0-9a-f]{12}$/;
+const PIECE = /^p\/[0-9a-f]{64}$/;
+export const ours = (name: string) => LIST.test(name) || PIECE.test(name);
+export const numberOf = (list: string) => Number(list.slice(2, 10));
+const writerOf = (list: string) => list.slice(11);
+const DAY = 86_400_000;
+const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 
-export async function readBackup(store: PieceStore, key: BackupKey, name: string): Promise<Backup> {
-  const bytes = await store.get(name);
-  if (!bytes) throw new Error("missing");
-  const b = JSON.parse(unseal(key, name, bytes).toString("utf8")) as Backup;
-  if (b.v !== 1) throw new NewerError();
-  return b;
-}
 /** Made by a newer Ducter: nothing of it is touched. */
 export class NewerError extends Error {
   constructor() {
     super("newer");
   }
 }
-/** Every one that can be read, the newest first. */
-export async function readBackups(store: PieceStore, key: BackupKey, damaged?: (name: string) => void): Promise<{ name: string; b: Backup }[]> {
-  const out: { name: string; b: Backup }[] = [];
-  for (const x of (await store.list("m/")).sort(byName).reverse()) {
-    const bytes = await store.get(x.name);
+export function openList(key: BackupKey, name: string, bytes: Uint8Array): Backup {
+  const b = JSON.parse(unseal(key, name, bytes).toString("utf8")) as Backup;
+  if (b.v !== 1) throw new NewerError();
+  return b;
+}
+/** What is stored under a name, opened. Bytes that don't open are asked for once more before the place is blamed. */
+async function opened<T>(store: PieceStore, name: string, open: (bytes: Uint8Array) => T): Promise<T | undefined> {
+  for (let again = false; ; again = true) {
+    const bytes = await store.get(name);
     try {
-      if (bytes) out.push({ name: x.name, b: await readBackup({ ...store, get: async () => bytes }, key, x.name) });
+      if (bytes) return open(bytes);
     } catch (e) {
       if (e instanceof NewerError) throw e;
-      damaged?.(x.name);
     }
+    if (again) {
+      if (!bytes) return undefined;
+      throw new DamagedError(name);
+    }
+  }
+}
+export async function readBackup(store: PieceStore, key: BackupKey, name: string): Promise<Backup> {
+  const b = await opened(store, name, (bytes) => openList(key, name, bytes));
+  if (!b) throw new DamagedError("missing");
+  return b;
+}
+/** A piece as it was, or a DamagedError: missing, damaged, or another one in its place. */
+export async function readPiece(store: PieceStore, key: BackupKey, name: string): Promise<Buffer> {
+  const plain = await opened(store, name, (bytes) => unseal(key, name, bytes));
+  if (!plain) throw new DamagedError("missing");
+  return plain;
+}
+const isGood = (store: PieceStore, key: BackupKey, name: string) =>
+  readPiece(store, key, name).then(
+    () => true,
+    (e) => (e instanceof DamagedError ? false : Promise.reject(e)),
+  );
+
+/** Lists seen before, on this computer: a shortcut and never a proof. One counts only while the place still says the same time and size of it. */
+export interface ListCache {
+  get(e: Entry): Uint8Array | undefined;
+  keep(e: Entry, bytes: Uint8Array): void;
+  /** Whatever was kept under this name, to mend the one in the place with. */
+  last(name: string): Uint8Array | undefined;
+  names(): string[];
+  drop(name: string): void;
+}
+export interface Listed {
+  name: string;
+  b: Backup;
+}
+
+/** What the place holds, as it says itself in this run. */
+export class Shelf {
+  /** Every backup that can be read, the newest first. */
+  lists: Listed[] = [];
+  /** Lists that don't open. */
+  damaged: Entry[] = [];
+  readonly pieces = new Map<string, Entry>();
+  /** What was put or read in this run: good. */
+  readonly fresh = new Set<string>();
+  private readonly sizes = new Map<string, Set<number>>();
+  /** Lists written in this run: one that arrived damaged is written again. */
+  private readonly written = new Map<string, Backup>();
+  constructor(
+    readonly store: PieceStore,
+    readonly key: BackupKey,
+    readonly now: () => number = Date.now,
+    private readonly cache?: ListCache,
+  ) {}
+  /** `known`: names that must be there even if the place's own listing is late. */
+  async open(known: string[] = []): Promise<this> {
+    await this.look(known);
+    this.pieces.clear();
+    for (const x of await this.store.list("p/")) if (PIECE.test(x.name)) this.pieces.set(x.name, x);
+    return this;
+  }
+  async look(known: string[] = []): Promise<void> {
+    const there = new Map((await this.store.list("m/")).filter((x) => LIST.test(x.name)).map((x) => [x.name, x]));
+    const late = new Set<string>();
+    for (const name of [...known, ...(this.cache?.names() ?? []), ...this.lists.map((x) => x.name)]) if (LIST.test(name) && !there.has(name)) late.add(name), there.set(name, { name, at: this.now() });
+    this.lists = [];
+    this.damaged = [];
+    for (const e of [...there.values()].sort((a, b) => (a.name < b.name ? 1 : -1))) {
+      let b: Backup | undefined;
+      const had = late.has(e.name) ? undefined : this.cache?.get(e);
+      try {
+        if (had) b = openList(this.key, e.name, had);
+      } catch (x) {
+        if (x instanceof NewerError) throw x;
+        this.cache?.drop(e.name);
+      }
+      if (!b)
+        try {
+          let raw: Uint8Array | undefined;
+          b = await opened(this.store, e.name, (bytes) => ((raw = bytes), openList(this.key, e.name, bytes)));
+          if (!b) {
+            this.cache?.drop(e.name);
+            continue;
+          }
+          this.fresh.add(e.name);
+          if (!late.has(e.name)) this.cache?.keep(e, raw!);
+        } catch (x) {
+          if (!(x instanceof DamagedError)) throw x;
+          b = this.written.get(e.name);
+          if (!b) {
+            this.damaged.push(e);
+            continue;
+          }
+          await this.putList(e.name, b);
+          continue;
+        }
+      this.add(e.name, b);
+    }
+  }
+  private add(name: string, b: Backup): void {
+    this.lists.push({ name, b });
+    this.lists.sort((x, y) => (x.name < y.name ? 1 : -1));
+    for (const p of [...b.log.parts, ...[b.tables, ...b.files].flatMap((f) => f.pieces.map((piece, i) => ({ piece, sealed: f.sealed[i]! })))]) this.size(p.piece, p.sealed);
+  }
+  private size(name: string, n: number): void {
+    const had = this.sizes.get(name);
+    if (had) had.add(n);
+    else this.sizes.set(name, new Set([n]));
+  }
+  /** There, and as long as it was when it was sent. */
+  fits(name: string): boolean {
+    const e = this.pieces.get(name);
+    return Boolean(e && (e.size === undefined || !this.sizes.get(name) || this.sizes.get(name)!.has(e.size)));
+  }
+  /** A piece that is there under its name: its size when that is known to be right. */
+  known(name: string, sealed: () => number): number | undefined {
+    const e = this.pieces.get(name);
+    if (!e) return undefined;
+    const sizes = this.sizes.get(name);
+    if (e.size === undefined) return sizes ? [...sizes][0] : sealed();
+    // Sent by a night that was killed before its list: nothing says how long it has to be but the piece itself.
+    return sizes?.has(e.size) || sealed() === e.size ? e.size : undefined;
+  }
+  async put(name: string, bytes: Uint8Array): Promise<void> {
+    await this.store.put(name, bytes);
+    this.pieces.set(name, { name, at: this.now(), size: bytes.length });
+    this.size(name, bytes.length);
+    this.fresh.add(name);
+  }
+  async putList(name: string, b: Backup): Promise<number> {
+    const bytes = seal(this.key, name, Buffer.from(JSON.stringify(b)));
+    await this.store.put(name, bytes);
+    this.lists = this.lists.filter((x) => x.name !== name);
+    this.damaged = this.damaged.filter((x) => x.name !== name);
+    this.add(name, b);
+    this.written.set(name, b);
+    this.fresh.add(name);
+    return bytes.length;
+  }
+  async del(name: string): Promise<void> {
+    await this.store.del(name);
+    this.pieces.delete(name);
+    this.lists = this.lists.filter((x) => x.name !== name);
+    this.damaged = this.damaged.filter((x) => x.name !== name);
+    this.cache?.drop(name);
+  }
+  /** A list that doesn't open, from what was kept of it here: only when all it names is still there. */
+  async mendList(name: string): Promise<boolean> {
+    const had = this.cache?.last(name);
+    try {
+      const b = had && openList(this.key, name, had);
+      if (!b || !piecesOf(b).every((p) => this.pieces.has(p))) return false;
+      await this.putList(name, b);
+      return true;
+    } catch (e) {
+      if (had && !(e instanceof NewerError)) this.cache?.drop(name);
+      return false;
+    }
+  }
+}
+const piecesOf = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
+/** What a backup can't come back without. */
+const vital = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.tables.pieces];
+const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
+
+/** What each backup lacks, as the place stands: `broken` can't come back at all. Only what doesn't look right is read. */
+export async function whole(shelf: Shelf): Promise<{ name: string; b: Backup; broken: boolean; without: string[] }[]> {
+  const asked = new Map<string, Promise<boolean>>();
+  const good = async (name: string) => {
+    if (shelf.fits(name)) return true;
+    if (!asked.has(name)) asked.set(name, isGood(shelf.store, shelf.key, name));
+    return asked.get(name)!;
+  };
+  const all = async (names: string[]) => {
+    for (const n of names) if (!(await good(n))) return false;
+    return true;
+  };
+  const out = [];
+  for (const { name, b } of shelf.lists) {
+    const without = withoutOf(b);
+    for (const f of b.files) if (!(await all(f.pieces))) without.push(f.path);
+    out.push({ name, b, broken: !(await all(vital(b))), without });
   }
   return out;
 }
+/** Files a backup says itself it doesn't have. */
+export const withoutOf = (b: Backup): string[] => [...(b.lost ?? []), ...(b.skipped ?? []).filter((p) => !b.files.some((f) => f.path === p || (p.endsWith("/") && f.path.startsWith(p))))];
 
 export type BackupResult =
   | { ok: true; name: string; backup: Backup; sent: number; pieces: number }
-  /** What is there is not this Log's past: two Ducters, or an older copy of one. Nothing was written. */
+  /** Another Ducter with the same key goes on there. Nothing was written. */
   | { ok: false; error: "another"; backup: Backup };
 
-/**
- * One backup. Killed anywhere, the next one finds the pieces already there. `after` is the backup this Ducter was
- * started from, when the person chose an older one than the newest; `rest` is waited for after each piece.
- */
-export async function writeBackup(o: { store: PieceStore; key: BackupKey; writer: string; source: BackupSource; now?: number; after?: string; pieceBytes?: number; rest?: () => Promise<void>; said?: (done: number, size: number) => void }): Promise<BackupResult> {
-  const { store, key, source } = o;
-  const most = o.pieceBytes ?? PIECE_BYTES;
-  const all = (await store.list("m/")).sort(byName);
-  const n = all.length ? Number(all.at(-1)!.name.slice(2, 10)) + 1 : 1;
-  const from = o.after && !all.some((x) => x.name.endsWith(`-${o.writer}`)) ? all.findIndex((x) => x.name === o.after) + 1 : 0;
-  let before: Backup | undefined;
-  // One that can't be read any more is passed over: the one before it still says whose these are.
-  for (const x of all.slice(0, from || all.length).reverse()) {
-    const bytes = await store.get(x.name);
-    if (!bytes) continue;
-    try {
-      before = await readBackup({ ...store, get: async () => bytes }, key, x.name);
-      break;
-    } catch (e) {
-      if (e instanceof NewerError) throw e;
-    }
-  }
-  if (before && before.log.events > 0 && source.log.line(before.log.events) !== before.log.last) return { ok: false, error: "another", backup: before };
+export interface Work {
+  shelf: Shelf;
+  source: BackupSource;
+  now: number;
+  /** Known to be damaged there: they don't count as sent. */
+  seen: Seen;
+  pieceBytes?: number;
+  /** Waited for after each thing. */
+  rest?: () => Promise<void>;
+  /** `done` of `size` bytes looked through. */
+  said?: (done: number, size: number) => void;
+}
 
-  const there = new Set((await store.list("p/")).map((x) => x.name));
+/**
+ * One backup. Killed anywhere, the next one finds the pieces already there. It goes on from the newest one that is
+ * this Log's own past: after a power cut or an older copy of this folder that isn't the newest there, and the newer
+ * ones stay. Only one of another writer since `over` (the number there was when this Ducter began there) means that
+ * two are at it. `last`: the last name written here, should the place's listing be late.
+ */
+export async function writeBackup(o: Work & { writer: string; over?: number; last?: string }): Promise<BackupResult> {
+  const { shelf, source, seen } = o;
+  const { key } = shelf;
+  const most = o.pieceBytes ?? PIECE_BYTES;
+  const top = shelf.lists.find((x) => writerOf(x.name) === o.writer || numberOf(x.name) > (o.over ?? 0));
+  if (top && writerOf(top.name) !== o.writer && !isPast(top.b, source.log)) return { ok: false, error: "another", backup: top.b };
+  const before = shelf.lists.find((x) => isPast(x.b, source.log))?.b;
+
+  const good = (name: string) => shelf.fits(name) && !seen.bad[name];
   let sent = 0;
   let pieces = 0;
   let done = 0;
-  const whole = source.log.size + source.size;
-  const did = (bytes: number) => o.said?.(Math.min((done += bytes), whole), whole);
-  const keep = async (plain: Uint8Array): Promise<string> => {
+  const all = source.log.size + source.size;
+  const did = (bytes: number) => o.said?.(Math.min((done += bytes), all), all);
+  const keep = async (plain: Uint8Array): Promise<{ piece: string; sealed: number }> => {
     const name = pieceName(key, plain);
-    if (!there.has(name)) {
-      const bytes = seal(key, name, plain);
-      await store.put(name, bytes);
-      there.add(name);
-      sent += bytes.length;
+    let bytes: Buffer | undefined;
+    const sealed = () => (bytes ??= seal(key, name, plain)).length;
+    let size = seen.bad[name] ? undefined : shelf.known(name, sealed);
+    if (size === undefined) {
+      size = sealed();
+      await shelf.put(name, bytes!);
+      delete seen.bad[name];
+      sent += size;
       pieces++;
     }
+    did(0);
     await o.rest?.();
-    return name;
+    return { piece: name, sealed: size };
   };
   const file = async (f: SourceFile): Promise<FilePart> => {
-    const out: FilePart = { path: f.path, size: 0, ...(f.stamp ? { stamp: f.stamp } : {}), ...(f.saved ? { saved: true } : {}), pieces: [] };
+    const out: FilePart = { path: f.path, size: 0, ...(f.stamp ? { stamp: f.stamp } : {}), ...(f.saved ? { saved: true } : {}), pieces: [], sealed: [] };
     for (;;) {
       const b = await f.read(out.size, most);
       if (!b.length) return out;
-      out.pieces.push(await keep(b));
+      const { piece, sealed } = await keep(b);
+      out.pieces.push(piece);
+      out.sealed.push(sealed);
       out.size += b.length;
       if (b.length < most) return out;
     }
@@ -263,13 +492,12 @@ export async function writeBackup(o: { store: PieceStore; key: BackupKey; writer
   /** One piece from `from`: up to `to` when its ends are already set, else until it is full. */
   const cut = async (from: number, to?: number): Promise<LogPart> => {
     const { lines, size, last } = linesOf(source.log.rows, from, to ?? head, to === undefined ? most : Infinity);
-    const piece = await keep(Buffer.from(lines.join("\n")));
-    return { from, to: last, piece, size, ...(to !== undefined || size >= most ? { full: true } : {}) };
+    return { from, to: last, ...(await keep(Buffer.from(lines.join("\n")))), size, ...(to !== undefined || size >= most ? { full: true } : {}) };
   };
   for (const p of before?.log.parts ?? []) {
     if (!p.full) break;
     // Ends stay where they were, so one changed row costs one piece.
-    parts.push(there.has(p.piece) && !changed.some((s) => s >= p.from && s <= p.to) ? p : await cut(p.from, p.to));
+    parts.push(good(p.piece) && !changed.some((s) => s >= p.from && s <= p.to) ? p : await cut(p.from, p.to));
     did((p.to - p.from + 1) * logShare);
   }
   for (let from = (parts.at(-1)?.to ?? 0) + 1; from <= head; from = parts.at(-1)!.to + 1) {
@@ -278,24 +506,33 @@ export async function writeBackup(o: { store: PieceStore; key: BackupKey; writer
   }
 
   const known = new Map(before?.files.map((f) => [f.path, f]));
-  const files: FilePart[] = [];
+  const files = new Map<string, FilePart>();
+  const skipped: string[] = [];
+  /** As it last was, if that is still there. */
+  const asItWas = (was: FilePart | undefined) => was && was.pieces.every(good) && !files.has(was.path) && files.set(was.path, was);
   for (const f of source.files()) {
     const was = known.get(f.path);
     try {
-      files.push(was && f.stamp && was.stamp === f.stamp && was.pieces.every((p) => there.has(p)) ? was : await file(f));
+      files.set(f.path, was && f.stamp && was.stamp === f.stamp && was.pieces.every(good) ? was : await file(f));
     } catch (e) {
-      if (!(e instanceof GoneError)) throw e; // taken away while it was read: as if it had been a moment before
+      if (e instanceof UnreadError) skipped.push(f.path), asItWas(was);
+      else if (!(e instanceof GoneError)) throw e; // taken away while it was read: as if it had been a moment before
     }
     did(f.size);
   }
+  for (const p of source.unread?.() ?? []) {
+    skipped.push(p);
+    for (const was of known.values()) if (was.path === p || (p.endsWith("/") && was.path.startsWith(p))) asItWas(was);
+  }
 
   const small = await file(tables);
-  const bytes = [...files, small, ...parts].reduce((n, x) => n + x.size, 0);
-  const backup: Backup = { v: 1, n, at: new Date(o.now ?? Date.now()).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, ...(source.log.file ? { file: source.log.file } : {}), last: source.log.line(head) ?? "", parts }, files };
+  const bytes = [...files.values(), small, ...parts].reduce((n, x) => n + x.size, 0);
+  // Never over another one, whatever the listing left out.
+  let n = Math.max(0, ...[...shelf.lists, ...shelf.damaged].map((x) => numberOf(x.name)), o.last && LIST.test(o.last) ? numberOf(o.last) : 0) + 1;
+  while (await shelf.store.get(backupName(n, o.writer))) n++;
+  const backup: Backup = { v: 1, n, at: new Date(o.now).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, ...(source.log.file ? { file: source.log.file } : {}), last: source.log.line(head) ?? "", parts }, files: [...files.values()], ...(skipped.length ? { skipped: skipped.slice(0, 1000) } : {}) };
   const name = backupName(n, o.writer);
-  const list = seal(key, name, Buffer.from(JSON.stringify(backup)));
-  await store.put(name, list);
-  return { ok: true, name, backup, sent: sent + list.length, pieces };
+  return { ok: true, name, backup, sent: sent + (await shelf.putList(name, backup)), pieces };
 }
 
 /** Rows as a piece holds them, from `from` to `to` or until `most` bytes are there. */
@@ -317,76 +554,204 @@ function linesOf(rows: BackupSource["log"]["rows"], from: number, to: number, mo
   return { lines, size, last: at - 1 };
 }
 
+// ---------- reading back ----------
+
+/** Every piece is read again within this many days, oldest reading first (backups that run once a day: 30 with room to spare). */
+export const READ_DAYS = 25;
+/** Seen damaged on this many different days, it stays so. */
+export const BAD_DAYS = 3;
+/** A request costs something too, however small the piece. */
+const ASK = 50_000;
+/** What was read back, on this computer. Lost, it begins again. */
+export interface Seen {
+  /** The last time anything was. */
+  at?: number;
+  read: Record<string, number>;
+  /** Damaged in the place and not to be mended from here so far: the days it was seen so. */
+  bad: Record<string, string[]>;
+}
+export const newSeen = (): Seen => ({ read: {}, bad: {} });
+
+/**
+ * Some of what the lists name is read back, what came longest ago first and the Log's stretches before files; whatever
+ * doesn't look right or was bad before, always. A bad one is made again from here when the same bytes are still here.
+ */
+export async function check(o: Work & { save?: () => void }): Promise<{ read: number; mended: number }> {
+  const { shelf, source, seen, now } = o;
+  const most = o.pieceBytes ?? PIECE_BYTES;
+  const bad = (name: string) => void (seen.bad[name] = [...new Set([...(seen.bad[name] ?? []), dayOf(now)])]);
+  let mended = 0;
+  for (const e of [...shelf.damaged]) (await shelf.mendList(e.name)) ? (delete seen.bad[e.name], mended++) : bad(e.name);
+
+  interface Item {
+    name: string;
+    cost: number;
+    log?: boolean;
+    parts: LogPart[];
+    files: { path: string; i: number }[];
+  }
+  const items = new Map<string, Item>();
+  const item = (name: string, sealed: number) => items.get(name) ?? items.set(name, { name, cost: sealed + ASK, parts: [], files: [] }).get(name)!;
+  for (const { name, b } of shelf.lists) {
+    item(name, 0).log = true;
+    for (const p of b.log.parts) {
+      const it = item(p.piece, p.sealed);
+      it.log = true;
+      if (!it.parts.some((x) => x.from === p.from && x.to === p.to)) it.parts.push(p);
+    }
+    for (const f of [b.tables, ...b.files]) f.pieces.forEach((p, i) => ((it) => it.files.some((x) => x.path === f.path && x.i === i) || it.files.push({ path: f.path, i }))(item(p, f.sealed[i]!)));
+  }
+  for (const name of Object.keys(seen.read)) if (!items.has(name)) delete seen.read[name];
+  for (const name of Object.keys(seen.bad)) if (!items.has(name) && !shelf.damaged.some((x) => x.name === name)) delete seen.bad[name];
+  for (const name of shelf.fresh) if (items.has(name)) (seen.read[name] = now), delete seen.bad[name];
+
+  let sources: Map<string, SourceFile> | undefined;
+  const remake = async (it: Item): Promise<Uint8Array | undefined> => {
+    const same = (b: Uint8Array) => (pieceName(shelf.key, b) === it.name ? b : undefined);
+    for (const p of it.parts)
+      try {
+        const got = same(Buffer.from(linesOf(source.log.rows, p.from, p.to, Infinity).lines.join("\n")));
+        if (got) return got;
+      } catch {} // this Log doesn't go that far
+    for (const { path, i } of it.files)
+      try {
+        const f = (sources ??= new Map([...source.files()].map((x) => [x.path, x]))).get(path);
+        const got = f && same(await f.read(i * most, most));
+        if (got) return got;
+      } catch (e) {
+        if (!(e instanceof UnreadError || e instanceof GoneError)) throw e;
+      }
+    return undefined;
+  };
+
+  const last = (it: Item) => ((t) => (t > now ? 0 : t))(seen.read[it.name] ?? 0);
+  const must = (it: Item) => Boolean(seen.bad[it.name] || (it.name.startsWith("p/") && !shelf.fits(it.name)));
+  const due = [...items.values()].filter((it) => !shelf.fresh.has(it.name) || must(it)).sort((a, b) => Number(must(b)) - Number(must(a)) || last(a) - last(b) || Number(Boolean(b.log)) - Number(Boolean(a.log)));
+  const days = seen.at === undefined || seen.at > now ? 1 : (now - seen.at) / DAY;
+  let left = [...items.values()].reduce((n, x) => n + x.cost, 0) * Math.min(1, days / READ_DAYS);
+  let read = 0;
+  for (const it of due) {
+    if (!must(it) && (left -= it.cost) < -it.cost) break; // the one that goes over is still read
+    read++;
+    const list = shelf.lists.find((x) => x.name === it.name);
+    if (list) {
+      const ok = await readBackup(shelf.store, shelf.key, it.name).then(() => true, (e) => (e instanceof DamagedError ? false : Promise.reject(e)));
+      if (!ok) await shelf.putList(it.name, list.b), mended++;
+    } else if (!(await isGood(shelf.store, shelf.key, it.name))) {
+      const plain = await remake(it);
+      if (!plain) {
+        bad(it.name);
+        await o.rest?.();
+        continue;
+      }
+      await shelf.put(it.name, seal(shelf.key, it.name, plain));
+      mended++;
+    }
+    shelf.fresh.add(it.name);
+    seen.read[it.name] = now;
+    delete seen.bad[it.name];
+    if (read % 64 === 0) o.save?.();
+    await o.rest?.();
+  }
+  seen.at = now;
+  o.save?.();
+  return { read, mended };
+}
+
+// ---------- what leaves ----------
+
+/** An error that means "not yet": a bucket's own lock. */
+type Later = (e: unknown) => boolean;
+const gone = async (shelf: Shelf, name: string, later?: Later) => {
+  try {
+    await shelf.del(name);
+    return true;
+  } catch (e) {
+    if (later?.(e)) return false;
+    throw e;
+  }
+};
+
 /**
  * What the person had forgotten leaves the older backups too: every stretch with such a row is written again without
- * it, each list that named it as well, and the old pieces go at once. Killed anywhere, it is done again from the start.
+ * it, each list that named it as well, and the old pieces go at once, also those no list names. Killed anywhere, it is
+ * done again from the start. False: something still holds it, because it can't be read or deleted just now; ask again.
  */
-export async function forgetRows(o: { store: PieceStore; key: BackupKey; seqs: number[]; log: Pick<BackupSource["log"], "rows" | "line">; rest?: () => Promise<void> }): Promise<{ lists: number; pieces: number }> {
-  const { store, key } = o;
+export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): Promise<boolean> {
+  const { shelf, source } = o;
   const bodies = new Map<number, LogRow>();
-  for (const s of o.seqs) for (const r of o.log.rows(s, 1)) if (r[0] === s) bodies.set(s, r);
-  if (!bodies.size) return { lists: 0, pieces: 0 };
-  const there = new Set((await store.list("p/")).map((x) => x.name));
-  const anew = new Map<string, string>();
-  const all = await readBackups(store, key);
-  let lists = 0;
-  for (const { name, b } of all) {
+  for (const s of o.seqs) for (const r of source.log.rows(s, 1)) if (r[0] === s) bodies.set(s, r);
+  if (!bodies.size) return true;
+  let all = !shelf.damaged.length;
+  const same = (is: LogRow, was: LogRow | undefined) => was?.[0] === is[0] && was[1] === is[1] && was[5] === is[5];
+  const linesIn = (b: Uint8Array) => Buffer.from(b).toString("utf8").split("\n").map((l) => JSON.parse(l) as LogRow);
+  const anew = new Map<string, { piece: string; sealed: number } | undefined>();
+  for (const { name, b } of [...shelf.lists]) {
     let touched = false;
     for (const p of b.log.parts) {
       const mine = [...bodies.keys()].filter((s) => s >= p.from && s <= p.to);
       if (!mine.length) continue;
       const as = `${p.from}-${p.to}-${p.piece}`;
-      let now = anew.get(as);
-      if (!now) {
-        // From the piece itself, not from this Log: an older backup can be of a way this Ducter didn't go on.
-        const rows = (await readPiece(store, key, p.piece)).toString("utf8").split("\n").map((l) => JSON.parse(l) as LogRow);
-        for (const s of mine) {
-          const [is, was] = [bodies.get(s)!, rows[s - p.from]!];
-          if (was[0] === s && was[1] === is[1] && was[5] === is[5]) rows[s - p.from] = is;
+      if (!anew.has(as)) {
+        let rows: LogRow[] | undefined;
+        try {
+          // From the piece itself, not from this Log: an older backup can be of a way this Ducter didn't go on.
+          rows = linesIn(await readPiece(shelf.store, shelf.key, p.piece));
+        } catch (e) {
+          if (!(e instanceof DamagedError)) throw e;
+          if (isPast(b, source.log)) rows = linesOf(source.log.rows, p.from, p.to, Infinity).lines.map((l) => JSON.parse(l) as LogRow);
         }
-        const plain = Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n"));
-        now = pieceName(key, plain);
-        if (!there.has(now)) await store.put(now, seal(key, now, plain)), there.add(now);
-        anew.set(as, now);
+        for (const s of rows ? mine : []) if (same(bodies.get(s)!, rows![s - p.from])) rows![s - p.from] = bodies.get(s)!;
+        if (rows) {
+          const plain = Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n"));
+          const piece = pieceName(shelf.key, plain);
+          const bytes = seal(shelf.key, piece, plain);
+          if (shelf.known(piece, () => bytes.length) === undefined) await shelf.put(piece, bytes);
+          anew.set(as, { piece, sealed: shelf.pieces.get(piece)!.size ?? bytes.length });
+        } else anew.set(as, undefined);
         await o.rest?.();
       }
-      if (now !== p.piece) (p.piece = now), (touched = true);
+      const now = anew.get(as);
+      if (!now) all = false; // it goes with its list, once that is sure (clear)
+      else if (now.piece !== p.piece) Object.assign(p, now), (touched = true);
     }
-    if (touched) await store.put(name, seal(key, name, Buffer.from(JSON.stringify(b)))), lists++;
+    if (touched) await shelf.putList(name, b), await o.rest?.();
   }
-  const used = new Set(all.flatMap(({ b }) => piecesOf(b)));
-  let pieces = 0;
-  for (const as of anew.keys()) {
-    const old = as.split("-")[2]!;
-    if (!used.has(old) && there.has(old)) await store.del(old), there.delete(old), pieces++;
+  if (shelf.damaged.length) return false; // what it names isn't known
+  const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
+  const old = new Set([...anew.keys()].map((as) => as.split("-")[2]!));
+  for (const name of [...shelf.pieces.keys()]) {
+    if (used.has(name)) continue;
+    // What a night that was cut off left can hold it too.
+    let has = old.has(name);
+    if (!has)
+      try {
+        has = linesIn(await readPiece(shelf.store, shelf.key, name)).some((r) => Array.isArray(r) && bodies.has(r[0]) && same(bodies.get(r[0])!, r) && r[6] !== bodies.get(r[0])![6]);
+      } catch (e) {
+        if (!(e instanceof DamagedError || e instanceof SyntaxError)) throw e;
+      }
+    if (has && !(await gone(shelf, name, o.later))) all = false;
+    await o.rest?.();
   }
-  return { lists, pieces };
+  return all;
 }
-const piecesOf = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
 
-/** A piece as it was, or an error: missing, damaged, or another one in its place. */
-export async function readPiece(store: PieceStore, key: BackupKey, name: string): Promise<Buffer> {
-  const bytes = await store.get(name);
-  if (!bytes) throw new Error("missing");
-  return unseal(key, name, bytes);
-}
 export async function* logRows(store: PieceStore, key: BackupKey, b: Backup): AsyncGenerator<LogRow[]> {
   let next = 1;
   for (const p of b.log.parts) {
     const rows = (await readPiece(store, key, p.piece)).toString("utf8").split("\n").map((l) => JSON.parse(l) as LogRow);
     // The Log has no holes: neither may what comes back.
-    if (rows[0]?.[0] !== next || rows.at(-1)?.[0] !== p.to || rows.length !== p.to - p.from + 1) throw new Error("damaged");
+    if (rows[0]?.[0] !== next || rows.at(-1)?.[0] !== p.to || rows.length !== p.to - p.from + 1) throw new DamagedError("a hole");
     next = p.to + 1;
     yield rows;
   }
-  if (next !== b.log.events + 1) throw new Error("damaged");
+  if (next !== b.log.events + 1) throw new DamagedError("too short");
 }
 
 /** Which backups stay: the newest of each of the last days, weeks and months that have one. */
 export function kept(at: { name: string; at: number }[], many = { days: 7, weeks: 4, months: 6 }): Set<string> {
   const out = new Set<string>();
   const newest = [...at].sort((a, b) => b.at - a.at);
-  const DAY = 86_400_000;
   for (const [of, most] of [[(t: number) => Math.floor(t / DAY), many.days], [(t: number) => Math.floor(t / DAY / 7), many.weeks], [(t: number) => new Date(t).toISOString().slice(0, 7), many.months]] as [(t: number) => number | string, number][]) {
     const seen = new Set<number | string>();
     for (const b of newest) {
@@ -399,44 +764,58 @@ export function kept(at: { name: string; at: number }[], many = { days: 7, weeks
   return out;
 }
 
+/** The newest backup of a way this Ducter didn't go on (it was started from an older one, or lost its last hours) stays this long. */
+export const GIVEN_UP = 28 * DAY;
+/** An unnamed piece younger than this stays: a backup being written, or one that was killed, may count on it. */
+export const SPARE = 7 * DAY;
+
 /**
- * Old backups, then the pieces no backup left names. A piece younger than `spare` stays: a backup being written, or
- * one that was killed, may count on it. Every backup is read first; one that can't be read just now stops it, with
- * nothing deleted.
+ * Old backups, then the pieces no backup left names, all by what the place itself says now. A list that doesn't open
+ * stops it until it was seen so on several days; then it goes, and with it nothing that could have come back. A piece
+ * that is bad for good takes its file out of the lists that name it, or the backup when it can't come back without.
  */
-export async function sweep(o: { store: PieceStore; key: BackupKey; now: number; spare?: number; many?: Parameters<typeof kept>[1]; /** An error that means "not yet": a bucket's own lock. */ later?: (e: unknown) => boolean }): Promise<{ backups: number; pieces: number }> {
-  const all = await o.store.list("m/");
-  const read: { name: string; b: Backup }[] = [];
-  const old = o.now - (o.spare ?? 7 * 86_400_000);
-  for (const x of all) {
-    const bytes = await o.store.get(x.name);
-    if (!bytes) throw new Error("missing");
-    try {
-      read.push({ name: x.name, b: await readBackup({ ...o.store, get: async () => bytes }, o.key, x.name) });
-    } catch (e) {
-      // Damaged for a week: nothing can ever be brought back with it, so it holds nothing back either.
-      if (e instanceof NewerError || x.at >= old) throw e;
+export async function clear(o: Work & { later?: Later; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[] }> {
+  const { shelf, seen, now } = o;
+  await shelf.look(); // another may have written since, and this night's own is read from the place too
+  const forGood = (name: string) => (seen.bad[name]?.length ?? 0) >= BAD_DAYS;
+  const lost: string[] = [];
+  for (const e of [...shelf.damaged]) if (forGood(e.name) && (await gone(shelf, e.name, o.later))) lost.push(new Date(e.at).toISOString());
+  if (shelf.damaged.length) return { backups: 0, pieces: 0, gone: lost };
+
+  const top = shelf.lists[0]?.name;
+  for (const { name, b } of [...shelf.lists]) {
+    if (name === top) continue; // tonight's
+    if (vital(b).some(forGood)) {
+      if (await gone(shelf, name, o.later)) lost.push(b.at);
+      continue;
     }
+    const without = b.files.filter((f) => f.pieces.some(forGood));
+    if (!without.length) continue;
+    b.files = b.files.filter((f) => !without.includes(f));
+    b.lost = [...(b.lost ?? []), ...without.map((f) => f.path)];
+    b.bytes -= without.reduce((n, f) => n + f.size, 0);
+    await shelf.putList(name, b);
+    await o.rest?.();
   }
-  const stay = kept(read.map((x) => ({ name: x.name, at: Date.parse(x.b.at) })), o.many);
-  const newest = all.map((x) => x.name).sort().at(-1);
-  if (newest) stay.add(newest); // whatever the clock said
-  const pieces = await o.store.list("p/");
-  const gone = async (name: string) => {
-    try {
-      await o.store.del(name);
-      return true;
-    } catch (e) {
-      if (o.later?.(e)) return false;
-      throw e;
-    }
-  };
+
+  // One that can't come back now holds no better one's place, and is not taken for good yet either.
+  const broken = new Set(shelf.lists.filter(({ b }) => vital(b).some((p) => seen.bad[p])).map((x) => x.name));
+  const stay = kept(shelf.lists.filter((x) => !broken.has(x.name)).map((x) => ({ name: x.name, at: Date.parse(x.b.at) })), o.many);
+  for (const x of broken) stay.add(x);
+  if (top) stay.add(top); // whatever the clock said
+  const past = shelf.lists.filter(({ b }) => isPast(b, o.source.log));
+  const writers = new Set<string>();
+  for (const x of shelf.lists) {
+    if (past.includes(x) || writers.has(writerOf(x.name))) continue;
+    writers.add(writerOf(x.name));
+    const since = Math.min(...past.filter((y) => y.name > x.name).map((y) => Date.parse(y.b.at)));
+    if (now - since < GIVEN_UP || since === Infinity) stay.add(x.name);
+  }
   // The backups first: a kill in between leaves spare pieces, never a backup without its own.
-  const left = new Set(stay);
   let backups = 0;
-  for (const x of all) if (!stay.has(x.name)) (await gone(x.name)) ? backups++ : left.add(x.name);
-  const used = new Set(read.filter((x) => left.has(x.name)).flatMap(({ b }) => piecesOf(b)));
+  for (const { name } of [...shelf.lists]) if (!stay.has(name) && (await gone(shelf, name, o.later))) backups++, await o.rest?.();
+  const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
   let n = 0;
-  for (const x of pieces) if (!used.has(x.name) && x.at < old && (await gone(x.name))) n++;
-  return { backups, pieces: n };
+  for (const x of [...shelf.pieces.values()]) if (!used.has(x.name) && (x.at < now - SPARE || seen.bad[x.name]) && (await gone(shelf, x.name, o.later))) n++, await o.rest?.();
+  return { backups, pieces: n, gone: lost };
 }

@@ -49,7 +49,7 @@ export function fakeS3(o: { bucket?: string; id?: string; secret?: string; regio
         const names = [...all.keys()].filter((k) => k.startsWith(prefix) && k > after).sort();
         const some = names.slice(0, page);
         const more = names.length > some.length;
-        return new Response(`<?xml version="1.0"?><ListBucketResult><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${xml(some.at(-1)!)}</NextContinuationToken>` : ""}${some.map((k) => `<Contents><Key>${xml(k)}</Key><LastModified>${new Date(all.get(k)!.at).toISOString()}</LastModified></Contents>`).join("")}</ListBucketResult>`);
+        return new Response(`<?xml version="1.0"?><ListBucketResult><IsTruncated>${more}</IsTruncated>${more ? `<NextContinuationToken>${xml(some.at(-1)!)}</NextContinuationToken>` : ""}${some.map((k) => `<Contents><Key>${xml(k)}</Key><LastModified>${new Date(all.get(k)!.at).toISOString()}</LastModified><Size>${all.get(k)!.bytes.length}</Size></Contents>`).join("")}</ListBucketResult>`);
       }
       const x = all.get(key);
       return x ? new Response(x.bytes as Uint8Array<ArrayBuffer>) : no(404, "NoSuchKey");

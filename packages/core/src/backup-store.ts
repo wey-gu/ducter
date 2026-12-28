@@ -3,11 +3,12 @@
 // screens have, and nothing waits without an end.
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
-import { mkdir, open, stat } from "node:fs/promises";
+import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { BackupWhy } from "@ducter/protocol/src/backup.ts";
-import type { PieceStore } from "./backup-pieces.ts";
+import type { Entry, PieceStore } from "./backup-pieces.ts";
+import { syncDir } from "./move-state.ts";
 
 export type StoreWhy = Extract<BackupWhy, "unreachable" | "not_there" | "key_refused" | "no_bucket" | "full" | "clock" | "not_allowed" | "failed"> /** It may not be deleted or written over yet (a bucket's own lock). */ | "locked";
 export class StoreError extends Error {
@@ -49,13 +50,20 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
   const there = () => {
     if (!statSync(root).isDirectory()) throw new StoreError("not_there");
   };
-  const dirs = new Set<string>();
+  /** A folder of ours. A link in its place isn't one: nothing outside is ever read, written or deleted. */
+  const inside = (name: string) => {
+    there();
+    const dir = join(root, name.slice(0, Math.max(0, name.lastIndexOf("/")))); // no "/" at its end: that would follow a link
+    const st = lstatSync(dir, { throwIfNoEntry: false });
+    if (st && !st.isDirectory()) throw new StoreError("failed", "not a folder of ours");
+    return st ? dir : undefined;
+  };
+  const isFile = (path: string) => Boolean(lstatSync(path, { throwIfNoEntry: false })?.isFile());
+  const away = (path: string) => ((cut) => `${path.slice(0, cut + 1)}.${path.slice(cut + 1)}.icloud`)(path.lastIndexOf("/"));
   return {
     put: (name, bytes) =>
       safe(async () => {
-        there();
-        const dir = join(root, name.includes("/") ? name.slice(0, name.lastIndexOf("/")) : "");
-        if (!dirs.has(dir) && dir !== root) await mkdir(dir).catch((e) => (e.code === "EEXIST" ? undefined : Promise.reject(e))), dirs.add(dir);
+        if (!inside(name)) await mkdir(join(root, name.slice(0, name.lastIndexOf("/")))).catch((e) => (e.code === "EEXIST" ? undefined : Promise.reject(e)));
         const tmp = join(root, `${TMP}${randomBytes(6).toString("hex")}`);
         try {
           const f = await open(tmp, "wx", 0o600);
@@ -66,6 +74,8 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
             await f.close();
           }
           renameSync(tmp, join(root, name));
+          rmSync(away(join(root, name)), { force: true });
+          syncDir(join(root, name, ".."));
         } catch (e) {
           rmSync(tmp, { force: true });
           throw e;
@@ -73,39 +83,49 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
       }),
     get: (name) =>
       safe(async () => {
-        there();
+        if (!inside(name)) return undefined;
         const path = join(root, name);
-        const cut = path.lastIndexOf("/");
-        if (!existsSync(path) && existsSync(`${path.slice(0, cut + 1)}.${path.slice(cut + 1)}.icloud`)) {
+        if (!existsSync(path) && existsSync(away(path))) {
           spawn("brctl", ["download", path], { stdio: "ignore" }).on("error", () => {});
           for (const until = Date.now() + (o.waitMs ?? 120_000); !existsSync(path) && Date.now() < until; ) await Bun.sleep(200);
           if (!existsSync(path)) throw new StoreError("unreachable", "still only in the cloud");
         }
-        if (!existsSync(path)) return undefined;
-        return new Uint8Array(readFileSync(path));
+        if (!isFile(path)) return undefined;
+        try {
+          return new Uint8Array(readFileSync(path));
+        } catch (e) {
+          // A bad spot on a disk that is there otherwise: this file is damaged, not the place gone.
+          if ((e as { code?: string }).code !== "EIO") throw e;
+          there();
+          return new Uint8Array();
+        }
       }),
     list: (prefix) =>
       safe(async () => {
-        there();
         const dir = prefix.slice(0, prefix.lastIndexOf("/") + 1);
-        if (!existsSync(join(root, dir))) return [];
-        const out: { name: string; at: number }[] = [];
+        if (!inside(prefix)) return [];
+        const out = new Map<string, Entry>();
         for (const n of readdirSync(join(root, dir))) {
           const name = `${dir}${AWAY.exec(n)?.[1] ?? n}`;
           if (!name.startsWith(prefix) || (n.startsWith(".") && !AWAY.test(n))) continue;
           // Names and times only: a drive that took the content out of this computer isn't asked for it.
-          const st = await stat(join(root, dir, n)).catch(() => undefined);
-          if (st?.isFile()) out.push({ name, at: st.mtimeMs });
+          const st = await lstat(join(root, dir, n)).catch(() => undefined);
+          if (st?.isFile() && !(AWAY.test(n) && out.has(name))) out.set(name, { name, at: st.mtimeMs, ...(AWAY.test(n) ? {} : { size: st.size }) });
         }
-        return out;
+        return [...out.values()];
       }),
-    del: (name) => safe(async () => (there(), rmSync(join(root, name), { force: true }))),
+    del: (name) =>
+      safe(async () => {
+        if (!inside(name)) return;
+        rmSync(join(root, name), { force: true });
+        rmSync(away(join(root, name)), { force: true }); // its stand-in is it too
+      }),
   };
 }
 /** What a kill left half written in the folder. */
 export function sweepFolder(root: string, now: number): void {
   try {
-    for (const n of readdirSync(root)) if (n.startsWith(TMP) && statSync(join(root, n)).mtimeMs < now - 86_400_000) rmSync(join(root, n), { force: true });
+    for (const n of readdirSync(root)) if (n.startsWith(TMP) && lstatSync(join(root, n)).mtimeMs < now - 86_400_000) rmSync(join(root, n), { force: true });
   } catch {}
 }
 
@@ -185,12 +205,16 @@ function refusal(status: number, body: string, method: string): StoreError {
 }
 
 export interface BucketOpts {
-  /** One request, its body included. */
+  /** How long nothing may move. Sending has its size on top: a piece may take as long as a slow line needs for it. */
   timeoutMs?: number;
   tries?: number;
   /** The longest wait between two tries. */
   waitMs?: number;
+  /** Before each try: it goes on. */
+  alive?: () => void;
 }
+/** Bytes in a millisecond on the slowest line that still counts as one. */
+const SLOWEST = 16;
 export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): PieceStore {
   const base = new URL(b.endpoint);
   async function ask(method: "GET" | "PUT" | "DELETE", name: string | undefined, body?: Uint8Array, query: Record<string, string> = {}): Promise<Uint8Array | undefined> {
@@ -201,15 +225,22 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
     for (let n = 1; ; n++) {
       const date = new Date().toISOString().replace(/[-:]|\.\d+/g, "");
       let e: StoreError;
+      o.alive?.();
+      const quiet = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const wait = (ms: number) => (clearTimeout(timer), (timer = setTimeout(() => quiet.abort(), ms)));
       try {
+        wait((o.timeoutMs ?? 60_000) + (body?.length ?? 0) / SLOWEST);
         const r = await fetch(url, {
           method,
           ...(body ? { body: body as Uint8Array<ArrayBuffer> } : {}),
           redirect: "manual",
-          signal: AbortSignal.timeout(o.timeoutMs ?? 120_000),
+          signal: quiet.signal,
           headers: { "x-amz-content-sha256": hash, "x-amz-date": date, authorization: sign({ method, url, hash, date, region: b.region, ...key }) },
         });
-        const got = new Uint8Array(await r.arrayBuffer()); // within the same time
+        const some: Uint8Array[] = [];
+        if (r.body) for await (const b of r.body) some.push(b as Uint8Array), wait(o.timeoutMs ?? 60_000);
+        const got = new Uint8Array(Buffer.concat(some));
         if (r.ok) return got;
         const words = Buffer.from(got.subarray(0, 4096)).toString("utf8");
         if (r.status === 404 && name !== undefined && tag(words, "Code") !== "NoSuchBucket") return undefined;
@@ -218,6 +249,8 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
         if (region && region !== b.region) e = new StoreError("no_bucket", e.message, region);
       } catch (err) {
         e = new StoreError("unreachable", (err as { code?: string }).code ?? (err as Error).name);
+      } finally {
+        clearTimeout(timer);
       }
       if (e.why !== "unreachable" || n >= (o.tries ?? 6)) throw e;
       await Bun.sleep((0.5 + Math.random() / 2) * Math.min(o.waitMs ?? 30_000, 250 * 2 ** n));
@@ -232,13 +265,13 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
       await ask("DELETE", name);
     },
     async list(prefix) {
-      const out: { name: string; at: number }[] = [];
+      const out: Entry[] = [];
       for (let next = ""; ; ) {
         const xml = Buffer.from((await ask("GET", undefined, undefined, { "list-type": "2", prefix: b.prefix + prefix, ...(next ? { "continuation-token": next } : {}) }))!).toString("utf8");
         if (!xml.includes("<ListBucketResult")) throw new StoreError("failed", "not a bucket's list"); // a sign-in page in the way
         for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
           const k = tag(m[1]!, "Key");
-          if (k?.startsWith(b.prefix)) out.push({ name: k.slice(b.prefix.length), at: Date.parse(tag(m[1]!, "LastModified") ?? "") || 0 });
+          if (k?.startsWith(b.prefix)) out.push({ name: k.slice(b.prefix.length), at: Date.parse(tag(m[1]!, "LastModified") ?? "") || 0, ...((n) => (n ? { size: Number(n) } : {}))(tag(m[1]!, "Size")) });
         }
         next = tag(xml, "IsTruncated") === "true" ? (tag(xml, "NextContinuationToken") ?? "") : "";
         if (!next) return out;

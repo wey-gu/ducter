@@ -51,7 +51,7 @@ import { addMove, renameInFiles } from "./home-moves.ts";
 import { addDevice, newPlace } from "./auth.ts";
 import { machineId } from "./machine.ts";
 import { thisComputer } from "./this-computer.ts";
-import { comingOf, incomingOf, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, WORK, writeDurable, type MoveReceived } from "./move-state.ts";
+import { comingLock, comingOf, incomingOf, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, WORK, writeDurable, type MoveReceived } from "./move-state.ts";
 import { HARNESS_IDS, harnessName } from "@ducter/protocol";
 import type { MoveRedo } from "@ducter/protocol/src/arrive.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
@@ -383,12 +383,16 @@ function encryptSaved(plain: Buffer, key: Buffer): string {
 }
 
 /** Every regular file under a folder, never a symlink or a socket. */
-function walk(root: string, rel = ""): SrcFile[] {
+type Unread = (path: string) => void;
+/** What the system says about a file that isn't: it went away, or it is there and can't be read. */
+const isGone = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as { code?: string }).code ?? "");
+function walk(root: string, rel = "", unread?: Unread): SrcFile[] {
   const out: SrcFile[] = [];
   let names: string[];
   try {
     names = readdirSync(join(root, rel)).sort();
-  } catch {
+  } catch (e) {
+    if (!isGone(e)) unread?.(`${rel}/`);
     return out;
   }
   for (const name of names) {
@@ -397,13 +401,14 @@ function walk(root: string, rel = ""): SrcFile[] {
     let st;
     try {
       st = lstatSync(abs);
-    } catch {
+    } catch (e) {
+      if (!isGone(e)) unread?.(r);
       continue;
     }
     if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) {
       if (name === "node_modules" || name === ".git") continue;
-      out.push(...walk(root, r));
+      for (const f of walk(root, r, unread)) out.push(f);
       continue;
     }
     // In the person's work a build.log or a bun.lock is work.
@@ -413,7 +418,7 @@ function walk(root: string, rel = ""): SrcFile[] {
   return out;
 }
 
-type CarriedOpts = { includeBrowser: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined> };
+type CarriedOpts = { includeBrowser: boolean; platform: NodeJS.Platform; env: Record<string, string | undefined>; /** What is there and can't be looked at ("folder/" for all of one). Without it, such a thing is passed over. */ unread?: Unread };
 export interface Carried {
   /** As it is called there, with "/" between. */
   path: string;
@@ -438,7 +443,7 @@ export function* carried(dataDir: string, o: CarriedOpts): Generator<Carried> {
     if (NOT_CARRIED.has(name)) continue;
     if (st.isDirectory()) {
       if (name === "browser-profiles" && !o.includeBrowser) continue;
-      for (const f of walk(dataDir, name)) yield { path: f.path.split(sep).join("/"), abs: f.abs!, kind: "file" };
+      for (const f of walk(dataDir, name, o.unread)) yield { path: f.path.split(sep).join("/"), abs: f.abs!, kind: "file" };
     } else if (st.isFile()) yield { path: name, abs, kind: name.endsWith(".db") && isSqlite(abs) ? "db" : "file" };
   }
 }
@@ -455,7 +460,15 @@ function* carriedSaved(dataDir: string, o: CarriedOpts): Generator<Carried> {
       throw Object.assign(new Error("the saved Autofill file is damaged"), { code: "autofill_damaged" });
     }
   };
-  for (const f of readdirSync(dir).sort()) {
+  let names: string[];
+  try {
+    names = readdirSync(dir).sort();
+  } catch (e) {
+    if (!o.unread) throw e;
+    if (!isGone(e)) o.unread("saved/");
+    return;
+  }
+  for (const f of names) {
     const abs = join(dir, f);
     if (f === "key" || !lstatSync(abs, { throwIfNoEntry: false })?.isFile()) continue;
     yield { path: `saved/${f}`, abs, ...(f.endsWith(".enc") ? { kind: "saved", plain: plain(abs) } : { kind: "file" }) };
@@ -710,6 +723,7 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
   const src = new Reader(typeof i.file === "string" ? (createReadStream(resolve(i.file)) as AsyncIterable<Uint8Array>) : i.file);
   const staging = comingOf(target);
   let broke = false;
+  let unlock: (() => void) | undefined;
   /** The source's own end, told apart from what is wrong inside it. */
   const read = async <T>(p: Promise<T>): Promise<T> => p.catch((e) => ((broke = wire), Promise.reject(e)));
   try {
@@ -735,6 +749,8 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     if (!key || !sameCheck(checkOf(key), header.check)) return { ok: false, error: "wrong_passphrase" };
 
     // What a killed one left goes first: it can be the size of the whole Ducter.
+    unlock = comingLock(target);
+    if (!unlock) return { ok: false, error: "write" };
     sweepComing(target);
     mkdirSync(staging, { recursive: true, mode: 0o700 });
     chmodSync(staging, 0o700);
@@ -829,7 +845,7 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
     return { ok: false, error: "write", detail: (e as Error).message };
   } finally {
     await src.stop();
-    rmSync(staging, { recursive: true, force: true });
+    if (unlock) rmSync(staging, { recursive: true, force: true }), unlock();
   }
 }
 

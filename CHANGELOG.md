@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.320 - 2026-12-28
+
+<!-- whats-new
+zh: Mac 上更新 Ducter，正在做的任务不再中断
+en: Updating Ducter on a Mac no longer interrupts running tasks
+-->
+
+**Updates no longer interrupt tasks on a Mac**
+- When Ducter updates or restarts on a Mac, tasks running there carry on where they are, as they already do on Linux. A
+  task that works in Desktop, Documents or a cloud drive still pauses for a moment and picks up again.
+
 ## 0.1.319 - 2026-12-28
 
 <!-- whats-new

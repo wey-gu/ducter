@@ -13,7 +13,7 @@ test("under systemd it is begun outside the service's control group, with a plai
   expect(holdCommands({ ...o, os: "darwin", underSystemd: true })).toEqual([run]);
 });
 
-test("Linux has it, a Mac when asked, Windows never; off is off", () => {
-  expect([holderOn({}, "linux"), holderOn({}, "darwin"), holderOn({}, "win32")]).toEqual([true, false, false]);
-  expect([holderOn({ DUCTER_HOLDER: "on" }, "darwin"), holderOn({ DUCTER_HOLDER: "on" }, "win32"), holderOn({ DUCTER_HOLDER: "off" }, "linux")]).toEqual([true, false, false]);
+test("Linux and a Mac have it, Windows not yet; off is off", () => {
+  expect([holderOn({}, "linux"), holderOn({}, "darwin"), holderOn({}, "win32")]).toEqual([true, true, false]);
+  expect([holderOn({ DUCTER_HOLDER: "on" }, "darwin"), holderOn({ DUCTER_HOLDER: "on" }, "win32"), holderOn({ DUCTER_HOLDER: "off" }, "linux"), holderOn({ DUCTER_HOLDER: "off" }, "darwin")]).toEqual([true, false, false, false]);
 });

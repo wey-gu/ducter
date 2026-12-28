@@ -28,6 +28,9 @@ export type BackupWhy =
   | "damaged"
   /** What was typed isn't an address, a bucket's name or a folder. */
   | "bad_place"
+  /** This computer's own disk is full. Never the place's. */
+  | "no_space"
+  /** Something else, here or there: its words blame neither. */
   | "failed";
 
 /** Whose folder it is, for its picture and name. */
@@ -75,6 +78,22 @@ export interface Backed {
   /** What this one added there, in bytes. */
   sent: number;
 }
+/** How many, and the first few by name. */
+export interface Some {
+  n: number;
+  some: string[];
+}
+/** What isn't as it should be although backups go on. None of it stops one, and none is ever left unsaid. */
+export interface Flaws {
+  /** Files (or whole folders, with a "/" at the end) Ducter can't read here: a backup has them as they last were, or not at all. */
+  skipped?: Some;
+  /** Files that went bad in the place and are no longer here either: the older backups are without them. */
+  lost?: Some;
+  /** ISO, each an earlier backup that went bad there for good. */
+  gone?: string[];
+  /** ISO: since then something that was to be forgotten is still in the place, because it can't be deleted there. */
+  kept?: string;
+}
 /** Bytes looked through so far, of all there are. The first one sends most of them; a night's nearly none. */
 export interface Going {
   done: number;
@@ -97,9 +116,9 @@ export type Backing =
    *  device, or Ducter started over) the page offers a new one. `anew`: a new one for backups that already go on. The first backup is under way meanwhile. */
   | { at: "passphrase"; place: BackupPlace; passphrase?: string; anew?: boolean }
   /** No backup is there yet. `going` absent: about to start, or waiting for the next try (`trouble`). */
-  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble }
+  | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble; /** As while off, for a change of place. */ offers?: PlaceOffer[] }
   /** `trouble`: since the last one. `going`: one is being made now. */
-  | { at: "on"; place: BackupPlace; last: Backed; going?: Going; trouble?: Trouble };
+  | { at: "on"; place: BackupPlace; last: Backed; going?: Going; trouble?: Trouble; offers?: PlaceOffer[]; flaws?: Flaws };
 
 export interface BackupView {
   backup: Backing;
@@ -109,8 +128,10 @@ export interface BackupView {
 }
 
 export type BackupVerb =
-  /** Use this place: the first one, or another instead of the one now. `beside`: next to another Ducter's backups, in a folder of its own. */
+  /** Use this place: the first one, or another instead of the one now. The bucket there is now with a new key: only the key changes.
+   *  `beside`: next to another Ducter's backups, in a folder of its own; without `place` it is the one that was just refused as `another`. */
   | { do: "use"; place: PlacePick; beside?: boolean }
+  | { do: "use"; beside: true; place?: undefined }
   /** Not that place after all (while `checking`). */
   | { do: "cancel" }
   /** "I've written it down." */

@@ -2,7 +2,7 @@
 // running Ducter and on the stand-in that takes its port while it may not run (move-away.ts), so a page
 // keeps one code path through every stop and start. GET says where this folder stands; POST is one verb.
 // Both are for a paired device or this computer itself, never a stranger, never another site's page.
-import type { BackupPlace, BackupWhy, PlaceOffer, PlacePick } from "./backup.ts";
+import type { BackupPlace, BackupWhy, PlaceOffer, PlacePick, Some } from "./backup.ts";
 
 export const MOVE_PATH = "/move";
 
@@ -24,6 +24,8 @@ export interface BackupDay {
   at: string;
   entries: number;
   bytes: number;
+  /** Files that aren't in it: unreadable where it was made, or bad in the place. The rest comes back whole. */
+  without?: number;
 }
 export interface MoveCopy {
   /** The file's name in this Ducter's folder, never a path. */
@@ -39,7 +41,7 @@ export type Arriving =
   /** From a backup: looks what is there and whether the passphrase opens it. `asks`: this Mac may be showing its own question about the folder. */
   | { at: "looking"; place: BackupPlace; asks?: boolean }
   /** The newest first, never empty. "The latest one: {time}", the others folded. `from`: the computer it was made on. */
-  | { at: "found"; place: BackupPlace; from: string; backups: BackupDay[] }
+  | { at: "found"; place: BackupPlace; from: string; backups: BackupDay[]; /** ISO, about: a newer one is there and can't be read, so the first here isn't the newest. */ unread?: string }
   /** `code` lasts until `until`, then a new one is here by itself. */
   | { at: "waiting"; address: string; code: string; until: string }
   /** The old one proved the code and is bringing its work to a stopping point. */
@@ -48,7 +50,7 @@ export type Arriving =
   /** `copy`: from a backup file made at `asOf`, here and in the next ones. */
   | { at: "checking"; copy?: boolean; asOf?: string }
   /** All here and checked. `copy`: from a backup file, so only the person can say the other one is gone. */
-  | { at: "received"; from: string; asOf: string; entries: number; copy?: boolean }
+  | { at: "received"; from: string; asOf: string; entries: number; copy?: boolean; /** Files that couldn't be brought back. */ without?: Some }
   /** It starts as the moved Ducter: the port is quiet for a moment. */
   | { at: "starting" }
   /** The moved Ducter runs here. Until the person closes it. */
@@ -73,7 +75,7 @@ export interface MoveView {
    *  on the old computer; until the right one, or a new code. */
   arriving?: Arriving;
   leaving?: Leaving;
-  broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[] };
+  broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[]; /** From a backup: the place it is about, so a page opened later says it there. */ place?: BackupPlace };
 }
 
 export type MoveVerb =

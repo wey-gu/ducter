@@ -362,6 +362,8 @@ interface TaskRt {
   noReportTool: boolean;
   /** D394: this turn armed a wait of the task's own that is still armed: it rests, owing no report. */
   restsThisTurn?: Set<string>;
+  /** Its own waits that are armed now (D1213). */
+  waits?: Set<string>;
   nudged: boolean;
   stallNoted: boolean;
   /** D585: this turn was opened by the person's own words in the task; `before` is where the card stood. */
@@ -895,6 +897,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       const w = e.body as Bodies["waiter"];
       const t = w.taskId ? tasks.get(w.taskId) : undefined;
       if (!t) return;
+      w.state === "armed" ? (t.waits ??= new Set()).add(w.waiterId) : t.waits?.delete(w.waiterId);
       if (w.state === "armed" && t.running) (t.restsThisTurn ??= new Set()).add(w.waiterId);
       if (w.state === "armed" && w.wakes === "task") t.roundArmedAt = Date.parse(e.ts);
       else if (w.state !== "armed") t.restsThisTurn?.delete(w.waiterId);
@@ -2078,6 +2081,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.steers.push(o);
     try {
       await deliver(t, takeEdits(t.id, wordsOf([o])), "steer", o.from as From, true, o.media, o.inputId, o.conversation, [o]);
+      atWorkAgain(t); // said into work that goes on: the card stops saying it waits
     } catch (err) {
       t.steers = t.steers.filter((x) => x !== o);
       throw err;
@@ -3340,8 +3344,21 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** `own`: of the session it has now; the last words of one let go of say nothing of what this one read. */
+  /**
+   * D1213: the agent works in a turn no send of ours is known to have begun: a resumed session first ends the
+   * turn it was cut off in, and one can take a turn by itself. The card said "stopped" at that end, and
+   * goes back to work with the first thing the agent does. One that waits for something it named stays so.
+   */
+  function atWorkAgain(t: TaskRt) {
+    if (t.running || t.dropped || t.stands || t.interruptRequested || t.stopping || t.reportedThisTurn || !isBusy(t)) return;
+    if (currentAttention(t) !== "blocked" || t.waits?.size) return;
+    t.running = true;
+    setState(t, "working", "hot");
+  }
+
   function handleEvent(t: TaskRt, ev: HarnessEvent, own = true) {
     if (own) turnShown(t, ev);
+    if (own && !ev.turnEnd && (ev.tool || (ev.role === "assistant" && ev.text))) atWorkAgain(t);
     const status = ev.tool && t.sidecar?.statusFor(ev.tool);
     if (status) logEvent(t, { role: "system", text: status.text, raw: { browser: { host: status.host, url: status.url, ...(status.own ? { own: true } : {}) } } });
     if (ev.tool) t.wordsThisTurn = undefined;

@@ -1,6 +1,7 @@
 // D621: `ducter move --bundle` and `--receive` over temp homes. One encrypted file of what
 // moves, checked file by file and entry by entry into a fresh data folder; a wrong passphrase, a
 // changed bundle and a target that already has work are refused; the running home is only read.
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -375,3 +376,34 @@ describe("ducter move --bundle and --receive", () => {
     expect(existsSync(file)).toBe(false);
   });
 });
+
+// A copy that starts over at each write never ended on a busy Ducter (research/335 §6): nothing faster shows it,
+// since only another process's writes start it over. Without the held read this runs into its limit.
+test("the Log is copied while another process keeps writing to it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-busy-"));
+  const [src, dest, go] = ["a.db", "b.db", "go"].map((n) => join(dir, n)) as [string, string, string];
+  const db = new Database(src);
+  db.exec("PRAGMA journal_mode=WAL; CREATE TABLE t(id INTEGER PRIMARY KEY, b BLOB)");
+  const put = db.prepare("INSERT INTO t(b) VALUES (randomblob(100000))");
+  db.transaction(() => Array.from({ length: 300 }, () => put.run()))();
+  const code = `const {Database}=require("bun:sqlite");const d=new Database(${JSON.stringify(src)});d.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=OFF");const s=d.prepare("INSERT INTO t(b) VALUES (randomblob(200))");s.run();require("fs").writeFileSync(${JSON.stringify(go)},"");const end=Date.now()+20000;setInterval(()=>{for(let i=0;i<20;i++)s.run();if(Date.now()>end)process.exit()},0)`;
+  const writer = Bun.spawn([process.execPath, "-e", code], { stdout: "ignore", stderr: "ignore" });
+  // The copy holds this process, so it runs in its own, and the limit can end it.
+  const copy = `import {snapshotDb} from ${JSON.stringify(join(import.meta.dir, "../../core/src/move-bundle.ts"))};snapshotDb(${JSON.stringify(src)},${JSON.stringify(dest)})`;
+  try {
+    while (!existsSync(go)) await Bun.sleep(10);
+    const p = Bun.spawn([process.execPath, "-e", copy], { stdout: "ignore", stderr: "inherit" });
+    const late = setTimeout(() => p.kill(9), 10_000);
+    expect(await p.exited).toBe(0);
+    clearTimeout(late);
+    const got = new Database(dest);
+    expect(got.query("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+    expect((got.query("SELECT count(*) n FROM t").get() as { n: number }).n).toBeGreaterThan(300);
+    got.close();
+  } finally {
+    writer.kill(9);
+    await writer.exited;
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 15_000);

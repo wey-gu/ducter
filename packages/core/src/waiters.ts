@@ -447,7 +447,11 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       else if (endedUnmet(w)) ended.set(w.waiterId, { w, at: e.ts });
     } else if (e.kind === "task_state") {
       const b = e.body as Bodies["task_state"];
-      if (!FINISHED.includes(b.attention)) return;
+      const was = finished.get(b.taskId);
+      finished.set(b.taskId, b.attention);
+      // D1213: finishing ends the waits it had. One it set after that stays: the same state said again
+      // (its session resting) is no new finish.
+      if (!FINISHED.includes(b.attention) || (was && FINISHED.includes(was))) return;
       for (const { w } of [...armed.values()]) if (w.taskId === b.taskId) close(w.waiterId, "cancelled");
     } else if (e.kind === "decision_resolved") {
       // A wait that chased a question has nothing left to wait for once it is answered.
@@ -462,11 +466,13 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const lastLook = new Map<string, { at: number; summary: string; checkpoint?: unknown; key: string; changes: number }>();
   const finished = new Map<string, Attention>();
   const answered = new Set<string>();
+  /** Set by a task that had finished already (D1213). */
+  const late = new Set<string>();
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["waiter", "waiter_look", "task_state", "decision_resolved"] })) {
     if (e.kind === "decision_resolved") answered.add((e.body as Bodies["decision_resolved"]).decisionId);
     else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
-      if (w.state === "armed") open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
+      if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
         open.delete(w.waiterId), lastLook.delete(w.waiterId);
         if (endedUnmet(w)) ended.set(w.waiterId, { w, at: e.ts });
@@ -483,6 +489,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       });
     } else {
       const b = e.body as Bodies["task_state"];
+      const was = finished.get(b.taskId);
+      if (FINISHED.includes(b.attention) && !(was && FINISHED.includes(was))) for (const w of open.values()) if (w.taskId === b.taskId) late.delete(w.waiterId);
       finished.set(b.taskId, b.attention);
     }
   }
@@ -495,7 +503,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     // D245: a change watch picks up from what it saw last, across a restart.
     if (kindOf(w) === "change" && l?.checkpoint) seen.baseline = l.checkpoint as WatchBaseline;
     schedule(w, (opts.restartLookMs ?? 2000) * ++stagger, { ...seen, armedAt: armedTs.get(w.waiterId) });
-    if ((a && FINISHED.includes(a)) || (w.decisionId && answered.has(w.decisionId))) close(w.waiterId, "cancelled");
+    if ((a && FINISHED.includes(a) && !late.has(w.waiterId)) || (w.decisionId && answered.has(w.decisionId))) close(w.waiterId, "cancelled");
   }
 
   return {

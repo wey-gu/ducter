@@ -17,3 +17,13 @@ test("only for a task Ducter carries messages for", () => {
   expect(taskBrief({ ...base, agents: true })).toContain("## The user's other agents");
   expect(taskBrief(base)).not.toContain("agent_message");
 });
+
+// D1202: the person said the result must be in their folder: Ducter checks that and merges, never the task by hand.
+test("a task in a copy of a repository knows how its work gets to the person's folder; other people's words, an Auto's file and a plain folder never do", () => {
+  const place = { kind: "repo", device: "local", repoPath: "/w/hall", worktree: "/d/hall/x", branch: "ducter/x", baseBranch: "main" } as const;
+  expect(taskBrief({ ...base, place })).toContain("call `put_in_folder` after each finished, checked piece. Never merge or copy files there by hand.");
+  expect(taskBrief({ ...base, place, noReportTool: true })).not.toContain("put_in_folder");
+  expect(taskBrief({ ...base, place, untrusted: { from: ["web"] } as never })).not.toContain("put_in_folder");
+  expect(taskBrief({ ...base, place, autoRun: { title: "a", repo: "o/r", files: ["SKILL.md"], commit: "abc" } as never })).not.toContain("put_in_folder");
+  expect(taskBrief(base)).not.toContain("put_in_folder");
+});

@@ -126,7 +126,8 @@ it. Or download the `.dmg` for your Mac (Apple silicon or Intel) from the
 ### Do I need to know about git or "agents"?
 
 No. Write what you want, the way you'd ask a colleague. Coding tasks use git behind the scenes, so each one works on its
-own branch, and nothing reaches your main branch until you choose **Merge into main**.
+own branch, and nothing reaches your main branch until you choose **Merge into main**. The one exception is yours to make:
+say the result should end up in your folder, and the task puts each finished piece there itself.
 
 ### What happens when I close the window?
 

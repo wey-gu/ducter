@@ -71,6 +71,9 @@ import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import type { Waiters } from "./waiters.ts";
 import { createWork, type Work } from "./work.ts";
 import { WORK_SYSTEM } from "./straight-read.ts";
+import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
+import { openingOf, saidSoFar } from "./said-so-far.ts";
+import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { createHarnessAsk, createHarnessJudge, judgeModel, type HarnessAsk, type LookUsed } from "./judge.ts";
 import { appTaskRows } from "./app-tasks.ts";
 import { createAppReads } from "./app-reads.ts";
@@ -909,7 +912,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1200: the person waits on this one, so its session is opened ahead (`readyToRead`, below).
   let workAsk: HarnessAsk | undefined;
   const decideModel = modelBackend(
-    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
+    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : door === "folder" ? "folder-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
     () => judgeModel(brainInUse().harness, brainInUse().model),
   );
   const workReader = () => (workAsk ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: "work-read", timeoutMs: DECIDE_TIMEOUT_MS, system: WORK_SYSTEM }));
@@ -4944,6 +4947,55 @@ export function startCore(opts: CoreOptions = {}): Core {
       };
     },
     (ctx) => !!ctx.taskId && tasks.get(ctx.taskId)?.place.kind === "repo" && !!prOpenGo(ctx.taskId),
+  );
+  // D1202: 做完放进我的文件夹 / What's done goes in my folder. Said once, it holds for the task: the words
+  // are found in the Log, another model reads them, and the merge is the one the person's tap makes.
+  const folderSaid = new Map<string, { upTo: number; quote: string; yes: boolean }>();
+  const ownWords = (taskId: string) => {
+    const open = openingOf(log, taskId)?.text ?? "";
+    return [...(readMarks(open)?.words.map((w) => ({ seq: 0, text: w.text })) ?? []), ...saidSoFar(log, taskId).filter((w) => w.own).map((w) => ({ seq: w.seq, text: w.text })).sort((x, y) => x.seq - y.seq)];
+  };
+  const mayPut = (taskId?: string) => {
+    const card = taskId ? tasks.get(taskId) : undefined;
+    return card?.place.kind === "repo" && card.place.branch && card.place.baseBranch && !card.untrusted && !keepsRef?.ofTask(taskId!) && !work.routines.ofTask(taskId!) ? { card, folder: card.place.repoPath, base: card.place.baseBranch } : undefined;
+  };
+  mcp.registerWhen(
+    "task",
+    "put_in_folder",
+    "Merges your committed branch into the main version in the user's own folder, when their own words say what's done must end up there. Call it each time a piece is finished and checked, then build there what they build. A local merge, never a push. Where the code is, or how it is built, doesn't say that: then offer the merge in your report instead.",
+    {
+      type: "object",
+      properties: { their_words: { type: "string", description: "The one sentence of the user's that says so, copied exactly; the same one each time" } },
+      required: ["their_words"],
+    },
+    async (args: { their_words?: unknown }, ctx) => {
+      const at = mayPut(ctx.taskId);
+      if (!at) return { ok: false, error: "This task can't merge by itself. Offer it in your report." };
+      const taskId = ctx.taskId!;
+      const offer = "Nothing was merged. Offer it in your report, and don't merge by hand.";
+      const said = ownWords(taskId);
+      const quote = String(args?.their_words ?? "").trim();
+      if (!theirWords(quote, said.map((s) => s.text))) return { ok: false, error: `Those aren't words the user said to this task. ${offer}` };
+      const upTo = said.at(-1)?.seq ?? 0;
+      let read = folderSaid.get(taskId);
+      if (read?.upTo !== upTo || read.quote !== quote) {
+        const q = folderQuestion({ folder: at.folder, base: at.base, said: said.map((s) => s.text), sentence: quote });
+        let r = await decide(q);
+        if (r.fell) r = await decide(q);
+        // Nobody read it: not a no, so the task isn't told their words don't say it.
+        if (r.fell) return { ok: false, error: "Their words couldn't be checked just now, and nothing was merged. Call this once more before you report; if it still can't, offer the merge in your report." };
+        read = { upTo, quote, yes: r.pick === IN_FOLDER };
+        folderSaid.set(taskId, read);
+      }
+      if (!read.yes) return { ok: false, error: `That sentence doesn't plainly say the finished work goes there, or a later one takes it back. If another sentence of theirs says it, name that one; else: ${offer}` };
+      if (!runner?.merge) return { ok: false, error: `Merging isn't available right now. ${offer}` };
+      const r = await runner.merge(taskId, { commit: at.card.title, byTask: true });
+      const ref = r.ok ? readBack(r.ref) : undefined;
+      if (!ref) return { ok: false, error: `${r.message} The user's folder is as it was. Don't merge by hand: put right what is yours to put right, else say it in your report.` };
+      log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `put_${taskId}`, taskId, state: "done", text: `Ducter put this task's work in the user's folder, as they said: ${ref.slice(0, 7)}`, act: "merge", ref, by: "rule", said: quote.slice(0, 300) } });
+      return { ok: true, folder: at.folder, note: `${at.folder} has your source now, but nothing you build: until you run their build in ${at.folder}, they still see the old result there. Do that now and look at what it made, then say it is in their folder. Go on working on your branch; after the next finished piece, both again.` };
+    },
+    (ctx) => !!mayPut(ctx.taskId),
   );
   taskSourcesRef = taskSources;
   // D835 (research/271 §4.4): the person's notes, read-only. The folders the person picked in

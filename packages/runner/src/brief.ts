@@ -228,6 +228,13 @@ export function timeLine(zone: string | undefined, plain = false): string {
   return `- **Times:** a time the user reads (${plain ? "your reply" : "in \`summary\`, a question, \`wait_for\`'s \`reason\` and \`unmetSays\`"}) is in ${where}, like "15:13" or "明天 9:00", or relative ("in 45 minutes", "45 分钟后"); never "UTC", an offset or an ISO timestamp, though the clock you run on and your tools may give UTC. Your checkpoints may keep any form.`;
 }
 
+/** D1202: the person said what's done goes in their folder. Ducter checks the words and merges; the task never does it by hand. */
+function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown; noReportTool?: boolean }): string {
+  const p = b.place;
+  if (p.kind !== "repo" || !p.branch || !p.baseBranch || b.untrusted || b.autoRun || b.noReportTool) return "";
+  return ` If their own words say what's done must end up in their folder, that holds for the whole task: call \`put_in_folder\` after each finished, checked piece. Never merge or copy files there by hand.`;
+}
+
 function placeLine(p: Place, cwd: string, noReportTool = false): string {
   switch (p.kind) {
     case "repo":
@@ -314,7 +321,7 @@ Your own folders on this computer: scratch ${b.folders.scratch}; evidence ${b.fo
 ## Out of scope
 
 - Anything the brief does not ask for. Note follow-ups in your report instead of doing them.
-- Files outside your working place, pushing to remotes, merging into the base branch, opening a PR, publishing, deleting user data, or spending money, unless the brief says so explicitly. Integrating your branch is the user's call; offer it in your report, don't ask before committing.
+- Files outside your working place, pushing to remotes, merging into the base branch, opening a PR, publishing, deleting user data, or spending money, unless the brief says so explicitly. Integrating your branch is the user's call; offer it in your report, don't ask before committing.${endsUpThere(b)}
 ${b.ducterDir ? `${ducterDirLine(b.ducterDir, b.noReportTool)}\n` : ""}${b.noReportTool ? `- The user's own phone is reached only through Ducter's \`phone_*\` tools. This session has none: if the work needs a phone, say plainly in your reply what you would do on it; ${b.partnerName} offers the user the way to lend it.` : deviceRule(b.partnerName)}
 ${b.noReportTool ? "" : b.goes?.length ? goesBrief(b.goes) : ""}${b.untrusted ? untrustedBrief(b.untrusted, s, b.noReportTool, b.pushAllow) : ""}${b.autoRun ? autoRunBrief(b.autoRun, b.noReportTool) : ""}
 ## How you report (required)

@@ -9,7 +9,7 @@
 // transcripts are kept while it runs and only its own are deleted after. Everything is in a temporary folder that goes
 // at the end; `--keep` leaves it.
 import "./env.ts";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHarnessAsk } from "../../../core/src/judge.ts";
@@ -71,7 +71,10 @@ for (let i = 0; i < Number(arg("runs", "1")); i++) {
     // This run's own transcripts: their folders are named after the temporary one.
     const projects = join(homedir(), ".claude", "projects");
     const slug = dir.replace(/[^A-Za-z0-9]/g, "-");
-    if (sittings && existsSync(projects)) for (const n of readdirSync(projects)) if (n.includes(slug)) rmSync(join(projects, n), { recursive: true, force: true });
+    if (sittings && existsSync(projects)) for (const n of readdirSync(projects)) if (n.includes(slug)) {
+      if (flag("keep")) cpSync(join(projects, n), join(dir, "transcripts", n), { recursive: true });
+      rmSync(join(projects, n), { recursive: true, force: true });
+    }
     if (flag("keep")) console.log(`kept: ${dir}`);
     else rmSync(dir, { recursive: true, force: true });
   }

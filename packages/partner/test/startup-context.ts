@@ -127,7 +127,7 @@ async function taskTools(bridge = false): Promise<{ json: string; names: string[
   registerTaskTools(core as never, {});
   const partner = createPartner(core as never, fakeRunner(() => {}).runner, { prewarm: false, spine: false, persistState: false, onError: () => {}, ...(bridge ? { bridge: stub, bridgeIntervalMs: 0, bridgeStartMark: false } : {}) });
   try {
-    core.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "x", project: "", place: { kind: "none" }, harness: "codex", brief: "x" } });
+    core.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "x", project: "", place: { kind: "repo", device: "local", repoPath: "/r", branch: "ducter/x", baseBranch: "main" }, harness: "codex", brief: "x" } });
     const cfg = core.mcp.configFor({ taskId: "t1" });
     const req = new Request("http://127.0.0.1/mcp", { method: "POST", headers: { ...cfg.headers, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
     const tools = ((await (await core.mcp.handle(req)).json()) as { result: { tools: { name: string; description?: string }[] } }).result.tools;

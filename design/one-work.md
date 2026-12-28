@@ -195,6 +195,7 @@ from a reviewed prototype. Each ships alone and removes what it replaces.
 ## 10. What must stay true
 
 - Words say what the work is to be. They are never a permission (D780, D1189), and a note marked as Ducter's never becomes one.
+  One thing said in so many words is taken as said, and checked apart from the one doing the work: that what's done goes in their own folder (D1202).
 - Nothing goes silently: not old words, not a move, not a part's failure.
 - A task belongs to one partner; moving it to another asks (principle 17).
 - Every part can be opened and steered by the person, at any time.

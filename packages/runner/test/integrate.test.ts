@@ -2,7 +2,7 @@
 // question" rule against the real core.
 import { worktreesName } from "@ducter/protocol/src/ducter-folder.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Place } from "@ducter/protocol";
@@ -509,7 +509,7 @@ test("a task with an open question cannot report done; undrop restores the card"
   await runner.dispose();
 });
 
-async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date; closes?: () => Promise<void> | undefined; link?: WorkerLink } = {}) {
+async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: boolean; now?: () => Date; closes?: () => Promise<void> | undefined; link?: WorkerLink; busy?: () => boolean } = {}) {
   // A fake device with Claude Code signed in: who does the task never depends on which agents
   // are installed on the machine running the tests (a CI runner has none).
   const core: Core = startCore({
@@ -521,7 +521,7 @@ async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: bo
   if (opts.link) Object.assign(core.workers!, { link: (d: string) => (d === opts.link!.id ? opts.link : undefined) });
   let late: ReturnType<typeof createRunner> | undefined;
   registerTaskTools(core, opts.branchChecks ? { branchChanges: (id) => late!.branchChanges(id), checkEvidence: (id, ev) => late!.checkEvidence(id, ev) } : {});
-  const runner = createRunner(core, { harness: idlePort(opts.closes), gh: opts.gh, newId: () => "t1", archiveSweepMs: 0, ...(opts.now ? { now: opts.now } : {}) });
+  const runner = createRunner(core, { harness: idlePort(opts.closes, opts.busy), gh: opts.gh, newId: () => "t1", archiveSweepMs: 0, ...(opts.now ? { now: opts.now } : {}) });
   late = runner;
   core.setRunner(runner);
   const card = await runner.openTask({ persona: "default", title: "fix", brief: "b", place });
@@ -530,7 +530,7 @@ async function bootWithTask(place: Place, opts: { gh?: string; branchChecks?: bo
   return { core, runner, taskId: card.taskId };
 }
 
-function idlePort(closes?: () => Promise<void> | undefined): HarnessPort {
+function idlePort(closes?: () => Promise<void> | undefined, busy?: () => boolean): HarnessPort {
   return {
     async start(spec: SessionSpec): Promise<HarnessSession> {
       let wake: (() => void) | undefined;
@@ -538,7 +538,7 @@ function idlePort(closes?: () => Promise<void> | undefined): HarnessPort {
       return {
         id: "s1",
         canSteer: true,
-        busy: () => false,
+        busy: () => busy?.() ?? false,
         send: async () => {},
         interrupt: async () => {},
         close: async () => (await closes?.(), void ((done = true), wake?.())),
@@ -691,4 +691,34 @@ test("a computer that goes away as its finished task's copy is tidied: the next 
   expect(await runner.sweepArchive()).toEqual([taskId]);
   expect(existsSync(wt)).toBe(false);
   await runner.dispose();
+});
+
+// D1202: what's done goes in the person's folder while the task works on: only when it asks itself.
+test("a task at work puts its own work in the folder, piece by piece, and keeps its copy", async () => {
+  const repo = join(dir, "repo");
+  Bun.spawnSync(["git", "init", "-q", "-b", "main", repo]);
+  sh(repo, "config", "user.name", "t");
+  sh(repo, "config", "user.email", "t@t");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  sh(repo, "add", ".");
+  sh(repo, "commit", "-qm", "init");
+  const { core, runner, taskId } = await bootWithTask({ kind: "repo", device: "local", repoPath: repo }, { busy: () => true });
+  const wt = (core.tasks.get(taskId)!.place as Extract<Place, { kind: "repo" }>).worktree!;
+  core.tasks.setState(taskId, "working", "hot");
+  for (const n of ["b", "c"]) {
+    writeFileSync(join(wt, `${n}.txt`), `${n}\n`);
+    sh(wt, "add", ".");
+    sh(wt, "commit", "-qm", n);
+    if (n === "b") expect(await runner.merge(taskId)).toMatchObject({ ok: false, refusal: { code: "still_working" } });
+    expect(await runner.merge(taskId, { byTask: true })).toMatchObject({ ok: true });
+    expect(existsSync(join(repo, `${n}.txt`))).toBe(true);
+  }
+  // Their own edit in the way: left as it is.
+  writeFileSync(join(repo, "a.txt"), "theirs\n");
+  writeFileSync(join(wt, "a.txt"), "ours\n");
+  sh(wt, "commit", "-qam", "a");
+  expect(await runner.merge(taskId, { byTask: true })).toMatchObject({ ok: false });
+  expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("theirs\n");
+  expect(existsSync(wt)).toBe(true);
+  expect(core.tasks.get(taskId)!.residency).not.toBe("archived");
 });

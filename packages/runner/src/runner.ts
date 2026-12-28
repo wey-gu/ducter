@@ -175,7 +175,7 @@ export interface RunnerExt extends Runner {
   /** Resume (or start) the session of a finished or dropped task and tell it to carry on. */
   reopen(taskId: string): Promise<{ delivered: Delivery }>;
   undrop(taskId: string): Promise<ActionResult>;
-  merge(taskId: string, how?: Pick<MergeOptions, "commit" | "without">): Promise<ActionResult>;
+  merge(taskId: string, how?: Pick<MergeOptions, "commit" | "without"> & { byTask?: true }): Promise<ActionResult>;
   openPr(taskId: string, pr?: PrOptions): Promise<ActionResult>;
   /** D780: push the task's own branch (never the base, never --force), as Ducter. */
   /** fromClone: the clone even when the task has its own branch (core's other way, D973). */
@@ -1803,8 +1803,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   }
 
   /** D1159: why its work can't be committed now: it is at work, or another task on its copy is, by Ducter or in the person's terminal (D1161). */
-  function cantCommit(t: TaskRt): ActionResult | undefined {
-    if (atWork(t) || t.integratingBy === t) return refuse("still_working");
+  /** `byTask`: it asks in its own turn, waiting for the answer, so that turn is no reason to refuse (D1202). */
+  function cantCommit(t: TaskRt, byTask?: boolean): ActionResult | undefined {
+    if ((atWork(t) && !byTask) || t.integratingBy === t) return refuse("still_working");
     const near = sharing(t);
     const theirs = near.find(lent);
     const other = t.integratingBy ?? theirs ?? near.find(atWork);
@@ -5102,8 +5103,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   (sweepTimer as { unref?: () => void } | undefined)?.unref?.();
 
   /** D1159: `fn` commits what the task left: never while a turn runs or opens, and none starts until it is over, however it ends. */
-  async function integrating(t: TaskRt, fn: () => Promise<ActionResult>): Promise<ActionResult> {
-    const no = cantCommit(t);
+  async function integrating(t: TaskRt, fn: () => Promise<ActionResult>, byTask?: boolean): Promise<ActionResult> {
+    const no = cantCommit(t, byTask);
     if (no) return no;
     let over!: () => void;
     const held = new Promise<void>((r) => (over = r));
@@ -5120,13 +5121,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
   }
 
-  async function mergeNow(taskId: string, how?: Pick<MergeOptions, "commit" | "without">) {
+  async function mergeNow(taskId: string, { byTask, ...how }: Pick<MergeOptions, "commit" | "without"> & { byTask?: true } = {}) {
     const t = get(taskId);
     if (setAside(t) === "lent") return refuse("in_terminal");
     const card = core.tasks.get(taskId) ?? t.card;
     // The person's checkout may be where another task works right now.
     const others = [...tasks.values()].filter((x) => x !== t && x.spec.cwd && x.ops.device?.id === t.ops.device?.id && isBusy(x)).map((x) => ({ cwd: x.spec.cwd!, title: core.tasks.get(x.id)?.title ?? x.card.title }));
-    const r = await integrating(t, () => t.ops.merge(card.place, { ...how, ...(others.length ? { others } : {}) }));
+    const r = await integrating(t, () => t.ops.merge(card.place, { ...how, ...(others.length ? { others } : {}) }), byTask);
     if (!r.ok) return r;
     logEvent(t, { role: "system", from: "runner", text: r.message, raw: { effect: "merge", ref: r.ref } });
     await archiveAfterMerge(t, card.place);

@@ -1348,7 +1348,7 @@ export interface Bodies {
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"
   // stream, never shown; the replay and `ducter usage` read it.
   decide_read: {
-    door: "door" | "mention" | "answer" | "route" | "work";
+    door: "door" | "mention" | "answer" | "route" | "work" | "folder";
     backend: "model" | "jev" | "gemini" | "none";
     model?: string;
     /** The question's id (its wording's version), so a change of wording splits the measurements. */

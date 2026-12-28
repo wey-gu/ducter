@@ -3818,7 +3818,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.inRounds = (taskId) => keeps.standingFor(taskId) !== undefined;
   // D1192, D1220: any task, in rounds or not, is held to what the person has said since its brief, and to the pictures they gave.
   api.record = (taskId, r) => {
-    const got = keeps.recordFor(taskId, { also: work.routines.standingOf(taskId), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}) });
+    const got = keeps.recordFor(taskId, { ...((also) => (also ? { also } : {}))(work.routines.standingOf(taskId)), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}) });
     const pics = picturesOf(log, taskId, got.said).flatMap(({ at, ref }) => ((path) => (path ? [{ at, bytes: ref.bytes, file: { path, name: ref.name ?? basename(path) } }] : []))(media.named(ref.id) ?? media.path(ref.id)));
     let room = PICTURES_BYTES;
     const shown = pics.slice(0, PICTURES_MAX).filter((x) => (room -= x.bytes) >= 0).sort((a, b) => a.at.localeCompare(b.at));

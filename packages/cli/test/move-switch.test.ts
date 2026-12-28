@@ -156,7 +156,8 @@ async function moved(from: Side, to: Side) {
 async function watch() {
   while (watching) {
     const a = await isHome("old").catch(() => false);
-    const b = a && (await isHome("new").catch(() => false));
+    // Before the move its folder isn't there, and what answers on the port is another test's.
+    const b = a && existsSync(data("new")) && (await isHome("new").catch(() => false));
     if (b && (await isHome("old").catch(() => false))) both.push(new Date().toISOString());
     await Bun.sleep(15);
   }

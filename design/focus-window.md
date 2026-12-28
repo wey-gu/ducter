@@ -272,26 +272,40 @@ sent with `once` count only until that turn of work ends (a report that isn't pr
 
 *Each message is read once, as it comes.* The cheapest model gets the message alone, as numbered sentences, and answers
 with numbers: which ones the work is still held to after this step. Only when some are, it is asked with the list so far
-which earlier ones they take back, and then, of those alone, whether both can be kept, by two readings that must agree. Code cuts those sentences out of the message, so nothing is ever retold. The answer is one line in the
+which earlier ones they take back, and then, of those alone, whether both can be kept, by two readings that must agree. Code cuts those sentences out of
+the message, so nothing is ever retold. A line that quotes ("> ") is shown to the reader without a number: it is somebody
+else's words, never picked, and stays above an answer to it, as quoted. The answer is one line in the
 task's Log (`said_read`: where the pieces are, and what they end); a restart, a move and every reader have it, and a run
 can be replayed. Rules that keep a wrong answer cheap:
 - "nothing holds" is asked twice before it is believed; an answer that can't be read leaves the message whole and
   holding, and it is tried again with the next one, three times in all;
+- a piece is shown whole to the two readings that may end it, and one over 4,000 characters is never put up;
+- a message taken back (it was meant for other work, D1194, or its agent never had it and the partner has it now) ends
+  nothing any more, and a session that was told of the end is told that the words hold again;
 - only words that themselves hold can end an earlier piece, the piece alone and not its message, only on a clear "both
   can't be kept", and the person's own words are ended only by their own. An old want kept too long costs a line, and the
   list says the newer one holds; one ended wrongly is what the work then forgets;
 - the same words by two doors are read once; said again later, they are read again and hold again;
 - `once` words, notes and an Auto's words are never read: their end is known already.
 
-*As an agent hears it* (`saidText`): the rule in one paragraph; the newest three messages whole, whatever they are; of
-every older one the pieces that hold, "……" where something between is left out, cut at 1,200 characters with the `log_read`
-that gives the rest; 6,000 tokens for the older ones together. Where they don't all fit, the longest are cut shorter
+*One reader for the whole home*, one message at a time, whatever the number of tasks. Only a task under way is read. What was
+said outside Ducter (a conversation brought in, their own terminal) is on the record whole and is read only once the
+record no longer fits. A start reads at most 40 messages from before it. When the agent itself can't be had, all reading
+stops and tries again after a minute, then two, up to an hour; the words stay whole meanwhile.
+
+*As an agent hears it* (`saidText`): the rule in one paragraph; the newest three messages whole, whatever they are (the second and
+third up to 4,000 characters each); of every older one the pieces that hold, "……" where something is left out, cut at 1,200
+characters, at a sentence's end, with the `log_read` that gives the rest; 6,000 tokens for them together, of which the
+second and third newest take a third at most. Where they don't all fit, the longest are cut shorter
 first, all to one length and never under 240 characters, before any is left out. After that, the read ones go before the unread,
 the person's own before what was passed on, and then the oldest first (what was said lately is the likeliest to be in the
-agent's memory still); the rest is counted, with the numbers to read them by, and so are the messages later words replaced something in. Notes have 1,200
+agent's memory still); the rest is counted, with the numbers to read them by. One closing line says of
+how many messages something, or all of it, was left out because a quick reading took it to be over or replaced, that the
+reading can be wrong, and where they are: a want it missed can still be found. Notes have 1,200
 characters of their own, newest first, and one falls out once its step is over and the words it came with don't hold.
 What came from an Auto is never cut: a task can't read that stream, and an Auto's words have a ceiling of their own.
-An Auto's end, limits and when it speaks, and a changed brief of a goal's work, are part of the record.
+An Auto's end, limits and when it speaks, and a changed brief of a goal's work, are part of the record. One that is paused or
+over keeps its words and its limits there; "no longer there" is said only of a rule the person took away.
 
 *The pictures they gave* (with the opening, or with words that hold) are named with the list, by a path on the
 computer the agent works on (a worker's session gets the bytes, as for files, D259): at most 6 and 12 MB. One that is no
@@ -304,7 +318,12 @@ when the session lacks it.
 - *A compaction* loses it where the agent keeps no messages, or once more has been said since than it keeps
   (`harness-facts.ts` `afterCompaction`): Claude Code keeps none, Codex the newest 20,000 tokens at least, relied on to three
   quarters; an agent nothing is known of is told again each time.
-- *A send that may not have arrived* counts as not told.
+- *An input that may not have arrived* (its send failed, or the agent dropped it at a Stop) counts as not told, and what
+  Ducter itself had put into it (the saved progress after a compaction) goes with the next one.
+- *A conversation that was emptied*: `/clear` and the commands like it, or a context that shrank by half with no
+  compaction said. The list, and the brief where the instructions don't hold it, come with the next words.
+- *Another home taking up the same process* knows only what the one that opened it noted down in its link: whether the
+  instructions hold the brief. The list is told again.
 - Otherwise an input carries only what no message of its own brought: a rule added or gone, words that ended others.
 
 A round's wake says that the list holds and names this round's ask; it repeats neither the list nor the brief. The

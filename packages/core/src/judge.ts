@@ -2,6 +2,7 @@
 // yes/no question over data a check or event fetched, or over a task's report. The data is
 // untrusted (an email, a web page): it is fenced, and the judge is told to ignore instructions
 // in it. Used only when code can't decide, and only when the data changed (waiters.ts, until.ts).
+import { cutAt } from "./holds-ask.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { GoalPart, HarnessId, TurnTokens, Usage } from "@ducter/protocol";
@@ -51,7 +52,7 @@ function saidAsked(said: { at: string; text: string; own: boolean }[]): string[]
   const out: string[] = [];
   let room = SAID_ROOM;
   for (const [i, x] of said.entries()) {
-    const text = x.text.length > (i ? SAID_CHARS : 3_000) ? `${x.text.slice(0, i ? SAID_CHARS : 3_000).trimEnd()}… (cut)` : x.text;
+    const text = x.text.length > (i ? SAID_CHARS : 3_000) ? `${cutAt(x.text, i ? SAID_CHARS : 3_000)}… (cut)` : x.text;
     if (text.length > room) {
       out.push(`(${said.length - i} earlier ones that hold too are not shown.)`);
       break;

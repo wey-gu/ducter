@@ -542,12 +542,15 @@ export function overloadedNote(l: ComputerLoad): string {
  * it: it goes in with this where the session let it go, and stays where it is otherwise (told.ts).
  */
 export function afterCompaction(brief: string | null, progress: string | undefined): string {
-  const b = brief?.trim() ? `How this task began, its opening brief:\n<brief>\n${brief.trim()}\n</brief>` : "The brief is in your instructions, as it was.";
+  const b = brief?.trim() ? `How this task began, its opening brief:\n<brief>\n${brief.trim()}\n</brief>` : "You still have the brief, as it was.";
   const p = progress?.trim()
     ? `Latest saved progress (your last checkpoint):\n${progress.trim()}`
     : "No progress was saved before it: check git status, git log and the files to see where the work stands.";
   return `Your context was just compacted: what came before is now a summary. ${b} Where what the person has said since differs from it, their words hold.\n\n${p}\n\nCarry on from there; don't start over. Keep calling checkpoint after each meaningful step.`;
 }
+
+/** D1220: before the next words once the conversation was emptied, where the brief was only in it. */
+export const afterClear = (brief: string) => `Your conversation was cleared. The task is still the same one; its opening brief:\n<brief>\n${brief.trim()}\n</brief>\nWhere what the person has said since differs from it, their words hold.`;
 
 /** D142: appended to the held first turn once the user answered whether the task may change a
  *  folder Ducter couldn't copy (Go, or their own words). */

@@ -10,7 +10,7 @@ import { startCore, type Core } from "../src/core.ts";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { judgePrompt } from "../src/judge.ts";
 import { lookPrompt } from "../src/fresh-look.ts";
-import { newestFirst, OLDER_CHARS, OLDER_ROOM, saidSoFar, saidText, tokensOf } from "../src/said-so-far.ts";
+import { newestFirst, OLDER_CHARS, NEWEST_CHARS, OLDER_ROOM, saidSoFar, saidText, tokensOf } from "../src/said-so-far.ts";
 import type { KeepMovingAsk } from "../src/keeps.ts";
 import type { Judge } from "../src/waiters.ts";
 import { afterCompaction } from "../../runner/src/brief.ts";
@@ -228,13 +228,15 @@ test("the newest is whole, older ones are shortened with where to read them, and
   const said = saidSoFar(b.core.log, T);
   const text = saidText(said, "zh", (at) => at);
   expect(text).toContain(long(60));
-  expect(text).toContain("第59条");
-  expect(text).not.toContain("尾59");
-  expect(text).toContain(`log_read stream "task:${T}" fromSeq ${said[1]!.seq} limit 1`);
+  expect(text).toContain(long(59));
+  expect(text).toContain(long(58));
+  expect(text).toContain("第1条");
+  expect(text).not.toContain("尾1」");
+  expect(text).toContain(`log_read stream "task:${T}" fromSeq ${said.at(-1)!.seq} limit 1`);
   const shown = [...text.matchAll(/第(\d+)条/g)].length;
   expect(shown).toBeLessThan(60);
   expect(text).toContain(`还有 ${60 - shown} 句也算数`);
-  expect(text).toMatch(new RegExp(`fromSeq 分别是 [\\d, ]*${said[3]!.seq}。`));
+  expect(text).toMatch(new RegExp(`fromSeq 分别是 [\\d, …]*${said[3]!.seq}。`));
   expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 2_000);
   expect(saidText(said, "en", (at) => at)).toContain(`${60 - shown} more still hold and don't fit here`);
 });
@@ -258,7 +260,7 @@ test("the goal's judge and the fresh look read the same words", async () => {
 
 test("the words of several tasks read as one record, each pointing at its own task", () => {
   const w = (seq: number, taskId: string, text: string, own = false) => ({ seq, taskId, at: `t${seq}`, text, own });
-  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(OLDER_CHARS + 1)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
+  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(NEWEST_CHARS + 1)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
   expect(all.map((x) => [x.seq, x.own])).toEqual([[9, false], [4, false], [3, true]]);
   expect(saidText(all, "zh", (at) => at)).toContain('stream "task:ta" fromSeq 4');
 });

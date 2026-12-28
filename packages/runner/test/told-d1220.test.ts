@@ -5,11 +5,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessEvent, HarnessPort, HarnessSession, SendFile, SessionSpec } from "@ducter/protocol/src/internal.ts";
+import type { HarnessEvent, HarnessPort, HarnessSession, SendFile, SessionLinks, SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
 import { recordNews, saidSoFar, saidText, type RecordMark } from "../../core/src/said-so-far.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
-import { inputTokens, stillInstructed, stillTold } from "../src/told.ts";
+import { empties, inputTokens, Memory } from "../src/told.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
 
 const WANT = "Every figure in the report names the survey it came from.";
@@ -17,7 +17,10 @@ const BRIEF = "Write the yearly report of the reading club.";
 const compacted: HarnessEvent = { role: "system", text: "compaction completed", raw: { kind: "compaction_ended", outcome: "completed", trigger: "auto" } };
 
 class Session implements HarnessSession {
-  sent: { text: string; mode: string; files?: SendFile[] }[] = [];
+  sent: { text: string; mode: string; files?: SendFile[]; id?: string }[] = [];
+  /** The next send waits for this, then fails with `fail`. */
+  slow?: Promise<void>;
+  linkKey?: string;
   canSteer = true;
   working = false;
   fail?: Error;
@@ -28,11 +31,14 @@ class Session implements HarnessSession {
   busy() {
     return this.working;
   }
-  async send(text: string, mode: "turn" | "steer" | "queue" = "turn", _images?: unknown, files?: SendFile[]) {
+  async send(text: string, mode: "turn" | "steer" | "queue" = "turn", _images?: unknown, files?: SendFile[], id?: string) {
     const f = this.fail;
     this.fail = undefined;
+    const slow = this.slow;
+    this.slow = undefined;
+    if (slow) await slow;
     if (f) throw f;
-    this.sent.push({ text, mode, ...(files ? { files } : {}) });
+    this.sent.push({ text, mode, ...(files ? { files } : {}), ...(id ? { id } : {}) });
   }
   async interrupt() {}
   async close() {
@@ -235,16 +241,220 @@ test("the pictures they gave go with the list, by the path the agent opens them 
   await runner.dispose();
 });
 
+/** A home on this Log whose sessions outlive it: the next home takes the same process up. */
+function lasting() {
+  const rows = new Map<string, any>();
+  (core.log as { sessionLinks?: SessionLinks }).sessionLinks = {
+    get: (id: string) => rows.get(id),
+    put: (r: any) => void rows.set(r.taskId, structuredClone(r)),
+    advance: (id: string, key: string, n: number, state: () => unknown, fn?: () => void) => {
+      fn?.();
+      const r = rows.get(id);
+      if (r?.key === key) (r.n = n), (r.state = structuredClone(state()));
+    },
+    drop: (id: string, key: string) => void (rows.get(id)?.key === key && rows.delete(id)),
+    list: () => [...rows.values()],
+  } as unknown as SessionLinks;
+  let held: Session | undefined;
+  class Lasting extends Port {
+    override async start(spec: SessionSpec) {
+      const s = await super.start(spec);
+      s.linkKey = `k${this.specs.length}`;
+      return (held = s);
+    }
+    async attach() {
+      const s = new Session(held!.id);
+      s.linkKey = held!.linkKey;
+      this.sessions.push(s);
+      return { session: s, more: false };
+    }
+  }
+  return { rows, port: () => new Lasting() as Port };
+}
+
+test("a session begun before its brief was written, taken up again after a restart, gets the brief at its next compaction", async () => {
+  const l = lasting();
+  const first = l.port();
+  const runner = createRunner(core, { harness: first, newId: () => "treport1", parkIdleMs: 0 });
+  let write = (_: string) => {};
+  const card = await runner.openTaskEarly!({ persona: "p1", title: "The yearly report", harness: "codex" }, new Promise((r) => (write = r)));
+  await waitFor(() => first.sessions.length === 1, "its session");
+  write(BRIEF);
+  await runner.whenStarted(card.taskId);
+  expect(first.specs[0]!.appendSystemPrompt ?? "").not.toContain(BRIEF);
+  await runner.dispose();
+  const next = l.port();
+  const again = createRunner(core, { harness: next, newId: () => "x", parkIdleMs: 0 });
+  await waitFor(() => next.sessions.length === 1, "taken up");
+  next.sessions[0]!.emit(compacted);
+  await Bun.sleep(20);
+  await again.send(card.taskId, "Round 1", undefined, "partner");
+  expect(copies(all(next.sessions[0]!), BRIEF)).toBe(1);
+  // Said once: an agent that keeps messages has it in one now.
+  next.sessions[0]!.emit(compacted);
+  await Bun.sleep(20);
+  await again.send(card.taskId, "Round 2", undefined, "partner");
+  expect(copies(all(next.sessions[0]!), BRIEF)).toBe(1);
+  await again.dispose();
+});
+
+test("one begun with its brief is known to have it after a restart, and isn't sent it", async () => {
+  const l = lasting();
+  const first = l.port();
+  const runner = createRunner(core, { harness: first, newId: () => "treport1", parkIdleMs: 0 });
+  const { taskId } = await runner.openTask({ persona: "p1", title: "The yearly report", brief: BRIEF, harness: "codex" });
+  await runner.whenStarted(taskId);
+  await runner.dispose();
+  const next = l.port();
+  const again = createRunner(core, { harness: next, newId: () => "x", parkIdleMs: 0 });
+  await waitFor(() => next.sessions.length === 1, "taken up");
+  next.sessions[0]!.emit(compacted);
+  await Bun.sleep(20);
+  await again.send(taskId, "Round 1", undefined, "partner");
+  expect(all(next.sessions[0]!)).toContain("just compacted");
+  expect(copies(all(next.sessions[0]!), BRIEF)).toBe(0);
+  await again.dispose();
+});
+
+test("what a Stop made the agent drop, the list and the saved progress after a compaction, is said again", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  await core.call("checkpoint", { text: "Chapters one and two are written." }, id);
+  s.working = true;
+  s.emit(compacted);
+  await waitFor(() => all(s).includes(LIST), "the list, steered in");
+  const lost = s.sent.at(-1)!;
+  expect(lost.mode).toBe("steer");
+  s.emit({ role: "system", raw: { kind: "input_dropped", reason: "aborted", inputId: lost.id } });
+  s.working = false;
+  await Bun.sleep(20);
+  s.sent = [];
+  await runner.send(id, "Round 1", undefined, "partner");
+  expect(copies(all(s), LIST)).toBe(1);
+  expect(copies(all(s), "Chapters one and two are written.")).toBe(1);
+  await runner.dispose();
+});
+
+test("the saved progress that was to go with a send that failed goes with the next", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await core.call("checkpoint", { text: "Chapters one and two are written." }, id);
+  await read(port, id);
+  s.emit(compacted); // between turns: it waits for the next words
+  await Bun.sleep(20);
+  s.sent = [];
+  s.fail = new Error("the pipe broke");
+  await runner.send(id, "Round 1", undefined, "partner").catch(() => {});
+  await Bun.sleep(20);
+  await runner.send(id, "Round 2", undefined, "partner").catch(() => {});
+  const got = port.sessions.flatMap((x) => x.sent.map((m) => m.text)).join("\n");
+  expect(copies(got, "Chapters one and two are written.")).toBe(1);
+  await runner.dispose();
+});
+
+test("a failed send is known even when another began meanwhile", async () => {
+  const { port, runner, id } = await open("codex");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  await read(port, id);
+  await runner.switchBody!(id, "codex", "gpt-6-luna");
+  let go = () => {};
+  const start = port.start.bind(port);
+  port.start = async (spec) => {
+    const n = await start(spec);
+    n.slow = new Promise<void>((r) => (go = r));
+    n.fail = new Error("the pipe broke");
+    return n;
+  };
+  const one = runner.send(id, "Round 1", undefined, "partner").catch(() => {});
+  await waitFor(() => port.sessions.length === 2, "opened again");
+  const b = port.sessions[1]!;
+  await Bun.sleep(20);
+  b.working = true;
+  b.emit(compacted); // steered in while the first is on its way
+  await waitFor(() => b.sent.length === 1, "the words after a compaction");
+  b.working = false;
+  go();
+  await one;
+  await Bun.sleep(20);
+  b.sent = [];
+  await runner.send(id, "Round 2", undefined, "partner").catch(() => {});
+  expect(copies(all(port.sessions.at(-1)!), LIST)).toBe(1);
+  await runner.dispose();
+});
+
+test("a conversation the person cleared has nothing in it: the list comes with the next words, never in the command", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  await read(port, id);
+  s.sent = [];
+  await runner.send(id, "/clear", undefined, "user");
+  expect(s.sent.at(-1)!.text.trim()).toBe("/clear");
+  s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+  await Bun.sleep(20);
+  await runner.send(id, "Round 1", undefined, "partner");
+  await runner.send(id, "Round 2", undefined, "partner");
+  expect(copies(all(s), LIST)).toBe(1);
+  expect(copies(all(s), BRIEF)).toBe(0); // in its instructions
+  expect(empties("claude-code", "/new ")).toBe(true);
+  expect(empties("claude-code", "/clearance-check")).toBe(false);
+  expect(empties("codex", "/clear")).toBe(false); // text, to an agent that takes no commands
+  await runner.dispose();
+});
+
+test("a context that shrank by half with no compaction said has lost something, whatever emptied it", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  const size = (contextTokens: number) => s.emit({ role: "system", usage: { contextTokens } } as HarnessEvent);
+  size(60_000), size(58_000);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 1", undefined, "partner");
+  expect(copies(all(s), LIST)).toBe(0);
+  size(20_000);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 2", undefined, "partner");
+  expect(copies(all(s), LIST)).toBe(1);
+  await runner.dispose();
+});
+
 test("what an agent keeps is counted as it counts, with room to spare, and never guessed", () => {
   const session = {};
+  const told = (since: number) => {
+    const m = new Memory();
+    m.opened(session, `<brief>${BRIEF}</brief>`, BRIEF);
+    m.tell(session, 0);
+    m.input(session, "9".repeat(4 * since));
+    return m;
+  };
+  const after = (harness: string, since: number) => {
+    const m = told(since);
+    m.compacted(session, harness);
+    return { list: !!m.has(session), brief: m.hasBrief(session, BRIEF) };
+  };
   expect(inputTokens("字字")).toBe(2);
-  expect(stillTold("codex", { session, since: 15_000, mark: 0 })).toBe(true);
-  expect(stillTold("codex", { session, since: 15_001, mark: 0 })).toBe(false);
-  expect(stillTold("claude-code", { session, since: 1, mark: 0 })).toBe(false);
-  expect(stillTold("someone-new", { session, since: 1, mark: 0 })).toBe(false);
-  expect(stillTold("codex", undefined)).toBe(false);
-  // A session opened before its brief was written never had it in its instructions.
-  expect(stillInstructed("codex", "Your brief comes as your first message.", BRIEF)).toBe(false);
-  expect(stillInstructed("codex", `<brief>${BRIEF}</brief>`, BRIEF)).toBe(true);
-  expect(stillInstructed("pi", `<brief>${BRIEF}</brief>`, BRIEF)).toBe(false);
+  expect(after("codex", 15_000)).toEqual({ list: true, brief: true });
+  expect(after("codex", 15_001)).toEqual({ list: false, brief: true });
+  expect(after("claude-code", 1)).toEqual({ list: false, brief: true });
+  expect(after("someone-new", 1)).toEqual({ list: false, brief: false });
+});
+
+test("nothing is known of a session this place wasn't told of, or of a brief that isn't the one it holds", () => {
+  const m = new Memory();
+  expect([m.has({}), m.hasBrief({}, BRIEF), m.hasBrief(undefined, BRIEF)]).toEqual([undefined, false, false]);
+  const [a, b] = [{}, {}];
+  m.opened(a, "Your brief comes as your first message.", BRIEF);
+  expect(m.hasBrief(a, BRIEF)).toBe(false);
+  m.opened(a, `<brief>${BRIEF}</brief>`, BRIEF);
+  m.tell(a, 1);
+  expect([m.has(a), m.hasBrief(a, BRIEF), m.hasBrief(a, "Another one.")]).toEqual([{ mark: 1, since: 0 } as never, true, false]);
+  expect([m.has(b), m.hasBrief(b, BRIEF)]).toEqual([undefined, false]);
+  // Taken up by another home: only what the one that opened it noted down.
+  const note = m.note();
+  m.attached(b, undefined);
+  expect([m.has(b), m.hasBrief(b, BRIEF)]).toEqual([undefined, false]);
+  m.attached(b, note);
+  expect([m.has(b), m.hasBrief(b, BRIEF)]).toEqual([undefined, true]);
 });

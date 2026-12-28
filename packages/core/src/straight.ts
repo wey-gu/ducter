@@ -95,11 +95,15 @@ export function createStraight(d: StraightDeps): Straight {
     write(e.stream, { msgSeq: e.seq, by });
     d.pass(e);
   };
+  const notHere = (taskId: string, id: string) => void d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { notHere: id } } });
   const messageAt = (seq: number) => d.log.read({ fromSeq: seq, limit: 1 }).find((e) => e.seq === seq && e.kind === "user_msg");
   /** Still the task's by our record, and it won't be said there: the partner's, once. */
   const back = (h: Hold) => {
     const e = messageAt(h.msgSeq);
-    if (e && holds.get(h.msgSeq) === h) toPartner(e);
+    if (!e || holds.get(h.msgSeq) !== h) return;
+    // Its agent never had them, so they are no word to this task any more: one of two would do them twice.
+    if (h.taskId && readOf(h)?.read === false) notHere(h.taskId, h.id);
+    toPartner(e);
   };
   const close = (h: Hold) => write(h.stream, { msgSeq: h.msgSeq, taskId: h.taskId!, ...(h.title ? { title: h.title } : {}), by: h.by, answered: true });
   const openOf = (taskId: string) => [...holds.values()].filter((h) => h.taskId === taskId && !h.answered);
@@ -338,7 +342,7 @@ export function createStraight(d: StraightDeps): Straight {
       if (taskId && (!free(to) || d.conversationOf(taskId) !== e.stream)) throw new Error("That task can't take it now.");
       if (had.taskId) {
         const words = flat((e.body as Bodies["user_msg"]).text).slice(0, 200);
-        d.log.append({ stream: `task:${had.taskId}`, origin: "system", kind: "task_event", body: { taskId: had.taskId, role: "system", from: "ducter", raw: { notHere: had.id } } });
+        notHere(had.taskId, had.id);
         void d.note(had.taskId, `The user says this message was meant for other work, not for you: "${words}". Leave it out. If you already changed something because of it, put that back; then go on as you were. Nothing to report.`).catch((err) => console.warn("[straight] taking back:", (err as Error).message));
       }
       if (to) return give(e, to, "you");

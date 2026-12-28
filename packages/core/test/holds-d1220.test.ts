@@ -7,7 +7,8 @@ import type { Bodies } from "@ducter/protocol";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { holdsAsk, holdsPrompt, parseHolds, sentencesOf, type HoldsAsk, type HoldsFacts } from "../src/holds-ask.ts";
+import { cutAt, holdsAsk, holdsPrompt, ownSentences, parseHolds, UnreadableAnswer, type HoldsAsk, type HoldsFacts } from "../src/holds-ask.ts";
+import { CATCH_UP, createHolds } from "../src/holds.ts";
 import { NOTE_ROOM, OLDER_ROOM, saidText, tokensOf, whatHolds, type SaidWord } from "../src/said-so-far.ts";
 import { tempDir, tick } from "./helpers.ts";
 
@@ -27,7 +28,7 @@ const reader = (holds: (s: string) => boolean, over: (f: HoldsFacts) => number[]
     const f = facts.at(-1)!;
     if (prompt.includes("<earlier n=")) return { text: JSON.stringify({ cannot: [...prompt.matchAll(/<earlier n="(\d+)">/g)].map((m) => Number(m[1])) }) };
     if (prompt.includes("<list>")) return { text: JSON.stringify({ over: over(f) }) };
-    const lines = sentencesOf(f.message.text).map(([a, b]) => f.message.text.slice(a, b));
+    const lines = ownSentences(f.message.text).map(([a, b]) => f.message.text.slice(a, b));
     expect(prompt).toContain(lines[0]!.replace(/\s+/g, " "));
     return { text: JSON.stringify({ belong: lines.flatMap((s, i) => (holds(s) ? [i + 1] : [])) }) };
   });
@@ -90,7 +91,7 @@ test("words that answer an older want differently end it, by its own piece only;
   expect(record(b)).toContain("不坐红眼航班。");
   expect(record(b)).toContain(later);
   // It doesn't go without a word: where to read it is said.
-  expect(record(b)).toMatch(/另有 1 句里有被后来的话取代的.*fromSeq 分别是 \d+。/);
+  expect(record(b)).toMatch(/有 \d+ 条话略去了一部分或全部.*fromSeq 分别是 [\d, ]+。/);
   // The session that has the old list hears what changed, and by what.
   expect(b.core.keeps.recordFor(T, { since: { rules: [], changed: [] } }).news).toContain("以后说的为准");
   hear(b, `${WANT}顺便问下天气。不坐红眼航班。`);
@@ -131,7 +132,8 @@ test("only a clear no to keeping both ends an older want, and what belongs is re
   const f: HoldsFacts = { title: "t", list, message: { text: SEA, own: false } };
   const o = { belong: '{"belong":[1]}', over: '{"over":[1,2]}' };
   expect(await three({ ...o, cannot: '{"cannot":[2]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]], over: [{ word: "w1", part: 0 }] });
-  for (const cannot of ['{"cannot":[]}', "not sure", '{"cannot":[3]}', undefined]) expect(await three({ ...o, cannot }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
+  for (const cannot of ['{"cannot":[]}', "not sure", '{"cannot":[3]}']) expect(await three({ ...o, cannot }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
+  expect(three(o).ask(f)).rejects.toThrow("no agent"); // the agent went, so the whole message waits
   expect(await three({ ...o, over: "not sure", cannot: '{"cannot":[1]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
   let n = 0;
   const torn = holdsAsk(async (p) => ({ text: p.includes("<earlier n=") ? (n++ ? '{"cannot":[1]}' : '{"cannot":[1,2]}') : p.includes("<list>") ? o.over : o.belong }));
@@ -249,10 +251,186 @@ test("the pictures they gave are named where they are, and one that isn't there 
   expect(r.pictures).toContain(r.files[0]!.path);
 });
 
-test("an Auto's own rules are in the record, and a changed one is news to a session that had the old", () => {
-  const b = boot();
+
+// What an independent check found (D1220, its second half).
+const LIMITS = "No hotel over 900 a night.";
+test("an Auto that rests or is over keeps its limits, and only one the person took away is said to be gone", async () => {
+  let b = boot();
   open(b);
-  const before = b.core.keeps.recordFor(T);
-  expect(before.text).toBe("");
-  expect(b.core.keeps.recordFor(T, { since: { rules: ["When to speak: daily."], changed: [] }, lang: "en" }).news).toContain("no longer there: “When to speak: daily.”");
+  const lang = "en" as const;
+  /** The Auto as its record has it, read by a home that starts on it. */
+  const as = async (over: object) => {
+    const body = { keepId: "k1", title: "春天的旅行", from: { kind: "loop", taskId: T }, run: "in_task", said: "排一个五天的行程。", limits: LIMITS, speaks: "Only when a price drops.", wakes: [], life: "on", createdAt: new Date(NOW).toISOString(), ...over };
+    b.core.log.append({ stream: "keep:k1", origin: "system", kind: "keep", body } as never);
+    await b.stop();
+    b = boot({ dir: b.dir });
+    expect(b.core.keeps.get("k1")!.life).toBe((over as { life?: "on" }).life ?? "on");
+  };
+  await as({});
+  const on = b.core.keeps.recordFor(T, { lang });
+  expect(on.text).toContain(LIMITS);
+  expect(on.text).toContain("Only when a price drops.");
+  for (const life of ["paused", "ended"]) {
+    await as({ life });
+    const r = b.core.keeps.recordFor(T, { lang, since: on.mark });
+    expect(r.text).toContain(LIMITS);
+    expect(r.news).toBe("");
+    await as({}); // it goes on: nothing it was told before is new
+    expect(b.core.keeps.recordFor(T, { lang, since: r.mark }).news).toBe("");
+  }
+  // Taken away while it rests: that is news, and nothing else is.
+  await as({ life: "paused", limits: undefined });
+  const news = b.core.keeps.recordFor(T, { lang, since: on.mark }).news;
+  expect(news).toContain("no longer there: “");
+  expect(news).toContain(LIMITS);
+  expect(news).not.toContain("price drops");
+});
+
+test("a message taken back ends nothing: what it ended holds again, and a session told of the end hears that", async () => {
+  const later = "改一下，住海边就好，远一点没关系。";
+  const b = boot({ ask: reader((s) => /要离|海边/.test(s), (f) => (f.message.text === later ? [1] : [])) });
+  open(b);
+  hear(b, WANT);
+  hear(b, later, { clientId: "straight:9" });
+  for (let n = 0; n < 4; n++) hear(b, `在吗${n}`);
+  await settle();
+  const told = b.core.keeps.recordFor(T);
+  expect(told.text).not.toContain(WANT);
+  b.core.log.append({ stream: `task:${T}`, origin: "system", kind: "task_event", body: { taskId: T, role: "system", from: "ducter", raw: { notHere: "straight:9" } } } as never);
+  const now = b.core.keeps.recordFor(T, { since: told.mark });
+  expect(now.text).toContain(WANT);
+  expect(now.news).toContain(`${WANT}」又算数了`);
+  expect(b.core.keeps.recordFor(T, { since: now.mark }).news).toBe("");
+});
+
+const other = (b: Boot, id: string, attention: string) => {
+  b.core.log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title: "一份报告", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: "写报告。" } } as never);
+  b.core.tasks.setState(id, attention as never, attention === "working" ? "hot" : "archived");
+};
+const hearIn = (b: Boot, id: string, text: string, body: object = {}, origin = "task") => b.core.log.append({ stream: `task:${id}`, origin, kind: "task_event", body: { taskId: id, role: "user", text, from: "user", at: new Date((clock += 60_000)).toISOString(), ...body } } as never);
+
+test("a conversation brought in and a task that is over are never read, and all tasks share one reader", async () => {
+  let at = 0;
+  let most = 0;
+  const b = boot({ ask: async (f) => ((most = Math.max(most, ++at)), await tick(), at--, { holds: [[0, f.message.text.length]] }) });
+  open(b);
+  other(b, "tdone001", "done");
+  for (let n = 0; n < 5; n++) hearIn(b, "tdone001", `以前说的${n}`, {}, "import");
+  hearIn(b, "tdone001", "做完以后说的");
+  // Their own conversation, taken up from the terminal: short, so it stays whole.
+  for (let n = 0; n < 5; n++) hear(b, `终端里说的${n}`, { raw: { outside: true } });
+  await settle();
+  expect(facts).toHaveLength(0);
+  expect(record(b)).toContain("终端里说的0");
+  for (const id of ["tlive001", "tlive002"]) other(b, id, "working");
+  for (let n = 0; n < 4; n++) for (const id of [T, "tlive001", "tlive002"]) hearIn(b, id, `${id}的话${n}`);
+  await settle();
+  expect(facts).toHaveLength(12);
+  expect(most).toBe(1);
+  // Once it no longer fits, what was said outside is read too.
+  hear(b, `终端里的长话${"长".repeat(OLDER_ROOM * 2)}`, { raw: { outside: true } });
+  await settle();
+  expect(facts.some((f) => f.message.text.startsWith("终端里的长话"))).toBe(true);
+});
+
+const word = (n: number, text: string): SaidWord => ({ seq: n, taskId: T, at: new Date(NOW + n * 60_000).toISOString(), text, own: true });
+test("an agent that isn't there is asked once and left alone for a while; a start reads only so much of the past", async () => {
+  const many = Array.from({ length: 150 }, (_, i) => word(i + 1, `第${i}句${"字".repeat(100)}`)).reverse();
+  const log = { head: () => 1_000, read: () => [], append: () => {}, subscribe: () => () => {} };
+  let up = false;
+  let asked = 0;
+  const h = createHolds({ log: log as never, title: () => "", live: () => [T], said: () => many, backOffMs: 400 });
+  stops.push(h.stop);
+  h.setAsk(async (f) => {
+    asked++;
+    if (!up) throw new Error("no agent");
+    many.find((w) => w.text === f.message.text)!.pieces = [];
+    return { holds: [] };
+  });
+  await Bun.sleep(100);
+  expect(asked).toBe(1);
+  up = true;
+  await Bun.sleep(700);
+  expect(asked).toBeLessThanOrEqual(CATCH_UP + 1);
+  expect(asked).toBeGreaterThan(10);
+});
+
+test("a wrong answer costs its own message only, and is asked three times at most", async () => {
+  const b = boot({ ask: async (f) => (f.message.text.includes("坏") ? Promise.reject(new UnreadableAnswer("no answer")) : { holds: [[0, f.message.text.length]] }) });
+  open(b);
+  hear(b, "坏的一句。");
+  for (let n = 0; n < 5; n++) hear(b, `好的第${n}句。`), await settle();
+  expect(reads(b)).toHaveLength(5);
+  expect(facts.filter((f) => f.message.text.includes("坏"))).toHaveLength(3);
+});
+
+test("nothing is ended that wasn't shown whole", async () => {
+  const long = `${"每一章都要有图。".repeat(200)}最后一页绝不能写价格。`;
+  const shown: string[] = [];
+  const ask = holdsAsk(async (p) => (p.includes("<earlier n=") && shown.push(p), { text: p.includes("<earlier n=") ? '{"cannot":[1]}' : p.includes("<list>") ? '{"over":[1]}' : '{"belong":[1]}' }));
+  const list = (text: string) => [{ word: "w", part: 0, text, own: true }];
+  const message = { text: "图不要了。", own: true };
+  expect((await ask({ title: "t", list: list(long), message })).over).toHaveLength(1);
+  for (const p of shown) expect(p).toContain("最后一页绝不能写价格。");
+  // Too long to be shown whole: never put up.
+  expect((await ask({ title: "t", list: list(long.repeat(4)), message })).over).toBeUndefined();
+});
+
+test("a line they quote is somebody else's: seen by the reader, never picked, and never inside a piece", async () => {
+  const text = "> 我打算订海边的酒店。不看价格。\n不行，要离车站近。\n> 早餐呢？\n早餐要包在里面。";
+  const f: HoldsFacts = { title: "t", list: [], message: { text, own: true } };
+  const p = holdsPrompt(f);
+  expect(p).toContain("\n> 我打算订海边的酒店。");
+  expect(p).toContain("1. 不行，要离车站近。");
+  expect(p).toContain("2. 早餐要包在里面。");
+  expect(parseHolds('{"belong":[1,2]}', f).map(([a, b]) => text.slice(a, b))).toEqual(["不行，要离车站近。", "早餐要包在里面。"]);
+  expect(() => parseHolds('{"belong":[3]}', f)).toThrow();
+  let asked = 0;
+  expect(await holdsAsk(async () => (asked++, { text: '{"belong":[1]}' }))({ ...f, message: { text: "> 只有引用。", own: true } })).toEqual({ holds: [] });
+  expect(asked).toBe(0);
+});
+
+test("an answer to a quoted line keeps that line above it, as quoted", async () => {
+  const b = boot({ ask: reader((s) => s.includes("以后都这样")) });
+  open(b);
+  hear(b, "先看看图。\n> 以后的图都用蓝色，\n> 可以吗？\n可以，以后都这样。");
+  for (let n = 0; n < 4; n++) hear(b, `在吗${n}`);
+  await settle();
+  expect(record(b)).toContain("…… > 以后的图都用蓝色， 可以吗？\n 可以，以后都这样。");
+});
+
+test("what was left out is said in one closing line with where it is, a message read as nothing included", async () => {
+  const b = boot({ ask: reader((s) => s.includes("要离")) });
+  open(b);
+  const nothing = hear(b, "报价单上别写我的名字。"); // a want the reader missed
+  const part = hear(b, `${WANT}顺便问下天气。`);
+  const all = hear(b, `${WANT}一个字都没略去。`.replace("一个字都没略去。", ""));
+  for (let n = 0; n < 3; n++) hear(b, `在吗${n}`);
+  await settle();
+  const seq = (e: unknown) => (e as { seq: number }).seq;
+  const text = saidText(b.core.keeps.recordFor(T).said, "en", (at) => at);
+  const last = text.split("\n").at(-1)!;
+  expect(last).toContain("Of 2 messages some or all is left out here");
+  expect(last).toContain(`fromSeq ${seq(nothing)}, ${seq(part)}.`);
+  expect(last).not.toContain(String(seq(all)) + ".");
+  expect(text).not.toContain("is a question or a one-time thing");
+  // Many of them: the newest by number, the older ones as one stretch.
+  const many = Array.from({ length: 200 }, (_, i) => ({ ...word(200 - i, `问${200 - i}？`), pieces: [] }));
+  const line = saidText(many, "en", (at) => at).split("\n").at(-1)!;
+  expect(line).toContain("Of 197 messages");
+  expect(line).toContain("fromSeq 1…");
+  expect(line.length).toBeLessThan(700);
+});
+
+test("the newest three are whole however long the rest is, and a cut comes at the end of a sentence", () => {
+  const never = "封面绝不能用红色，哪怕只是一条线也不行。";
+  const three = [3, 2, 1].map((n) => word(100 + n, `第${n}条。${"字".repeat(1_400)}。${never}`));
+  const old = Array.from({ length: 60 }, (_, i) => word(60 - i, `旧${60 - i}：${"图要大一点。".repeat(40)}${never}`));
+  const text = saidText([...three, ...old], "zh", (at) => at);
+  for (const x of three) expect(text).toContain(x.text);
+  expect(tokensOf(text)).toBeLessThan(OLDER_ROOM + 3_000);
+  for (const l of text.split("\n").filter((l) => l.includes("旧") && l.includes("没完"))) expect(l).toMatch(/。……（没完/);
+  expect(cutAt(`就这样定了。${never}`, 12)).toBe("就这样定了。");
+  expect(cutAt(never, 12)).toBe(never); // the first sentence is let run on
+  expect(cutAt("字".repeat(100), 12)).toHaveLength(12);
 });

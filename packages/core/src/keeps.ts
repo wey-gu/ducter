@@ -225,7 +225,7 @@ export type Keeps = KeepsApi & {
    * the brief. without: words on their way in this very message. since: what it was given, and `news` is
    * then what changed after.
    */
-  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** What its routine holds it to (routines.ts standingOf). */ also?: string[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
+  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: string[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
   /** D829 (research/266): its rules and words as a keep/1 file, from the Keep and its mechanism's record. */
   specOf(id: string): { ok: true; spec: KeepSpec } | { ok: false; error: string };
   /** D829: bind it to a file (undefined: unbind). */
@@ -1344,13 +1344,22 @@ export function createKeeps(o: {
   let wordSeq = 0;
   const cardRead = new Map<string, number>();
   /** D1220: what an Auto asks of its rounds that no message of the task's own holds: a file's words, its end, when it speaks, its limits, what they said elsewhere about it. */
-  function rulesOfRecord(k: KeepBody, taskId: string, l: LangTag): string[] {
+  /**
+   * `lasts`: its own words and its limits, which bind the work while it is paused and after it ended too.
+   * `runs`: when it ends and when it speaks, for its rounds. `told`: what Ducter read of the person's words, its own to drop.
+   */
+  function rulesOfRecord(k: KeepBody, taskId: string, l: LangTag): Record<"lasts" | "runs" | "told", string[]> {
     const w = words(W, l);
     const end = endSentenceOf(k); // D650: only a testable end; a rule or a no-end is not the loop's condition
     // Words of its own that aren't in the brief nor said since (a Keep's words rewritten as a whole).
     const said = wordsOf(taskId);
     const own = k.spec ? k.said : partsOfKeep(log, k).filter((p) => !p.began && !said.some((x) => x.keep && x.text === p.text)).map((p) => p.text).join("\n\n");
-    return [own ? fill(w.standingSaid, { said: own }) : "", end ? fill(w.standingUntil, { until: end }) : "", k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : "", k.limits ? fill(w.limitsLine, { limits: k.limits }) : "", ...toldLines(k, l)].filter(Boolean);
+    const some = (...x: string[]) => x.filter(Boolean);
+    return {
+      lasts: some(own ? fill(w.standingSaid, { said: own }) : "", k.limits ? fill(w.limitsLine, { limits: k.limits }) : ""),
+      runs: some(end ? fill(w.standingUntil, { until: end }) : "", k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : ""),
+      told: toldLines(k, l),
+    };
   }
   /** D1130: a card nobody answered yet, after the person said or changed something: is it still true? */
   function lookAgain(k: KeepBody, card: OpenAsk, work: string | null | undefined) {
@@ -3271,14 +3280,19 @@ export function createKeeps(o: {
       const all = wordsOf(taskId);
       // What is being said right now is its own message.
       const said = r.without?.length ? all.filter((x) => x.keep || !r.without!.includes(x.seq)) : all;
-      const rules = [...(on ? rulesOfRecord(on, taskId, l) : []), ...(r.also ?? [])];
+      // Paused or over, it still says what the work may not do; when it ends and speaks is for its rounds.
+      const its = k ? rulesOfRecord(k, taskId, l) : { lasts: [], runs: [], told: [] };
+      const rules = [...its.lasts, ...(on ? [...its.runs, ...its.told] : []), ...(r.also ?? [])];
       // Words added to an Auto reach its task in no message either.
       const apart = [...all.filter((x) => x.keep).map((x) => x.text), ...rules];
+      const still = [...apart, ...its.runs, ...(r.since?.told ?? []), ...(r.also ? [] : (r.since?.also ?? [])), ...(k ? [] : (r.since?.rules ?? []))];
       return {
         // The round's own ask is in its wake; a session that forgot the wake gets it back with the list.
         text: [saidText(said, l, whenWords), ...rules, on?.now ? fill(words(W, l).standingNow, { ask: on.now.text }) : ""].filter(Boolean).join("\n"),
-        news: r.since ? recordNews(said, apart, r.since, l, whenWords) : "",
-        mark: { rules: apart, changed: changedKeys(all) },
+        // "No longer there" only for a rule the person took away: not for one that rests with its Auto.
+        news: r.since ? recordNews(said, apart, r.since, l, whenWords, still) : "",
+        // One that rests was said, and isn't new when its Auto goes on.
+        mark: { rules: [...new Set([...apart, ...(r.since?.rules ?? []).filter((x) => still.includes(x))])], changed: changedKeys(all), told: its.told, also: r.also ?? r.since?.also ?? [] },
         said: all,
       };
     },
@@ -3287,7 +3301,7 @@ export function createKeeps(o: {
       const k = id ? byId.get(id) : undefined;
       if (!k || k.life !== "on") return undefined;
       const w = words(W, l ?? lang());
-      const any = wordsOf(taskId).length > 0 || rulesOfRecord(k, taskId, l ?? lang()).length > 0;
+      const any = wordsOf(taskId).length > 0 || Object.values(rulesOfRecord(k, taskId, l ?? lang())).some((x) => x.length);
       return [rungNow(k) ? w.ringLine : "", fill(any ? w.standingHead : w.standingBegan, { title: k.title }), k.now ? fill(w.standingNow, { ask: k.now.text }) : ""].filter(Boolean).join("\n");
     },
     hold: () => {

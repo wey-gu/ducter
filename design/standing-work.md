@@ -51,7 +51,7 @@
   the keeper read it as a wake), then **「{title}」现在的要求**: the list the session was given of what the person said that
   still holds, and what they said after it, over the brief and over the agent's own earlier notes and checkpoints (work
   the person doesn't ask for is not done any more), and this round's ask. The list itself, with the Keep's end, when it
-  speaks and its limits, is said once for as long as the session remembers it, and before anything else in a new one
+  speaks and its limits (its words and limits also while it is paused and after it ended), is said once for as long as the session remembers it, and before anything else in a new one
   (`focus-window.md`, "Said once per memory"). Then the round's protocol and the person's clock, then the agent's own note from its last round, as
   its note, then what the person allowed without asking and, for a review Keep, the review requests the to-do
   sources saw. A fresh round's seed (D394)

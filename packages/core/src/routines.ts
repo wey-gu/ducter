@@ -234,7 +234,7 @@ export interface Routines {
    * D1220: what a task that does a goal's rounds one after another is held to beyond the brief it began with:
    * the brief as it is now, once changed, and the rules the person changed. Its session is told once.
    */
-  standingOf(taskId: string): string[];
+  standingOf(taskId: string): string[] | undefined;
   /** D1117: the goal of the Auto this task does the rounds of, if it has one. */
   goalOf(taskId: string): string | undefined;
   /** D285: 立即运行 / Run now: one run at once, outside the schedule (active or paused; a paused one stays paused). */
@@ -1684,7 +1684,7 @@ export function createRoutines(opts: {
     standingOf: (taskId) => {
       const id = byTask.get(taskId);
       const r = id && opts.goal?.(id) ? states.get(id)?.r : undefined;
-      if (!r) return [];
+      if (!r) return undefined;
       const began = openingOf(log, taskId)?.text ?? "";
       const rules = opts.rules?.(r.routineId, "standing");
       return [...(began.includes(r.brief.trim()) ? [] : [briefNow(r.brief)]), ...(rules && !began.includes(rules) ? [rules] : [])];

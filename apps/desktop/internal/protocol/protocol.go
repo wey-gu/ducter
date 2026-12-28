@@ -139,6 +139,8 @@ type UserMsg struct {
 	// Via (D276/D277): the chat app the person wrote it in (slack |
 	// telegram | imessage); "" = a Ducter app or the CLI.
 	Via string `json:"via,omitempty"`
+	// Thread (D580): the chat app's thread it was written in, before it.
+	Thread *ChatThread `json:"thread,omitempty"`
 	// App (D405): about one of the person's apps, or that app's own ask.
 	App *AppRef `json:"app,omitempty"`
 	// Points (D704 #294): the pins pointed at in the app (点选), as the home cleaned them.
@@ -151,6 +153,20 @@ type UserMsg struct {
 	// Quotes (D737 #307): the parts of earlier messages the person quoted, each
 	// with its note, in the order made; never an answer.
 	Quotes []QuoteRef `json:"quotes,omitempty"`
+}
+
+// ChatThread (D580) is what a chat app's thread said before the person's
+// words: outside data, oldest first. More were left out by the bound; Since:
+// only what the partner had missed there.
+type ChatThread struct {
+	App  string `json:"app"`
+	Said []struct {
+		Who  string `json:"who"` // user | other | ducter
+		Name string `json:"name,omitempty"`
+		Text string `json:"text"`
+	} `json:"said,omitempty"`
+	More  int  `json:"more,omitempty"`
+	Since bool `json:"since,omitempty"`
 }
 
 // PassedFrom names the partner that passed the person's words on (D486); in a

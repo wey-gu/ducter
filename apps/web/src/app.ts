@@ -55,7 +55,7 @@ export type Speaker = { id?: string; name: string; wear: Wear; brand?: true };
 export const SPEAK_BRAND = "brand";
 /** D1165: one account's limits: the agent, and its computer when that isn't the home. */
 export const usageKey = (harness: string, device?: string) => (device && device !== "local" ? `${harness} ${device}` : harness);
-import { spokenPeers } from "./mem-view.ts";
+import { peerInConversation, spokenPeers } from "./mem-view.ts";
 import { decideAfter } from "./decide-now.ts";
 import { bulkSaid } from "./bulk-said.ts";
 import { firstResultSeen, markFirstResultSeen } from "./first-result.ts";
@@ -5717,7 +5717,33 @@ class AppState {
     const spoken = spokenPeers(rows, (id) => [...S.decisions.values()].some((d) => d.asker?.messageId === id));
     this.peerSpoken = spoken.hidden;
     this.peerOrigin = spoken.origin;
+    rows = rows.filter((e) => !this.drawsNothing(e, chipOwner));
     return { rows, livingItems, chipOwner };
+  }
+
+  /** D-PENDING: an entry the conversation has nothing to say for (Ducter's own traffic with its tasks
+   *  and helpers, a request the partner's words already say, a send that failed, a job's status its
+   *  task's newer message took) is no row at all: it takes no room, no time line and never counts as
+   *  something new. The Mac's: drawsNothing in views/conversation.go. */
+  private drawsNothing(e: Entry, chipOwner: Map<string, number>): boolean {
+    const S = this.S;
+    if (e.peer) {
+      const p = e.peer;
+      if (!peerInConversation(p)) return true;
+      if (p.direction === "in" && p.first) return false;
+      return this.peerSpoken.has(e.ev.seq) || (p.state === "ping" && !!S.pings.get(e.ev.seq)?.told) || (p.direction === "in" && [...S.decisions.values()].some((d) => d.asker?.messageId === p.messageId));
+    }
+    if (e.words) return S.wordsSends.get(e.words.callId)?.state === "failed";
+    if (e.decision) {
+      const d = S.decisions.get(e.decision.decisionId);
+      return !d || (S.retriedBy.has(d.decisionId) && !!(d.resolved || d.pending));
+    }
+    if (e.job && !e.job.ack) {
+      const st = e.job.status;
+      const task = st?.taskId ? S.tasks.get(st.taskId) : undefined;
+      return !st || (!!task && !!title(task) && chipOwner.get(task.id) !== e.firstSeq && !this.notedFor(e).length);
+    }
+    return false;
   }
 }
 

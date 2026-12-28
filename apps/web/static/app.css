@@ -955,7 +955,8 @@ textarea,
 /* Rhythm (D129): a run of one voice stacks 4 apart, other things one voice says 12 apart, 16
    where the turn passes. */
 .scroll > .user + :not(.user),
-.scroll > :not(.user):not(.when):not(.spacer) + .user {
+.scroll > :not(.user):not(.when):not(.spacer):not(.said-in) + .user,
+.scroll > :not(.user):not(.user-m):not(.when):not(.spacer) + .said-in {
   margin-top: 4px;
 }
 .scroll > .join {
@@ -31076,3 +31077,61 @@ html.kb body { touch-action: none; }
 .fv-list .fv-li + .fv-li { border-top: 1px solid var(--line-soft); }
 .fv-list .p { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--sm); }
 .fv-list .sz { flex: none; font-size: var(--sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+
+/* D-PENDING: the person's words were written in a chat app: which one, one quiet line over the first
+   of a run, set in to the bubble's words; the thread before them unfolds under it as plain text. */
+.said-in {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-width: min(80%, var(--bubble-measure));
+}
+.scroll > .said-in + .user,
+.scroll > .said-in + .user-m { margin-top: -8px; }
+.said-in-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--s3);
+  padding-inline-end: 14px;
+  color: var(--ink-muted);
+  font-size: var(--xs);
+  line-height: 1.5;
+}
+.said-in-app { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.said-in .said-in-more.btn {
+  position: relative;
+  height: auto;
+  min-height: 1.5em;
+  gap: 4px;
+  color: var(--ink-muted);
+  font-size: var(--xs);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.said-in .said-in-more .btn-chev { margin-left: 0; }
+.said-in .said-in-more.btn:hover { color: var(--ink); }
+.said-in-thread {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: 10px 14px 12px;
+  border-radius: var(--r-md);
+  background: var(--sunken);
+  font-size: var(--sm);
+  line-height: var(--lh-read);
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}
+.said-in-one { min-width: 0; max-width: 100%; }
+.said-in-one b { display: block; color: var(--ink-muted); font-size: var(--xs); font-weight: 700; }
+.said-in-one p { margin: 0; color: var(--ink-soft); white-space: pre-wrap; text-wrap: pretty; }
+.said-in-left { margin: 0; color: var(--ink-muted); font-size: var(--xs); }
+@media (pointer: coarse) {
+  .said-in .said-in-more.btn::after { content: ""; position: absolute; inset: 50% -8px auto; height: 44px; transform: translateY(-50%); }
+}

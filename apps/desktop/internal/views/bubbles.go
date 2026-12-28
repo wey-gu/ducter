@@ -129,7 +129,15 @@ func (a *App) stacks(prev, cur row) bool {
 		return false
 	}
 	if isUser(cur) {
-		return true
+		// D-PENDING: written somewhere else (a chat app, or back here): a run of its own.
+		var from, to *protocol.UserMsg
+		if prev.entry != nil {
+			from = prev.entry.User
+		}
+		if cur.entry != nil {
+			to = cur.entry.User
+		}
+		return samePlace(from, to)
 	}
 	e := cur.entry
 	return e != nil && (e.AI != nil || (e.Job != nil && e.Job.Ack != nil))

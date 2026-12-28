@@ -121,6 +121,15 @@ func (a *App) rows() []row {
 			}
 		}
 	}
+	// D-PENDING: what has nothing to say is no row (its gaps piled up as an
+	// empty stretch between two messages).
+	kept = rows[:0]
+	for _, r := range rows {
+		if !a.drawsNothing(r.entry) {
+			kept = append(kept, r)
+		}
+	}
+	rows = kept
 	// D587: a message not drawn yet still holds its task's action row (none shows while the words
 	// are coming; it lands under them).
 	if len(hidden) > 0 {
@@ -149,6 +158,42 @@ func (a *App) rows() []row {
 		rows = append(rows, row{presence: true, wait: wait, waitFor: waitFor})
 	}
 	return rows
+}
+
+// drawsNothing says whether the conversation has nothing to say for e:
+// Ducter's own traffic with its tasks and helpers, a request the partner's
+// words already say, a send that failed, a job's status its task's newer
+// message took. Such an entry is no row at all: it takes no room, no time
+// line, and never counts as something new (D-PENDING). The web's twin is
+// drawsNothing in apps/web/src/app.ts.
+func (a *App) drawsNothing(e *store.Entry) bool {
+	switch {
+	case e.Peer != nil:
+		p := e.Peer
+		if !peerInConversation(p) {
+			return true
+		}
+		if p.Direction == "in" && p.First {
+			return false
+		}
+		g := a.S.Pings[e.Event.Seq]
+		return a.peerSpoken[e.Event.Seq] || (p.State == "ping" && g != nil && g.Told) || (p.Direction == "in" && a.peerAsked(p.MessageID))
+	case e.Words != nil:
+		now := a.S.WordsSends[e.Words.CallID]
+		if now == nil {
+			now = e.Words
+		}
+		return now.State == "failed"
+	case e.Decision != nil:
+		return a.S.Decisions[e.Decision.DecisionID] == nil
+	case e.Job != nil && e.Job.Ack == nil:
+		if e.Job.Status == nil {
+			return true
+		}
+		task := a.S.Task(e.Job.Status.TaskID)
+		return task != nil && task.Title() != "" && a.chipOwner[task.ID] != e.FirstSeq && len(a.notedFor(e)) == 0
+	}
+	return false
 }
 
 // conversation is the default zoom level: one partner, no machinery.
@@ -245,6 +290,11 @@ func (a *App) conversation(c *ui.Context) {
 			default:
 				top = t.S3
 			}
+			// D-PENDING: written in a chat app: which one, over the first of a run.
+			saidIn := e != nil && saidApp(e.User) != "" && (when || prev == nil || skip[i-1] || !samePlace(prev.User, e.User))
+			if saidIn && join {
+				top, join = t.S3, false
+			}
 			a.join = join
 			ui.Row(c).Justify(ui.Center).Padding(top, 0, 0, 0).Children(func() {
 				ui.Column(c).Grow(1).MaxWidth(convWidth).Children(func() {
@@ -270,6 +320,9 @@ func (a *App) conversation(c *ui.Context) {
 					a.bkPrevSeq = 0
 					if i > 0 && rows[i-1].entry != nil {
 						a.bkPrevSeq = rows[i-1].entry.FirstSeq
+					}
+					if saidIn {
+						a.saidIn(c, e)
 					}
 					a.entry(c, e)
 				})

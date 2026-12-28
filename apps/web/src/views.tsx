@@ -66,6 +66,8 @@ import { CallDecision, CallRow, PhoneCard, PhoneOffer } from "./phone.tsx";
 import { BACKSTORY_STEP_MAX, backstoryWords, callEnded, taskShortName, cutAtWord, fill, needsBackstory, stepText, subjectNameOf } from "@ducter/protocol";
 import { FindsNote } from "./finds.tsx";
 import { LaterAway, LaterBack, LaterButton, LaterTimes } from "./later.tsx";
+import { SaidIn } from "./said-in.tsx";
+import { saidApp, samePlace } from "./said-in-run.ts";
 import { LearnedSheet, MemoryListLine, MemTalkOffer, RecallLine, RecallSheet } from "./recall.tsx";
 import { ShadowSheet } from "./shadow-review.tsx";
 import { MicButton, ReadingLine, useReadback, voice, VoiceSettings, VoiceStrip } from "./voice.tsx";
@@ -2079,6 +2081,7 @@ function bare(e: Entry, chipOwner: Map<string, number>): boolean {
 /** Whether e's first bubble stacks on prev's last one: the same voice, prev bare, no time line. */
 function stacks(prev: Entry | undefined, e: Entry, chipOwner: Map<string, number>): boolean {
   if (!prev || !!prev.user !== !!e.user || !bare(prev, chipOwner)) return false;
+  if (e.user && !samePlace(prev.user, e.user)) return false; // D-PENDING: written somewhere else: a run of its own
   return !!e.user || !!e.ai || !!e.job?.ack;
 }
 
@@ -3101,6 +3104,8 @@ function ConvBody() {
   const empty = rows.length === 0 && A.pending.length === 0 && A.S.welcomed;
   // D305: the reply to a message sent by voice, read aloud (with the setting on).
   const lastRow = rows.at(-1);
+  // What is sent here stacks on what was typed here, never on words from a chat app (D-PENDING).
+  const typedHere = !!lastRow?.user && !saidApp(lastRow.user);
   useReadback(lastRow ? { seq: lastRow.firstSeq, ts: lastRow.ev.ts, text: lastRow.ai?.text ?? "", partner: !!lastRow.ai } : undefined);
   // D442: while talking hands-free, the partner's new messages and cards are said.
   useTalkFeed(rows);
@@ -3144,19 +3149,22 @@ function ConvBody() {
             ) : null;
           }
           const gap = timeGap(rows[i - 1], e);
+          // D-PENDING: written in a chat app: which one, over the first of a run.
+          const saidIn = !!e.user && !!saidApp(e.user) && (gap || skip[i - 1] || !samePlace(rows[i - 1]?.user, e.user));
           const prevUser = lastUser;
           if (e.user) lastUser = e.firstSeq;
           return (
             <Fragment key={e.firstSeq}>
               {e.firstSeq === divider && !e.ai?.first && <NewDivider />}
               {gap && !(e.living && A.livingAway.get(e.firstSeq)) && <div class="when">{when(A.L, e.ev.ts)}</div>}
-              <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} />
+              {saidIn && <SaidIn u={e.user!} />}
+              <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && !saidIn && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} />
             </Fragment>
           );
         })}
         {A.pending.map((p, i) =>
           p.pics?.length ? (
-            <div key={p.clientId} class={`user-m pending${i > 0 || rows.at(-1)?.user ? " join" : ""}`}>
+            <div key={p.clientId} class={`user-m pending${i > 0 || typedHere ? " join" : ""}`}>
               <MediaBlock pics={p.pics} side="user" ctx={{ kind: "conv" }} />
               {p.text && <div class="user"><WordsWithRefs text={p.text} refs={p.refs} /></div>}
               {/* Words are never lost (D206): they wait here with the picture until it goes. */}
@@ -3168,7 +3176,7 @@ function ConvBody() {
               )}
             </div>
           ) : (
-            <div key={p.clientId} class={`user pending${p.reply ? " has-reply" : ""}${p.quotes?.length ? " has-quotes" : ""}${i > 0 || rows.at(-1)?.user ? " join" : ""}`}>
+            <div key={p.clientId} class={`user pending${p.reply ? " has-reply" : ""}${p.quotes?.length ? " has-quotes" : ""}${i > 0 || typedHere ? " join" : ""}`}>
               {p.reply && <Imprint from={p.reply.from} quote={p.reply.part ?? p.reply.quote} pics={p.reply.pics} part={!!p.reply.part} card={p.reply.card} still />}
               {p.reply || p.quotes?.length ? p.text && <span class="words"><WordsWithRefs text={p.text} refs={p.refs} /></span> : <WordsWithRefs text={p.text} refs={p.refs} />}
               {/* #307: the quotes wait with the words, as they will be drawn once the home has them. */}

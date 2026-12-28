@@ -13,7 +13,7 @@ en: Your tasks talk to each other, so what a check finds reaches the maker at on
 - Those tasks follow the permissions you gave, like any task of yours, and what you say in the conversation reaches
   them directly too.
 - Emails, web pages, forwarded messages and other people's words are held as before. If a task that started from
-  one of those hands work on, the next task is held the same way.
+  one of those hands work on, the next task is held the same way, and so is work a teammate asked for in a chat.
 - This holds for tasks started from now on.
 
 ## 0.1.327 - 2026-12-28

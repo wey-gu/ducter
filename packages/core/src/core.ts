@@ -3277,7 +3277,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D540: a one-off ask while a round is under way reaches it now.
     tell: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "partner", undefined, undefined, { keep: true }).then(() => true) : Promise.resolve(false)),
     // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
-    hand: ({ keep, helper, text, from, partner }) => {
+    hand: ({ keep, helper, text, from, partner, outside }) => {
       // D837: a teammate's ask in a chat-app thread is never a Go: code guards it (a rule for
       // that teammate and that Auto hands at once; otherwise the person gets the card).
       if (from) {
@@ -3289,7 +3289,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       }
       // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
       const goal = partner ? goals.ofEvents(goalTurns.get(keep.persona ?? persona.id) ?? []) : undefined; // D1135
-      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
+      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), ...(outside ? { outside } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
     },
     // D837: the quiet rules that take what one teammate in one chat app hands an Auto, for its page.
     takesFrom: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],

@@ -73,6 +73,36 @@ describe("D837: a teammate hands an item to an Auto", () => {
     expect(h).toMatchObject({ state: "given", from: { chat: "slack", who: "Steam.yang", name: "Steam.yang", thread: FROM.thread }, to: { name: "PR 保姆" } });
     expect(h.taskId).toBeUndefined();
     expect(h.said).toContain("11441");
+    // D1217: the Go doesn't make Steam's words the person's: the arrival says so, and so does "take it now".
+    const arrivals = () => core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 99 }).map((e) => (e.body as Bodies["bridge_msg"]).outside);
+    expect(arrivals()).toEqual([["chat"]]);
+    core.handoffs.wake(h.handoffId);
+    expect(arrivals()).toEqual([["chat"], ["chat"]]);
+  });
+
+  test("D1217: what the partner's turn read goes with the work it hands; the person's own words carry nothing", async () => {
+    const t = tempDir();
+    stops.push(t.cleanup);
+    const { core, keep } = boot(t.dir);
+    stops.push(() => core.stop());
+    await core.keeps.change(keep.keepId, { hand: "接手 mem#11442" }, { by: "partner" });
+    await core.keeps.change(keep.keepId, { hand: "接手 mem#11443" }, { by: "partner", outside: ["account"] });
+    expect(core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 99 }).map((e) => (e.body as Bodies["bridge_msg"]).outside)).toEqual([undefined, ["account"]]);
+  });
+
+  test("D1217: another agent's letter asked for now is still its letter", () => {
+    const t = tempDir();
+    stops.push(t.cleanup);
+    const { core, helper } = boot(t.dir);
+    stops.push(() => core.stop());
+    for (const mine of [false, true]) {
+      const body = { direction: "in", messageId: `m-${mine}`, from: "codex", agent: mine ? "my-codex" : "mate-codex", ...(mine ? { mine: true } : {}), helper: helper.id, text: `接手 nowledge-co/mem#${mine ? 1 : 2}` };
+      const h = core.handoffs.givenAgent({ body: body as never, at: new Date().toISOString() })!;
+      core.handoffs.wake(h.handoffId);
+      const last = core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 99 }).at(-1)!.body as Bodies["bridge_msg"];
+      expect(last).toMatchObject({ local: true });
+      expect(last.outside).toEqual(mine ? undefined : ["agent"]);
+    }
   });
 
   // D1181: on the author's server two old asks were handed again at each of 30 starts, since their

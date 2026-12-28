@@ -123,21 +123,55 @@ describe("D598: a hand-off on this home", () => {
     expect(fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local && (e.body as Bodies["bridge_msg"]).direction === "out")).toHaveLength(2);
   }, 20_000);
 
-  test("D1217: in a turn the person's words woke too, own work passed on has no mark; a marked maker's work keeps it", async () => {
+  test("D1217: in one turn with the person's own words, own work passed on has no mark; a marked maker's work keeps it", async () => {
     for (const mark of [undefined, { from: ["web" as const] }]) {
+      const inputs: string[] = [];
+      let free!: () => void;
+      const busy = new Promise<void>((r) => (free = r));
       const { fc, fr, partner, agentMessage } = await setup(async (input, s) => {
+        inputs.push(input);
+        if (inputs.length === 1) await busy; // both arrivals wait for one turn
         const m = input.match(/message (local-[\w-]+)/);
         if (m && !fr.opened.length) await fc.callTool("task_open", { title: "接手 mem#11393", brief: "Review it.", forMessage: m[1] });
         s.end();
       });
       if (mark) fc.cards.set("m2uifpyn", { ...fc.cards.get("m2uifpyn")!, untrusted: mark });
+      const say = (text: string) => partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }));
+      say("早");
+      await settle();
       await agentMessage({ to: "PR Babysitter", text: ASK });
-      partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "进展如何" } }));
+      say("进展如何");
+      free();
       await partner.idle();
       await settle();
+      expect(inputs.some((x) => x.includes("进展如何") && /message local-/.test(x))).toBe(true);
       expect(fr.opened).toHaveLength(1);
       expect(fr.opened[0]!.untrusted).toEqual(mark as never);
     }
+  }, 20_000);
+
+  test("D1217: a marked maker's work isn't slipped into the helper's unmarked task: it gets its own", async () => {
+    let sent: any;
+    const { fc, fr, agentMessage, partner, helperId } = await setup(async (input, s) => {
+      const m = input.match(/message (local-[\w-]+)/);
+      if (m && !sent) {
+        sent = await fc.callTool("task_send", { taskId: "h-run", text: "also this" });
+        await fc.callTool("task_open", { title: "接手 mem#11393", brief: "Review it.", forMessage: m[1] });
+      }
+      s.end();
+    });
+    const dev = fc.cards.get("m2uifpyn")!;
+    fc.cards.set("m2uifpyn", { ...dev, untrusted: { from: ["web"] } });
+    fc.cards.set("h-run", { ...dev, taskId: "h-run", title: "接手 mem#11000" });
+    fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "local-0", from: "x", mine: true, local: true, helper: helperId, text: "接手 mem#11000" } } as never);
+    fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "r-0", state: "sent", to: "x", inReplyTo: "local-0", taskId: "h-run", helper: helperId, text: "Taken." } } as never);
+    await agentMessage({ to: "PR Babysitter", text: ASK });
+    await partner.idle();
+    await settle();
+    expect(sent).toMatchObject({ ok: false });
+    expect(sent.error).toContain("forMessage");
+    expect(fr.sent.filter((x) => x.taskId === "h-run")).toHaveLength(0);
+    expect(fr.opened[0]!.untrusted).toEqual({ from: ["web"] });
   }, 20_000);
 
   test("no task takes it: the facts say so, and after ten minutes the person hears it once, with the offer", async () => {

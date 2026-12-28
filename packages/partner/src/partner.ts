@@ -727,12 +727,13 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
  * words), another agent's message (a Bridge trigger, or the agent's request the person said go to),
  * and what the turn read from outside (a page, an account). Facts the Log and the turn already
  * hold, never words. `trustedAgent`: the request came from one of the person's own agents they let
- * start work without asking (D170 X2, a helper): that agent's words are not counted. `original`: the
- * agent message the call names as the request it takes.
+ * start work without asking (D170 X2, a helper): that agent's words are not counted. `originals`:
+ * the agent messages the call takes: the one it names, and any the person's Go in this turn was about
+ * (the model's choice of one never drops the other's mark).
  */
 export function untrustedOfTurn(
   t: Pick<TurnState, "triggers" | "outside"> | null,
-  o: { trustedAgent?: boolean; original?: Bodies["bridge_msg"]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
+  o: { trustedAgent?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
 ): TaskUntrusted | undefined {
   if (!t) return undefined;
   const from = new Set<UntrustedFrom>(t.outside ?? []);
@@ -744,6 +745,7 @@ export function untrustedOfTurn(
     if (b.mine && b.helper && b.direction === "in") {
       const giver = b.fromTask ? (o.markOf?.(b.fromTask) ?? { known: false }) : { known: true };
       for (const k of giver.known ? (giver.mark?.from ?? []) : (["agent"] as const)) from.add(k);
+      for (const k of b.outside ?? []) from.add(k); // handed through this home, but not the person's words
     } else if (!o.trustedAgent) from.add("agent");
   };
   for (const e of t.triggers) {
@@ -754,7 +756,7 @@ export function untrustedOfTurn(
       if (b.thread) from.add("chat");
     } else if (e.kind === "bridge_msg") letter(e.body as Bodies["bridge_msg"]);
   }
-  if (o.original) letter(o.original);
+  for (const b of o.originals ?? []) letter(b);
   return untrustedOf({ from: [...from] });
 }
 
@@ -2314,13 +2316,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return it?.kind === "github" ? it.where : undefined;
   };
 
+  /** D1217: what a task that hands work on carries; one Ducter doesn't know is not vouched for. */
+  const taskMark = (id: string) => ((c) => ({ known: !!c, ...(c?.untrusted ? { mark: c.untrusted } : {}) }))(core.tasks.get(id));
+
   // ---------- ack and go (D120) ----------
   // At the head (title + place written, before the brief): the call's own place and kind.
   // #304: never at the title — it names neither, so every call would replace one open with another.
   function openEarly(t: TurnState, head: Record<string, unknown>, callId: string | undefined) {
     if (!runner.openTaskEarly || bridgeOnly(t)) return;
     // D780: a turn that took in untrusted content opens at its call, where the mark is set with all its facts.
-    if (untrustedOfTurn(t)) return;
+    if (untrustedOfTurn(t, { markOf: taskMark })) return;
     const title = typeof head.title === "string" ? head.title.trim() : "";
     if (!title) return;
     // #304: D373 will ask this turn's first open back; starting it now would leave a dropped task.
@@ -3000,6 +3005,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // message or not), so a rule change on a bound Auto knows it is the keeper's own word.
     (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, personSaidOf(turn));
     core.goalTurn?.(core.persona.id, turn.triggers.map((e) => e.seq)); // D1135
+    (core.mcp as typeof core.mcp & { setTurnOutside?: (persona: string, of: () => UntrustedFrom[] | undefined) => void }).setTurnOutside?.(core.persona.id, () => untrustedOfTurn(turn, { markOf: taskMark })?.from);
     (core.mcp as typeof core.mcp & { setTurnTeammate?: (persona: string, on: boolean) => void }).setTurnTeammate?.(core.persona.id, !!teammateTurnOf(turn));
     const day = [...batch].reverse().find((e) => e.kind === "day_after");
     if (day) turn.dayAfter = { items: (day.body as Bodies["day_after"]).items };
@@ -3616,7 +3622,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(autoAt.device && (!p0 || !p0.kind || p0.kind === "none") ? { place: { kind: "none", device: autoAt.device } } : {}),
         };
       }
-      const goFor =turn?.triggers.map((e) => (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).option === "go" ? askedFor.get((e.body as Bodies["decision_resolved"]).decisionId) : undefined)).find(Boolean);
+      const gone = (turn?.triggers ?? []).flatMap((e) => (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).option === "go" ? [(e.body as Bodies["decision_resolved"]).decisionId] : []));
+      const goFor = gone.map((id) => askedFor.get(id)).find(Boolean);
+      // D1217: every agent's message those questions were about, as the questions themselves keep it.
+      const goneFor = gone.length ? core.log.read({ stream: "channel", kinds: ["decision"], has: ["askedOf"], limit: 2000 }).flatMap((e) => (gone.includes((e.body as Bodies["decision"]).decisionId) ? ((e.body as Bodies["decision"]).askedOf ?? []) : [])) : [];
       const forMessage = bridge && typeof raw?.forMessage === "string" && raw.forMessage.trim() ? raw.forMessage.trim() : bridge ? goFor : undefined;
       const forOriginal = forMessage ? bridgeIn(forMessage) : undefined;
       if (forMessage && !forOriginal) return { ok: false, error: "No Bridge message with that id. Use forMessage only with a [message from … via Bridge] id you received." };
@@ -3794,8 +3803,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D780: by code, from what this turn took in and whose request the call names (D1217).
       const mark = untrustedOfTurn(t, {
         trustedAgent: !!trustedFor,
-        ...(forOriginal ? { original: forOriginal } : {}),
-        markOf: (id) => ((c) => ({ known: !!c, ...(c?.untrusted ? { mark: c.untrusted } : {}) }))(core.tasks.get(id)),
+        originals: [...new Set([...(forMessage ? [forMessage] : []), ...goneFor])].flatMap((id) => bridgeIn(id) ?? []),
+        markOf: taskMark,
       });
       const early0 = t?.early.find((e) => !e.used);
       // D360: opened from the title before the group was known, but its turn hasn't come: dropped, held below.
@@ -3998,6 +4007,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
       if (core.stalls?.paused(args.taskId) && !theirs)
         return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
+      // D1217: words from outside don't slip into a helper's task that has no mark: they get a task of their own.
+      const joins = turn?.triggers.flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper ? [e.body as Bodies["bridge_msg"]] : [])) ?? [];
+      const brought = untrustedOfTurn({ triggers: [] }, { originals: joins, markOf: taskMark });
+      if (brought && stuck && joins.some((m) => helperWork(m.helper!).some((x) => x.taskId === args.taskId)) && brought.from.some((k) => !stuck.untrusted?.from.includes(k)))
+        return { ok: false, error: `Not sent: the work just handed over holds words that aren't the user's own (${brought.from.join(", ")}), and task ${args.taskId} does not. Open it as its own task: task_open with forMessage "${joins[0]!.messageId}".` };
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack
       // A turn woken only by a task's question: the user answers it on its card (eval: the
@@ -5231,6 +5245,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       const goal = turn && core.goalOfTurn?.(turn.triggers.map((e) => e.seq)); // D1135
       if (goal) body.goal = goal;
+      const askedOf = (turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [(e.body as Bodies["bridge_msg"]).messageId] : []));
+      if (askedOf.length) body.askedOf = askedOf;
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
       if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
       // D939 (2026-12-09): a run lives in its thread: the partner's question about it is said there too.
@@ -5239,8 +5255,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // task opened on its Go is linked without the model having to pass forMessage.
       if (asker) return { ok: true, decisionId: body.decisionId, note: "The user sees the question with who asks. Ducter sends their answer back; don't bridge_reply, don't open a task. End your turn now." };
       if (turn && bridgeOnly(turn)) {
-        const ins = turn.triggers.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in");
-        if (ins.length === 1) askedFor.set(body.decisionId, (ins[0]!.body as Bodies["bridge_msg"]).messageId);
+        if (askedOf.length === 1) askedFor.set(body.decisionId, askedOf[0]!);
       }
       return { ok: true, decisionId: body.decisionId, note: "The user sees it with Go / Hold / Reply. End your turn now; do not repeat the question." };
     },

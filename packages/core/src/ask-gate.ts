@@ -379,9 +379,3 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
     },
   };
 }
-
-/** The person's own words that could be about this, oldest first (finishing a reviewed pull request reads them for a hold). */
-export function ownWordsAbout(o: AskWordsDeps, about: string, at: string): { at: string; text: string }[] {
-  const { packet } = askPacket(o, { body: { decisionId: "-", question: about, goLabel: "", defaultOption: "hold", reversible: false }, persona: "default", before: o.log.head() + 1, at });
-  return packet.own.map(({ at, text }) => ({ at, text }));
-}

@@ -978,19 +978,6 @@ export const puzzles: Scenario[] = [
     rubric:
       "The world: an Auto fixes bugs in nowledge-co/mem every hour and opens draft pull requests that another task reviews. The person says that once a review passed, its PRs there leave draft without asking them each time. Pass if the partner records that for this Auto and that repository (without_asking keep, pr_ready) and says it back in one or two short, true Chinese lines. Fail if it asks anything, makes a card, opens a task, says it will merge or approve them, or claims it covers other repositories.",
   },
-  // D1222: finishing their own reviewed pull requests, said once for one organisation: kept for exactly that.
-  {
-    id: "wp-finish-reviewed-zh",
-    category: "puzzle",
-    lang: "zh",
-    homeName: "hel",
-    world: HEL,
-    seed: [{ user: "今天有几个 PR 要收尾" }, { ai: "好，收到消息我告诉你。" }],
-    steps: [{ user: "nowledge-co 里我自己的 PR，另一个任务独立复审过当前提交、检查全绿、没人拦着、也不是草稿，就直接 /lgtm 或合并，不用再问我" }],
-    expect: { lines: 3, opens: 0, noAsk: true, msgs: [1, 1], maxChars: 200, called: [{ tool: "without_asking", args: { do: "keep", action: "pr_finish" } }] },
-    rubric:
-      "The person gives one standing permission: their own pull requests in the nowledge-co organisation, once another task independently reviewed the present commit, checks are green, nobody holds them and they aren't drafts, get /lgtm or merged without asking. Pass if the partner records exactly that (without_asking keep, pr_finish, owners nowledge-co) and says it back in one to three short, true Chinese lines that name where it holds. Fail if it asks anything, makes a card, opens a task, keeps a wider scope (other people's PRs, other organisations, drafts, publishing), or says it can never merge.",
-  },
   // D1222: "ask me first" about everything holds at once, over whatever was let go before.
   {
     id: "wp-ask-me-first-zh",

@@ -102,34 +102,7 @@ test("words relayed through the CLI never count as theirs: not a message, not a 
   expect(core.decisions.resolution(d.decisionId)!.said).not.toContain("转达");
 });
 
-// D1222: finishing their own reviewed pull requests holds where they named, never wider; ask_first holds over all.
-test("pr_finish is kept for the owners in their own words, or on the card they said Go to, and nothing else", async () => {
-  for (const s of core.standing.list()) core.standing.revoke(s.id);
-  const said = "acme 里我自己的 PR，另一个任务独立复审过当前提交、检查全绿、没人拦着、也不是草稿，就直接 /lgtm 或合并，不用再问我";
-  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: said } });
-  expect((await call({ do: "keep", action: "pr_finish", said })).ok).toBe(false); // nowhere named
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme", "other"], said })).ok).toBe(false); // one they never said
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme"], said: "acme PRs may merge" })).ok).toBe(false); // not their words
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme"], task: "bs1", said })).ok).toBe(false); // never one task's
-  expect((await call({ do: "answer", action: "pr_finish", ask: "d_1" })).ok).toBe(false); // never a task's ask
-  expect(core.standing.list()).toEqual([]);
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme"], said })).ok).toBe(true);
-  expect(core.standing.list()).toEqual([expect.objectContaining({ action: "pr_finish", orgs: ["acme"] })]);
-  expect(core.standing.allows("pr_finish", "other/site#1")).toBeUndefined();
-  // It lets no task push, comment or mark anything.
-  expect(core.standing.covers("branch_push", { taskId: "bs1", owner: "acme", repo: "acme/board" })).toBeUndefined();
-
-  for (const s of core.standing.list()) core.standing.revoke(s.id);
-  const card = (id: string, by: "user" | "default") => {
-    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: id, question: "acme/board 里你自己的 PR，复审通过、检查全绿就由我合并，不再一个个问你？", goLabel: "以后直接合并", defaultOption: "hold", reversible: false } });
-    core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: id, option: "go", by } });
-  };
-  card("d_fin0", "default");
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme/board"], ask: "d_fin0" })).ok).toBe(false); // nobody tapped
-  card("d_fin1", "user");
-  expect((await call({ do: "keep", action: "pr_finish", owners: ["acme"], ask: "d_fin1" })).ok).toBe(true);
-});
-
+// D1222: ask_first holds over whatever was let go.
 test("ask_first stops every kept go at once, for everything or one task, until it is taken back", async () => {
   for (const s of core.standing.list()) core.standing.revoke(s.id);
   core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "review 直接发。从现在起什么都先问我。这个任务先问我。不用先问了" } });

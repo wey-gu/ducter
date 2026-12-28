@@ -117,8 +117,6 @@ export function lineOf(it: DidItem): string {
     case "changed.calendar":
     case "deleted.calendar":
       return t(`did.l.${it.kind}.calendar.${it.cal ?? "create"}`);
-    case "changed.approve": // D1222: a reviewed PR its repository's bot merges
-      return t("did.l.changed.approve", it.to ?? "");
     case "changed.merge":
       return it.to ? t("did.l.changed.merge", it.to) : t("did.l.changed.merge.none");
     case "changed.files":

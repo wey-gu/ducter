@@ -78,8 +78,6 @@ export interface NextStepDeps {
   held?: (taskId: string) => boolean;
   /** Its last report is with another reader for a moment (the fresh look): looked at again when that is over. */
   busy?: (taskId: string) => boolean;
-  /** D1222: Ducter finishes this pull request itself, on the person's kept permission: nobody is told to ask for it. */
-  finishes?: (pr: string, head: string | undefined) => boolean;
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
 }
@@ -259,8 +257,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return undefined;
   };
   /**
-   * The reading, held to what Ducter knows: a yes to a pull request it finishes by itself, one the person
-   * was already asked for, or a question kept from them, is no step of theirs.
+   * The reading, held to what Ducter knows: a yes the person was already asked for by another task, or a
+   * question kept from them, is no step of theirs to be told of again.
    */
   const settled = (taskId: string, r: NextRead): NextRead => {
     if (!r.steps.some((s) => s.who === "person" && s.pr)) return r;
@@ -270,7 +268,6 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const steps = r.steps.flatMap((s): NextStep[] => {
       if (s.who !== "person" || !s.pr) return [s];
       const head = o.prs(taskId).find((p) => p.ref === s.pr)?.standing;
-      if (!head?.draft && o.finishes?.(s.pr, head?.head)) return [{ who: "outside", what: s.what, pr: s.pr }];
       if (nums.includes(s.pr.split("#")[1]!)) return ["go", "answer", "own"].includes(k!.b.would) && !k!.b.ref ? [{ who: "own", what: (k!.b.does || k!.b.question).slice(0, 240) }] : [];
       const by = askedBy(taskId, s.pr, head?.head);
       return by === undefined ? [s] : [{ who: "agent", what: s.what, pr: s.pr, ...(by ? { on: by } : {}) }];
@@ -281,7 +278,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
-    const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(!s?.draft && o.finishes?.(ref, s?.head) ? [`f:${ref}`] : []), ...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
+    const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
     const k = keptOf(taskId);
     if (k) more.push(`k:${k.seq}`);
     return short([
@@ -329,7 +326,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(answers.length ? { answers: answers.map(({ at, asked, answer }) => ({ at, asked, answer })) } : {}),
       ...(asking.length ? { asking } : {}),
       reports: reports.map((e) => ({ at: e.ts.slice(0, 16), state: (e.body as Bodies["report"]).state, text: (e.body as Bodies["report"]).summary })),
-      prs: prs.map((p) => ({ ref: p.ref, stands: `${prStands(p.standing)}${!p.standing?.draft && o.finishes?.(p.ref, p.standing?.head) ? "; Ducter merges it by itself on the person's standing permission, so nobody is asked for a yes: the merge is outside" : ""}` })),
+      prs: prs.map((p) => ({ ref: p.ref, stands: prStands(p.standing) })),
       ...(k ? { notAsked: [{ asked: k.b.question, why: WHY_KEPT[k.b.would as keyof typeof WHY_KEPT] ?? k.b.why }] } : {}),
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),

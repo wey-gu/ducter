@@ -88,28 +88,6 @@ stays, the words stay data, and the task's own `git push` is still refused. Duct
 for it only when the person's own words or their own Go are tied to it by record. An outsider's request
 with no such Go asks every time.
 
-## Finishing what was reviewed: a permission the person keeps
-
-Not a default, and no part of the read above. The person says it, or taps Go on a card that says it, for
-named GitHub owners or repositories (`pr_finish` in `standing.ts`); it is listed under **不用问我的 /
-Without asking** and taken back there. Then Ducter, never a task (`core/src/pr-finish.ts`), finishes a pull
-request when all of this holds on GitHub's present facts, read again right before the step:
-
-- the person's own account opened it (their tasks' do too), from the repository itself, in a named place they can write to; not a draft;
-- another task than the writer reviewed the present commit, by record, and a model reads that it passed;
-- every check is green, none is still running, and at least one ran;
-- no hold label, no changes requested, no open review thread, nobody still asked to review; no words of the
-  person's hold it and no comment asks to wait;
-- the repository's own files ask for no named person's approval (AGENTS.md, CONTRIBUTING, CODEOWNERS at its base; unreadable or too long: ask).
-
-**How it is merged is read from the repository:** its last 15 merged pull requests. One bot merged four in
-five of them and answered `/lgtm` with its own label on two or more: Ducter posts `/lgtm`. People merged every
-one: Ducter merges at the reviewed commit, pinned. Anything between, or a merge queue: ask. It looks every
-three minutes and when a task asks. Each one is in Done for you with the review it rests on.
-
-**Accepted risk:** a comment that lands after the last look isn't seen before the merge; seen after, it is
-said. `/lgtm` can't name a commit, so one pushed in that second is said too.
-
 ## What the person sees
 
 - **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**; a choice of method is in the task's report.

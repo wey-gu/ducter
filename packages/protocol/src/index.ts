@@ -1361,8 +1361,6 @@ export interface Bodies {
   goal: import("./goal.ts").GoalBody;
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
-  // D1222: a pull request Ducter finished on the person's kept permission (pr-finish.ts), as GitHub has it.
-  pr_finished: import("./ask-read.ts").PrFinishedBody;
   look_used: {
     harness: string;
     model?: string;

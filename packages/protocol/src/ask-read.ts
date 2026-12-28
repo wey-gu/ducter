@@ -41,20 +41,3 @@ export interface AskReadBody {
   /** How long the read took. */
   ms?: number;
 }
-
-/** The `pr_finished` event, on the "asks" stream. */
-export interface PrFinishedBody {
-  pr: string;
-  url: string;
-  head: string;
-  how: "merged" | "approved";
-  /** The merge commit, or the comment that approved it. */
-  ref: string;
-  /** The task whose review it rests on. */
-  review: string;
-  /** The kept permission, and its words. */
-  standing: string;
-  words: string;
-  /** Seen after the step: somebody commented, or pushed a newer commit, since the last check. */
-  late?: "comment" | "commit";
-}

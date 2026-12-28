@@ -34,7 +34,7 @@ export type DidSub =
   | "card" | "buy" | "checkout"
   | "call"
   | "signin" | "detail" | "key" | "account"
-  | "calendar" | "merge" | "pr" | "files" | "setting" | "install" | "write" | "approve" | "auto" | "memory"
+  | "calendar" | "merge" | "pr" | "files" | "setting" | "install" | "write" | "auto" | "memory"
   | "item";
 
 /** Who asked for it. you: the person, in the conversation (or their own tap); task; routine. */

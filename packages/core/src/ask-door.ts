@@ -17,7 +17,6 @@ import { askPacket, askPrompt, askVerdict, clip, type AskVerdict, type AskWordsD
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
-import type { PrFinish } from "./pr-finish.ts";
 import type { PrNow, ReadyJudge } from "./ready-go.ts";
 
 export const ASK_READ_MS = 75_000;
@@ -55,7 +54,6 @@ export interface AskDoorDeps extends AskWordsDeps {
   pr: (pr: string) => Promise<PrNow | undefined>;
   ready: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   readyJudge: () => ReadyJudge | undefined;
-  finish?: () => PrFinish | undefined;
   lang: () => LangTag | undefined;
   now?: () => number;
   waitMs?: number;
@@ -163,27 +161,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const stop = (why: AskVerdict["why"]) => void (v = { ...v, would: "ask", why });
     const going = () => v.would !== "ask";
 
-    // Finishing a reviewed pull request: only on the kept permission, and only when that is all a yes does.
     const acts = v.acts ?? [];
-    if (v.would === "ask" && v.why === "never" && acts.includes("approve_or_merge_by_hand") && acts.every((a) => ["approve_or_merge_by_hand", "own_work", "hand_to_own_agent"].includes(a))) {
-      const prs = prsOf(text, taskId, r.facts.repos);
-      const f = prs?.length === 1 ? await o.finish?.()?.take(prs[0]!, body) : undefined;
-      if (f && "done" in f) {
-        v = { ...v, would: "go", why: "handed", words: `rule:${f.done.standing}`, quote: clip(f.done.words, 90) };
-        ref = f.done.ref;
-        said = `Done by Ducter, on the user's standing words ("${clip(f.done.words, 200)}"): ${prs![0]} was ${f.done.how === "merged" ? "merged at its reviewed commit" : "approved, and its repository's bot merges it"}: ${f.done.ref}. Don't merge or approve it again. Go on with what is left.`;
-      } else if (f?.why === "over") {
-        // Another task's question, or a person, was first.
-        v = tired({ ...v, would: "elsewhere", why: "nobody" }, `${taskId}|${prs![0]}`);
-        if (v.would === "elsewhere") said = `Not sent to the user: ${prs![0]} isn't open any more: it was merged or closed already. Read how it ended, and go on with what is left.`;
-      } else if (f?.no === "wait") {
-        v = { ...v, would: "waiting", why: "open" };
-        v = tired(v, `${taskId}|${prs![0]}`);
-        if (v.would === "waiting") said = `Not sent to the user: they let Ducter finish ${prs![0]} without asking. It isn't ready yet (its checks are still running, or its bot has it); Ducter looks again by itself. Don't merge or approve it yourself. Go on with the rest.`;
-      }
-    }
-
-    if (!said && (v.would === "go" || v.would === "answer")) {
+    if ((v.would === "go" || v.would === "answer")) {
       const out = acts.filter((a) => a !== "own_work");
       const names = githubNames(text).repos;
       const repos = names.length ? names : r.facts.repos;

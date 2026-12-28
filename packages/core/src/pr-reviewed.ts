@@ -1,8 +1,7 @@
 // D1120, D1222: was this pull request reviewed? By record: another task than the one that wrote it says,
 // in its own words, that it reviewed the commit the pull request has now. Whether that review passed is
-// meaning, so a model reads it (ready-go.ts's readyJudge). One answer for the three places that rest on
-// it: an Auto's reviewed pull requests leaving draft (D1120), a covered step (ask-gate.ts), and
-// finishing a reviewed pull request (pr-finish.ts).
+// meaning, so a model reads it (ready-go.ts's readyJudge). One answer for the places that rest on
+// it: an Auto's reviewed pull requests leaving draft (D1120) and a covered step (ask-door.ts).
 import type { Bodies, HandoffBody, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";

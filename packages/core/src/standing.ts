@@ -100,8 +100,6 @@ interface File {
   told?: Record<string, string>;
 }
 
-/** D1222: finishing pull requests always names where: whole owners or repositories, never one task, never everywhere. */
-const goodFinish = (x: Pick<StandingView, "action" | "orgs" | "taskId">) => x.action !== "pr_finish" || (!x.taskId && !!x.orgs?.length && x.orgs.every((r) => /^[\w.-]+(\/[\w.-]+)?$/.test(r)));
 
 /** D1120: a kept pr_ready names one Auto and whole repositories; anything wider is not one. */
 const goodReady = (x: StandingView) => x.action === "pr_ready" && typeof x.keepId === "string" && !!x.keepId && !x.taskId && Array.isArray(x.orgs) && x.orgs.length > 0 && x.orgs.every((r) => /^[\w.-]+\/[\w.-]+$/.test(r));
@@ -132,7 +130,7 @@ export function openStanding(o: {
       const raw = JSON.parse(readFileSync(path, "utf8"));
       st = {
         items: Array.isArray(raw?.items)
-          ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && goodFinish(x) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
+          ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
           : [],
         heard: raw?.heard && typeof raw.heard === "object" ? raw.heard : {},
         ...(raw?.told && typeof raw.told === "object" ? { told: raw.told } : {}),
@@ -199,7 +197,7 @@ export function openStanding(o: {
       return kept;
     },
     tap(action, where, at, label, opts) {
-      if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "pr_finish" || action === "ask_first") return undefined;
+      if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "ask_first") return undefined;
       const orgs = [...new Set(where.map((x) => x.toLowerCase()).filter(Boolean))];
       if (!orgs.length) return undefined; // a tap holds where the card acted, never everywhere
       const had = st.items.find((x) => x.action === action && !x.taskId);
@@ -215,7 +213,6 @@ export function openStanding(o: {
     hear(key, s0, at, seq) {
       if (st.heard[key]) return undefined;
       if (!STANDING_ACTIONS.includes(s0.action)) return undefined;
-      if (s0.kind === "grant" && !goodFinish(s0)) return undefined;
       // D931: said on one of a routine's rounds: about the routine's work, never
       // that one round (a round ends within the hour; what they said is for every round).
       const round = s0.taskId && s0.action !== "connection_write" && s0.action !== "ask_first" ? o.roundOf?.(s0.taskId) : undefined;

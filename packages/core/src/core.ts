@@ -165,9 +165,6 @@ import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.t
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { createAskDoor, type AskDoor } from "./ask-door.ts";
-import { createPrFinish, finishJudge, type FinishJudge, type PrFinish } from "./pr-finish.ts";
-import { ownWordsAbout } from "./ask-gate.ts";
-import { approvePr, finishFacts, mergeWay } from "@ducter/protocol/src/pr-finish.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { createGoals } from "./goals.ts";
@@ -524,8 +521,6 @@ export interface CoreOptions {
   askRead?: (prompt: string) => Promise<{ text: string }>;
   /** D1189: reads whether the person's own words lend their phone (tests: a fake; else a model turn, never in a test). */
   loanAsk?: (prompt: string) => Promise<{ text: string }>;
-  /** D1222: finishing a reviewed pull request: what it reads and does on GitHub, and its model turn (fakes in tests). */
-  prFinish?: { gh?: GhRun; judge?: FinishJudge };
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
   /** D1214: what comes next for work that stopped (a fake in tests). */
@@ -2267,8 +2262,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   const goalTurns = new Map<string, number[]>();
   // D1222: the one door a question goes through before it reaches the person, and finishing reviewed pull requests.
   let askReadRef = opts.askRead;
-  let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
-  let finishRef: PrFinish | undefined;
   let askDoorRef: AskDoor | undefined;
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
@@ -3097,8 +3090,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   api.standIn = standIn;
   // D1222: whether the person can write to a repository, read from GitHub and kept an hour.
-  const finishGh = opts.prFinish?.gh ?? opts.prMergeGh?.run ?? (process.env.NODE_ENV === "test" ? async () => ({ code: 127, out: "", err: "", missing: true as const }) : realGhRun);
-  const ghText = async (args: string[]) => ((r) => (r.code === 0 ? r.out : undefined))(await finishGh(args, { env: ghRunEnv(undefined, true), timeoutMs: 60_000 }));
+  const askGh = opts.prMergeGh?.run ?? (process.env.NODE_ENV === "test" ? async () => ({ code: 127, out: "", err: "", missing: true as const }) : realGhRun);
+  const ghText = async (args: string[]) => ((r) => (r.code === 0 ? r.out : undefined))(await askGh(args, { env: ghRunEnv(undefined, true), timeoutMs: 60_000 }));
   const hourly = <T>(read: (key: string) => Promise<T | undefined>) => {
     const had = new Map<string, { at: number; v: T }>();
     return async (key: string) => {
@@ -3110,39 +3103,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
-  // What the repository's own files ask of a change, at its base: read whole, or not trusted to be read.
-  const RULE_FILES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", ".github/CODEOWNERS", "CODEOWNERS"];
-  const repoRules = hourly(async (key) => {
-    const [repo, base] = key.split("@") as [string, string];
-    const out: string[] = [];
-    for (const f of RULE_FILES) {
-      const r = await finishGh(["api", `repos/${repo}/contents/${f}?ref=${encodeURIComponent(base)}`, "-H", "Accept: application/vnd.github.raw+json"], { env: ghRunEnv(undefined, true), timeoutMs: 60_000 });
-      if (r.code === 0) out.push(`== ${f}\n${r.out}`);
-      else if (!/HTTP 404/.test(`${r.err}${r.out}`)) return undefined;
-    }
-    const text = out.join("\n\n");
-    return text.length > 90_000 ? undefined : text || "(no such files)";
-  });
   const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: (p: string | undefined) => !!p && partners.get(p)?.talks === "other" };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
-  // D1222: their kept permission to finish their own reviewed pull requests: Ducter does it, on the record.
-  finishRef = createPrFinish({
-    log,
-    handoffs: () => handoffs.all(),
-    branchOf: branchOfTask,
-    from: (id) => tasks.get(id)?.untrusted?.from ?? [],
-    goFor: (pr) => (tasks.list().some((c) => c.prs?.some((x) => x.pr === pr) && standing.asksFirst(c.taskId)) ? undefined : standing.allows("pr_finish", pr)),
-    used: (id) => void standing.firstUse(id),
-    facts: (pr) => finishFacts(pr, finishGh),
-    way: hourly((repo) => mergeWay(repo, finishGh)),
-    rules: (repo, base) => repoRules(`${repo}@${base}`),
-    own: (pr, title) => ownWordsAbout(askWords, `${pr}\n${title}`, new Date(clock.now()).toISOString()),
-    judge: () => finishJudgeRef,
-    approve: (pr) => approvePr(pr, finishGh),
-    merge: (a) => mergePr(a, { run: finishGh }),
-    notOurs: (pr) => work.owned.on(pr).forEach((id) => nextSteps?.again(id)),
-    open: () => [...new Map(tasks.list().flatMap((c) => c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => [p.pr, { pr: p.pr, ...(p.standing?.head ? { head: p.standing.head } : {}), ...(p.standing?.draft ? { draft: true } : {}) }])).values()],
-  });
   askDoorRef = createAskDoor({
     ...askWords,
     on: () => settings.get().handedGo === true,
@@ -3156,7 +3118,6 @@ export function startCore(opts: CoreOptions = {}): Core {
     pr: async (pr) => runner?.readPr?.(pr),
     ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     readyJudge: () => readyJudgeAsk,
-    finish: () => finishRef,
     lang: () => langNow(),
     now: () => clock.now(),
   });
@@ -3417,7 +3378,6 @@ export function startCore(opts: CoreOptions = {}): Core {
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
-    finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1222
   }));
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
@@ -5592,7 +5552,6 @@ export function startCore(opts: CoreOptions = {}): Core {
         // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
         if (process.env.NODE_ENV !== "test") {
           askReadRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ask-read", timeoutMs: 70_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
-          finishJudgeRef ??= finishJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "pr-finish", timeoutMs: 90_000, system: "You answer with one line of JSON and nothing else. You never use tools." }));
         }
         // D1189: whether the person's own words lend their phone to a task. Slow is the card, so it is short.
         if (process.env.NODE_ENV !== "test")
@@ -5697,7 +5656,6 @@ export function startCore(opts: CoreOptions = {}): Core {
       await connectors.stop().catch(() => {}); // D991: plugin servers that stay
       wmSection.stop(); // D905: its morning look and debounce
       moveIn.stop(); // D869 phase 2: the card's Go listener
-      finishRef?.stop(); // D1222
       api.standIn?.stop(); // D965: nothing answered after the home stops
       keepsRef?.stop(); // D519: its rounds' reading stops with the home
       keepSpecsRef?.stop();

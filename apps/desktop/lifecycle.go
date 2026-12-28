@@ -70,6 +70,11 @@ func newUpdater(bundle local.Bundle, bid string, host *local.Host, prompt string
 	}
 	if host != nil && host.Agent != nil {
 		cfg.AgentLabel, cfg.AgentPlist = host.Agent.Label, host.Agent.PlistPath()
+	} else if host == nil && bid != "" {
+		// D1211: the window is elsewhere, and this Mac's own agent may still run (what stands in for a
+		// Ducter that moved away): it gets the new helper too. The swap restarts it only if it is there.
+		l := local.AgentLabel(bid)
+		cfg.AgentLabel, cfg.AgentPlist = l, filepath.Join(local.LaunchAgentsDir(), l+".plist")
 	}
 	// D167: this Mac's worker (D155) runs the bundled helper too, also when
 	// the app talks to a Ducter elsewhere (no host): restart it after a swap.

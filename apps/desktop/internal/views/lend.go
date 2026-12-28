@@ -215,6 +215,8 @@ func (a *App) lendCopy(c *ui.Context, key, text, kind string) {
 				tx.Font(t.Mono).FontWeight(700)
 			case "check":
 				tx.Font(t.Mono).FontSize(t.XS)
+			case "address": // D1211: typed on another computer, so read as easily as its code
+				tx.Font(t.Mono).FontSize(t.MD).FontWeight(600)
 			}
 		})
 		label := a.L.T("lend.copy")
@@ -371,9 +373,15 @@ func (a *App) addBody(c *ui.Context) {
 // clayCard is a big choice: the clay standing on its own light, the words
 // under it. A card on Raised that lifts under the pointer (never a ledge).
 func (a *App) clayCard(c *ui.Context, key string, arts []string, title, sub string) bool {
+	return a.clayCardOn(c, key, arts, title, sub, a.T.Bg)
+}
+
+// clayCardOn is clayCard in the colour that stands out from what is under it: the page's own on a sheet,
+// the surface on a page.
+func (a *App) clayCardOn(c *ui.Context, key string, arts []string, title, sub string, bg ui.Color) bool {
 	t := a.T
 	card := ui.Column(c.Key("claycard:"+key)).Grow(1).Basis(0).MinWidth(0).Gap(t.S2).Padding(t.S4, t.S4, t.S5, t.S4).
-		Radius(t.RadiusLG).Background(t.Bg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Focusable()
+		Radius(t.RadiusLG).Background(bg).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Focusable()
 	a.selectable(c, card, false)
 	card.Children(func() {
 		a.clayStage(c, "claycard:"+key, arts, 120, idleFloat, 1, false)
@@ -413,7 +421,10 @@ func (a *App) clayStage(c *ui.Context, key string, arts []string, height float32
 			rr := ui.Rect{X: r.X + (r.W-rw)/2, Y: ground.Y + 6 - rw*0.09, W: rw, H: rw * 0.18}
 			p.Stroke(rr, t.Working.Ink.Alpha(0.45*(1-k)), rr.H/2, 2)
 		}
-		p.Fill(ground, t.Ink.Alpha(0.06), 5)
+		// A soft oval under the clay, as the web draws it (it was a flat bar).
+		cx, cy := ground.X+ground.W/2, ground.Y+ground.H/2
+		p.FillPath(oval(cx, cy, ground.W/2, 7), t.Ink.Alpha(0.035))
+		p.FillPath(oval(cx, cy, ground.W/2-5, 5), t.Ink.Alpha(0.035))
 		n := len(bmps)
 		if n == 0 {
 			return
@@ -429,6 +440,11 @@ func (a *App) clayStage(c *ui.Context, key string, arts []string, height float32
 					s = 1
 				}
 				box = ui.Rect{X: box.X + box.W*(1-s)/2 + float32(1-2*i)*cell*0.08, Y: box.Y + box.H*(1-s), W: box.W * s, H: box.H * s}
+			}
+			if arts[i] == partnerClay {
+				// The figure has air drawn round it: taken in, so it is as large as the clay beside it.
+				w, h := box.W*partnerFill, box.H*partnerFill
+				box = ui.Rect{X: box.X - (w-box.W)/2, Y: box.Y + box.H - h*(1-partnerFoot), W: w, H: h}
 			}
 			at := fitIn(b, box)
 			draw := func() { clayArt(p, at, b, kind, phaseOf(key)+float64(i)*0.37, nil) }

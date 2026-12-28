@@ -16,6 +16,12 @@ import (
 // partnerClay is the partner itself on a clay stage, in the figure it wears.
 const partnerClay = "partner"
 
+// partnerFill is how much larger it is drawn to fill its place, and partnerFoot the air under its feet.
+const (
+	partnerFill = 1.5
+	partnerFoot = 0.2
+)
+
 // moveRows are the ways to move, in the computer's own card.
 func (a *App) moveRows(c *ui.Context) {
 	if a.movedFromHere() {
@@ -25,6 +31,10 @@ func (a *App) moveRows(c *ui.Context) {
 		if a.link() == linkLost && a.tileLinkRow(c, "move-dead", a.clayTile(c, "laptop_asleep", false), a.L.T("mv.dead.row"), a.L.T("mv.dead.row.sub"), false) {
 			a.mv.dead = true
 		}
+	}
+	// Started fresh, and nothing said yet: one's own Ducter can still come here instead.
+	if r := moveAt(a.moveHome()).View.Arriving; r != nil && r.At == "choose" && a.tileLinkRow(c, "move-bring", a.clayTile(c, "laptop_awake", false), a.L.T("mv.new.bring"), a.L.T("mv.new.bring.row.sub"), false) {
+		a.chooseBring()
 	}
 	if a.moveCan() && a.tileLinkRow(c, "move", a.clayTile(c, "server_awake", false), a.L.T("mv.row"), a.L.T("mv.row.sub"), false) {
 		a.openMove("letter")
@@ -269,11 +279,14 @@ func (a *App) moveStops(c *ui.Context, p *move.Plan) {
 			if task != nil {
 				agent, tile = harnessName(task.Harness()), a.agentTile(c, task.Harness(), false)
 			}
+			if task == nil || task.Card == nil {
+				a.tileRowBare(c, s.ID, nil, s.What, "", nil) // not here to take back
+				continue
+			}
 			a.tileRow(c, s.ID, tile, s.What, agent, func() {
-				if task == nil || task.Card == nil {
-					return
-				}
-				if a.buttonFor(c, a.L.T("mv.stops.take"), s.What, btnPrimary, t.ControlSM, t.Surface) {
+				if x := task.Card.Terminal; x != nil && x.State == "closing" {
+					a.busyButton(c, a.L.T("mv.stops.take"), s.What, t.ControlSM, t.Surface)
+				} else if a.buttonFor(c, a.L.T("mv.stops.take"), s.What, btnPrimary, t.ControlSM, t.Surface) {
 					a.takeTerminal(task)
 				}
 			})

@@ -233,11 +233,7 @@ func main() {
 		h.NewHere = func() bool { return move.NewHere(hints.DataDir()) }
 		h.Away = func() bool { return move.Away(hints.DataDir()) }
 		h.StandIn = func() bool { return local.StandIn(local.Port(), 800*time.Millisecond) }
-		h.OpenFolder = func() {
-			if err := os.MkdirAll(hints.DataDir(), 0o755); err == nil {
-				_ = mygo.Shell.OpenPath(hints.DataDir())
-			}
-		}
+		h.Copies = func() []move.Copy { return move.Copies(hints.DataDir()) }
 		app.Move = h
 	}
 	// Issue #303: the window may now talk to a home elsewhere while a Ducter an earlier first run
@@ -614,8 +610,11 @@ func main() {
 			return nil
 		}
 		// D1211: a move, seen from this window (moving.go, internal/views/mv.go).
+		var hosting sync.Mutex
 		moves := &moveLink{app: app, c: c, here: hereDoor, dataDir: hints.DataDir(), win: win,
 			host: func() *local.Host {
+				hosting.Lock()
+				defer hosting.Unlock()
 				if host == nil {
 					host = hostHere() // it may wait for launchd: never on the main thread
 				}
@@ -626,6 +625,9 @@ func main() {
 		}
 		moveSaid = moves.said
 		moves.start(context.Background())
+		if hereDoor != nil && host == nil {
+			go moves.keepPointing()
+		}
 		app.ReadClipboard = readClipboard
 		// Back to this Mac's own Ducter: forget the other one and start again, so
 		// the app runs (or wakes) the Ducter here as at any launch.

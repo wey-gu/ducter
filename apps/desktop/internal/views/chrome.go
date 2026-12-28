@@ -71,6 +71,16 @@ func (a *App) bareChrome(c *ui.Context) {
 	ui.Box(c.Key("chrome:bare")).Height(ChromeH).Shrink(0).DragWindow()
 }
 
+// bareChromeBack is bareChrome with the screen's way back, clear of the traffic lights (D1211).
+func (a *App) bareChromeBack(c *ui.Context, key, label string, back func()) {
+	l, r := chromeInset(c)
+	ui.Row(c.Key("chrome:bare")).Height(ChromeH).Shrink(0).AlignItems(ui.Center).Padding(0, r, 0, l).DragWindow().Children(func() {
+		if a.quietButton(c, key, label, "", true, -1) {
+			back()
+		}
+	})
+}
+
 // barText is the bar's one type size (D270): every crumb, the current one
 // included, at 14/600; the bar never says "you are here" by being bigger.
 const barText = 14

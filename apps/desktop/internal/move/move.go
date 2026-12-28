@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -395,6 +396,12 @@ func Away(dataDir string) bool {
 	return false
 }
 
+// Gone: this folder's Ducter moved to another computer and was let go of here.
+func Gone(dataDir string) bool {
+	_, err := os.Stat(filepath.Join(dataDir, "move-gone.json"))
+	return err == nil
+}
+
 // PassFile is what the old home leaves for its own app: this computer's place in the moved Ducter's
 // device list, in the saved connection's shape.
 const PassFile = "move-app.json"
@@ -444,4 +451,20 @@ func Has(list []Item, id string) bool {
 		}
 	}
 	return false
+}
+
+// Copies are the backup files in a Ducter folder with no Ducter to ask yet, the newest first. The Ducter that
+// starts there reads them properly (packages/core/src/move-door.ts).
+func Copies(dataDir string) []Copy {
+	files, _ := os.ReadDir(dataDir)
+	var out []Copy
+	for _, f := range files {
+		if n := f.Name(); f.Type().IsRegular() && strings.HasSuffix(n, ".ducter") && !strings.HasPrefix(n, ".") {
+			if i, err := f.Info(); err == nil {
+				out = append(out, Copy{Name: n, Bytes: i.Size(), At: i.ModTime().UTC().Format(time.RFC3339)})
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
+	return out
 }

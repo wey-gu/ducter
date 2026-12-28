@@ -218,6 +218,18 @@ func StandIn(port int, timeout time.Duration) bool {
 	return json.NewDecoder(r.Body).Decode(&j) == nil && j.Away != ""
 }
 
+// WaitStandIn waits until this Mac's port is answered, by a Ducter or by what stands in for a moved one.
+func (s *Supervisor) WaitStandIn(wait time.Duration) bool {
+	for end := time.Now().Add(wait); ; time.Sleep(200 * time.Millisecond) {
+		if StandIn(s.Port, time.Second) || s.Healthy() {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
 // MovePlan runs `ducter move --plan --json`: what a move would take, and what it wouldn't.
 func (s *Supervisor) MovePlan() (move.Plan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

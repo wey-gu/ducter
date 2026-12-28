@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
@@ -11,6 +12,9 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/remote"
 	"github.com/wey-gu/ducter/apps/desktop/internal/views"
 )
+
+// standInWait is how long launchd's own start is waited for before the app starts it.
+const standInWait = 5 * time.Second
 
 // moveLink ties the window to a move (D1211): the two doors it is seen through, going along with the
 // Ducter that moved, and coming back to this Mac. What to show is the views' (internal/views/mv.go).
@@ -118,4 +122,23 @@ func (m *moveLink) comeBack() views.Backend {
 	h := m.host()
 	m.c.Retarget(client.DefaultURL(), "")
 	return h
+}
+
+// keepPointing: this Mac's Ducter moved away, and the app opens on the new one. What stands in for it here
+// points the way and does tasks for the new one. The LaunchAgent that ran Ducter runs it, so it goes on with
+// the app closed and after a restart of the Mac, as Ducter did; where there is none (macOS keeps Ducter from
+// the background, or the app is on its disk image) it is this app's child, started again here. Not on the
+// main thread.
+func (m *moveLink) keepPointing() {
+	if !move.Gone(m.dataDir) {
+		return
+	}
+	h := m.host()
+	if !h.WaitStandIn(standInWait) {
+		if err := h.Start(); err != nil {
+			log.Printf("ducter: what points to the moved Ducter didn't start: %v", err)
+		}
+	}
+	with := !h.Background()
+	m.win.Update(func() { m.app.Move.WithApp = with })
 }

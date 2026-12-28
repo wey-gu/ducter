@@ -29,7 +29,7 @@ func TestMoveShots(t *testing.T) {
 		lang i18n.Lang
 		dark bool
 		w, h int
-	}{{i18n.ZH, false, 1150, 760}, {i18n.EN, true, 1150, 760}, {i18n.EN, false, 1000, 640}, {i18n.ZH, true, 1400, 900}} {
+	}{{i18n.ZH, false, 1150, 760}, {i18n.EN, true, 1150, 760}, {i18n.ZH, false, 1000, 700}, {i18n.EN, true, 1000, 700}} {
 		for _, n := range names {
 			h, d, now := moveApp(t, v.lang)
 			h.tt.SetScale(2)
@@ -56,7 +56,7 @@ func TestMoveFrames(t *testing.T) {
 		t.Skip("DUCTER_SHOTS_DIR is not set")
 	}
 	dir := shotsDir(t)
-	for _, w := range [][2]string{{"set-letter", "set-address"}, {"choose", "waiting"}, {"old-checking", "letting-go"}, {"sending", "held"}, {"waiting", "receiving"}} {
+	for _, w := range [][2]string{{"set-letter", "set-address"}, {"choose", "waiting"}, {"old-checking", "letting-go"}, {"sending", "held"}, {"waiting", "connected"}, {"connected", "receiving"}, {"receiving", "checking"}, {"checking", "received"}, {"received", "starting"}} {
 		h, d, now := moveApp(t, i18n.ZH)
 		h.tt = ui.NewTesterWith(h.app.View, 1150, 760, ui.TesterOptions{})
 		h.tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})

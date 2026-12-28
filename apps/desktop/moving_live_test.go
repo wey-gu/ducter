@@ -171,6 +171,7 @@ func (l *live) open() *local.Host {
 	moves.start(ctx)
 	if token != "" {
 		moves.follow(ctx)
+		go moves.keepPointing()
 	}
 	app.StartLocal()
 	go c.Run(ctx)
@@ -418,7 +419,7 @@ func TestMoveLiveQuitOnTheWay(t *testing.T) {
 	time.Sleep(2 * time.Second)
 
 	l.seen = nil
-	l.open()
+	again := l.open()
 	l.until("over there, or able to go on", func() bool {
 		return l.app.Backend == nil && l.app.Status == client.Connected || strings.Contains(l.texts(), "Send it again")
 	})
@@ -430,4 +431,18 @@ func TestMoveLiveQuitOnTheWay(t *testing.T) {
 	}
 	l.shows("Talk to Ducter")
 	l.flashes()
+
+	if l.app.Backend != nil {
+		return
+	}
+	// Closed with what points the way (a child here: no LaunchAgent in a test) and opened once more: it
+	// is there again, and the page knows it goes with the app.
+	l.cancel()
+	again.Stop(8 * time.Second)
+	if local.StandIn(l.here, time.Second) {
+		t.Fatal("still there: this test proves nothing")
+	}
+	l.open()
+	l.until("it points the way again", func() bool { return local.StandIn(l.here, time.Second) && l.app.Move.WithApp })
+	l.until("over there", func() bool { return l.app.Status == client.Connected })
 }

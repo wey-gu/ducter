@@ -53,9 +53,9 @@ async function until(what: string, ok: () => unknown, ms = 30_000) {
     await Bun.sleep(30);
   }
 }
-const health = async (s: Side) => (await (await fetch(`${at(s)}/health`, { signal: AbortSignal.timeout(2000) })).json()) as { headSeq?: number; away?: string; move?: string };
+const health = async (s: Side) => (await (await fetch(`${at(s)}/health`, { signal: AbortSignal.timeout(2000) })).json()) as { headSeq?: number; away?: string; moving?: string };
 /** One somebody has talked to: a new Ducter waiting for the other runs too, and is nobody's home yet. */
-const isHome = async (s: Side) => ((h) => typeof h.headSeq === "number" && h.move !== "new")(await health(s));
+const isHome = async (s: Side) => ((h) => typeof h.headSeq === "number" && h.moving !== "new")(await health(s));
 const isAway = async (s: Side, away: string) => (await health(s)).away === away;
 
 /** The door a page uses. */
@@ -70,6 +70,7 @@ const ducter = (s: Side, ...args: string[]) => spawn([MAIN, ...args, "--port", S
 const up = (s: Side) => ducter(s, "up", "--headless", "--no-desktop");
 async function run(s: Side, ...args: string[]): Promise<{ code: number; out: string }> {
   const p = ducter(s, "move", ...args);
+  if (process.env.MOVE_TIMES) void p.exited.then(() => console.error(args.join(" "), readFileSync(`${p.log}.err`, "utf8").slice(0, 900)));
   const code = await p.exited;
   return { code, out: read(p) };
 }
@@ -193,7 +194,7 @@ afterEach(async () => {
 
 async function start(): Promise<Proc> {
   const p = up("old");
-  await until("the old one runs", async () => (await health("old")).move === "new");
+  await until("the old one runs", async () => (await health("old")).moving === "new");
   await talk("old", "remember the blue door");
   return p;
 }
@@ -276,7 +277,6 @@ more("the sender is killed at every step: before letting go it can be taken back
     }
     for (const p of [...running].slice(1)) await kill(p);
   }
-  up("new");
   const l = await listen("new");
   const s = send("old", l, "gone");
   await reached("gone");
@@ -445,7 +445,8 @@ more("the person stays, at every point before it let go", async () => {
     if (point === "finishing") expect(v.leaving).toEqual({ at: "finishing", running: ["soak t1"] });
     if (point === "packing") await door("old", { do: "go_now" });
     if (point !== "finishing") await until(point, async () => [point, "sending"].includes((await stage("old"))!));
-    expect((await door("old", { do: "stay" })).leaving?.at).toBe("idle");
+    // The Ducter that was asked may be the one stopping: a page asks again until it is answered.
+    await until("it stays", async () => (await door("old", { do: "stay" })).leaving?.at === "idle");
     await until("the old one runs again", () => isHome("old"));
     await until("the new one waits again", async () => (await stage("new")) === "waiting");
     expect((await door("new")).broke).toBeUndefined();

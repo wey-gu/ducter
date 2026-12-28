@@ -665,7 +665,8 @@ window.ducterNative=Object.freeze($info);})();"""
             "ways" -> {
                 val a = m.optJSONArray("ways")
                 if (a != null) store.ways = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { o -> o.optString("url").takeIf { it.isNotEmpty() }?.let { Way(o.optString("kind"), it, o.optBoolean("primary")) } } }
-                if (store.fp == null) m.optString("fp").takeIf { it.isNotEmpty() }?.let { store.fp = it }
+                // D1211: the Ducter this phone asked for moved in there: the home that names the pinned key replaces it.
+                if (store.fp == null || store.fp == m.optString("was")) m.optString("fp").takeIf { it.isNotEmpty() }?.let { store.fp = it }
                 answer(null)
             }
             // D293: the page opened at another of the home's addresses has empty storage.

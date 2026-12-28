@@ -2,14 +2,15 @@
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
+import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, giveRelease, hold, incomingOf, letGo, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, mintAfter, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -26,7 +27,7 @@ afterEach(() => {
 });
 const NEW = "http://127.0.0.1:2";
 const out = (o: Partial<MoveOut> = {}): MoveOut => ({ v: 1, id: "m1", code: "ABCD-EFGH-JKMN-PQRS", address: "http://127.0.0.1:1", ways: [wayTo(NEW)], events: 3, at: "2026-12-28T00:00:00.000Z", ...o });
-const received = (o: object = {}) => writeDurable(join(dir, MOVE_RECEIVED), { v: 1, from: { computer: "old", partner: "Ducter" }, at: "2026-12-28T00:00:00.000Z", id: "m1", release: releaseHash("ABCD-EFGH-JKMN-PQRS"), ...o });
+const received = (o: object = {}) => (mkdirSync(incomingOf(dir), { recursive: true }), writeDurable(join(incomingOf(dir), MOVE_RECEIVED), { v: 1, from: { computer: "old", partner: "Ducter" }, at: "2026-12-28T00:00:00.000Z", id: "m1", release: releaseHash("ABCD-EFGH-JKMN-PQRS"), ...o }));
 
 test("only a home may run, and of letting go and taking back one wins", () => {
   hold(dir, 1);
@@ -47,34 +48,130 @@ test("the release: this move's only, however it is typed, and said twice it is t
   received();
   expect(takeRelease(dir, newRelease())).toBe("wrong");
   expect(takeRelease(dir, "ABCD-EFGH-JKMN-PQRS", "another")).toBe("wrong");
-  expect(moveStand(dir)).toBe("received");
+  expect(incomingStand(dir)).toBe("received");
   expect(takeRelease(dir, "abcd efgh jkmn pqrs")).toBe("ok");
-  expect(moveStand(dir)).toBe("home");
+  expect(incomingStand(dir)).toBe("arrived");
   expect(takeRelease(dir, "ABCD-EFGH-JKMN-PQRS", "m1")).toBe("ok");
+  settleMove(dir);
+  expect(takeRelease(dir, "ABCD-EFGH-JKMN-PQRS", "m1")).toBe("ok");
+  expect(takeRelease(dir, newRelease(), "m1")).toBe("none");
 });
 
 test("a copy from a file has no release", () => {
   received({ id: undefined, release: undefined });
   expect(takeRelease(dir, "ABCD-EFGH-JKMN-PQRS")).toBe("none");
-  expect(moveStand(dir)).toBe("received");
+  expect(incomingStand(dir)).toBe("received");
 });
 
 test("arriving leaves the old computer's own addresses and name behind, and leads with this one's", () => {
-  for (const [k, u] of [["tailnet", "https://old.tail1.ts.net"], ["lan", "http://192.168.1.2:7777"], ["domain", "https://ducter.example.com"]] as const) addWay(dir, k, u, { env: {} });
-  writeFileSync(join(dir, "device-name"), "Old Mac\n");
   received({ ways: [wayTo(NEW)] });
+  for (const [k, u] of [["tailnet", "https://old.tail1.ts.net"], ["lan", "http://192.168.1.2:7777"], ["domain", "https://ducter.example.com"]] as const) addWay(incomingOf(dir), k, u, { env: {} });
+  writeFileSync(join(incomingOf(dir), "device-name"), "Old Mac\n");
   expect(arrive(dir)).toBe(true);
+  settleMove(dir);
   const ways = readWays(dir, { env: {} });
   expect(ways.map((w) => w.url).sort()).toEqual([NEW, "https://ducter.example.com"]);
   expect(ways.find((w) => w.primary)?.url).toBe(NEW);
   expect(existsSync(join(dir, "device-name"))).toBe(false);
 });
 
-test("a kill between the two renames that put a received folder in place is finished by whoever looks next", () => {
+const say = (folder: string, text: string) => {
+  mkdirSync(folder, { recursive: true });
+  const log = openLog({ path: join(folder, "ducter.db"), persona: "default" });
+  log.append({ stream: "persona:default", origin: "user", kind: "user_msg", body: { text } as never });
+  log.close?.();
+};
+const theirs = () => (received(), writeFileSync(join(incomingOf(dir), "persona.json"), '{"name":"theirs"}'));
+const here = () => readdirSync(root).filter((n) => !n.startsWith("copy")).sort();
+
+test("what was let in takes this folder's place, and a kill at each of its steps is finished by the next start", () => {
+  writeFileSync(join(dir, "persona.json"), '{"name":"blank"}');
+  mkdirSync(join(dir, "tools"));
+  writeFileSync(join(dir, "tools/agent"), "installed meanwhile");
+  writeFileSync(join(dir, "mine.ducter"), "a copy of the person's");
+  theirs();
+  settleMove(dir);
+  expect(readFileSync(join(dir, "persona.json"), "utf8")).toContain("blank"); // received only: nothing moves
+  expect(arrive(dir)).toBe(true);
+  const [incoming, before] = [incomingOf(dir), `${incomingOf(dir).replace(/incoming$/, "before")}`];
+  cpSync(root, `${root}-kept`, { recursive: true });
+  stops.push(() => rmSync(`${root}-kept`, { recursive: true, force: true }));
+  // Killed after nothing, the first rename, the second, one of its things taken out, all of them.
+  const kills: (() => void)[] = [
+    () => {},
+    () => renameSync(dir, before),
+    () => (renameSync(dir, before), renameSync(incoming, dir)),
+    () => (renameSync(dir, before), renameSync(incoming, dir), renameSync(join(before, "tools"), join(dir, "tools"))),
+    () => (renameSync(dir, before), renameSync(incoming, dir), renameSync(join(before, "tools"), join(dir, "tools")), renameSync(join(before, "mine.ducter"), join(dir, "mine.ducter"))),
+  ];
+  for (const kill of kills) {
+    for (const n of readdirSync(root)) rmSync(join(root, n), { recursive: true, force: true });
+    cpSync(`${root}-kept`, root, { recursive: true });
+    kill();
+    settleMove(dir);
+    settleMove(dir);
+    expect(here()).toEqual(["home"]);
+    expect(readFileSync(join(dir, "persona.json"), "utf8")).toContain("theirs");
+    expect(readFileSync(join(dir, "tools/agent"), "utf8")).toBe("installed meanwhile");
+    expect(existsSync(join(dir, "mine.ducter"))).toBe(true);
+    expect(moveStand(dir)).toBe("home");
+  }
+});
+
+test("one that 0.1.324 received in this folder's own place waits beside it, and a new Ducter starts here", () => {
   received();
-  renameSync(dir, incomingOf(dir));
-  expect(moveStand(dir)).toBe("received");
-  expect(existsSync(incomingOf(dir))).toBe(false);
+  renameSync(incomingOf(dir), join(root, "x"));
+  rmSync(dir, { recursive: true });
+  renameSync(join(root, "x"), dir);
+  settleMove(dir);
+  expect([existsSync(dir), incomingStand(dir)]).toEqual([false, "received"]);
+  expect(takeRelease(dir, "ABCD-EFGH-JKMN-PQRS", "m1")).toBe("ok");
+  settleMove(dir);
+  expect(here()).toEqual(["home"]);
+});
+
+test("something said here after all is kept aside, whole; one that had let go is not", () => {
+  say(dir, "wait, one thing");
+  theirs();
+  arrive(dir);
+  settleMove(dir);
+  const aside = here().find((n) => n.startsWith("home.before-"))!;
+  expect(isNewHome(join(root, aside))).toBe(false);
+  expect(isNewHome(dir)).toBe(true);
+  // A move back: the old folder is the same Ducter, older.
+  say(dir, "again");
+  hold(dir, 1);
+  letGo(dir);
+  theirs();
+  arrive(dir);
+  settleMove(dir);
+  expect(here()).toEqual(["home", aside]);
+});
+
+test("a data folder that is a link stays one, and one that can't be replaced is known before anything is sent", () => {
+  renameSync(dir, join(root, "copy-real"));
+  symlinkSync(join(root, "copy-real"), dir);
+  theirs();
+  arrive(dir);
+  settleMove(dir);
+  expect(readFileSync(join(root, "copy-real/persona.json"), "utf8")).toContain("theirs");
+  expect(readFileSync(join(dir, "persona.json"), "utf8")).toContain("theirs");
+  expect(canSwap(dir)).toBe(true);
+  expect(here()).toEqual(["home"]);
+  expect(canSwap("/")).toBe(false);
+});
+
+test("this computer's place in the moved list: made once, the same on a second try, gone without a trace when it stays", () => {
+  const list = () => ((a) => ((l) => (a.close(), l))(a.list()))(openDeviceAuth(dir));
+  const a = mintAfter(dir, { computer: "old", platform: "darwin-arm64", app: true });
+  expect(mintAfter(dir, { computer: "old", platform: "darwin-arm64", app: true })).toEqual(a);
+  expect(list().map((d) => [d.id, d.kind, d.name]).sort()).toEqual([[a.worker.id, "worker", "old"], [a.app!.id, "client", "old"]].sort());
+  const auth = openDeviceAuth(dir);
+  expect(auth.verify(a.worker.token)?.id).toBe(a.worker.id);
+  auth.close();
+  settleMove(dir); // it stays: a home's start
+  expect(list()).toEqual([]);
+  expect(existsSync(join(dir, "move-after.json"))).toBe(false);
 });
 
 test("one send at a time; one that was killed is no longer in the way", () => {
@@ -134,13 +231,16 @@ test("gone: a device it knows is told the new address among two or more; nobody 
   expect(await (await fetch(`${url}/`)).text()).toContain(NEW);
 });
 
-test("received: the release lets it in once, over the network, and the port is free for the home", async () => {
+test("gone, and another came back: the release lets it in once, over the network, and the port is free for the home", async () => {
+  hold(dir, 1);
+  letGo(dir);
   received();
   const { away, url } = stand();
   const give = (code: string) => fetch(`${url}/move/release`, { method: "POST", body: JSON.stringify({ id: "m1", code }) });
   expect((await give("AAAA-AAAA-AAAA-AAAA")).status).toBe(403);
   expect(await (await give("ABCD-EFGH-JKMN-PQRS")).json()).toEqual({ taken: "m1" });
   expect(await away.done).toBe(true);
+  settleMove(dir);
   expect(moveStand(dir)).toBe("home");
   Bun.serve({ port: Number(new URL(url).port), hostname: "127.0.0.1", fetch: () => new Response("") }).stop(true);
 });

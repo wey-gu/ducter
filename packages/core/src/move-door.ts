@@ -14,7 +14,7 @@ import { isLocalRequest, rateKey, sameOriginWs, type Gate } from "./auth.ts";
 import { homeIdentity } from "./home-key.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
 import { isLoopback, isLoopbackHost, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
-import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
+import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
 import { createReceiver, HELLO_PATH, isMoveCode, MOVE_CODE_TTL_MS, newMoveCode, SEND_PATH, type MoveSendError, type Receiver } from "./move-wire.ts";
 import { readWays } from "./reach-book.ts";
 
@@ -504,6 +504,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
 
   // ---------- what changes by itself ----------
 
+  sweepComing(dataDir); // what a kill left half written
   // A release whose answer was lost is said again to where it was first said.
   const arrived = readArrived(dataDir);
   if (arrived?.listen && moveStand(dataDir) === "home") {

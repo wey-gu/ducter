@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -88,5 +89,19 @@ func TestKeeperNeedsTwo(t *testing.T) {
 	}
 	if got := k.Tick(ctx, ways, "https://t"); got != "https://d" {
 		t.Fatalf("two misses move it to the way that answers, got %q", got)
+	}
+}
+
+// D1211: the pinned key changes only on the word of the home that names it.
+func TestLearnReplacesOnlyTheNamedKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "remote.json")
+	if err := Save(path, Saved{URL: "ws://a/ws", Token: "t", FP: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ fp, was, want string }{{"new", "", "old"}, {"new", "other", "old"}, {"", "old", "old"}, {"new", "old", "new"}, {"x", "old", "new"}} {
+		s, err := Learn(path, nil, c.fp, c.was)
+		if err != nil || s.FP != c.want {
+			t.Fatalf("Learn(%q, %q) pinned %q (%v), want %q", c.fp, c.was, s.FP, err, c.want)
+		}
 	}
 }

@@ -6,7 +6,7 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, rmSyn
 import { dirname, join, resolve } from "node:path";
 import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
 import type { BackupPlace, BackupWhy, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
-import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, newWriter, openWhere, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
+import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, newWriter, openWhere, placeId, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { type Backup, DamagedError, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, numberOf, openMaster, ours, readBackup, readPiece, Shelf, whole, withoutOf } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
@@ -167,10 +167,10 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     // It goes on from the backup it was made of, in the same place, as a writer of its own.
     writeMaster(staging, master);
     writeBucketKey(staging, o.at.key);
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
     const over = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
-    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, over } satisfies BackupStatus);
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: over }, lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id } } satisfies BackupStatus);
 
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, left, redo } = b.about;

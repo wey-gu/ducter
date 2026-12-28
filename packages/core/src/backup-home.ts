@@ -16,7 +16,7 @@ import type { BackupPlace, BackupWhy, Flaws, PlacePick, Some } from "@ducter/pro
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, type Found, type PlacesInput } from "./backup-places.ts";
-import { type About, BAD_DAYS, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, isKeyFile, isKeyOf, KEY_FILE, keyFrom, lineOf, type ListCache, lockMaster, type LogRow, newMaster, NewerError, newSeen, numberOf, ours, type PieceStore, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup } from "./backup-pieces.ts";
+import { type About, anotherAt, type Backup, type BackupKey, BAD_DAYS, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, isKeyFile, isKeyOf, KEY_FILE, keyFrom, lineOf, type ListCache, lockMaster, type LogRow, newMaster, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup } from "./backup-pieces.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, StoreError, sweepFolder } from "./backup-store.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
@@ -44,6 +44,8 @@ export interface BackupConfig {
   left?: { place: BackupPlace; where: Where; last?: string };
   /** Which running Ducter writes: made anew when one starts from a backup. */
   writer: string;
+  /** By place, the highest number there was when this Ducter began there: those of others up to it aren't somebody at work now. */
+  began?: Record<string, number>;
   /** key.json as it is there, locked with the passphrase, for the next place. */
   lock: string;
   /** The person has written the passphrase down. */
@@ -56,8 +58,6 @@ export interface BackupStatus {
   tried?: string;
   /** Up to where what was forgotten here has left the backups too (log.ts forgetIn), and that row's own number: another there means this Log isn't as far any more. */
   forgot?: { n: number; seq: number };
-  /** The highest number in the place when this Ducter began there: those of others up to it aren't somebody at work now. */
-  over?: number;
   /** What the last one had to leave out or found. `lost` and `gone` are of the place, `kept` since when something forgotten is still there. */
   flaws?: Pick<Flaws, "skipped" | "lost"> & { since?: string; gone?: { at: string; found: string }[]; kept?: string };
 }
@@ -200,7 +200,7 @@ function listCache(dir: string): ListCache {
   };
 }
 /** What this computer remembers of a place, each a shortcut that can go at any time. */
-const placeId = (w: Where) => Bun.hash(JSON.stringify(w)).toString(36);
+export const placeId = (w: Where) => Bun.hash(JSON.stringify(w)).toString(36);
 const forgetPlaces = (dataDir: string) => {
   const work = join(dataDir, BACKUP_WORK);
   if (existsSync(work)) for (const f of readdirSync(work)) if (/^(lists|read)-/.test(f)) rmSync(join(work, f), { recursive: true, force: true });
@@ -280,12 +280,16 @@ const fileAt = (path: string, abs: string): SourceFile => {
 /** A backup says nothing of itself: where it arrives, these are written anew (backup-back.ts). */
 const OWN = new Set([BACKUP_FILE, BACKUP_KEY, BACKUP_STATUS, BACKUP_SAID]);
 
+function lineAt(db: Database, seq: number): string | undefined {
+  const r = db.query("SELECT ts, origin, kind FROM events WHERE seq = ?").get(seq) as { ts: string; origin: string; kind: string } | null;
+  return r ? lineOf(seq, r.ts, r.origin, r.kind) : undefined;
+}
+
 function sourceOf(dataDir: string, work: string, about: About, changed: number[]): BackupSource & { close(): void } {
   const path = join(dataDir, "ducter.db");
   const db = new Database(path, constants.SQLITE_OPEN_READWRITE); // to read it with its -wal; it writes nothing
   db.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = 1");
   const rows = db.query("SELECT seq, ts, persona, stream, origin, kind, body, supersedes FROM events WHERE seq >= ? ORDER BY seq LIMIT ?");
-  const line = db.query("SELECT ts, origin, kind FROM events WHERE seq = ?");
   const unread: string[] = [];
   const all = [...carried(dataDir, { includeBrowser: false, platform: process.platform, env: process.env, unread: (p) => void unread.push(p.split(sep).join("/")) })].filter((f) => !OWN.has(f.path));
   const sizeAt = (p: string) => statSync(p, { throwIfNoEntry: false })?.size ?? 0;
@@ -307,10 +311,7 @@ function sourceOf(dataDir: string, work: string, about: About, changed: number[]
         const seq = copyTables(path, to);
         return { seq, tables: { path: "tables.db", size: sizeAt(to), read: async (o, l) => part(to, o, l) } };
       },
-      line(seq) {
-        const r = line.get(seq) as { ts: string; origin: string; kind: string } | null;
-        return r ? lineOf(seq, r.ts, r.origin, r.kind) : undefined;
-      },
+      line: (seq) => lineAt(db, seq),
       rows: (from, limit) => rows.values(from, limit) as LogRow[],
       changed,
     },
@@ -433,11 +434,11 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const seen = { ...newSeen(), ...read<Seen>(work, readFile) };
     const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused");
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
-    const r = await writeBackup({ ...w, writer: c.writer, ...(status.over ? { over: status.over } : {}), ...(status.last ? { last: status.last.name } : {}) });
+    const r = await writeBackup({ ...w, writer: c.writer, over: c.began?.[placeId(where)] ?? 0, ...(status.last ? { last: status.last.name } : {}) });
     if (!r.ok) throw new PlaceError("another", r.backup.at);
     const last = { at: r.backup.at, sent: r.sent, name: r.name };
     const at = last.at;
-    const is: BackupStatus = { last, tried: at, ...(status.forgot ? { forgot: status.forgot } : {}), ...(status.over ? { over: status.over } : {}), flaws: { ...status.flaws } };
+    const is: BackupStatus = { last, tried: at, ...(status.forgot ? { forgot: status.forgot } : {}), flaws: { ...status.flaws } };
     const flaws = is.flaws!;
     delete flaws.skipped;
     if (r.backup.skipped) (flaws.skipped = someOf(r.backup.skipped)), (flaws.since ??= at);
@@ -617,6 +618,19 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
   return { place: m.place, spots, next, at: (w) => ("root" in w ? w.root : "") };
 }
 
+/** The one that goes on in a folder of ours, when it isn't this one (anotherAt). */
+async function goesOn(dataDir: string, x: Spot, key: BackupKey, me: { writer: string; over: number }): Promise<Backup | undefined> {
+  const names = (await x.store.list("m/")).map((l) => l.name).filter(ours).sort().reverse();
+  const log = join(dataDir, "ducter.db");
+  const db = existsSync(log) ? new Database(log, constants.SQLITE_OPEN_READWRITE) : undefined;
+  try {
+    db?.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = 1");
+    return await anotherAt(names, (n) => readBackup(x.store, key, n).catch((e) => (e instanceof DamagedError ? undefined : Promise.reject(e))), me, (seq) => (db ? lineAt(db, seq) : undefined));
+  } finally {
+    db?.close();
+  }
+}
+
 export type SetUp = { ok: true; place: BackupPlace; /** Made now, to be shown once. */ passphrase?: string } | { ok: false; why: BackupWhy; last?: string };
 
 /** Checks a place and makes it the one. Until its last step nothing here changes, and backups go on where they were. */
@@ -630,12 +644,21 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     // Beside: a folder of its own in any case. Else ours, and of several the one in use, or the one that was last.
     let spot: Spot | undefined;
     let best = -1;
+    let other: Backup | undefined;
+    const me = was?.writer ?? newWriter();
     for (const x of o.beside ? [] : at.spots) {
       if ((await whose(master, x.lock, x.store)) !== "ours") continue;
+      // Ours by its key, and yet somebody else's by now: a Ducter that was started from one of these goes on there.
+      const taken = await goesOn(dataDir, x, keyFrom(master), { writer: me, over: was?.began?.[placeId(x.where)] ?? 0 });
+      if (taken) {
+        other = !other || taken.at > other.at ? taken : other;
+        continue;
+      }
       const score = was?.on && placeId(was.on.where) === placeId(x.where) ? Infinity : Math.max(0, ...(await x.store.list("m/")).map((l) => l.at));
       if (score > best) (spot = x), (best = score);
     }
     const mine = Boolean(spot);
+    if (!spot && other) throw new PlaceError("another", other.at);
     if (!spot && at.spots.length && !o.beside) {
       const lists = await at.spots[0]!.store.list("m/");
       const last = lists.reduce((t, x) => Math.max(t, x.at), 0);
@@ -657,14 +680,12 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     if (!stays) forgetPlaces(dataDir);
     if (!mine) await leaveNote(spot.store);
     if (at.key) writeBucketKey(dataDir, at.key);
-    writeConfig(dataDir, { v: 1, on: { place, where: spot.where }, writer: was?.writer ?? newWriter(), lock: lock.toString("base64"), written: !passphrase });
+    const began = { [placeId(spot.where)]: newest ? numberOf(newest.name) : 0, ...was?.began };
+    writeConfig(dataDir, { v: 1, on: { place, where: spot.where }, writer: me, began, lock: lock.toString("base64"), written: !passphrase });
     if (!at.key) writeBucketKey(dataDir, undefined);
-    // Nothing older is in a new place; one of ours may hold what was forgotten while it wasn't used.
     const had = readStatus(dataDir);
-    const over = stays ? had.over : newest && numberOf(newest.name);
-    // Nothing older is in a new place; one of ours may hold what was forgotten while it wasn't used.
     const forgot = stays ? had.forgot : mine || !existsSync(join(dataDir, "ducter.db")) ? undefined : forgotten(dataDir, undefined).mark;
-    writeStatus(dataDir, { ...(newest ? { last: { at: new Date(newest.at).toISOString(), sent: 0, name: newest.name } } : {}), ...(forgot ? { forgot } : {}), ...(over ? { over } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) });
+    writeStatus(dataDir, { ...(newest ? { last: { at: new Date(newest.at).toISOString(), sent: 0, name: newest.name } } : {}), ...(forgot ? { forgot } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) });
     if (was?.on && !stays) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "place", place: place.name, was: was.on.place.name } });
     return { ok: true, place, ...(passphrase ? { passphrase } : {}) };
   } catch (e) {

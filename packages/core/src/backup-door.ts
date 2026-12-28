@@ -198,7 +198,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const place = c.on.place;
     const s = status();
     if (!c.written) return { backup: { at: "passphrase", place, ...(shown?.who === who ? { passphrase: shown.passphrase } : {}), ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
-    const more = { ...(running?.going ? { going: running.going } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
+    const more = { ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
     const offers = await places.offers();
     const flaws = flawsOf(s, clock.now());
     return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };

@@ -464,6 +464,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       if (back !== b || b.job !== job) return;
       if (r?.ok) return void (back = undefined); // `received` is said by the folder itself
       b.phase = "found"; // another one can be tried, or this one again
+      if (r?.why === "damaged") day.damaged = true;
       broke = { place: b.found!.at.place, ...(r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" || r.why === "busy" ? "failed" : r.why }) };
     });
   }

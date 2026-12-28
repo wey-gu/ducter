@@ -436,18 +436,27 @@ export interface Work {
   said?: (done: number, size: number) => void;
 }
 
+/** Another Ducter's newest one, when it is at work there since `over` (the number there was when this one began there). */
+export async function anotherAt(newestFirst: string[], open: (name: string) => Backup | undefined | Promise<Backup | undefined>, me: { writer: string; over?: number }, line: BackupSource["log"]["line"]): Promise<Backup | undefined> {
+  for (const name of newestFirst) {
+    if (writerOf(name) === me.writer || numberOf(name) <= (me.over ?? 0)) return undefined;
+    const b = await open(name);
+    if (b) return isPast(b, { line }) ? undefined : b;
+  }
+  return undefined;
+}
+
 /**
  * One backup. Killed anywhere, the next one finds the pieces already there. It goes on from the newest one that is
  * this Log's own past: after a power cut or an older copy of this folder that isn't the newest there, and the newer
- * ones stay. Only one of another writer since `over` (the number there was when this Ducter began there) means that
- * two are at it. `last`: the last name written here, should the place's listing be late.
+ * ones stay. Only one of another writer since `over` means that two are at it (anotherAt). `last`: the last name written here, should the place's listing be late.
  */
 export async function writeBackup(o: Work & { writer: string; over?: number; last?: string }): Promise<BackupResult> {
   const { shelf, source, seen } = o;
   const { key } = shelf;
   const most = o.pieceBytes ?? PIECE_BYTES;
-  const top = shelf.lists.find((x) => writerOf(x.name) === o.writer || numberOf(x.name) > (o.over ?? 0));
-  if (top && writerOf(top.name) !== o.writer && !isPast(top.b, source.log)) return { ok: false, error: "another", backup: top.b };
+  const other = await anotherAt(shelf.lists.map((x) => x.name), (name) => shelf.lists.find((x) => x.name === name)!.b, o, source.log.line);
+  if (other) return { ok: false, error: "another", backup: other };
   const before = shelf.lists.find((x) => isPast(x.b, source.log))?.b;
 
   const good = (name: string) => shelf.fits(name) && !seen.bad[name];

@@ -307,7 +307,7 @@ export function createDid(d: DidDeps): Did {
           case "ask_read": {
             const b = e.body as Bodies["ask_read"];
             if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
-            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip(((b.would === "answer" || b.would === "own") && b.answer) || (b.would === "asked" ? undefined : b.does) || b.question)!, undoHow: b.undo ?? "", asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90) } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
+            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip(((b.would === "answer" || b.would === "own") && b.answer) || (b.would === "asked" ? undefined : b.does) || b.question)!, undoHow: b.undo ?? "", asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
             break;
           }
           case "report": {

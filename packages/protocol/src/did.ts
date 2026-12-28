@@ -66,6 +66,8 @@ export interface DidGo {
   words?: string;
   /** D774 (#353): said, but the go was a tap on Always do this: `words` is the button's label (你点过「…」). */
   tapped?: true;
+  /** D1222: `words` is what they answered when asked this before. */
+  answered?: true;
   /** D965: when the person said the words the stand-in stood on. */
   saidAt?: string;
 }

@@ -33,6 +33,8 @@ type DidGo struct {
 	Words string `json:"words,omitempty"`
 	// Tapped (D774, #353): by "said", but the go was a tap; Words is the label.
 	Tapped bool `json:"tapped,omitempty"`
+	// Answered (D1222): Words is what they answered when asked this before.
+	Answered bool `json:"answered,omitempty"`
 }
 
 // DidWhere is where it happened: computer, phone, ducter_phone, line,

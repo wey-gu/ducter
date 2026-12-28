@@ -555,7 +555,9 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 				out = append(out, l.T("did.go.said", g.Words))
 			}
 		case "handed": // D1222: inside work they handed over
-			if g.Words != "" {
+			if g.Answered {
+				out = append(out, l.T("did.go.answered", g.Words))
+			} else if g.Words != "" {
 				out = append(out, l.T("did.go.handed", g.Words))
 			} else if it.UndoHow != nil && *it.UndoHow != "" {
 				out = append(out, l.T("did.go.method"))

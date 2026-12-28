@@ -24,6 +24,8 @@ export interface BackupDay {
   at: string;
   entries: number;
   bytes: number;
+  /** Tried here, and a piece of it was missing or wrong: still listed, never offered again by itself. */
+  damaged?: true;
 }
 export interface MoveCopy {
   /** The file's name in this Ducter's folder, never a path. */

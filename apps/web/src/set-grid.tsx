@@ -156,10 +156,20 @@ export function shortNote(s: string): boolean {
 }
 
 /** A destructive action asking in place, as the group's last line. */
-export function GConfirm(p: { ask: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
+/** `title` (D1212): what is being asked about, kept above the question when it takes a titled row's place. */
+export function GConfirm(p: { title?: string; ask: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
   return (
     <div class="chat-foot g-confirm" role="group">
-      <small class="grow">{p.ask}</small>
+      {p.title ? (
+        <span class="grow">
+          <b>{p.title}</b>
+          <small>
+            <Kept s={p.ask} />
+          </small>
+        </span>
+      ) : (
+        <small class="grow">{p.ask}</small>
+      )}
       <span class="g-acts">
         <Btn kind="text" size="sm" label={p.keep} about={p.about} onClick={p.onKeep} />
         <DangerButton label={p.go} about={p.about} onClick={p.onGo} />

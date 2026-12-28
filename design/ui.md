@@ -614,7 +614,7 @@ A new control is added to the set (and to this table) before it is used.
 | A row's words beside its control while they keep 160, else the control under them on the text edge (D445; on a phone the web keeps a 12rem column, where English lines no longer come out under about 160) | `wordsThenControl` (`settings_rows.go`; `row`, `tileRow`, `headRow`) | `chat-row` / `set-item` (D273), and a group's head row `chat-head` by the same rule (D589, D618; never its switch); `Seg` stacks when its own words overflow |
 | A live preview stage on the paper: the page's choices drawn as the thing they change, the partner smiling a moment after a change (D150, D445) | `lookPreview`, `notifyPreview` (`settings_delight.go`), `cheer` | `LookPreview`, `NotifyPreview`, `cheer` (`settings-delight.tsx`) |
 | The partner's voice under a language choice: a small partner bubble in that language (D445) | `talkSample` | `TalkSample` |
-| Choice row (a theme, Remove's plan; D705 #284: a quiet variant for the personal places to pick from, its words on the step's text edge) | `selectRow` (`shared.go`; `quiet`) | `SelectRow` (`controls.tsx`; `quiet`) |
+| Choice row (a theme, Remove's plan; D705 #284: a quiet variant for the personal places to pick from, its words on the step's text edge) | `selectRow` (`shared.go`; `quiet`) | `SelectRow` (`controls.tsx`; `quiet`; `off`: listed, not to be chosen, the row says why, D1212) |
 | A clock mark beside a waiting line (a sign-in's wait, D955): a ring and two hands in the line's muted ink | `drawClock` (`components.go`) | `ClockMark` (`controls.tsx`) |
 | A choice mark at a row's trailing edge (D705 #284): an empty ring at rest, filled with the check once picked; the ring is the affordance a touch screen can see, never a hint of its own | `choiceMark` (`shared.go`) | `ChoiceMark` (`controls.tsx`) |
 | A video's or a sound's player (D1179; the Mac's `playBar`, `scrubber`, D1195, with no full screen of its own): the position on the stepped control's groove (8, the accent up to the ringed thumb of 20) with a 44 hit area, then play, time, speed, sound and full screen as 44 glyph buttons; on a phone on its side all in one row; a clay play button of 64 on the picture only while it is paused | opens in the Mac's own app | `Player` (`player.tsx`) |
@@ -1118,7 +1118,7 @@ One vocabulary on every tab:
   (what a row opened, on the text column), `addRow`, `footRow` (the group's quiet note and quiet
   actions) and `confirmRow` (a destructive action asking in place; before that it is
   `quietDanger`); `confirmLine` is the same ask outside a group, with no rule and no tile column
-  (D602: 结束任务 under a task's meta line; web `GConfirm` in `.end-ask`). Art lives small in the tile column or in an empty state, never as a hero
+  (D602: 结束任务 under a task's meta line; web `GConfirm` in `.end-ask`; its `title` keeps the row's own title over the question, D1212). Art lives small in the tile column or in an empty state, never as a hero
   inside a group. **Accounts** (D289): 发现了就说 as a section; under 它能看的 one group per
   source (the connection, a row per app and account with whether Ducter reads it and its switch,
   the add row, the last line); 再连一个账号服务 as an add row; under 打电话 Tuwa, its offer and

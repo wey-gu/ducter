@@ -794,11 +794,12 @@ export function ChoiceMark(p: { on: boolean }) {
 /** D705 (issue 284): a choice row — one of several, a quiet row whose trailing mark is an empty
  *  ring at rest and a filled check once picked (the Mac's `selectRow` quiet). quiet keeps its words
  *  on the surrounding text's edge. */
-export function SelectRow(p: { label: string; on: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
+/** `off`: listed, but not to be chosen; the row itself says why. */
+export function SelectRow(p: { label: string; on: boolean; off?: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
   return (
-    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} onClick={() => !p.on && p.onClick()}>
+    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} disabled={p.off} onClick={() => !p.on && p.onClick()}>
       <span class="select-row-words">{p.children}</span>
-      <ChoiceMark on={p.on} />
+      {!p.off && <ChoiceMark on={p.on} />}
     </button>
   );
 }

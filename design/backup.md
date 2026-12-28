@@ -49,7 +49,8 @@ holds all of them, every reason included); the Mac's come from the same.
 | Its button | **抄好了** | **I've written it down** |
 | Opened, on | 每天夜里备份，只传新的。 · {place} · **上一次** {time} | Every night, only what's new. · {place} · **Last one** {time} |
 | Its actions | **现在备份** · **换一个口令** · **换个地方** · **停止备份** | **Back up now** · **New passphrase** · **Change place** · **Stop backing up** |
-| Stopping | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
+| Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
+| Stopping, asked in the row under its title | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
 | Seven days without one, said once by the partner | 已经 7 天没备份成了：{why}。 | I haven't managed a backup for 7 days: {why}. |
 | {why} | 连不上 {place} · {place} 不认这把钥匙了 · {place} 满了 · 那块硬盘没接上 | I can't reach {place} · {place} no longer takes the key · {place} is full · the disk isn't plugged in |
 | Another Ducter's | 这里放的是另一个 Ducter 的备份。换个地方，它的不会动。 | These are another Ducter's backups. Choose another place; I won't touch them. |

@@ -44,6 +44,9 @@ html,body{height:auto!important;overflow:visible!important;position:static!impor
           for (const k of ["title", "card", "row", "acts"] as const) expect(of(k, ...S("first_starting", "first", "on", "on_now"))).toEqual({ w, l, k, at: 1 });
           expect(of("title", ...S("off", "checking", "passphrase", "on"))).toEqual({ w, l, k: "title", at: 1 });
           expect(of("bar", "arrive looking", "arrive receiving")).toEqual({ w, l, k: "bar", at: 1 });
+          // One that turned out damaged can't be chosen again, and says so; the one before it is ready.
+          await tab.probe(`show("arrive", "found_damaged").then(measure)`, { awaitPromise: true });
+          expect(await tab.probe(`(() => { const r = [...document.querySelectorAll(".mv-copies .select-row")]; return { off: r.map((x) => x.disabled).indexOf(true), n: r.filter((x) => x.disabled).length, on: r.findIndex((x) => x.classList.contains("on")), said: !!r[0].querySelector(".bad").textContent }; })()`)).toEqual({ off: 0, n: 1, on: 1, said: true });
           expect(at["settings passphrase"]!.w).toBe(w);
           expect(at["settings passphrase"]!.fonts).toBeGreaterThan(0);
         }

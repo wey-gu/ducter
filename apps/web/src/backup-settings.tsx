@@ -9,7 +9,7 @@ import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places } from "./backup-places.tsx";
 import { backupScreen, backupWhen, backupWhenIn, brokeKey, emptyForm, formPick, pickOf, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type PlaceForm } from "./backup-words.ts";
-import { BackRow, Btn, CodeToCopy, DangerButton, Fold, Notice } from "./controls.tsx";
+import { BackRow, Btn, CodeToCopy, Fold, Notice } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 
@@ -153,7 +153,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
       <Lead s={t("bk.where.how")} />
       {why && (
         <Notice
-          tone="alert"
+          tone={w!.why === "another" ? "info" : "alert"}
           class="bkp-why"
           title={keepClauses(why.title)}
           body={keepClauses(why.how)}
@@ -197,7 +197,7 @@ function Checking({ b }: { b: Extract<Backing, { at: "checking" }> }) {
           </span>
         </div>
       </Group>
-      {b.asks && <Notice tone="alert" body={keepClauses(t("bk.asks", homeFacts().computer))} />}
+      {b.asks && <Notice body={keepClauses(t("bk.asks", homeFacts().computer))} />}
       {b.was && <Lead s={t("bk.checking.was", b.was.name)} />}
       <Foot>
         <Btn kind="secondary" label={t("bk.cancel")} busy={busy("cancel")} onClick={() => (put({ ask: b.was ? {} : { open: "places" } }), void say({ do: "cancel" }))} />
@@ -252,8 +252,8 @@ function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
   const why = bad && !going ? whySaid(A.L, bad.why, b.place, f) : undefined;
   const refused = bad?.why === "key_refused" && b.place.kind === "bucket";
   const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now")} onClick={() => void say({ do: "now" })} />;
-  const title = first ? t(why ? "bk.first.wait" : "bk.first") : t(going ? "bk.going.title" : "bk.last");
-  const line = going ? t("bk.going", tidySize(going.done), tidySize(going.size)) : first ? (why ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
+  const title = first ? t(why ? "bk.first.wait" : "bk.first.now") : t(going ? "bk.going.title" : "bk.last");
+  const line = first ? (why ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
   return (
     <>
       <Lead s={t(first && !why ? "bk.first.how" : "bk.on.how")} />
@@ -261,11 +261,13 @@ function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
         <Head place={b.place} />
         <div class={`chat-row one-line bkp-now${going ? " going" : ""}`} aria-busy={!!going}>
           <span class="grow">
-            <b>{title}</b>
-            {line && <small>{line}</small>}
+            <b>
+              {title}
+              {going && <small>{t("bk.going", tidySize(going.done), tidySize(going.size))}</small>}
+            </b>
+            {going ? <Bar {...going} /> : line && <small>{line}</small>}
           </span>
           {!going && !why && !first && now("secondary", "bk.do")}
-          {going && <Bar {...going} />}
         </div>
         {why && (
           <div class={`chat-row bkp-bad${bad!.long ? " long" : ""}`}>
@@ -287,17 +289,15 @@ function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
       {b.place.here && <Notice body={keepClauses(t("bk.here", f.computer))} />}
       <Group label={t("bk.row")} class="bkp-acts">
         {BK.sure === "new" ? (
-          <GConfirm ask={t("bk.new.ask")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "" }), void say({ do: "new_passphrase" }))} />
+          <GConfirm title={t("bk.new")} ask={t("bk.new.ask")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "" }), void say({ do: "new_passphrase" }))} />
         ) : (
           <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}
         <GoRow tile={null} title={t("bk.change")} line={t("bk.change.line")} onClick={() => put({ ask: { open: "places", shut: brokeKey(client?.view) }, sure: "" })} />
         {BK.sure === "stop" ? (
-          <GConfirm ask={t("bk.stop.ask", b.place.name)} keep={t("bk.stop.keep")} go={t("bk.stop.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "", ask: {} }), void say({ do: "stop" }))} />
+          <GConfirm title={t("bk.stop")} ask={t("bk.stop.ask", b.place.name)} keep={t("bk.stop.keep")} go={t("bk.stop.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "", ask: {} }), void say({ do: "stop" }))} />
         ) : (
-          <div class="chat-foot">
-            <DangerButton quiet label={t("bk.stop")} onClick={() => put({ sure: "stop" })} />
-          </div>
+          <GoRow tile={null} title={t("bk.stop")} line={t("bk.stop.line", b.place.name)} onClick={() => put({ sure: "stop" })} />
         )}
       </Group>
       <Fold title={t("bk.what")}>

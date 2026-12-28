@@ -21,7 +21,7 @@ import { memSetupNow } from "./mem-setup.tsx";
 import { MoveClient, movePage, stageOf } from "./move-client.ts";
 import { addressTyped, bodyOf, codeTyped, HAND_MS, loopback, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
 import { GField, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
-import { keepClauses, shownDeviceName } from "./format.ts";
+import { keepClauses, shownDeviceName, spoken } from "./format.ts";
 import { Avatar, type Face } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -65,6 +65,8 @@ export const MV = {
   picked: undefined as Picked | undefined,
   form: emptyForm(),
   tried: "",
+  /** The backups this page tried and found damaged; gone when another place is looked in. */
+  damaged: new Set<string>(),
 };
 
 export function makeMove(base: () => URL, token: () => string | undefined): MoveClient {
@@ -481,6 +483,8 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
   const at = typeof p === "string" ? formPick(p, MV.form) : { offer: p.id };
   const go = async () => {
     if (!at || !pass.trim() || client?.doing) return;
+    MV.damaged.clear();
+    MV.tried = "";
     if (!(await client?.do({ do: "look", place: at, passphrase: pass.trim() }))) return;
     setPass("");
     sent(MV.form);
@@ -519,17 +523,24 @@ const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: stri
 
 /** The latest one, by its time; the others behind one tap. */
 function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
-  const tried = s.err ? s.backups.findIndex((x) => x.id === MV.tried) : -1;
-  // One that turned out damaged: the one before it is the next to try.
-  const next = s.backups[Math.min(tried + 1, s.backups.length - 1)]!;
-  const [id, setId] = useState(next.id);
-  const [all, setAll] = useState(!!s.err && s.backups.length > 1);
-  const on = s.backups.find((x) => x.id === id) ?? s.backups[0]!;
-  const why = s.err && (s.err === "damaged" ? { title: undefined, how: t("arr.found.damaged") } : fromWhy(s.err));
+  // The door says which one was damaged; this page remembers the ones it tried itself.
+  if (s.err === "damaged" && MV.tried) MV.damaged.add(MV.tried);
+  const bad = (x: (typeof s.backups)[number]) => !!x.damaged || MV.damaged.has(x.id);
+  const [id, setId] = useState("");
+  const [open, setAll] = useState(false);
+  const all = open || (!!s.err && s.backups.length > 1) || s.backups.some(bad);
+  const good = s.backups.filter((x) => !bad(x));
+  // A damaged one: the next earlier good one. (Which one it was may not be known: then the latest, the one offered first.)
+  // Any other trouble is the place's, so the same one stays chosen.
+  const tried = s.backups.findIndex((x) => x.id === MV.tried);
+  const at = s.err === "damaged" ? Math.max(tried, 0) : tried - 1;
+  const on = good.find((x) => x.id === id) ?? good.find((x) => s.backups.indexOf(x) > at) ?? good[0];
+  const why = s.err && (s.err === "damaged" ? { title: undefined, how: t(on ? "arr.found.damaged" : "arr.found.none") } : fromWhy(s.err));
   const facts = (x: (typeof s.backups)[number]) => (
     <span class="mv-facts">
-      <small>{tidySize(x.bytes)}</small>
+      {!bad(x) && <small>{tidySize(x.bytes)}</small>}
       {x === s.backups[0] && all && <small>{t("arr.found.latest")}</small>}
+      {bad(x) && <small class="bad">{t("arr.found.bad")}</small>}
     </span>
   );
   return (
@@ -542,7 +553,7 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
         {all ? (
           <div role="radiogroup" aria-label={t("arr.found.which")}>
             {s.backups.map((x) => (
-              <SelectRow key={x.id} label={whenSaid(x.at)} on={x === on} onClick={() => setId(x.id)}>
+              <SelectRow key={x.id} label={bad(x) ? spoken(A.L, whenSaid(x.at), t("arr.found.bad")) : whenSaid(x.at)} on={x === on} off={bad(x)} onClick={() => setId(x.id)}>
                 <b>{whenSaid(x.at)}</b>
                 {facts(x)}
               </SelectRow>
@@ -553,14 +564,14 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
             <Tile art="app/art/set_folders.webp" />
             <span class="grow">
               <small>{t("arr.found.latest")}</small>
-              <b>{whenSaid(on.at)}</b>
-              {facts(on)}
+              <b>{whenSaid(s.backups[0]!.at)}</b>
+              {facts(s.backups[0]!)}
             </span>
           </div>
         )}
       </Group>
       <Acts>
-        <Btn kind="primary" size="lg" two label={t("arr.found.go")} busy={busy("bring")} onClick={() => ((MV.tried = on.id), say({ do: "bring", id: on.id }))} />
+        {on && <Btn kind="primary" size="lg" two label={t("arr.found.go")} busy={busy("bring")} onClick={() => ((MV.tried = on.id), say({ do: "bring", id: on.id }))} />}
         {!all && s.backups.length > 1 && <Btn kind="text" two label={t("arr.found.earlier")} onClick={() => setAll(true)} />}
         <Btn kind="text" two label={t("arr.found.else")} busy={busy("choose")} onClick={elsewhere} />
       </Acts>

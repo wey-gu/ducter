@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
@@ -21,7 +23,7 @@ func TestDidHandedSaysHowItIsUndone(t *testing.T) {
 			want []string
 		}{
 			{protocol.DidGo{By: "handed", Words: "w"}, &none, []string{l.T("did.go.handed", "w"), l.T("did.undoTell")}},
-			{protocol.DidGo{By: "handed", Words: "w", Answered: true}, &none, []string{l.T("did.go.answered", "w"), l.T("did.undoTell")}},
+			{protocol.DidGo{By: "handed", Words: "w", Answered: true}, &none, []string{l.T("did.go.answered"), l.T("did.undoTell")}},
 			{protocol.DidGo{By: "handed"}, &none, []string{l.T("did.go.earlier"), l.T("did.undoTell")}},
 			{protocol.DidGo{By: "handed"}, &how, []string{l.T("did.go.method"), l.T("did.undoHow", how)}},
 		} {
@@ -105,5 +107,40 @@ func TestDidFiltersOnlyWhereThereIsAChoice(t *testing.T) {
 	}
 	if bar("", nil) || bar("", one) || !bar("", all) || !bar("changed", one) {
 		t.Error("the filters show where there is nothing to choose, or hide where there is")
+	}
+}
+
+// D1222: a row says what was decided first, then the question; a step is said
+// as done only when Ducter took it.
+func TestDidSaysWhatWasDecided(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, _ := pastApp(t, lang)
+		app.OpenDid()
+		l := i18n.New(lang)
+		none := ""
+		it := func(x protocol.DidItem) protocol.DidItem {
+			x.Kind, x.Sub, x.At, x.UndoHow, x.Go = firstNonEmpty(x.Kind, "changed"), "auto", didAt(0, 9, 0), &none, &protocol.DidGo{By: "handed"}
+			return x
+		}
+		items := []protocol.DidItem{
+			it(protocol.DidItem{ID: "a", Line: "loosen no check", Asked: "late comments?", Decided: true}),
+			it(protocol.DidItem{ID: "b", Kind: "sent", Line: "Mark it", Step: "mark_ready", To: "acme/board#41"}),
+			it(protocol.DidItem{ID: "c", Kind: "sent", Line: "Push it", Step: "push_own_branch"}),
+			it(protocol.DidItem{ID: "d", Line: "fix the next", Says: "allowed", Decided: true}),
+			it(protocol.DidItem{ID: "e", Line: "post it", Says: "refused", Decided: true}),
+		}
+		app.Receive(didResult(items, items, ""))
+		tt := ui.NewTester(app.View, 1280, 1600)
+		tt.Frame()
+		for _, w := range []string{"loosen no check", l.T("did.asked", "late comments?"), l.T("did.l.step.mark_ready", "acme/board#41"), l.T("did.l.step.push_own_branch.none"), l.T("did.l.letGo", "fix the next"), l.T("did.l.refused", "post it")} {
+			if !hasText(tt, w) {
+				t.Errorf("%s: no %q in %q", lang, w, tt.Texts())
+			}
+		}
+		for _, w := range []string{"Mark it", "Push it"} {
+			if hasText(tt, w) {
+				t.Errorf("%s: a step taken is said as an order: %q", lang, w)
+			}
+		}
 	}
 }

@@ -135,7 +135,7 @@ with no such Go asks every time.
 
 ## What the person sees
 
-- **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**, **你之前说过行 / You said Go to it before**, **上次问你，你说：「…」 / Asked before, you said: “…”** or **做法它自己定的 / Its own choice of method**, and how to take it back: **要改回：… / To undo: …**, or **不合适就说一声，照你说的改 / Not what you wanted? Say so and it gets changed**.
+- **No card, and nothing at the time.** **Done for you** lists the step, with **你交代过：「…」 / You handed this over: “…”**, **你之前说过行 / You said Go to it before**, **你上次就是这么答的 / Your own answer when asked before** or **做法它自己定的 / Its own choice of method**, and how to take it back: **要改回：… / To undo: …**, or **不合适就说一声，照你说的改 / Not what you wanted? Say so and it gets changed**.
 - **Settings › Partner:** a switch, **在你交代的事里直接做 / Goes ahead inside what you handed over**.
 - **"先问我" / "ask me first"**, about one task or everything, holds at once and stays until taken back. It
   also stops every kept permission it covers, an Auto's kept mark-ready, the stand-in, and a card whose Go

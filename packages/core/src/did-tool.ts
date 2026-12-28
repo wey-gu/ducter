@@ -21,6 +21,9 @@ function compact(it: DidItem, withDay: boolean): Record<string, unknown> {
     ...(it.to ? { to: it.sub === "agent" ? `${it.to} (an AI agent)` : it.to } : {}),
     ...(it.via ? { via: it.via } : {}),
     ...(it.line ? { what: it.line } : {}),
+    // D1222: a step of Ducter's own that went; one only let go; what was decided, on which question.
+    ...(it.step ? { state: "done by Ducter itself" } : it.says === "refused" ? { state: "not done: the user had said no" } : it.letGo || it.says === "allowed" ? { state: "the task may do it; not known whether it did" } : {}),
+    ...(it.sub === "auto" && it.asked ? { decided_on: it.asked } : {}),
     ...(it.amount ? { amount: it.amount } : {}),
     ...(it.count ? { count: it.count } : {}),
     ...(it.unsure ? { unsure: it.unsure } : {}),

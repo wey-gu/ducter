@@ -129,6 +129,13 @@ type DidItem struct {
 	// LetGo (D1222, with Decided): a step that leaves the task was let go and
 	// nobody saw whether it was taken: never said as sent.
 	LetGo bool `json:"letGo,omitempty"`
+	// Asked (D1222, sub auto): the question Line was decided on.
+	Asked string `json:"asked,omitempty"`
+	// Step (D1222): a step Ducter took itself, and it went, on To when known:
+	// open_pr | mark_ready | push_own_branch.
+	Step string `json:"step,omitempty"`
+	// Says (D1222): Line is a step, "allowed" or "refused"; empty: the answer itself.
+	Says string `json:"says,omitempty"`
 }
 
 // DidQuery narrows the list; every field optional.

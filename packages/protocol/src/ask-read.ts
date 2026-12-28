@@ -43,6 +43,8 @@ export interface AskReadBody {
   ref?: string;
   /** Ducter took every outward step of it itself, and it went. Absent: the task was told to, and nobody saw whether it did. */
   done?: true;
+  /** The steps of it Ducter took itself and that went, when not all of it: the rest was only let go. */
+  took?: string[];
   /** How long the read took. */
   ms?: number;
 }

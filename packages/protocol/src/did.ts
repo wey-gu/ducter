@@ -139,13 +139,21 @@ export interface DidItem {
   decided?: true;
   /** D1222, with `decided`: a step that leaves the task was let go, and nobody saw whether it was taken: never said as sent, and no day with one says nothing went out. */
   letGo?: true;
+  /** D1222, sub auto: a step Ducter took itself, and it went: said as done, on `to` (owner/repo#n) when that is known. */
+  step?: DidStep;
+  /** D1222, sub auto: `line` is a step: let go (nobody saw it done), or refused by what they had said. Neither: `line` is the answer itself. */
+  says?: "allowed" | "refused";
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
   undone?: true;
   /** D965: an answer the stand-in gave: 撤回 / Take back while its task is open (`standin_undo`). */
   takeBack?: { decisionId: string };
-  /** D965: the question it answered (sent · answer). */
+  /** D965: the question it answered (sent · answer); D1222: the one `line` was decided on (sub auto). */
   asked?: string;
 }
+
+/** D1222: the steps Ducter takes by itself, the furthest first. */
+export const DID_STEPS = ["open_pr", "mark_ready", "push_own_branch"] as const;
+export type DidStep = (typeof DID_STEPS)[number];
 
 export const DID_LINE = 140;
 

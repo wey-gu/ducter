@@ -87,7 +87,7 @@ export function DidGlyph({ k, sub, size = 20 }: { k: DidKind; sub?: string; size
 /** The card's line, from the table by kind and sub-kind (design/did.md). */
 /** D443: the row's own words; a filled detail is named in the person's language (电话, not "Phone"). */
 export function didOwn(it: DidItem): string | undefined {
-  if (it.sub === "auto") return undefined; // its line is the title already
+  if (it.sub === "auto") return it.asked ? t("did.asked", it.asked) : undefined; // its line is the title already; D1222: what was decided, then the question
   if (it.detail) {
     const k = `did.detail.${it.detail}`;
     const s = t(k);
@@ -127,7 +127,10 @@ export function lineOf(it: DidItem): string {
     // D850: an Auto's act for a teammate: the act itself is the title ("Marked kai's claim E-104 agreed").
     case "changed.auto":
     case "sent.auto":
-      return it.letGo && it.line ? t("did.l.letGo", it.line) : it.line ?? t("did.l.changed.write", app);
+      // D1222: a step Ducter took is said as done; one only let go, or refused, never is.
+      if (it.step) return it.to ? t(`did.l.step.${it.step}`, it.to) : t(`did.l.step.${it.step}.none`);
+      if (it.says === "refused") return t("did.l.refused", it.line ?? "");
+      return (it.letGo || it.says === "allowed") && it.line ? t("did.l.letGo", it.line) : it.line ?? t("did.l.changed.write", app);
     default:
       return t(`did.l.${it.kind}.${it.sub}`, app);
   }
@@ -146,7 +149,7 @@ function goOf(it: DidItem): string {
   if (it.go.by === "you") return t("did.go.you", it.go.at ? clock(it.go.at) : "");
   // D774 (#353): a go kept by a tap is said as a tap, never as their words.
   if (it.go.by === "said") return t(it.go.tapped ? "did.go.tapped" : "did.go.said", it.go.words ?? "");
-  if (it.go.by === "handed") return it.go.words ? t(it.go.answered ? "did.go.answered" : "did.go.handed", it.go.words) : t(it.undoHow ? "did.go.method" : "did.go.earlier"); // D1222
+  if (it.go.by === "handed") return it.go.answered ? t("did.go.answered") : it.go.words ? t("did.go.handed", it.go.words) : t(it.undoHow ? "did.go.method" : "did.go.earlier"); // D1222
   if (it.go.by === "standin") return it.go.words ? t("did.go.standin", it.go.words) : t("did.go.standin.default"); // D965; D967 phase 2: a default rests on no quote
   if (it.go.by === "paid") return t("did.go.paid", it.go.at ? clock(it.go.at) : ""); // D436
   if (it.go.by === "words") return t(it.undone ? "did.go.words.never" : "did.go.words", it.go.words ?? ""); // D832 (research/271 §4.1): not sent, only their words
@@ -219,7 +222,7 @@ function Card({ it }: { it: DidItem }) {
             {/* An Auto's act names a claim (E-104): its words and ids kept whole, never 「E-」 then 「104」. */}
             <span class="pt">{it.sub === "auto" ? keepClauses(lineOf(it)) : lineOf(it)}</span>
           </span>
-          {didOwn(it) && <span class="pl2 did-what">{didOwn(it)}</span>}
+          {didOwn(it) && <span class={`pl2 did-what${it.sub === "auto" ? " whole" : ""}`}>{didOwn(it)}</span>}
           {it.text && <span class="did-text">{it.text}</span>}
           <Facts
             class="did-facts"

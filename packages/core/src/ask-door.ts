@@ -86,8 +86,8 @@ const SINCE = {
 export const sinceLine = (changed: string, lang: LangTag | undefined) => `${words(SINCE, lang).new}${changed}`;
 
 const OWED = {
-  zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", more: "还有 {n} 个，在「替你做过的」里", join: "；" },
-  en: { one: "Decided without stopping to ask you: {a}. If any of it isn't what you want, say so and it gets changed.", quote: "{a} (you said “{q}”)", undo: "{a} (to undo: {q})", more: "{n} more, in Done for you", join: "; " },
+  zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", asked: "{a}，问的是「{k}」", more: "还有 {n} 个，在「替你做过的」里", join: "；" },
+  en: { one: "Decided without stopping to ask you: {a}. If any of it isn't what you want, say so and it gets changed.", quote: "{a} (you said “{q}”)", undo: "{a} (to undo: {q})", asked: "{a}, on “{k}”", more: "{n} more, in Done for you", join: "; " },
 };
 const OWED_MAX = 3;
 
@@ -162,8 +162,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     return { v, packet, facts, still, ms: Date.now() - t0 };
   }
 
-  const note = (v: AskVerdict, q: { taskId?: string; question: string; does: string; ms: number; ref?: string; done?: boolean }) => {
-    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(q.taskId ? { taskId: q.taskId } : {}), question: clip(q.question, 600), ...(q.does ? { does: clip(q.does, 300) } : {}), ...v, ...(q.done ? { done: true as const } : {}), ...(q.ref ? { ref: q.ref } : {}), ms: q.ms };
+  const note = (v: AskVerdict, q: { taskId?: string; question: string; does: string; ms: number; ref?: string; done?: boolean; took?: string[] }) => {
+    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(q.taskId ? { taskId: q.taskId } : {}), question: clip(q.question, 600), ...(q.does ? { does: clip(q.does, 300) } : {}), ...v, ...(q.done ? { done: true as const } : {}), ...(q.took?.length ? { took: q.took } : {}), ...(q.ref ? { ref: q.ref } : {}), ms: q.ms };
     log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
     theirsNow({ ...body, question: q.question });
   };
@@ -256,7 +256,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const { q, still, did } = s;
     if (!s.v || !still) return { left: q };
     const does = q.default?.trim() ?? "";
-    const put = (v: AskVerdict, more: { ref?: string; done?: boolean } = {}) => note(v, { taskId, question: q.text, does, ms: s.ms ?? 0, ...more });
+    const put = (v: AskVerdict, more: { ref?: string; done?: boolean; took?: string[] } = {}) => note(v, { taskId, question: q.text, does, ms: s.ms ?? 0, ...more });
     const told = s.said !== undefined && s.v.would === "ask" ? s.said : undefined; // sent back to have it reviewed first
     const why = still(s.v);
     const v: AskVerdict = s.v.would !== "ask" && why ? { ...s.v, would: "ask", why } : s.v;
@@ -268,7 +268,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const over = v.would === "ask";
       const ref = did.ref ? { ref: did.ref } : {};
       if (over || !leaves) put(over ? { ...did.v, acts: did.acts } : did.v, { ...ref, done: true });
-      else put(v, ref);
+      else put(v, { ...ref, took: did.acts });
       if (over && leaves) return theirsNow({ taskId, question: q.text, would: "ask", why: v.why }), { said: did.said.trim(), left: q };
       return { said: `${did.said}${over ? "Something has changed since: go by the user's latest words for the rest." : rest.length ? notAsked(v, does || q.text) : STILL}` };
     }
@@ -308,7 +308,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const w = words(OWED, o.lang());
       const put = (t: string, a: string, q: string) => t.replace("{a}", () => a).replace("{q}", () => q);
       const one = (b: AskReadBody) => {
-        const what = clip((b.would === "own" ? b.answer : b.does) || b.question, 90).replace(/[。.;；\s]+$/u, "");
+        const end = (s: string, n: number) => clip(s, n).replace(/[。.;；\s]+$/u, "");
+        // What was decided, and on which question: the question alone tells them nothing to judge.
+        const what = b.would !== "go" && b.answer ? w.asked.replace("{k}", () => end(b.question, 60)).replace("{a}", () => end(b.answer!, 90)) : end(b.does || b.question, 90);
         return b.would === "own" ? (b.undo ? put(w.undo, what, clip(b.undo, 60)) : what) : b.quote ? put(w.quote, what, clip(b.quote, 40)) : what;
       };
       const rest = all.length - OWED_MAX;

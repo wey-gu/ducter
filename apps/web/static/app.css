@@ -15564,6 +15564,8 @@ button.chip-file {
 .did-amount { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; margin: 14px 16px 0 0; padding: 1px 8px; border-radius: var(--pill); background: var(--tint-sand); color: var(--tint-ink); font-size: var(--sm); font-weight: 700; font-variant-numeric: tabular-nums; }
 .did-time { flex: none; width: 40px; padding-top: 9px; text-align: right; font-size: var(--xs); font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .did-what { color: var(--ink-soft); line-height: var(--lh-read); overflow-wrap: anywhere; }
+/* D1222: the question something was decided on is read whole. */
+.did-what.whole { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
 /* D832 (research/271 §4.1): a send in their words taken back in its window never went: faded by colour (D374), never see-through. */
 .pcard.did.never .pt { color: var(--faded-ink); }
 .pcard.did.never .pebble { filter: var(--faded-art); }

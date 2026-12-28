@@ -396,8 +396,9 @@ test("read twice at once: only what both would keep from the person is kept, and
   const marked = { marked: () => ["rin"] };
   for (const [x, y] of [[go, more], [more, go]] as const) {
     const b = boots(x, y, marked);
+    await Bun.sleep(3); // their words are older than the question
     await b.take(b.q("q", PUSH));
-    expect(b.did).toEqual(["branch_push"]);
+    expect([b.did, b.last()?.why]).toEqual([["branch_push"], "handed"]);
   }
 });
 
@@ -421,4 +422,21 @@ test("the first reading that says ask is enough: the card doesn't wait for the o
   const t0 = Date.now();
   expect(await b.take(b.q("q", PUSH))).toBeUndefined();
   expect(Date.now() - t0).toBeLessThan(1000);
+});
+
+// ---- What they are told of it.
+
+test("the next report's line says what was decided and on which question, never the question alone", async () => {
+  const b = boot({ read: () => ({ acts: ["own_work"], kind: "method", way: "Guard in the exporter", undo: "revert that commit" }) });
+  await b.take(b.q("q", "Guard in the exporter, or where it is called?", { default: undefined }));
+  expect(b.door.owed("t1")).toContain("Guard in the exporter, on “Guard in the exporter, or where it is called?” (to undo: revert that commit)");
+});
+
+test("a step Ducter took beside one it only let go is on the record as taken, that one alone", async () => {
+  const b = boot({ read: () => ({ handed: "W1", acts: ["push_own_branch", "progress_comment"] }), deps: { marked: () => ["agent"] } });
+  await Bun.sleep(3);
+  await b.take(b.q("q", "Push the fix to #41 and post the results there?"));
+  expect(b.did).toEqual(["branch_push"]);
+  expect(b.last()).toMatchObject({ would: "go", took: ["push_own_branch"] });
+  expect(b.last()!.done).toBeUndefined();
 });

@@ -25,3 +25,14 @@ test("filters show only when there is something to choose between", () => {
   // Chosen already: the way out stays.
   expect(didFilters({ changed: 3 }, "changed")).toEqual(["all", "changed"]);
 });
+
+test("D1222: what was decided comes first, its question under it; a step is said as done only when Ducter took it", async () => {
+  const { A } = await import("../src/app.ts");
+  const { didOwn, lineOf } = await import("../src/did.tsx");
+  const it = (x: Partial<DidItem>) => ({ id: "e", at: "", who: { by: "you" }, kind: "changed", sub: "auto", ...x }) as DidItem;
+  expect([lineOf(it({ line: "loosen no check", asked: "late comments?" })), didOwn(it({ line: "x", asked: "late comments?" }))]).toEqual(["loosen no check", A.L.t("did.asked", "late comments?")]);
+  expect(lineOf(it({ kind: "sent", line: "Mark it", step: "mark_ready", to: "acme/board#41" }))).toBe(A.L.t("did.l.step.mark_ready", "acme/board#41"));
+  expect(lineOf(it({ kind: "sent", line: "Push it", step: "push_own_branch" }))).toBe(A.L.t("did.l.step.push_own_branch.none"));
+  expect(lineOf(it({ line: "fix it", says: "allowed" }))).toBe(A.L.t("did.l.letGo", "fix it"));
+  expect(lineOf(it({ line: "post it", says: "refused" }))).toBe(A.L.t("did.l.refused", "post it"));
+});

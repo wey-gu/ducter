@@ -516,7 +516,13 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.N("did.l.changed.files", n, n)
 	case k == "sent" && s == "message" && it.To == "":
 		return l.T("did.l.sent.message.none")
-	case s == "auto" && it.LetGo && it.Line != "":
+	case s == "auto" && it.Step != "" && it.To != "": // D1222: Ducter took it, and it went
+		return l.T("did.l.step."+it.Step, it.To)
+	case s == "auto" && it.Step != "":
+		return l.T("did.l.step." + it.Step + ".none")
+	case s == "auto" && it.Says == "refused":
+		return l.T("did.l.refused", it.Line)
+	case s == "auto" && (it.LetGo || it.Says == "allowed") && it.Line != "":
 		return l.T("did.l.letGo", it.Line) // D1222: let go, and nobody saw it done
 	case (k == "changed" || k == "sent") && s == "auto" && it.Line != "":
 		return it.Line // D850: the act itself is the title
@@ -583,7 +589,7 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 			}
 		case "handed": // D1222: inside work they handed over
 			if g.Answered {
-				out = append(out, l.T("did.go.answered", g.Words))
+				out = append(out, l.T("did.go.answered"))
 			} else if g.Words != "" {
 				out = append(out, l.T("did.go.handed", g.Words))
 			} else if it.UndoHow != nil && *it.UndoHow != "" {
@@ -671,12 +677,22 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 		ui.Column(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).Gap(t.S1 + 1).Children(func() {
 			// The line, then the amount in its one place, the trailing slot before the time
 			// (D850 addendum: the same on every card at every width).
-			ui.Row(c.Key("l1")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).MinHeight(22).Children(func() {
+			long := it.Sub == "auto" && it.Asked != "" // D1222: an answer is read whole
+			row := ui.Row(c.Key("l1")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).MinHeight(22)
+			if long {
+				row.AlignItems(ui.Start)
+			}
+			row.Children(func() {
 				ink := t.Ink
 				if faded { // faded by colour (D374)
 					ink = t.InkMuted
 				}
-				uiText(c, keepWords(autospace(line))).FontSize(t.MD).FontWeight(600).TextColor(ink).SingleLine().Shrink(1).MinWidth(0).Tooltip(line)
+				title := uiText(c, keepWords(autospace(line))).FontSize(t.MD).FontWeight(600).TextColor(ink).Shrink(1).MinWidth(0).Tooltip(line)
+				if long {
+					title.LineHeight(leadingFor(line, 1.4)).MaxLines(4)
+				} else {
+					title.SingleLine()
+				}
 				if it.Unsure != "" {
 					uiText(c.Key("unsure"), a.L.T("did.unsure."+it.Unsure)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
 						Padding(1, t.S2).Radius(t.RadiusXS).Background(t.NeedsYou.Surface).SingleLine().Shrink(0)
@@ -689,7 +705,7 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 				uiText(c.Key("at"), i18n.Clock(store.ParseTime(it.At))).FontSize(t.XS).TextColor(t.InkMuted).FontFeatures("tnum").SingleLine().Shrink(0)
 			})
 			if s := strings.TrimSpace(a.didOwn(it)); s != "" {
-				uiText(c.Key("own"), keepWords(autospace(s))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(leadingFor(s, 1.45)).MaxLines(2).MinWidth(0)
+				uiText(c.Key("own"), keepWords(autospace(s))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(leadingFor(s, 1.45)).MaxLines(map[bool]int{false: 2, true: 5}[it.Sub == "auto"]).MinWidth(0)
 			}
 			// D832 (research/271 §4.1): a send in their own words: the whole text that went, a quiet block.
 			if s := strings.TrimSpace(it.Text); s != "" {
@@ -842,6 +858,9 @@ func (a *App) didLink(c *ui.Context, key string) {
 // language (电话, not the store's "Phone") (D443).
 func (a *App) didOwn(it *protocol.DidItem) string {
 	if it.Sub == "auto" {
+		if it.Asked != "" { // D1222: what was decided, then the question
+			return a.L.T("did.asked", it.Asked)
+		}
 		return "" // its line is the title already
 	}
 	if it.Detail != "" {

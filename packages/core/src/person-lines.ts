@@ -16,7 +16,8 @@ export function personLine(e: LogEvent): { text: string; at: string } | undefine
   }
   if (e.kind === "decision_resolved") {
     const b = e.body as Bodies["decision_resolved"];
-    return b.by === "user" && b.option === "reply" && !b.relayed ? line(b.text) : undefined;
+    // D1222: the partner's message to a task closes its question as the person's answer; the words are the partner's.
+    return b.by === "user" && b.option === "reply" && !b.relayed && e.origin !== "partner" ? line(b.text) : undefined;
   }
   if (!e.stream.startsWith("task:")) return undefined;
   if (e.kind === "task_event") {

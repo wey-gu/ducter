@@ -525,3 +525,25 @@ func TestBringOutrunsTheCheck(t *testing.T) {
 type liveUpdates chan func()
 
 func (u liveUpdates) Update(fn func()) { u <- fn }
+
+// What is on its way here can be stopped until it is all here, and a backup says from when it is.
+func TestMoveArrivingStopsAndBackups(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	for _, at := range []string{"connected", "receiving", "checking"} {
+		d.arrive(move.Arriving{At: at, Got: 1, Size: 2}, nil)
+		h.says("Stop, and choose again")
+	}
+	d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
+	h.tt.Frame()
+	if h.tt.HasText("Stop, and choose again") {
+		t.Error("offers to stop what is all here")
+	}
+	d.arrive(move.Arriving{At: "arrived", From: "studio-mini", Entries: 4}, nil)
+	h.says("I'm back", "with every file checked")
+	d.arrive(move.Arriving{At: "choose"}, nil)
+	h.tt.Frame()
+	d.arrive(move.Arriving{At: "received", From: "studio-mini"}, nil)
+	h.tt.Frame()
+	d.arrive(move.Arriving{At: "arrived", From: "studio-mini", Entries: 4}, nil)
+	h.says("I'm here")
+}

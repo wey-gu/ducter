@@ -547,7 +547,14 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 	if len(redo) == 0 {
 		lead = a.mvT("mv.new.arrived.lead.none", moveCount(r.Entries))
 	}
-	return movePageIs{key: "arrived", face: theme.Done, title: a.L.T("mv.new.arrived"), leads: []string{lead}, body: func() {
+	title := a.L.T("mv.new.arrived")
+	if a.mv.asOf != "" {
+		title, lead = a.L.T("mv.new.back"), a.mvT("mv.new.back.lead", a.when(store.ParseTime(a.mv.asOf)))
+		if len(redo) == 0 {
+			lead = a.mvT("mv.new.back.lead.none", a.when(store.ParseTime(a.mv.asOf)))
+		}
+	}
+	return movePageIs{key: "arrived", face: theme.Done, title: title, leads: []string{lead}, body: func() {
 		if len(redo) > 0 {
 			a.group(c, "redo", a.L.T("mv.plan.redo"), "", func() {
 				for i, x := range redo {
@@ -559,7 +566,9 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 				}
 			})
 		}
-		uiText(c, keepClauses(a.L.T("mv.new.arrived.phone"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).TextAlign(ui.Center)
+		if a.mv.asOf == "" { // a backup lets no phone know where it is
+			uiText(c, keepClauses(a.L.T("mv.new.arrived.phone"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).TextAlign(ui.Center)
+		}
 		a.moveActs(c, func() {
 			label, kind := a.L.T("mv.new.arrived.later"), btnText
 			if len(redo) == 0 {
@@ -689,7 +698,10 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		return movePageIs{key: "broke", face: theme.NeedsYou, title: title, leads: []string{lead}, back: again, body: func() { a.moveCarry(c, r) }}
 	case "new.connected":
 		return movePageIs{key: "in", face: theme.Working, busy: true, title: a.L.T("mv.new.connected"), leads: []string{a.L.T("mv.new.connected.lead")},
-			body: func() { a.moveWait(c, a.L.T("mv.close")) }}
+			body: func() {
+				a.moveWait(c, a.L.T("mv.close"))
+				a.moveStopArriving(c, st)
+			}}
 	case "new.receiving", "new.checking":
 		title, line, f := a.L.T("mv.new.receiving"), a.L.T("mv.new.receiving.line", moveSize(r.Got), moveSize(r.Size)), 0.0
 		if r.Size > 0 {
@@ -707,6 +719,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 				}
 				a.progressWide(c, "move-in", title, f)
 			})
+			a.moveStopArriving(c, st)
 		}}
 	case "new.received":
 		c.After(moveLetGo / 5)
@@ -744,7 +757,10 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		return a.moveCopy(c, st, r, b)
 	case "new.opening":
 		return movePageIs{key: "in", face: theme.Working, busy: true, title: a.L.T("mv.new.opening"), leads: []string{a.L.T("mv.new.opening.line")},
-			body: func() { a.moveWait(c, a.L.T("mv.new.checking.line")) }}
+			body: func() {
+				a.moveWait(c, a.L.T("mv.new.checking.line"))
+				a.moveStopArriving(c, st)
+			}}
 	}
 	from := r.From
 	if from == "" {
@@ -788,6 +804,16 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 	}}
 }
 
+// moveStopArriving is the way back to the two choices while what comes here isn't all here yet.
+func (a *App) moveStopArriving(c *ui.Context, st move.State) {
+	a.moveActs(c, func() {
+		if a.buttonForState(c, a.L.T("mv.new.stop"), "", btnText, a.T.ControlMD, a.T.Bg, st.Sending) {
+			a.mv.copying = ""
+			a.moveDo(move.Verb{Do: "choose"})
+		}
+	})
+}
+
 // moveCopy starts from a backup file in Ducter's own folder.
 func (a *App) moveCopy(c *ui.Context, st move.State, r *move.Arriving, b *move.Broke) movePageIs {
 	t := a.T
@@ -802,7 +828,7 @@ func (a *App) moveCopy(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 	case "passphrase":
 		wrong = a.L.T("mv.new.copy.wrong")
 	case "no_space":
-		wrong = a.mvT("mv.new.copy.space", moveSize(b.Need), moveSize(b.Free))
+		wrong = a.L.T("mv.new.copy.space")
 	case "damaged":
 		wrong = a.L.T("mv.new.copy.bad")
 	case "older":

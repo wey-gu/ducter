@@ -101,6 +101,7 @@ type moveState struct {
 	yes     bool
 	refused bool // the refusal was read
 	copying string
+	asOf    string // the moment the backup it starts from was made
 	pick    string
 	pass    string
 	release string
@@ -307,6 +308,11 @@ func (a *App) MoveTick() {
 				}
 			}
 			m.code = ""
+		case "received":
+			m.asOf = ""
+			if r := st.View.Arriving; r.Copy {
+				m.asOf = r.AsOf
+			}
 		case "starting", "arrived":
 			// The empty Ducter that stood here is another one from now on: nothing of its screen or its
 			// place in the Log carries over.

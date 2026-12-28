@@ -127,12 +127,16 @@ export const realSys: UpdateSys = {
   now: () => Date.now(),
 };
 
-/** How this ducter is updated (D148 (2); D690: a compiled Windows binary too, #280). */
-export function updateHow(o: { compiled: boolean; platform: string; execPath: string }): UpdateHow {
+/** How this ducter is updated (D148 (2); D690: a compiled Windows binary too, #280; `image`: inImage()). */
+export function updateHow(o: { compiled: boolean; platform: string; execPath: string; image?: boolean }): UpdateHow {
   if (!o.compiled) return "source";
+  if (o.image) return "image";
   if (o.platform === "darwin") return /\.app\/Contents\//.test(o.execPath) ? "app" : "source";
   return o.platform === "linux" || o.platform === "win32" ? "self" : "source";
 }
+
+/** How a computer that does tasks said it updates, in its hello; anything else is one too old to say. */
+export const saidHow = (how: unknown): UpdateHow => (how === "self" || how === "app" || how === "source" || how === "image" ? how : "manual");
 
 export const linuxArch = (arch: string) => (arch === "arm64" || arch === "aarch64" ? "arm64" : "x64");
 /**

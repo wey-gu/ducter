@@ -1799,7 +1799,7 @@ func (a *App) ducterLine(c *ui.Context, dv *protocol.DeviceView) {
 			a.progressBar(c, u.Progress)
 		}
 		// Each line is whole and short (the release keeps it so): it wraps, never cut.
-		for _, n := range a.notesIf(behind(dv) && u.How == "self", u) {
+		for _, n := range a.notesIf(behind(dv) && (u.How == "self" || u.How == "image"), u) {
 			uiText(c, n).FontSize(t.XS).LineHeight(1.45).TextColor(t.InkMuted)
 		}
 		if behind(dv) {

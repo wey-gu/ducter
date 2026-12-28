@@ -364,8 +364,8 @@ func (a *App) updAllNotNowLines() []string {
 	named := a.installerNames()
 	for _, nn := range ua.NotNow {
 		why := notNowWhy(nn.Why)
-		if why == "app_old" && named[nn.DeviceName] {
-			// The settings sweep: a Mac the versions group's line to run names is said there,
+		if (why == "app_old" || nn.Why == "image") && named[nn.DeviceName] {
+			// The settings sweep: a computer the versions group's line to run names is said there,
 			// with its why on its own row; the hero doesn't say it a third time (the web's filter).
 			continue
 		}

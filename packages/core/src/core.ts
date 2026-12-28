@@ -15,8 +15,9 @@ import { createDocCheck } from "./doc-check.ts";
 import { createMediaStore } from "./media.ts";
 import { appCheckChrome } from "./app-check.ts";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, hostname as osHostname, tmpdir } from "node:os";
-import { thisComputer } from "./this-computer.ts";
+import { homedir, tmpdir } from "node:os";
+import { hostName, thisComputer } from "./this-computer.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
@@ -228,7 +229,7 @@ import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
-import { realSys, updateHow, writeAlive, type UpdateSys } from "./update.ts";
+import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createAutofill, type Autofill } from "./saved/index.ts";
 import { createKeys } from "./saved/keys.ts";
@@ -3343,7 +3344,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   async function pinGate({ where, line }: { where?: string; line: string }): Promise<{ ok: true; computer: string } | { ok: false; computer: string; error: string }> {
     const devs = (await devicesView?.frame().catch(() => undefined))?.devices ?? [];
     const c = where ? computerBy(devs, where) : devs.find((d) => d.home);
-    const name = c?.name ?? where ?? (savedHomeName(dataDir) ?? osHostname());
+    const name = c?.name ?? where ?? (savedHomeName(dataDir) ?? hostName());
     if (where && !c) return { ok: false, computer: name, error: "it isn't one of Ducter's computers" };
     if (!c || c.home) {
       const r = (opts.keeps?.pinWrite ?? ((l: string) => writeGatePin(l)))(line);
@@ -3360,7 +3361,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     clock,
     git: specGit,
     standing,
-    home: () => savedHomeName(dataDir) ?? osHostname(),
+    home: () => savedHomeName(dataDir) ?? hostName(),
     ...(opts.keeps?.specLogin ? { login: opts.keeps.specLogin } : {}),
     ...(opts.keeps?.specOtherDucters ? { otherDucters: opts.keeps.specOtherDucters } : {}),
     lang: () => langNow(),
@@ -4102,7 +4103,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const testing = process.env.NODE_ENV === "test" && !u.fetch;
   const release = createReleaseWatch({ dataDir, fetch: u.fetch, timer: !testing, env: testing ? { ...process.env, DUCTER_UPDATE_CHECK: "off" } : process.env });
   const compiled = import.meta.url.includes("$bunfs") || import.meta.path.includes("$bunfs");
-  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath });
+  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
   const version = u.version ?? DUCTER_VERSION;
   const updates = createUpdates({
     dataDir,
@@ -4114,7 +4115,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     version,
     workers: () => ({
       online: () =>
-        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: (w.hello?.how === "self" || w.hello?.how === "app" || w.hello?.how === "source" ? w.hello.how : "manual") as import("@ducter/protocol").UpdateHow, ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
+        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
       update: async (id, args) => {
         const link = workers.link(id);
         if (!link) return { ok: false, reason: "offline" };

@@ -38,6 +38,7 @@ import { migrateKeys, readKeys, scrubKeysFromEnv } from "@ducter/protocol/src/ke
 import { isCompiled } from "./doctor.ts";
 import { beginHolder, holderOn, holdersRoot } from "./hold.ts";
 import { createWorkerUpdater, lastOutcome, outcomeOnWelcome, selfReportAfterRestart, type WorkerUpdater } from "./update.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { EXIT_UPDATE, realSys, updateHow, writeAlive } from "@ducter/core/src/update.ts";
 import { createWorkerBrowse } from "@ducter/core/src/worker-browse.ts";
 import { createPhoneHost } from "@ducter/core/src/android/host.ts";
@@ -372,9 +373,9 @@ export async function cmdWorker(o: {
     // once: asking each agent takes 10 to 25 s, and the welcome asks them all again anyway.
     harnesses: (rows = agentsSeen(o.dataDir) ?? (await probeHarnesses(t, o.dataDir, setup))),
     // D148: how this computer updates, and how its last update went (once, after its restart).
-    how: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath }),
+    how: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath, image: inImage() }),
     // D187: a Mac's worker asks its app to update (the phone's 更新 reaches it).
-    asksApp: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath }) === "app",
+    asksApp: updateHow({ compiled: isCompiled(), platform: platform(), execPath: process.execPath, image: inImage() }) === "app",
     ...((u) => (u ? { update: u } : {}))(lastOutcome(o.dataDir, { version: pkg.version })),
     // D227: this process, and the agents it is updating now: a home that sees another boot knows
     // an update this one doesn't run was cut off by the restart.

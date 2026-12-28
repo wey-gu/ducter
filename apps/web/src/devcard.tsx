@@ -986,12 +986,12 @@ function DucterLine({ dv }: { dv: DeviceView }) {
           <i style={{ width: `${Math.round(u.progress * 100)}%` }} />
         </div>
       )}
-      {behind(u) && u.how === "self" && u.notesBy?.[A.L.lang]?.map((n) => <div class="small sub">{n}</div>)}
+      {behind(u) && (u.how === "self" || u.how === "image") && u.notesBy?.[A.L.lang]?.map((n) => <div class="small sub">{n}</div>)}
       {behind(u) && u.latest && <NotesLink version={u.latest} />}
       {offer && !failed && here && u.how === "app" && dv.state === "awake" && <div class="small sub">{t("devup.how.app.here", dv.name)}</div>}
       {offer && !here && (
         <>
-          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
+          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}
           {updateLine(dv) && <CopyLine text={updateLine(dv)} kind="line" />}
         </>

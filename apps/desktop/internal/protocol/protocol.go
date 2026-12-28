@@ -3983,7 +3983,8 @@ type HomeKey struct {
 
 // DeviceUpdate is a device's version against the latest release, and an
 // update under way (D148). How: self (it updates itself, a Linux server) |
-// app (through Ducter.app on that Mac) | source (run from source) | manual
+// app (through Ducter.app on that Mac) | source (run from source) | image (its
+// container image: a new version is a new image) | manual
 // (too old to update from here). Phase: downloading | verifying | waiting |
 // restarting | done | failed; empty when idle.
 type DeviceUpdate struct {
@@ -4040,7 +4041,7 @@ func (i *UpdateAllItem) Final() bool {
 }
 
 // UpdateAllNotNow is what is behind but can't be part of Update all now.
-// Why: offline | app_old | source | manual.
+// Why: offline | app_old | source | image | manual.
 type UpdateAllNotNow struct {
 	Device     string `json:"device"`
 	DeviceName string `json:"deviceName"`

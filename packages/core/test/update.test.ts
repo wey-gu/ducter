@@ -111,6 +111,8 @@ test("only GitHub's own hosts over HTTPS; SHA256SUMS lines; asset names; how eac
   expect(updateHow({ compiled: true, platform: "win32", execPath: "C:\\Users\\u\\AppData\\Local\\Programs\\Ducter\\ducter.exe" })).toBe("self");
   expect(updateHow({ compiled: true, platform: "win32", execPath: "C:\\u\\ducter.exe" })).toBe("self");
   expect(updateHow({ compiled: false, platform: "win32", execPath: "C:\\u\\bun.exe" })).toBe("source");
+  // The container image is updated by a new image, never by a program that replaces itself.
+  expect(updateHow({ compiled: true, platform: "linux", execPath: "/usr/local/lib/ducter/ducter", image: true })).toBe("image");
 });
 
 // ---------- a release served by a fake fetch ----------

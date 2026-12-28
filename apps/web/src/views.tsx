@@ -4743,8 +4743,8 @@ export function SettingsSheet() {
   const wide = useRoomy(SETTINGS_PAGE);
   // D311: a device's card pushed inside 你的设备 brings its own ‹ 你的设备, the one way back shown.
   const [dev, setDev] = useState<string | null>(null);
-  // D1211: a move that stopped before it began opens where its address was typed.
-  useEffect(() => setDev(page === "devices" && MV.step === "where" ? MOVE_PANE : null), [page]);
+  // D1211: a move that stopped before it began opens where its address was typed. Before the page shows: a tap as it comes is kept.
+  useLayoutEffect(() => setDev(page === "devices" && MV.step === "where" ? MOVE_PANE : null), [page]);
   // D611: a New task clone line opens that computer's folder row (its card in Your devices).
   useEffect(() => {
     if (!A.folderFocus) return;

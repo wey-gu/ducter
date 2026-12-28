@@ -19,7 +19,7 @@ import { keepLocal, noteFlights, prepare, tooBigWords, upload, type Pic, type Vi
 import { picturesIn } from "./media-keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { View } from "@ducter/protocol/src/session.ts";
-import { Api, Connection, deviceName, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
+import { Api, Connection, deviceName, movePin, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
 import { heard, LINK_QUIET_MS, LONG_OUTAGE_MS, linkState, memoStore, type LinkState } from "./link.ts";
 import { ANSWER_TTL_MS, frameOf, Outbox, type OutItem } from "./outbox.ts";
 import { taskWindows } from "./taskwin.ts";
@@ -1359,6 +1359,7 @@ class AppState {
       return void this.changed();
     }
     if (f.t === "ways") {
+      if (f.was && f.fp) movePin(f.was, f.fp); // D1211
       this.ways = f;
       if (inApp()) tellWays({ ways: f.ways, ...(f.key ? { key: f.key } : {}), ...(f.fp ? { fp: f.fp } : {}) });
       return void this.changed();
@@ -1548,6 +1549,7 @@ class AppState {
       this.memBusy = undefined; // D652: the socket that was waiting for Mem is gone; a fresh page asks again
       // D532: the home answered this device: pin its key if pairing didn't, and end an old home's run of 401s.
       if (f.fp) pinFp(f.fp);
+      if (f.move) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
       heard(this.linkMemo);
       this.onLinkHeard?.();
@@ -5629,6 +5631,8 @@ class AppState {
   onLinkRetry?: () => void;
   /** main.tsx: a socket was refused before its welcome. */
   onLinkRefused?: () => void;
+  /** D1211: main's look at `/move`, when a welcome says there is one. */
+  onMove?: () => void;
   /** main.tsx: the home said welcome (it learns once whether the home can say a standing). */
   onLinkHeard?: () => void;
   /** main.tsx: 用连接码连接…, the pair screen over the app (a home whose key changed: no signature reaches it). */

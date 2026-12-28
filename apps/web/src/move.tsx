@@ -499,16 +499,21 @@ function RedoGitHub({ ready }: { ready: boolean }) {
 
 function Arrived({ s }: { s: Extract<MoveScreen, { id: "arrived" }> }) {
   const n = count(s.entries);
-  const line = MV.copy ? t("arr.back.line", whenSaid(MV.copy)) : t(s.redo.length ? "arr.arrived.line" : "arr.arrived.line.none", n);
+  // Moved back, this computer's sign-ins are still here: settled at the first look, so signing in moves no line.
+  const home = A.devices?.find((d) => d.home);
+  const still = useRef<boolean>();
+  if (still.current === undefined && home) still.current = s.redo.every((r) => (r.id === "github" ? ghIn() : r.id === "mem" ? memIn() : home.harnesses.some((h) => h.harness === r.id && h.installed && h.loggedIn)));
+  const redo = s.redo.length > 0 && !still.current;
+  const line = MV.copy ? t(redo ? "arr.back.line" : "arr.back.line.none", whenSaid(MV.copy)) : t(redo ? "arr.arrived.line" : "arr.arrived.line.none", n);
   // Once it can think here, talking is the next step; until then, looking round is the quiet way on.
   const first = s.redo.find((r) => r.id !== "github" && r.id !== "mem");
-  const can = !first || !!A.devices?.find((d) => d.home)?.harnesses.some((h) => h.harness === first.id && h.installed && h.loggedIn);
+  const can = !first || !!home?.harnesses.some((h) => h.harness === first.id && h.installed && h.loggedIn);
   return (
     <>
       <Lead>
         <K s={line} />
       </Lead>
-      {s.redo.length > 0 && <Redo redo={s.redo} />}
+      {redo && <Redo redo={s.redo} />}
       <Small s={MV.copy ? t("arr.back.apps", here()) : t("arr.arrived.apps")} />
       <Acts>
         <Btn kind={can ? "primary" : "text"} size={can ? "lg" : undefined} label={t(can ? "arr.talk" : "arr.later")} busy={busy("close")} onClick={() => say({ do: "close" })} />
@@ -562,6 +567,7 @@ function LeavingBody({ s }: { s: LeavingS }) {
 /** The words for what ended a try, on the old computer. */
 export function whyWords(b: MoveView["broke"]): string {
   if (!b) return "";
+  if (b.why === "no_space" && b.here) return b.need !== undefined && b.free !== undefined ? t("mv.err.no_space.here", tidySize(b.need), tidySize(b.free)) : t("mv.err.no_space.here.plain");
   if (b.why === "no_space") return b.need !== undefined && b.free !== undefined ? t("mv.err.no_space", tidySize(b.need), tidySize(b.free)) : t("mv.err.no_space.plain");
   if (b.why === "tasks_lent") return t("mv.err.tasks_lent", (b.tasks ?? []).join(t("acct.sep")));
   const k = `mv.err.${b.why}`;

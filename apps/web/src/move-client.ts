@@ -30,6 +30,8 @@ export const EVERY_WAITING = 1500;
 export const EVERY_STILL = 8000;
 /** A look that hears nothing by then is let go. */
 export const LOOK_MS = 8000;
+/** A verb's answer is what came of it: the other computer is dialled first (its code checked, a hold ended), which may take most of a minute. */
+export const VERB_MS = 60_000;
 const DOWN = [400, 600, 1000, 1500, 2000];
 const DOWN_LATE = 5000;
 export const DOWN_LONG = 60_000;
@@ -139,7 +141,7 @@ export class MoveClient {
     const stop = new AbortController();
     const mine: { stop: AbortController; done: Promise<void> } = { stop, done: Promise.resolve() };
     mine.done = (async () => {
-      const off = this.io.after(LOOK_MS, () => stop.abort());
+      const off = this.io.after(verb ? VERB_MS : LOOK_MS, () => stop.abort());
       const r = await this.io.ask(verb, stop.signal).catch(() => ({ status: 0, data: undefined }));
       off();
       // A verb took this look's place: what it heard is older than the verb.

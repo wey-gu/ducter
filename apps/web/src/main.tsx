@@ -66,9 +66,6 @@ const move = makeMove(() => base, token);
 /** The moved Ducter answers here now: what this browser kept is the new one's, which is gone. Its token went along. */
 function newHome() {
   clearTaskPlaces();
-  // Its key is another one: learned from its first welcome, as a pairing from before keys were kept (pinFp).
-  const r = storage.get();
-  if (r?.fp) storage.set({ ...r, fp: undefined });
   A.movedIn();
 }
 
@@ -432,6 +429,7 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   // D532: a refused socket, Retry now and a welcome reach the link's judge; 用连接码连接 opens the pair
   // screen over the app (Back returns to it; the token stays until a new pairing replaces it).
   watch.reset();
+  A.onMove = () => void move.look();
   A.onLinkRefused = () => {
     void socketRefused();
     void move.look(); // D1211: it may have moved, or be moving

@@ -93,6 +93,18 @@ describe("D1211 /move, the page's side", () => {
     expect(r.c.doing).toBeUndefined();
   });
 
+  test("a verb has time for the other computer to answer; a look does not", async () => {
+    const r = rig(V.idle);
+    void r.c.do({ do: "go", address: "x", code: "y" });
+    await r.pass(45_000);
+    expect(r.asked[0]!.signal.aborted).toBe(false);
+    expect(r.c.doing).toBe("go");
+    await r.asked[0]!.answer({ status: 200, data: V.idle });
+    void r.c.look();
+    await r.pass(8_000);
+    expect(r.asked.at(-1)!.signal.aborted).toBe(true);
+  });
+
   test("a second press while the first is on its way says nothing", async () => {
     const r = rig(V.choose);
     void r.c.do({ do: "fresh" });

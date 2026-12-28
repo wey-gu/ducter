@@ -267,7 +267,7 @@ export interface CoreApi {
    * names its own paths), and what changed since `since` (the `mark` it came with). The runner alone
    * decides which of the two a session gets (runner/src/told.ts). Absent in tests and stubs.
    */
-  record?(taskId: string, o?: { without?: number[]; since?: unknown }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown };
+  record?(taskId: string, o?: { without?: number[]; since?: unknown; /** The message this goes with: `news` leaves out a line it says whole. */ saying?: string }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown };
   /** D1194: a task's own words as it says them, a whole piece at a time, for a message of the person's that went straight to it (core/src/straight.ts). */
   taskSaid?(taskId: string, text: string, end?: "theirs" | "own"): void;
   /** D1194: a message of theirs was meant for other work (or, with no task, for Ducter). */

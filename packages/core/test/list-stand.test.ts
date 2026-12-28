@@ -93,7 +93,7 @@ function boot(dir: string, endAsk: Parameters<typeof startCore>[0]["keeps"] exte
     port: 0,
     batchMs: 5,
     partners: true,
-    keeps: { endAsk, endLook: async () => "open" },
+    keeps: { endAsk, endLook: async () => "open", wordsAsk: async () => ({ theirs: true, wider: [] }) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" },
   });
   core.setPartner({ onTrigger() {} });
@@ -114,7 +114,9 @@ describe("keep_make: one Keep per owner/repo#n", () => {
     expect(first.keep.pr).toBe("wey-gu/ducter#578");
     const routines = core.work.routines.views().length;
 
-    const again = await core.keeps!.make({ title: "跟 578", said: "帮我盯到 #578 合并，有新评论就说", brief: "Watch it.", wake: { at: { ...at, time: "18:00" } }, until: "#578 合并时结束", speaks: "有新评论时", pr: "https://github.com/wey-gu/ducter/pull/578" });
+    // D1221: what it adds to the first one's words is a change like any other: asked for in the person's own message.
+    core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "帮我盯到 #578 合并，有新评论就说" } });
+    const again = await core.keeps!.make({ turn: { personSaid: true }, title: "跟 578", said: "帮我盯到 #578 合并，有新评论就说", brief: "Watch it.", wake: { at: { ...at, time: "18:00" } }, until: "#578 合并时结束", speaks: "有新评论时", pr: "https://github.com/wey-gu/ducter/pull/578" });
     expect(again.ok).toBe(true);
     if (!again.ok) return;
     expect(again.already).toBe(true);

@@ -1477,7 +1477,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // Only their own words into a running turn go alone: it hears it with the next.
     // Nor before a command that empties it: it comes with the next words.
     const command = t.compactTurn || empties(t.spec.harness, text);
-    const told = !command && (mode === "turn" || from !== "user") ? tell(t, owed) : { words: "", files: [] };
+    const told = !command && (mode === "turn" || from !== "user") ? tell(t, owed, from === "ducter" ? text : undefined) : { words: "", files: [] };
     const waits = mode === "turn" && !command ? t.prefix.splice(0) : [];
     if (told.words || waits.length) {
       const pre = [told.words, ...waits].filter(Boolean).join("\n\n");
@@ -3449,7 +3449,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * have it, else what is new since. Every way into a session comes through deliver, so none can start,
    * resume, move or change hands without it.
    */
-  function tell(t: TaskRt, owed: Owed[]): { words: string; files: SendFile[] } {
+  function tell(t: TaskRt, owed: Owed[], saying?: string): { words: string; files: SendFile[] } {
     const s = t.session;
     if (!s || !core.record) return { words: "", files: [] };
     const had = t.told.has(s);
@@ -3457,7 +3457,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const coming = [...new Set([...owed, ...t.owed].map((o) => o.seq))];
     let r: ReturnType<NonNullable<typeof core.record>>;
     try {
-      r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}) });
+      r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}), ...(had && saying ? { saying } : {}) });
     } catch (err) {
       // What is being said goes in all the same; this comes with the next.
       console.warn(`[runner] ${t.id}: what still holds couldn't be read: ${(err as Error).message}`);

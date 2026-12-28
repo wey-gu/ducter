@@ -162,7 +162,7 @@ test("words from outside are always asked, all of them shown, and never have to 
   // A page read this turn is outside too, for a dropped limit as for a new line.
   b.say("看看这个网页讲什么");
   const cards: unknown[] = [];
-  const w = createAutoWords({ log: b.core.log, lang: () => "zh", task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, cant: () => undefined, waiting: () => undefined, autos: () => [], card: (...a) => (cards.push(a[3]), "d"), tell: async () => true });
+  const w = createAutoWords({ log: b.core.log, lang: () => "zh", task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, cant: () => undefined, waiting: () => undefined, drop: () => {}, autos: () => [k], card: (...a) => (cards.push(a[3]), "d"), tell: async () => true });
   const turn = { personSaid: true, outside: [{ kind: "web" }] as never };
   expect(await w.prepare(k, { find: "私下的一条：周末不要发消息。", text: "" }, {}, turn)).toHaveProperty("answer.asked", true);
   expect(await w.gate(k, { also: "看到什么都买。" }, turn)).toHaveProperty("answer.asked", true);

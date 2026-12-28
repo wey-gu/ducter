@@ -197,6 +197,7 @@ export type Keeps = KeepsApi & {
   /** What of this change has it do more or run elsewhere, asked on one card; empty when nothing does. */
   askSettings(id: string, c: KeepChange): string[];
   waitingWords: AutoWordsDeps["waiting"];
+  dropWords: AutoWordsDeps["drop"];
   setWordsGate(g: AutoWords["gate"]): void;
   /** D1221: why a partner's change of its words can't be made at all, before anyone is asked. */
   cantWords: AutoWordsDeps["cant"];
@@ -239,7 +240,7 @@ export type Keeps = KeepsApi & {
    * the brief. without: words on their way in this very message. since: what it was given, and `news` is
    * then what changed after.
    */
-  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
+  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** The message it goes with: a line that is in it whole is not said twice. */ saying?: string; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
   /** D829 (research/266): its rules and words as a keep/1 file, from the Keep and its mechanism's record. */
   specOf(id: string): { ok: true; spec: KeepSpec } | { ok: false; error: string };
   /** D829: bind it to a file (undefined: unbind). */
@@ -1173,7 +1174,7 @@ export function createKeeps(o: {
     const id = newDecisionId();
     const { question, goLabel, holdLabel } = wordsCard(k, asked, lang());
     const of = (t: WordChange) => Object.fromEntries(WORD_KEYS.flatMap((f) => (t[f] !== undefined ? [[f, t[f]]] : []))) as WordChange;
-const told = { said: was.said, title: was.title, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}), ...(was.limits ? { limits: was.limits } : {}) };
+    const told = { said: was.said, title: was.title, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}), ...(was.limits ? { limits: was.limits } : {}) };
     const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: told, ...from, ...(asked.wide.length ? { wide: asked.wide } : {}) } } };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
     return id;
@@ -2842,7 +2843,9 @@ const told = { said: was.said, title: was.title, ...(was.until ? { until: was.un
             next = got !== undefined && got.trim() && [...got.trim()].length <= KEEP_BRIEF_MAX ? got.trim() : undefined;
           }
           const brief = next ?? untilBrief(now.said, now.until, now.speaks);
-          if (o.routines.rebrief(f.routineId, brief)) put({ ...byId.get(id)!, briefAt: iso(clock.now()) });
+          // Its words changed again while this was written: that change writes its own, and a late one would put back what it took out.
+          const here = byId.get(id)!;
+          if (here.said === now.said && here.until === now.until && here.speaks === now.speaks && o.routines.rebrief(f.routineId, brief)) put({ ...byId.get(id)!, briefAt: iso(clock.now()) });
         }
       } else if (f.kind === "helper" && now.clock) {
         const ck = o.routines.get(now.clock.routineId);
@@ -3344,6 +3347,7 @@ const told = { said: was.said, title: was.title, ...(was.until ? { until: was.un
     askWords,
     askSettings,
     waitingWords: (id) => openCard(id, "words")?.words,
+    dropWords: (id) => closeKeepAsks(id, "words"),
     setWordsGate: (g) => void (wordsGate = g),
     cantWords: (k, c) => guard(k, c, "partner"),
     setMovingAsk(a) {
@@ -3425,7 +3429,7 @@ const told = { said: was.said, title: was.title, ...(was.until ? { until: was.un
         // The round's own ask is in its wake; a session that forgot the wake gets it back with the list.
         text: [saidText(said, l, whenWords), ...rules.map((x) => x.text), on?.now ? fill(words(W, l).standingNow, { ask: on.now.text }) : ""].filter(Boolean).join("\n"),
         // "No longer there" only for a rule the person took away: not for one that rests with its Auto.
-        news: r.since ? recordNews(said, apart, r.since, l, whenWords, still) : "",
+        news: r.since ? recordNews(said, apart, r.since, l, whenWords, still, r.saying) : "",
         // One that rests was said, and isn't new when its Auto goes on.
         mark: {
           rules: [...new Map([...(r.since?.rules ?? []).filter((x) => still.includes(x.key)), ...apart].map((x) => [x.key, x])).values()],
@@ -3496,7 +3500,7 @@ export function registerKeepTools(
     /** D1221: taken back by name: false when it isn't connected here (or the team's file says so). */
     disconnectChannel?: (keepId: string, channel: string) => boolean;
     /** D1221: what a change to its words needs of the home (auto-words.ts). */
-    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card" | "cant" | "waiting" | "autos">;
+    words?: Omit<AutoWordsDeps, "mine" | "ask" | "card" | "cant" | "waiting" | "drop" | "autos">;
     /** D846 §7 (research/277): the person's own latest messages (an example's words must be one of them). */
     userTexts?: () => string[];
     /** D846: Settings' `autos.examples` (off by default), read once here: keep_example and keep_anyway are listed only when it is on. */
@@ -3514,7 +3518,7 @@ export function registerKeepTools(
   const ownerName = o.nameOf ?? ((p) => p || persona());
   // D533: a computer the partner names (its [devices] name) as the id an edit on the page sends.
   const devices = (name: string) => (name === "auto" ? "auto" : (deviceId(name) ?? name));
-  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a), cant: (...a) => keeps.cantWords(...a), waiting: (id) => keeps.waitingWords(id), autos: () => keeps.all() }) : undefined;
+  const autoWords = o.words ? createAutoWords({ ...o.words, mine: (p) => owns(p, persona()), ask: () => keeps.wordsAsk(), card: (...a) => keeps.askWords(...a), cant: (...a) => keeps.cantWords(...a), waiting: (id) => keeps.waitingWords(id), drop: (id) => keeps.dropWords(id), autos: () => keeps.all() }) : undefined;
   if (autoWords) keeps.setWordsGate(autoWords.gate);
   const find = (id: string) => keeps.get(id) ?? keeps.all().find((k) => fromId(k) === id);
   mcp.register(
@@ -3695,7 +3699,7 @@ export function registerKeepTools(
         ...(at ? { at } : {}),
       };
       // D1221: how it runs, widened in a turn their own message didn't open, is asked before anything else here changes.
-      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}) ? keeps.askSettings(k.keepId, runs) : [];
+      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}, k.keepId) ? keeps.askSettings(k.keepId, runs) : [];
       if (wide.length) {
         const NAME: Record<string, string> = { everyMinutes: "action", afterRound: "action", at: "at", cap: "cap", where: "computer", agent: "agent" };
         const rest = Object.keys(a).filter((x) => !["id", "minutes", "after_round", "keep_anyway", ...wide.map((f) => NAME[f])].includes(x) && a[x as keyof typeof a] !== undefined);

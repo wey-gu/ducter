@@ -80,7 +80,7 @@ export const reportToMainSchema = {
           kind: { type: "string", enum: EVIDENCE_KINDS },
           label: { type: "string" },
           ref: { type: "string" },
-          auto: { type: "string", description: "that Auto" },
+          auto: { type: "string" },
         },
         required: ["kind", "label", "ref"],
       },

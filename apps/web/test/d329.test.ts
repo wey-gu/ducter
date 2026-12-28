@@ -72,9 +72,11 @@ describe("Mem in Update all (D329)", () => {
     const offer = [agent(1), agent(2), agent(3), agent(4), agent(5), { ...mem, state: "queued" as const }];
     expect(shownOffer(offer).map((i) => i.key)).toEqual(["agent:local:h1", "agent:local:h2", "agent:local:h3", "mem:local"]);
     expect(shownOffer(offer.slice(0, 3)).length).toBe(3);
-    expect(orderWords(offer, "hel", 2)).toBe("先更新 hel，再更新其他电脑，然后是各台电脑上的 AI，最后是 hel 上的 Nowledge Mem。正在做的事不会被打断。");
+    const ducter = { ...agent(9), key: "ducter:local", kind: "ducter" as const };
+    expect(orderWords(offer, "hel", 2)).toBe(updateAllWords.zh["upall.order.solo.mem"]); // hel's own Ducter isn't a step (a container)
+    expect(orderWords([ducter, ...offer], "hel", 2)).toBe("先更新 hel，再更新其他电脑，然后是各台电脑上的 AI，最后是 hel 上的 Nowledge Mem。正在做的事不会被打断。");
     expect(orderWords(offer.slice(0, 2), "hel", 1)).toBe(updateAllWords.zh["upall.order.solo"]);
     A.L = strings("en");
-    expect(orderWords(offer, "hel", 2)).toBe("hel first, then the other computers, then the AI agents on each, and Nowledge Mem on hel last. Nothing running is cut off.");
+    expect(orderWords([ducter, ...offer], "hel", 2)).toBe("hel first, then the other computers, then the AI agents on each, and Nowledge Mem on hel last. Nothing running is cut off.");
   });
 });

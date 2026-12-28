@@ -1,0 +1,7 @@
+services:
+  ducter:
+    image: ghcr.io/wey-gu/ducter
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports: ["7777:7777"]
+    volumes: ["./ducter:/data"]

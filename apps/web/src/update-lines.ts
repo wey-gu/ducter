@@ -7,6 +7,7 @@ import { behind } from "./format.ts";
 export const UPDATE_LINE_SH = "curl -fsSL https://ducter.ai/install.sh | sh";
 export const UPDATE_LINE_PS1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`;
 export const UPDATE_LINE_GIT = "git pull";
+export const UPDATE_LINE_IMAGE = "docker compose pull && docker compose up -d";
 export const isWin = (dv: DeviceView) => /^win/i.test(dv.platform ?? "");
 
 export function updateLine(dv: DeviceView): string {
@@ -14,6 +15,7 @@ export function updateLine(dv: DeviceView): string {
   if (!u) return "";
   if (u.how === "manual" || (u.how === "source" && isWin(dv))) return isWin(dv) ? UPDATE_LINE_PS1 : UPDATE_LINE_SH;
   if (u.how === "source") return UPDATE_LINE_GIT;
+  if (u.how === "image") return UPDATE_LINE_IMAGE;
   if (u.how === "app") return UPDATE_LINE_SH;
   return "";
 }
@@ -27,18 +29,18 @@ export function updatableFromHere(dv: DeviceView): boolean {
 }
 
 /** Why a computer that is behind can't be updated from here, as a key ("" when it has none to share):
- *  app (an older Mac app) or manual (too old; a Windows checkout reporting source counts as manual). */
-function cantHow(dv: DeviceView): "app" | "manual" | "" {
+ *  app (an older Mac app), image (a container: a new image) or manual (too old; a Windows checkout reporting source counts as manual). */
+function cantHow(dv: DeviceView): "app" | "image" | "manual" | "" {
   const u = dv.update;
   if (!u) return "";
-  if (u.how === "app") return "app";
+  if (u.how === "app" || u.how === "image") return u.how;
   if (u.how === "manual" || (u.how === "source" && isWin(dv))) return "manual";
   return "";
 }
 
 /** The computers that can't be updated from here, one entry per distinct line to run (Batch C: one block).
  *  D851: `why` is the key that says, once for all of them, why they can't be updated from here,
- *  when the reason is the same for every one (devup.how.{app,manual}.{one,many}); the block says it in
+ *  when the reason is the same for every one (devup.how.{app,image,manual}.{one,many}); the block says it in
  *  place of 在…上各运行一次, so the why is never dropped and never said per computer. */
 export function installerLines(devices: DeviceView[]): { line: string; names: string[]; why: string }[] {
   const out: { line: string; names: string[]; hows: string[]; why: string }[] = [];

@@ -289,6 +289,12 @@ func (a *App) aboutSaysCurrent() bool {
 	if len(a.needsOf(TabAbout)) > 0 || a.S.UpdateAll == nil {
 		return false
 	}
+	// One that updates another way (a container, a checkout) isn't in the plan, and still is behind.
+	for i := range a.S.Devices {
+		if u := a.S.Devices[i].Update; u != nil && u.Available {
+			return false
+		}
+	}
 	n, running := a.updatesWaiting()
 	return n == 0 && !running
 }
@@ -396,6 +402,9 @@ func (a *App) updateAction(c *ui.Context, dv *protocol.DeviceView) {
 		})
 	case "manual":
 		a.note(c, a.L.T("devup.how.manual", a.deviceNameIn(dv)))
+	case "image":
+		a.note(c, a.L.T("devup.how.image", a.deviceNameIn(dv)))
+		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
 	default:
 		a.note(c, a.L.T("devup.how.source"))
 	}
@@ -513,6 +522,8 @@ const (
 	updateLineSh  = "curl -fsSL https://ducter.ai/install.sh | sh"
 	updateLinePs1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`
 	updateLineGit = "git pull"
+	// updateLineImage is for a Ducter in its container image (design/box.md).
+	updateLineImage = "docker compose pull && docker compose up -d"
 )
 
 // winPlatform: a computer whose platform the home calls win32-… (D684).
@@ -524,6 +535,8 @@ func (a *App) updateCannot(dv *protocol.DeviceView) string {
 	switch u.How {
 	case "app":
 		return a.L.T("devup.how.app", a.deviceNameIn(dv))
+	case "image":
+		return a.L.T("devup.how.image", a.deviceNameIn(dv))
 	case "manual":
 		return a.L.T("devup.how.manual", a.deviceNameIn(dv))
 	case "source":
@@ -554,6 +567,8 @@ func (a *App) updateLine(dv *protocol.DeviceView) string {
 			return updateLinePs1
 		}
 		return updateLineGit
+	case "image":
+		return updateLineImage
 	case "app":
 		return updateLineSh
 	}
@@ -611,7 +626,7 @@ func (a *App) installerLines(shown []*protocol.DeviceView) []installerLine {
 }
 
 // sharedWhy is the key that says why every one of names can't be updated from here, when the
-// reason is the same for all (devup.how.{app,manual}.{one,many}): said once, with the line to run.
+// reason is the same for all (devup.how.{app,image,manual}.{one,many}): said once, with the line to run.
 func (a *App) sharedWhy(shown []*protocol.DeviceView, names []string) string {
 	if len(names) == 0 {
 		return ""
@@ -629,7 +644,7 @@ func (a *App) sharedWhy(shown []*protocol.DeviceView, names []string) string {
 		if h == "source" && winPlatform(dv.Platform) {
 			h = "manual"
 		}
-		if h != "app" && h != "manual" {
+		if h != "app" && h != "image" && h != "manual" {
 			return ""
 		}
 		if how != "" && how != h {

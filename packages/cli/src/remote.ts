@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { sameComputer } from "@ducter/protocol";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { thisComputer, thisHost } from "@ducter/core/src/this-computer.ts";
 import { dirname, join, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,9 +49,9 @@ export function publicUrl(dataDir: string, env: Record<string, string | undefine
  * How to type this ducter in the shell it was started from: `ducter` when that finds this very
  * binary on PATH, else its path (right after `curl … | sh`, ~/.local/bin may not be on PATH yet).
  */
-export function ducterCommand(o: { execPath?: string; which?: (c: string) => string | null; compiled?: boolean; home?: string } = {}): string {
+export function ducterCommand(o: { execPath?: string; which?: (c: string) => string | null; compiled?: boolean; home?: string; image?: boolean } = {}): string {
   const exec = o.execPath ?? process.execPath;
-  if (!(o.compiled ?? isCompiled())) return "ducter";
+  if (!(o.compiled ?? isCompiled()) || (o.image ?? inImage())) return "ducter";
   const found = (o.which ?? Bun.which)("ducter");
   try {
     if (found && realpathSync(found) === realpathSync(exec)) return "ducter";

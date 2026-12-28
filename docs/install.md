@@ -9,13 +9,14 @@ order: 2
 Every download, with its size, checksum and what it needs, is also on one page:
 [ducter.ai/download](https://ducter.ai/download).
 
-There are four ways to have Ducter, and you can mix them:
+There are five ways to have Ducter, and you can mix them:
 
 | | Best for | Status |
 |---|---|---|
 | [The Mac app](#the-mac-app) | Most people. One line in Terminal, or a download | Ready |
 | [The `ducter` command](#the-ducter-command) | People who live in Terminal | Ready |
 | [A Linux server](#a-linux-server-that-stays-on) | Keeping your partner working while your Mac sleeps | Ready |
+| [Docker](#on-a-nas-or-any-computer-with-docker) | A NAS, or any computer that already runs Docker | Preview |
 | [Your phone or iPad](#your-phone-or-ipad) | Answering decisions and checking results on the go | iPhone and iPad: one app, in public beta (TestFlight). Android: the Ducter app from each GitHub release, or the phone's browser |
 
 A Windows PC can't host Ducter; it can do tasks for it, in preview:
@@ -356,6 +357,50 @@ Tailscale network):
 | `308` or `301` for `http://…` | Caddy is there and sends you to HTTPS: normal | Ask the `https://` address |
 | `000`, or a certificate error | No HTTPS yet: the DNS record, ports 80 and 443, or the firewall | Check the A record points at the server and 80 and 443 are open, then `ducter domain ducter.example.com` again; Caddy's log: `journalctl -u caddy -n 50` |
 | `000` at a `.ts.net` address | This computer isn't in your Tailscale network, or Tailscale is off on it | Turn Tailscale on here; on the server, `tailscale serve status` should show Ducter, else `ducter tailscale` again |
+
+### On a NAS, or any computer with Docker
+
+*Preview.* Ducter as a container, for x64 and arm64. Make a folder for it, put this in a file named
+`compose.yaml` there (or paste it into your NAS's own container screen), and run `docker compose up -d`:
+
+```yaml
+services:
+  ducter:
+    image: ghcr.io/wey-gu/ducter
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports: ["7777:7777"]
+    volumes: ["./ducter:/data"]
+```
+
+1. **Read the code.** `docker compose logs ducter` (or the container's log on your NAS) says Ducter is ready
+   and shows a code. Each code works once, for 10 minutes; while no device is connected, a new one follows.
+2. **Connect.** On your phone or computer, in the same network, open `http://<the NAS's address>:7777` and
+   enter the code.
+3. **Sign in an AI agent.** The conversation shows a card that installs one and signs you in, or takes an API
+   key.
+
+**Everything of yours is in the one folder** next to the file, `ducter`: your conversation, your projects,
+the AI agents and their sign-ins. To keep a copy, stop the container and copy the folder. Ducter runs as
+whoever owns that folder. If it can't write there, the log says so in one line, with the line that fixes it.
+
+**To update**, run this in the folder with `compose.yaml`, or use your NAS's own update button. **Your devices**
+shows when a new version is out, and this same line:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+Work under way stops with the old container and picks up in the new one. To go back, name the version you
+want: `image: ghcr.io/wey-gu/ducter:<version>`.
+
+For the log in Chinese and your own time zone, add
+`environment: { DUCTER_LOCALE: zh, TZ: Asia/Shanghai }` under `ducter:`. The commands on this page work with
+`docker compose exec ducter` in front, such as `docker compose exec ducter ducter pair`.
+
+What a container can't do: use your Mac's apps, your own Chrome or iMessage, or open Ducter's own browser.
+Over a plain `http://` address, notifications and voice stay off in the browser. Don't open port 7777 to
+the internet.
 
 ### Already using Ducter on your Mac, and want it on a server
 

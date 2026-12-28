@@ -2207,7 +2207,7 @@ platform + long connection).
 
 - [ ] **One live run on a real Telegram bot** (BotFather token, the deep link, a turn, a card's buttons, an edit to the end state, a picture both ways, an album, a 409 while a webhook is set). Trigger: before calling chat apps more than a preview.
 - [ ] **One live run in a real Slack workspace** (the manifest through Slack's importer, an admin-gated install, Socket Mode's refresh after hours, Block Kit buttons, `chat.update`, the files v2 upload with form encoding, a shared message). Trigger: the same.
-- [ ] **The 来自 Telegram / via Telegram mark under the person's bubble** in the app's conversation (web and Mac; the key `chats.via` is there). Trigger: the author's review of D276.
+- [x] **The 来自 Telegram / via Telegram mark** in the app's conversation: built over the first of a run, web and Mac (D1209).
 - [ ] **The section's art through the metaphor process** (AGENTS.md: five candidates including no metaphor, a mapping table, the rubric, raters). The two drawn speech bubbles are a literal placeholder. Trigger: the same review.
 - [ ] **iMessage on a Mac home with a partner Apple ID** (research/88 §4: a Messages CLI over the partner's own Messages database, Full Disk Access, tapbacks for 好 / 先等等, no edits). Trigger: the author's go for the Mac app step.
 - [ ] **Slack's agent surface** (`agents.sessions.setStatus` for the waiting line, suggested prompts, streamed answers) where the workspace's plan has it. Trigger: a person on a paid Slack plan asks.
@@ -5593,3 +5593,4 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **The Mac app notices a hole in the conversation too (D1183).** The home already says `events.prev`; the Mac ignores it.
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
+- **自动更新 / Automatic updates on a Ducter in a container** (D1208). The row says a new version waits for 更新; for a home in the image it is the image that changes. Say so, or leave the row out when no other computer uses it. Trigger: the first person who asks why it doesn't.

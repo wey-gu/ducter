@@ -301,6 +301,8 @@ Ducter app on that Mac; see [Talk to your partner in iMessage](imessage.md).
   the result all come back to the same chat. A job that takes a while shows one short line,
   like "Still on it: …", that updates itself instead of sending more messages.
 - **What you start in the Ducter app stays in the app.** It isn't copied into a chat app.
+- **In Ducter, a small line over your words says where you wrote them,** like **via Slack**. If you
+  wrote in a Slack thread, **6 earlier messages** beside it opens what was said there before you.
 - **When your partner comes to you on its own** (something it noticed, a result after you left,
   a question that came up later), it goes to the one place you last talked from, once. If it
   went to Telegram, your phone doesn't get a Ducter notification for it too.

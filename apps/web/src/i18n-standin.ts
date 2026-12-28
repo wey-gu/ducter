@@ -56,7 +56,7 @@ export const standInWords: { zh: Record<string, string>; en: Record<string, stri
     "standin.kinds.example": "它会答「%s」，你答的是「%s」",
     // Settings › 伙伴 › 要不要先问
     "handed.row": "在你交代的事里直接做",
-    "handed.row.line": "你交代过的事，中间的常规步骤和你已经答过的问题不再问你，做了什么都在「替你做过的」里。合并、发给别人、发布、删除、花钱，还是先问你。",
+    "handed.row.line": "你交代过的事，常规步骤和不用你拿主意的问题，直接往下做，做了什么都在「替你做过的」里。合并、发给别人、发布、删除、花钱，还是先问你。",
     "said.handed.on": "好，你交代过的事我接着往下做，做了什么在 替你做过的 里看。",
     "said.handed.off": "好，每一步都先问你。",
     "standin.row": "按你说过的答",
@@ -116,7 +116,7 @@ export const standInWords: { zh: Record<string, string>; en: Record<string, stri
     "standin.kinds.down": "One step back",
     "standin.kinds.example": "It would have said “%s”; you said “%s”",
     "handed.row": "Goes ahead inside what you handed over",
-    "handed.row.line": "In work you handed over, routine steps and questions you already answered no longer stop to ask. Each is in Done for you. Merging, messaging people, publishing, deleting and spending still ask first.",
+    "handed.row.line": "In work you handed over, routine steps and questions that don't need your call go ahead without asking. Each is in Done for you. Merging, messaging people, publishing, deleting and spending still ask first.",
     "said.handed.on": "Got it. I'll go on with what you handed over; you'll see each step in Done for you.",
     "said.handed.off": "Got it. Each step asks you first.",
     "standin.row": "Answered as you said",

@@ -168,8 +168,8 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     writeMaster(staging, master);
     writeBucketKey(staging, o.at.key);
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
-    const over = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: over }, lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
+    const n = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: { n, at: (o.now ?? Date.now)() } }, lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, same: o.id } satisfies BackupStatus);
 
     const facts = logFacts(join(staging, "ducter.db"));

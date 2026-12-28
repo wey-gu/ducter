@@ -331,6 +331,19 @@ export class Shelf {
       this.add(e.name, b);
     }
   }
+  /** Is a list there under this name? One the listing left out is on the shelf from then on. */
+  async met(name: string): Promise<boolean> {
+    if (this.lists.some((x) => x.name === name) || this.damaged.some((x) => x.name === name)) return true;
+    try {
+      if (!(await this.store.get(name))) return false;
+      this.add(name, await readBackup(this.store, this.key, name));
+      return true;
+    } catch (e) {
+      if (!(e instanceof DamagedError)) throw e;
+      this.damaged.push({ name, at: this.now() });
+      return true;
+    }
+  }
   private add(name: string, b: Backup): void {
     this.lists.push({ name, b });
     this.lists.sort((x, y) => (x.name < y.name ? 1 : -1));
@@ -438,12 +451,17 @@ export interface Work {
   said?: (done: number, size: number) => void;
 }
 
-/** Another Ducter's newest one, when it is at work there since `over` (the number there was when this one began there). */
-export async function anotherAt(newestFirst: string[], open: (name: string) => Backup | undefined | Promise<Backup | undefined>, me: { writer: string; over?: number }, line: BackupSource["log"]["line"]): Promise<Backup | undefined> {
+/** When a Ducter began in a place: the highest number there, and the time. Both, as the place's listing can be late. */
+export interface Began {
+  n: number;
+  at: number;
+}
+/** Another Ducter's newest one, when it was made since this one began there. */
+export async function anotherAt(newestFirst: string[], open: (name: string) => Backup | undefined | Promise<Backup | undefined>, me: { writer: string; began?: Began }, line: BackupSource["log"]["line"]): Promise<Backup | undefined> {
   for (const name of newestFirst) {
-    if (writerOf(name) === me.writer || numberOf(name) <= (me.over ?? 0)) return undefined;
+    if (writerOf(name) === me.writer || numberOf(name) <= (me.began?.n ?? 0)) return undefined;
     const b = await open(name);
-    if (b) return isPast(b, { line }) ? undefined : b;
+    if (b) return isPast(b, { line }) || (me.began && Date.parse(b.at) <= me.began.at) ? undefined : b;
   }
   return undefined;
 }
@@ -451,11 +469,11 @@ export async function anotherAt(newestFirst: string[], open: (name: string) => B
 /**
  * One backup. Killed anywhere, the next one finds the pieces already there. It goes on from the newest one that is
  * this Log's own past: after a power cut or an older copy of this folder that isn't the newest there, and the newer
- * ones stay. Only one of another writer since `over` means that two are at it (anotherAt). `last`: the last name written here, should the place's listing be late. `same`: the one whose
+ * ones stay. Only one of another writer since it `began` there means that two are at it (anotherAt). `last`: the last name written here, should the place's listing be late. `same`: the one whose
  * stretches this Log is known to agree with; going on from any other, each is made from the Log again and only its
  * name compared, as what was forgotten in one of them needn't be in the other.
  */
-export async function writeBackup(o: Work & { writer: string; over?: number; last?: string; same?: string }): Promise<BackupResult> {
+export async function writeBackup(o: Work & { writer: string; began?: Began; last?: string; same?: string }): Promise<BackupResult> {
   const { shelf, source, seen } = o;
   const { key } = shelf;
   const most = o.pieceBytes ?? PIECE_BYTES;
@@ -540,9 +558,9 @@ export async function writeBackup(o: Work & { writer: string; over?: number; las
 
   const small = await file(tables);
   const bytes = [...files.values(), small, ...parts].reduce((n, x) => n + x.size, 0);
-  // Never over another one, whatever the listing left out.
+  // Never over another one, whatever the listing left out; and what it names is needed too.
   let n = Math.max(0, ...[...shelf.lists, ...shelf.damaged].map((x) => numberOf(x.name)), o.last && LIST.test(o.last) ? numberOf(o.last) : 0) + 1;
-  while (await shelf.store.get(backupName(n, o.writer))) n++;
+  while (await shelf.met(backupName(n, o.writer))) n++;
   const backup: Backup = { v: 1, n, at: new Date(o.now).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, ...(source.log.file ? { file: source.log.file } : {}), last: source.log.line(head) ?? "", parts }, files: [...files.values()], ...(skipped.length ? { skipped: skipped.slice(0, 1000) } : {}) };
   const name = backupName(n, o.writer);
   return { ok: true, name, backup, sent: sent + (await shelf.putList(name, backup)), pieces };

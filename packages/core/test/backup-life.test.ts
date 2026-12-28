@@ -65,6 +65,21 @@ const ONCE: Record<string, Step[]> = {
     { do: "night", hours: 21 },
     { do: "ghost", picks: true },
   ],
+  "one that came back from an older backup isn't kept out by the newer one it couldn't see yet": [
+    { do: "night", hours: 25 },
+    { do: "say", n: 1 },
+    { do: "night", hours: 27 },
+    { do: "restore", r: 0.96, fault: { kind: "late" } },
+    { do: "night", hours: 21 },
+  ],
+  "a backup the place doesn't list yet keeps what it is made of, also while something is forgotten": [
+    { do: "night", hours: 20, fault: { kind: "short", at: 4 } },
+    { do: "night", hours: 24 },
+    { do: "forget", r: 0.08 },
+    { do: "cache", how: "gone" },
+    { do: "place", r: 0.31, fault: { kind: "late" } },
+    { do: "night", hours: 27, fault: { kind: "late" } },
+  ],
   "its own folder is its own after a power cut, and with an older copy of its home": [
     { do: "night", hours: 25 },
     { do: "keep" },

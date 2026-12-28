@@ -52,7 +52,7 @@ const W = (s: string) => Buffer.from(s.padEnd(6).slice(0, 6)).toString("hex");
 type M = ReturnType<typeof memory>;
 const shelfOf = (m: M) => new Shelf(m.store, key, () => m.clock.at).open();
 const work = async (m: M, h: ReturnType<typeof home>, now = m.clock.at): Promise<Work> => ({ shelf: await shelfOf(m), source: h.source, now, seen: m.seen, pieceBytes: 1000 });
-const writeRaw = async (m: M, h: ReturnType<typeof home>, o: { now?: number; writer?: string; over?: number; last?: string } = {}) => writeBackup({ ...(await work(m, h, o.now)), writer: W(o.writer ?? "a"), ...(o.over ? { over: o.over } : {}), ...(o.last ? { last: o.last } : {}) });
+const writeRaw = async (m: M, h: ReturnType<typeof home>, o: { now?: number; writer?: string; over?: number; last?: string } = {}) => writeBackup({ ...(await work(m, h, o.now)), writer: W(o.writer ?? "a"), ...(o.over ? { began: { n: o.over, at: 0 } } : {}), ...(o.last ? { last: o.last } : {}) });
 const write = async (m: M, h: ReturnType<typeof home>, o: Parameters<typeof writeRaw>[2] = {}) => {
   const r = await writeRaw(m, h, o);
   if (!r.ok) throw new Error(r.error);

@@ -16,7 +16,7 @@ import type { BackupPlace, BackupWhy, Flaws, PlacePick, Some } from "@ducter/pro
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, type Found, type PlacesInput } from "./backup-places.ts";
-import { type About, anotherAt, type Backup, type BackupKey, BAD_DAYS, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, isKeyFile, isKeyOf, KEY_FILE, keyFrom, lineOf, type ListCache, lockMaster, type LogRow, newMaster, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup } from "./backup-pieces.ts";
+import { type About, anotherAt, type Backup, type BackupKey, BAD_DAYS, type Began, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, isKeyFile, isKeyOf, KEY_FILE, keyFrom, lineOf, type ListCache, lockMaster, type LogRow, newMaster, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup } from "./backup-pieces.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, StoreError, sweepFolder } from "./backup-store.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
@@ -44,8 +44,8 @@ export interface BackupConfig {
   left?: { place: BackupPlace; where: Where; last?: string };
   /** Which running Ducter writes: made anew when one starts from a backup. */
   writer: string;
-  /** By place, the highest number there was when this Ducter began there: those of others up to it aren't somebody at work now. */
-  began?: Record<string, number>;
+  /** By place, when this Ducter began there: those of others up to it aren't somebody at work now. */
+  began?: Record<string, Began>;
   /** key.json as it is there, locked with the passphrase, for the next place. */
   lock: string;
   /** The person has written the passphrase down. */
@@ -439,7 +439,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const seen = { ...newSeen(), ...read<Seen>(work, readFile) };
     const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused");
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
-    const r = await writeBackup({ ...w, writer: c.writer, over: c.began?.[placeId(where)] ?? 0, ...(status.last ? { last: status.last.name } : {}), ...(status.same ? { same: status.same } : {}) });
+    const r = await writeBackup({ ...w, writer: c.writer, ...(c.began?.[placeId(where)] ? { began: c.began[placeId(where)]! } : {}), ...(status.last ? { last: status.last.name } : {}), ...(status.same ? { same: status.same } : {}) });
     if (!r.ok) throw new PlaceError("another", r.backup.at);
     const last = { at: r.backup.at, sent: r.sent, name: r.name };
     const at = last.at;
@@ -627,7 +627,7 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
 }
 
 /** The one that goes on in a folder of ours, when it isn't this one (anotherAt). */
-async function goesOn(dataDir: string, x: Spot, key: BackupKey, me: { writer: string; over: number }): Promise<Backup | undefined> {
+async function goesOn(dataDir: string, x: Spot, key: BackupKey, me: { writer: string; began?: Began }): Promise<Backup | undefined> {
   const names = (await x.store.list("m/")).map((l) => l.name).filter(ours).sort().reverse();
   const log = join(dataDir, "ducter.db");
   const db = existsSync(log) ? new Database(log, constants.SQLITE_OPEN_READWRITE) : undefined;
@@ -657,7 +657,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     for (const x of o.beside ? [] : at.spots) {
       if ((await whose(master, x.lock, x.store)) !== "ours") continue;
       // Ours by its key, and yet somebody else's by now: a Ducter that was started from one of these goes on there.
-      const taken = await goesOn(dataDir, x, keyFrom(master), { writer: me, over: was?.began?.[placeId(x.where)] ?? 0 });
+      const taken = await goesOn(dataDir, x, keyFrom(master), ((began) => ({ writer: me, ...(began ? { began } : {}) }))(was?.began?.[placeId(x.where)]));
       if (taken) {
         other = !other || taken.at > other.at ? taken : other;
         continue;
@@ -688,7 +688,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     if (!stays) forgetPlaces(dataDir);
     if (!mine) await leaveNote(spot.store);
     if (at.key) writeBucketKey(dataDir, at.key);
-    const began = { [placeId(spot.where)]: newest ? numberOf(newest.name) : 0, ...was?.began };
+    const began = { [placeId(spot.where)]: { n: newest ? numberOf(newest.name) : 0, at: (o.now ?? Date.now)() }, ...was?.began };
     writeConfig(dataDir, { v: 1, on: { place, where: spot.where }, writer: me, began, lock: lock.toString("base64"), written: !passphrase });
     if (!at.key) writeBucketKey(dataDir, undefined);
     const had = readStatus(dataDir);

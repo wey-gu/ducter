@@ -69,18 +69,20 @@ const events = (data: string) => {
   }
 };
 const passphrase = async (data: string, pick: PlacePick, o: Parameters<typeof setUpBackup>[2] = {}) => {
-  const r = await setUpBackup(data, pick, { ...fast, ...o });
+  const r = await setUpBackup(data, pick, { ...fast, now: runs, ...o });
   if (!r.ok) throw new Error(r.why);
   return r.passphrase!;
 };
+/** Each `run` on a night of its own, up to now: of one day only the last stays. */
+let night = 0;
+const runs = () => Date.now() - 30 * DAY + night * DAY;
 /** What the place holds for this Ducter, read from it. */
 async function listsOf(data: string, k = { id: "made-up-id", secret: "made-up-secret" }): Promise<{ name: string; b: Backup }[]> {
   return (await new Shelf(openWhere(readConfig(data)!.on!.where, k, fast), keyFrom(readMaster(data)!)).open()).lists;
 }
-/** Each on a night of its own: of one day only the last stays. */
-let night = 0;
 const run = async (data: string, o: EngineOpts = {}) => {
-  const at = Date.now() - 30 * DAY + ++night * DAY;
+  night++;
+  const at = runs();
   const r = await runBackup(data, { ...fast, now: () => at, ...o });
   if (!r.ok) throw new Error("why" in r ? r.why : "quiet");
   return r;
@@ -94,7 +96,7 @@ async function back(name: string, pick: PlacePick, words: string, which = 0) {
   const data = join(dir, name);
   mkdirSync(data, { recursive: true });
   const l = looked(await lookBack(data, pick, words, fast));
-  const r = await bringBack({ ...fast, dataDir: data, at: l.at, passphrase: words, id: l.backups[which]!.id, machine: "another" });
+  const r = await bringBack({ ...fast, now: runs, dataDir: data, at: l.at, passphrase: words, id: l.backups[which]!.id, machine: "another" });
   if (!r.ok) throw new Error(r.why);
   expect(readReceived(data)).toMatchObject({ from: { computer: "made-up-computer", partner: "小石" }, at: l.backups[which]!.at });
   arrive(data);

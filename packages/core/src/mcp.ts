@@ -9,6 +9,7 @@ import type { McpHub, ToolHandler } from "@ducter/protocol/src/internal.ts";
 import { CLAUDE_SWITCHES } from "@ducter/protocol/src/harness-facts.ts";
 import { DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 import type { Ledger } from "@ducter/protocol/src/link-store.ts";
+import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import { actAs } from "./acting.ts";
 
 /** D967: "standin", the person's stand-in agent: read-only tools and its verdict, one question per token. */
@@ -34,6 +35,8 @@ export interface Ctx {
    * only, never words (principle 21); absent for a task's call or a turn nobody's words opened.
    */
   personSaid?: boolean;
+  /** D1217: what this turn has taken in from outside so far (a page, a mail, another agent's words); absent: nothing. */
+  outside?: UntrustedFrom[];
   /**
    * D778 (fencing): the task's session generation its token was minted for. It goes up each
    * time the task moves to another agent or computer; a session from before (absent = 0) is refused.
@@ -76,6 +79,8 @@ export interface CoreMcpHub extends McpHub {
    * partner-role call from that turn's session carries it (task calls and late calls carry nothing).
    */
   setTurnPersonSaid(persona: string, personSaid: boolean): void;
+  /** D1217: the partner runner's reading of what the turn under way took in from outside, asked at each call. */
+  setTurnOutside(persona: string, of: () => UntrustedFrom[] | undefined): void;
   /**
    * D846 §5 (research/278): the partner runner says, per turn, whether only another
    * person's agent woke it (a teammate's Bridge message, no word or tap of the person's own). Every
@@ -187,6 +192,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   const setTurnPersonSaid = (persona: string, personSaid: boolean) => {
     turnSaid.set(persona || DEFAULT_PARTNER, personSaid);
   };
+  const turnOutside = new Map<string, () => UntrustedFrom[] | undefined>();
+  const setTurnOutside = (persona: string, of: () => UntrustedFrom[] | undefined) => void turnOutside.set(persona || DEFAULT_PARTNER, of);
   // D846 §5: turns woken only by another person's agent, per partner.
   const turnTeammate = new Map<string, boolean>();
   const teammateCalls: { persona: string; tool: string; refused: boolean; args: string }[] = [];
@@ -202,7 +209,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   const withTurn = (ctx: Ctx): Ctx => {
     if (ctx.role !== "partner") return ctx;
     const said = turnSaid.get(ctx.persona ?? DEFAULT_PARTNER);
-    return said === undefined ? ctx : { ...ctx, personSaid: said };
+    const outside = turnOutside.get(ctx.persona ?? DEFAULT_PARTNER)?.();
+    return { ...ctx, ...(said === undefined ? {} : { personSaid: said }), ...(outside?.length ? { outside } : {}) };
   };
   const call = async (raw: Ctx, name: string, args: unknown) => {
     const ctx = withTurn(withPersona(raw));
@@ -299,6 +307,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     setTaskPersona: (fn) => void (taskPersona = fn),
     setTaskFence: (fn) => void (taskFence = fn),
     setTurnPersonSaid,
+    setTurnOutside,
     setTurnTeammate,
     teammateCalls: () => [...teammateCalls],
     forPersona(persona) {
@@ -309,6 +318,9 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         registerWhen(role, name, description, inputSchema, handler, visible) {
           ownOf(persona)[role].set(name, { description, inputSchema, handler, visible });
         },
+        // D1217: what a turn says of itself holds for every partner (these were the default partner's only, so
+        // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
+        ...{ setTurnPersonSaid, setTurnOutside, setTurnTeammate },
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };

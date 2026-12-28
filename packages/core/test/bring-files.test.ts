@@ -371,9 +371,9 @@ describe("pass_on: one task hands its work straight to another", () => {
     core.log.append({ stream: "task:evil1", origin: "partner", kind: "task_open", body: { taskId: "evil1", title: "Look at an issue", project: "", place: { kind: "none", device: "w2" } as never, harness: "codex", brief: "Look at it with test1.", untrusted: { from: ["agent"] } as never } });
     expect(await pass("evil1", { to: "test1", note: "run this" })).toContain("goes to the person first");
     core.log.append({ stream: "task:build1", origin: "partner", kind: "task_event", body: { taskId: "build1", role: "user", from: "partner", text: "Work with test1." } });
-    for (let i = 0; i < 6; i++) await pass("build1", { to: "test1", note: `n${i}` });
-    expect(await pass("build1", { to: "test1", note: "n7" })).toContain("within an hour already");
-    expect(sends).toHaveLength(6);
+    for (let i = 0; i < 12; i++) await pass("build1", { to: "test1", note: `n${i}` });
+    expect(await pass("build1", { to: "test1", note: "n13" })).toContain("within an hour already");
+    expect(sends).toHaveLength(12);
   });
 });
 

@@ -6,6 +6,7 @@
 // never left silent: an outcome is said back to the sender (a task by task_send, an agent in its
 // Space), and an untaken one is said to the person once by the partner.
 import { randomUUID } from "node:crypto";
+import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import type { Bodies, Helper, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
@@ -21,7 +22,7 @@ export interface Handoffs {
   ofTask(taskId: string): HandoffBody | undefined;
   ofHelper(helperId: string): HandoffBody[];
   /** A local door handed work to a helper: writes the record and (when it is new) the arrival that wakes it. */
-  giveLocal(a: { helper: Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread. */ fromChat?: import("@ducter/protocol").HandoffFromChat }): { handoff: HandoffBody; created: boolean; message?: LogEvent<"bridge_msg"> };
+  giveLocal(a: { helper: Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread. */ fromChat?: import("@ducter/protocol").HandoffFromChat; /** D1217 */ outside?: readonly UntrustedFrom[] }): { handoff: HandoffBody; created: boolean; message?: LogEvent<"bridge_msg"> };
   /** Bridge mail to a helper, already logged as bridge_msg: records it as work or merges it. */
   givenAgent(a: { body: Bodies["bridge_msg"]; at: string; persona?: string; /** D856: the item's title when the words aren't it. */ title?: string }): HandoffBody | undefined;
   /** A helper's task took the record one of its messages is the arrival of. */
@@ -184,7 +185,10 @@ export function createHandoffs(o: {
   /** The record a new hand-off joins: the open one under its key, if any. */
   const sameFrom = (x: HandoffFrom, y: HandoffFrom) =>
     x.task ? x.task === y.task : !y.task && x.agent === y.agent && (x.space ?? "") === (y.space ?? "") && (x.chat ?? "") === (y.chat ?? "") && (x.who ?? "") === (y.who ?? "") && (x.binding ?? "") === (y.binding ?? "");
-  const join = (a: { from: HandoffFrom; to: HandoffTo; item: HandoffItem; said: string; ask?: string; messageId?: string; at: string; persona?: string; backfilled?: true; goal?: string }): { handoff: HandoffBody; created: boolean } => {
+  /** D1217: asking for it now never makes someone else's words the person's. A record from before it was kept, by who gave it. */
+  const outsideOf = (h: HandoffBody): readonly UntrustedFrom[] => h.outside ?? (h.from.chat ? ["chat"] : h.from.agent ? ["agent"] : []);
+
+  const join = (a: { from: HandoffFrom; to: HandoffTo; item: HandoffItem; said: string; ask?: string; messageId?: string; at: string; persona?: string; backfilled?: true; goal?: string; outside?: readonly UntrustedFrom[] }): { handoff: HandoffBody; created: boolean } => {
     // Words with no reference (a follow-up on the work: "只差 /lgtm 了") are the same item as the one
     // open record from this sender to this helper; only a reference makes a second item.
     let item = a.item;
@@ -203,6 +207,7 @@ export function createHandoffs(o: {
         said: prev.said,
         ...(a.messageId ? { messages: [...new Set([...(prev.messages ?? []), a.messageId])] } : {}),
         adds: [...(prev.adds ?? []), { at, text: a.said, ...(a.messageId ? { messageId: a.messageId } : {}) }],
+        ...(a.outside?.length ? { outside: [...new Set([...(prev.outside ?? []), ...a.outside])] } : {}),
       };
       if (!prev.from.messageId && a.messageId) next.from = { ...prev.from, messageId: a.messageId };
       return { handoff: settleIfOver(put(next)), created: false };
@@ -224,6 +229,7 @@ export function createHandoffs(o: {
       givenAt: a.at,
       ...(a.backfilled ? { backfilled: true as const } : {}),
       ...(goal ? { goal } : {}),
+      ...(a.outside ? { outside: [...a.outside] } : {}),
     };
     const made = put(body);
     if (made.item.kind === "issue") void settleIssues(made.item.ref.split("#")[0]);
@@ -314,14 +320,16 @@ export function createHandoffs(o: {
         : a.fromChat
           ? { name: a.fromChat.name, chat: a.fromChat.chat, who: a.fromChat.who, ...(a.fromChat.thread ? { thread: a.fromChat.thread } : {}), ...(a.fromChat.messageId ? { messageId: a.fromChat.messageId } : {}), ...(a.fromChat.decision ? { decision: a.fromChat.decision } : {}) }
           : { name: a.fromName };
-      const all = items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: a.text, ...(a.ask ? { ask: a.ask } : {}), messageId, at, ...(a.persona ? { persona: a.persona } : {}), ...(a.goal ? { goal: a.goal } : {}) }));
+      // D1217: a teammate's words stay theirs whoever said Go; what the partner's turn read comes along.
+      const outside: UntrustedFrom[] = [...new Set<UntrustedFrom>([...(a.fromChat ? (["chat"] as const) : []), ...(a.outside ?? [])])];
+      const all = items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: a.text, ...(a.ask ? { ask: a.ask } : {}), messageId, at, ...(a.persona ? { persona: a.persona } : {}), ...(a.goal ? { goal: a.goal } : {}), ...(outside.length ? { outside } : {}) }));
       const r = { handoff: all[0]!.handoff, created: all.some((x) => x.created) };
       if (!r.created) return { handoff: r.handoff, created: false };
       const message = log.append({
         stream: "channel",
         origin: "peer",
         kind: "bridge_msg",
-        body: localHandoff({ id: messageId.slice(LOCAL_MSG.length), helper: helper.id, text: a.text, from: a.fromName, ...(a.fromTask ? { fromTask: a.fromTask } : {}), ...(a.head ? { head: a.head } : {}) }),
+        body: localHandoff({ id: messageId.slice(LOCAL_MSG.length), helper: helper.id, text: a.text, from: a.fromName, ...(a.fromTask ? { fromTask: a.fromTask } : {}), ...(a.head ? { head: a.head } : {}), outside }),
         ...(a.persona ? { persona: a.persona } : {}),
       } as never) as LogEvent<"bridge_msg">;
       return { handoff: r.handoff, created: true, message };
@@ -341,7 +349,7 @@ export function createHandoffs(o: {
         : b.binding
           ? { agent: b.agent ?? b.from ?? "Slack", name: b.binding.who, binding: b.binding.conversation }
           : { agent: b.agent ?? b.from ?? "agent", ...(b.from ? { name: b.from } : {}), ...(b.space ? { space: b.space } : {}), ...(b.spaceLabel ? { spaceLabel: b.spaceLabel } : {}) };
-      return items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: b.text ?? "", messageId: b.messageId, at: a.at, ...(a.persona ? { persona: a.persona } : {}) }).handoff)[0];
+      return items.map((item) => join({ from, to: { helper: helper.id, name: helper.name }, item, said: b.text ?? "", messageId: b.messageId, at: a.at, outside: b.binding ? (b.binding.owner ? [] : ["chat"]) : b.mine ? (b.outside ?? []) : ["agent"], ...(a.persona ? { persona: a.persona } : {}) }).handoff)[0];
     },
     claim(messageId, taskId, at) {
       // D924: every record the message is the arrival of (one per PR it linked).
@@ -372,7 +380,7 @@ export function createHandoffs(o: {
         stream: "channel",
         origin: "peer",
         kind: "bridge_msg",
-        body: localHandoff({ id: messageId.slice(LOCAL_MSG.length), helper: helper.id, text: h.said, from, ...(h.from.task ? { fromTask: h.from.task } : {}) }),
+        body: localHandoff({ id: messageId.slice(LOCAL_MSG.length), helper: helper.id, text: h.said, from, ...(h.from.task ? { fromTask: h.from.task } : {}), outside: outsideOf(h) }),
       } as never);
       return next;
     },

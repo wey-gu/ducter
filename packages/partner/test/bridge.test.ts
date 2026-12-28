@@ -114,6 +114,89 @@ describe("approval: no task from another agent until the user says go", () => {
   });
 });
 
+// D1217: a Go says yes to another agent's request; it doesn't make that agent's words the person's. The model
+// naming one of the person's own hand-offs instead, two requests behind one question, or a restart between the
+// question and its Go must not lose where the work came from.
+describe("D1217: work opened on the Go to an agent's request keeps that agent's mark", () => {
+  const OWN = { direction: "in", messageId: "local-1", from: "my task", agent: "my task", mine: true, helper: "h1", local: true, text: "Review it." };
+  const cases: [string, BridgeMessage[], Record<string, unknown>][] = [
+    ["the call names one of the person's own hand-offs", [HANDOFF], { forMessage: "local-1" }],
+    ["two requests behind one question", [HANDOFF, { ...HANDOFF, messageId: "bm-2" }], {}],
+  ];
+  for (const [name, inbox, extra] of cases)
+    test(name, async () => {
+      let asked: any;
+      const { partner, fc, fr } = setup(async (_i, s) => {
+        if (!asked) asked = await fc.callTool("ask", { question: "Take it?", goLabel: "Open", default: "hold", reversible: false });
+        else if (!fr.opened.length) await fc.callTool("task_open", { title: "Fix the tests", brief: "bm-1", ...extra });
+        s.end();
+      }, fakeBridge(inbox));
+      fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: OWN } as never);
+      await partner.checkBridge();
+      await partner.idle();
+      partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "go", by: "user" } }));
+      await partner.idle();
+      expect(fr.opened).toHaveLength(1);
+      expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+    });
+
+  for (const [name, second] of [["answered in words", "reply"], ["a second question about it", "go"]] as const)
+    test(name, async () => {
+      const ids: string[] = [];
+      const outside: unknown[] = [];
+      let of: () => unknown = () => undefined;
+      const rig = setup(async (_i, s, n) => {
+        if (n === 0 || (second === "go" && n === 1)) ids.push((await rig.fc.callTool("ask", { question: n ? "On which computer?" : "Take it?", goLabel: "Open", default: "hold", reversible: false }) as any).decisionId);
+        else if (!rig.fr.opened.length) {
+          outside.push(of()); // what a hand-off made in this turn (keep_change hand) carries
+          await rig.fc.callTool("task_open", { title: "Fix the tests", brief: "as they asked" });
+        }
+        s.end();
+      });
+      (rig.fc.core.mcp as any).setTurnOutside = (_p: string, fn: () => unknown) => (of = fn);
+      await rig.partner.checkBridge();
+      await rig.partner.idle();
+      for (let i = 0; i < (second === "go" ? 2 : 1); i++) {
+        rig.partner.onTrigger(rig.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: ids[i]!, option: second, ...(second === "reply" ? { text: "行，做吧" } : {}), by: "user" } }));
+        await rig.partner.idle();
+      }
+      expect(rig.fr.opened).toHaveLength(1);
+      expect(rig.fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+      expect(outside).toEqual([["agent"]]);
+    });
+
+  test("the message can't be found any more: still not the person's", async () => {
+    const { partner, fc, fr } = setup(async (_i, s) => {
+      await fc.callTool("task_open", { title: "Fix the tests", brief: "as they asked" });
+      s.end();
+    });
+    fc.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "Take it?", goLabel: "Open", defaultOption: "hold", reversible: false, askedOf: ["long-gone"] } } as never);
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go", by: "user" } }));
+    await partner.idle();
+    expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+  });
+
+  test("a restart between the question and its Go", async () => {
+    let asked: any;
+    const a = setup(async (_i, s) => {
+      asked ??= await a.fc.callTool("ask", { question: "Take it?", goLabel: "Open", default: "hold", reversible: false });
+      s.end();
+    });
+    await a.partner.checkBridge();
+    await a.partner.idle();
+    await a.partner.close();
+    const b = setup(async (_i, s) => {
+      if (!b.fr.opened.length) await b.fc.callTool("task_open", { title: "Fix the tests", brief: "as they asked" });
+      s.end();
+    });
+    for (const e of a.fc.events) b.fc.core.log.append({ stream: e.stream, origin: e.origin, kind: e.kind, body: e.body } as never);
+    b.partner.onTrigger(b.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "go", by: "user" } }));
+    await b.partner.idle();
+    expect(b.fr.opened).toHaveLength(1);
+    expect(b.fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
+  });
+});
+
 describe("bridge_reply", () => {
   test("replies only to a logged hand-off and logs the reply", async () => {
     const r: any[] = [];

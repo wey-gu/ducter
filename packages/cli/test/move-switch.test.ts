@@ -183,13 +183,18 @@ afterEach(async () => {
   for (const stop of lines) stop();
   lines.clear();
   for (const p of [...running]) await kill(p);
-  for (const holders of ["old/holders-home", "new/holders-home", "worker/holders"].map((h) => join(dir, h)))
-    for (const v of existsSync(holders) ? readdirSync(holders) : [])
+  // Whatever they started themselves: a worker whose stand-in was killed begins a new holder for a dead one.
+  for (;;) {
+    const left = Bun.spawnSync(["pgrep", "-f", dir]).stdout.toString().split("\n").filter(Boolean).map(Number);
+    if (!left.length) break;
+    for (const pid of left)
       try {
-        process.kill((JSON.parse(readFileSync(join(holders, v, "holder.json"), "utf8")) as { pid: number }).pid, "SIGKILL");
+        process.kill(pid, "SIGKILL");
       } catch {
         /* gone already */
       }
+    await Bun.sleep(30);
+  }
   rmSync(dir, { recursive: true, force: true });
   expect(both).toEqual([]);
 }, 20_000);
@@ -253,7 +258,11 @@ test("a move and the way back: the new one runs, the old one says where, a compu
 
   // The same process, now the one that says where it went. It proves nothing and starts nothing.
   expect(old.exitCode).toBeNull();
-  expect(await isAway("old", "gone")).toBe(true);
+  await until("the old one says where it went", () => isAway("old", "gone"));
+  // A task's own folder never travels: the way back keeps it, and whatever else was in the old folder.
+  mkdirSync(join(data("old"), "scratch", "made"), { recursive: true });
+  writeFileSync(join(data("old"), "scratch", "made", "letter.md"), "hello");
+  writeFileSync(join(data("old"), "something-else"), "kept");
   expect((await fetch(`${at("old")}/.well-known/ducter-home?n=abcdefghijklmnop`)).status).toBe(503);
   expect(await (await fetch(at("old"))).text()).toContain(at("new"));
   expect((await run("old", "--other-is-gone", "--yes")).out).toContain("still there");
@@ -263,6 +272,8 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const back = await listen("old");
   await done(send("new", back));
   await moved("new", "old");
+  expect(readFileSync(join(data("old"), "scratch", "made", "letter.md"), "utf8")).toBe("hello");
+  expect(readFileSync(join(data("old"), "something-else"), "utf8")).toBe("kept");
   await until("the worker is back", () => online("old"));
   // Its place there ended with the way back; the one it came from has it now.
   await until("the other one does tasks for it", async () => (await names("old")).join() === "far,new");
@@ -271,6 +282,8 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   expect(readdirSync(dir).filter((f) => /^(old|new)\./.test(f))).toEqual([]);
   // Everything they left there is here, and they are this computer's own again.
   await goOn("old", 3);
+  // Each word once: no start hands a task an answer it already had.
+  for (const tok of Object.keys(ids)) expect(turns("old", tok)).toEqual([1, 2, 3].map((n) => `turn ${n} in ${folder[tok]}`));
   expect(old.exitCode).toBeNull();
   expect(await back.p.exited).toBe(0);
 }, 180_000);
@@ -283,6 +296,7 @@ more("the sender is killed at every step: before letting go it can be taken back
     const s = send("old", l, step);
     await reached(step);
     await kill(s);
+    await until("the old one says it is held", () => isAway("old", "held")); // it starts over as that one
     expect(await door("old")).toEqual({ leaving: { at: "held", address: l.address }, broke: { why: "broke_off" } });
     expect((await run("old")).out).toContain("ducter move --unfreeze");
     if (step === "sent") {
@@ -368,8 +382,9 @@ more("the new one is killed: while it receives, after it received, and right aft
   await reached("sent");
   for (const p of [...running]) if (p !== s && read(p).includes(data("new"))) await kill(p);
   go();
-  const release = /ducter move --code (\S+)/.exec(await done(s))![1]!;
-  expect(await isAway("old", "gone")).toBe(true);
+  const said = await done(s);
+  const release = /ducter move --code (\S+)/.exec(said)![1]!;
+  await until("the old one says where it went", () => isAway("old", "gone"));
   // Nobody runs, and the old one doesn't take over by itself.
   expect((await run("old")).out).toContain(release);
 

@@ -1078,6 +1078,9 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
   let broke = "";
   let received = false;
   const had = readReceived(dataDir)?.id; // one that was never let in stays until another is here
+  const before = readArrived(dataDir);
+  /** Let in and in its place: the port is quiet while it starts, so the folder is asked. */
+  const isIn = () => ((x) => !!x && (x.id !== before?.id || x.at !== before?.at))(readArrived(dataDir));
   for (;;) {
     const a = v?.arriving;
     if (a?.at === "waiting" && a.code !== code) {
@@ -1096,7 +1099,7 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
       received = true;
       print(c.json ? JSON.stringify({ ok: true, dataDir, events: r.log?.events ?? 0, from: r.from, redo: r.redo ?? [] }) : arrivedWords(r, t, dataDir));
     }
-    if (a?.at === "starting" || a?.at === "arrived" || incomingStand(dataDir) === "arrived" || (received && !readReceived(dataDir) && readArrived(dataDir))) {
+    if (a?.at === "starting" || a?.at === "arrived" || incomingStand(dataDir) === "arrived" || isIn()) {
       // Let in between two looks: what came is said all the same.
       const came = received ? undefined : (readArrived(incomingOf(dataDir)) ?? readArrived(dataDir));
       if (came) print(c.json ? JSON.stringify({ ok: true, dataDir, events: came.log?.events ?? 0, from: came.from, redo: came.redo ?? [] }) : arrivedWords(came, t, dataDir, true));

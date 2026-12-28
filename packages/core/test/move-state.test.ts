@@ -221,7 +221,11 @@ test("gone: a device it knows is told the new address among two or more; nobody 
   saveOut(dir, out());
   letGo(dir);
   let got: Awaited<ReturnType<typeof frame>>;
-  for (let i = 0; i < 200 && !got; i++) got = await frame(`${url}/worker`, token);
+  // It looks at its folder on its own clock: the test's own time limit is the only one.
+  while (!got) {
+    got = await frame(`${url}/worker`, token);
+    await Bun.sleep(5);
+  }
   expect(got).toMatchObject({ t: "ways", fp });
   expect(got!.ways.map((w) => w.url)).toEqual([NEW, url]);
   expect(await frame(`${url}/worker`, "not-a-token")).toBeUndefined();

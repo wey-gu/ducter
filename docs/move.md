@@ -139,8 +139,8 @@ ducter move --receive --listen
 ```
 
 Then run what it prints on the computer Ducter is on now. Everything is sent again, with all that
-happened since, and the old computer stops doing tasks for the other one first. The old computer keeps its data as it was when it let go until you do
-this; nothing deletes it by itself.
+happened since, and the old computer stops doing tasks for the other one first. The old computer keeps
+its data as it was when it let go until you do this; nothing deletes it by itself.
 
 What only that computer has stays there: the folders your tasks worked in, before the move and since, and
 anything Ducter doesn't know. Those tasks go on in them. If the same file of a task's work changed on both sides,

@@ -6,7 +6,7 @@ import { fill, type LangTag, words } from "@ducter/protocol";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
-import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, flawsOf, readConfig, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeConfig, writeSaid, writeStatus } from "./backup-home.ts";
+import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, flawsOf, readConfig, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { type Found, findPlaces, offerOf, type PlacesInput } from "./backup-places.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -110,6 +110,8 @@ export interface BackupDoorInput {
   env?: Record<string, string | undefined>;
   platform?: string;
   places?: Omit<PlacesInput, "dataDir">;
+  /** How long a new passphrase may take. */
+  giveUpMs?: number;
 }
 export interface BackupDoor {
   /** Undefined: not a backup's. */
@@ -276,8 +278,11 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         make();
         break;
       case "written": {
-        const c = readConfig(dataDir);
-        if (c?.on && !c.written) writeConfig(dataDir, { ...c, written: true });
+        // The one before opens nothing any more from here on; if the place isn't there now, the next night takes it out.
+        if (confirmLock(dataDir) && may())
+          try {
+            void o.start(dataDir, { do: "settle" }, () => {}).end;
+          } catch {}
         shown = undefined;
         break;
       }
@@ -287,7 +292,9 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         const anew = Boolean(readStatus(dataDir).last);
         const job = o.start(dataDir, { do: "relock" }, () => {});
         // Given up on, it is stopped: a passphrase nobody was shown must not come to be later.
-        const r = await Promise.race([job.end, Bun.sleep(50_000).then(() => job.kill())]);
+        let r = await Promise.race([job.end, Bun.sleep(o.giveUpMs ?? 50_000).then(() => job.kill())]);
+        if (!r) r = await Promise.race([job.end, Bun.sleep(1000).then(() => undefined)]);
+        if (!r?.ok) dropNewLock(dataDir);
         if (r?.ok) shown = { passphrase: r.passphrase, who, anew };
         else broke = { why: r?.why ?? "unreachable", place: c.on.place };
         break;

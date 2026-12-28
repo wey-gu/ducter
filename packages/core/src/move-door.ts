@@ -13,6 +13,7 @@ import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { isLocalRequest, rateKey, sameOriginWs, type Gate } from "./auth.ts";
 import { guess, mayAsk, offersOf, pickOf } from "./backup-door.ts";
+import { dayOf } from "./backup-back.ts";
 import { type Job, type JobEnd, jobStarter, type Running, type StartJob } from "./backup-job.ts";
 import { offerOf, type PlacesInput } from "./backup-places.ts";
 import { homeIdentity } from "./home-key.ts";
@@ -205,7 +206,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (back) {
       const b = back;
       if (b.phase === "looking") return { at: "looking", place: b.place, ...(mayAsk(b.pick, b.since, o.platform) ? { asks: true } : {}) };
-      if (b.phase === "found") return { at: "found", place: b.found!.at.place, from: b.found!.from, backups: b.found!.backups, ...(b.found!.unread ? { unread: b.found!.unread } : {}) };
+      if (b.phase === "found") return { at: "found", place: b.found!.at.place, from: b.found!.from, backups: b.found!.backups, ...(b.found!.unread ? { unread: b.found!.unread } : {}), ...(b.found!.more ? { more: b.found!.more.map(({ at, from, backups, unread }) => ({ place: at.place, from, backups, ...(unread ? { unread } : {}) })) } : {}) };
       return b.phase === "receiving" ? { at: "receiving", got: b.got, size: b.size, copy: true, asOf: b.asOf! } : { at: "checking", copy: true, asOf: b.asOf! };
     }
     if (coming) {
@@ -447,12 +448,13 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
   }
   function bring(id: string, req: Request): void {
     const b = back;
-    const day = b?.found?.backups.find((x) => x.id === id);
-    if (!b?.found || b.phase !== "found" || !day || !mayArrive()) return; // a second tap: one is on its way
+    const one = b?.found && dayOf(b.found, id);
+    if (!b?.found || b.phase !== "found" || !one || !mayArrive()) return; // a second tap: one is on its way
+    const { day, there } = one;
     const asked = askedBy(req);
     b.phase = "receiving";
     Object.assign(b, { got: 0, size: day.bytes, asOf: day.at, quiet: 0 });
-    const job = startJob(dataDir, { do: "bring", at: b.found.at, passphrase: b.passphrase, id, ...(asked ? { move: { asked } } : {}) }, (s) => {
+    const job = startJob(dataDir, { do: "bring", at: there.at, passphrase: b.passphrase, id, ...(asked ? { move: { asked } } : {}) }, (s) => {
       b.quiet = 0;
       if (s.alive) return;
       b.got = s.done;
@@ -465,7 +467,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       if (r?.ok) return void (back = undefined); // `received` is said by the folder itself
       b.phase = "found"; // another one can be tried, or this one again
       if (r?.why === "damaged") day.damaged = true;
-      broke = { place: b.found!.at.place, ...(r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" || r.why === "busy" ? "failed" : r.why }) };
+      broke = { place: there.at.place, ...(r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" || r.why === "busy" ? "failed" : r.why }) };
     });
   }
 

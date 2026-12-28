@@ -121,6 +121,12 @@ test("a folder that isn't there is not made, and one that takes nothing says so"
     expect(await why(s.put("m/2", new Uint8Array(1)))).toBe("not_allowed");
     chmodSync(root, 0o700);
   }
+  // One that doesn't say more of itself is still there: left out, it would count as lost.
+  if (process.getuid?.() !== 0) {
+    chmodSync(join(root, "m"), 0o600);
+    expect((await s.list("m/")).map((x) => [x.name, x.size])).toEqual([["m/1", undefined]]);
+    chmodSync(join(root, "m"), 0o700);
+  }
   // What a kill left half written is no piece, and goes after a day.
   writeFileSync(join(root, ".sending-abc"), "half");
   expect((await s.list("")).map((x) => x.name)).toEqual([]);

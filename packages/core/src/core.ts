@@ -358,7 +358,7 @@ export interface CoreOptions {
   /** D1211: how this program is started (`[execPath, …]`), for a move asked for from the app. */
   self?: string[];
   /** D1212: test seams for the backups: how a job is started, and what this computer has. */
-  backups?: { start?: StartJob; places?: Omit<PlacesInput, "dataDir"> };
+  backups?: { start?: StartJob; places?: Omit<PlacesInput, "dataDir">; giveUpMs?: number };
   port?: number; // 0 = random (tests)
   hostname?: string; // default env DUCTER_HOST or 127.0.0.1; anything else is an explicit choice
   persona?: Persona;
@@ -5239,6 +5239,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     zone: () => settings.get().quiet?.tz ?? opts.work?.defaultZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     clock,
     ...(opts.backups?.places ? { places: opts.backups.places } : {}),
+    ...(opts.backups?.giveUpMs ? { giveUpMs: opts.backups.giveUpMs } : {}),
     say(text) {
       if (!quietGap({ log, decisions, now: clock.now(), quiet: push.settings().quiet ?? null })) return false;
       log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: text(langNow()) } });

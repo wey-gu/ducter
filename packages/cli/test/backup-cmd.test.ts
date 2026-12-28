@@ -1,11 +1,13 @@
 // D1212: what `ducter backup` says and takes, with the jobs done in this process. Against a running Ducter, and killed:
 // backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type EngineOpts, newLock } from "@ducter/core/src/backup-home.ts";
 import { jobStarter } from "@ducter/core/src/backup-job.ts";
 import { openLog } from "@ducter/core/src/log.ts";
+import { arrive } from "@ducter/core/src/move-state.ts";
 import { fakeS3, type FakeS3 } from "@ducter/core/test/fake-s3.ts";
 import { cmdBackup } from "../src/backup-cmd.ts";
 import { translator } from "../src/i18n.ts";
@@ -31,10 +33,10 @@ const mac = (...folders: string[]) => {
   for (const f of folders) mkdirSync(join(dir, "person", "Library", "CloudStorage", f), { recursive: true });
   return { home: join(dir, "person"), platform: "darwin" as const, env: {}, mounts: "" };
 };
-async function ducter(words: string[], o: { stdin?: string; to?: string; json?: boolean; at?: string; beside?: boolean; places?: ReturnType<typeof mac>; zh?: boolean } = {}) {
+async function ducter(words: string[], o: { stdin?: string; to?: string; json?: boolean; at?: string; beside?: boolean; places?: ReturnType<typeof mac>; zh?: boolean; tty?: boolean; engine?: EngineOpts } = {}) {
   const out: string[] = [];
   const places = o.places ?? mac();
-  const code = await cmdBackup({ t: translator(o.zh ? "zh" : "en"), dataDir: join(dir, o.to ?? "home"), port: 1, json: Boolean(o.json), rest: words, self: [], running: async () => false, start: async () => 0, print: (s) => void out.push(s), stdin: async () => o.stdin ?? "", tty: false, places, job: jobStarter([], { places, store: { timeoutMs: 2000, tries: 1 } }), ...(o.at ? { at: o.at } : {}), ...(o.beside ? { beside: true } : {}) });
+  const code = await cmdBackup({ t: translator(o.zh ? "zh" : "en"), dataDir: join(dir, o.to ?? "home"), port: 1, json: Boolean(o.json), rest: words, self: [], running: async () => false, start: async () => 0, print: (s) => void out.push(s), stdin: async () => o.stdin ?? "", tty: Boolean(o.tty), places, job: jobStarter([], { places, store: { timeoutMs: 2000, tries: 1 }, ...o.engine }), ...(o.at ? { at: o.at } : {}), ...(o.beside ? { beside: true } : {}) });
   return { code, out: out.join("\n") };
 }
 const passphraseIn = (out: string) => /^ {2}((?:[A-Z0-9]{4}-){3}[A-Z0-9]{4})$/m.exec(out)![1]!;
@@ -91,4 +93,63 @@ test("another Ducter's place, a folder that isn't there, words that mean nothing
   expect((await ducter(["to", "Somebody's", "Drive"])).out).toContain("no place called Somebody's Drive");
   expect((await ducter(["what"])).code).toBe(2);
   expect((await ducter(["now"], { to: "nowhere" })).code).toBe(1);
+});
+
+test("a new passphrase that nobody has said is written down: said each time, with a failure for a script, and the one before still opens it", async () => {
+  mkdirSync(join(dir, "disk"));
+  const on = ["to", join(dir, "disk")];
+  const restore = async (to: string, words: string) => (await ducter(["restore", join(dir, "disk")], { to, stdin: words })).code;
+  // Cut off after it was made and before it was shown: the first one, and later a new one.
+  const first = await ducter(on);
+  const had = passphraseIn(first.out);
+  await ducter(["now"]);
+  expect((await ducter([])).code).toBe(0);
+  expect((await newLock(join(dir, "home"), { places: mac() })).ok).toBe(true);
+  for (const zh of [false, true]) {
+    const said = await ducter([], { zh });
+    expect(said.code).toBe(1);
+    expect(said.out).toContain(zh ? "之前的那个还能打开全部备份" : "The one before still opens everything");
+  }
+  expect(JSON.parse((await ducter([], { json: true })).out)).toMatchObject({ on: true, unconfirmed: true });
+  await ducter(["now"]);
+  expect(await restore("new1", had)).toBe(0);
+  // One whose answer from the place got lost: it says no, and nothing has changed.
+  const over: EngineOpts["over"] = (s) => ({ ...s, put: async (n, b) => (await s.put(n, b), Promise.reject(new Error("the line dropped"))) });
+  expect((await ducter(["passphrase"], { engine: { over } })).code).toBe(1);
+  expect(await restore("new2", had)).toBe(0);
+  // And one that arrives: from then on it is the one, at once.
+  const anew = passphraseIn((await ducter(["passphrase"])).out);
+  expect((await ducter([])).code).toBe(0);
+  expect([await restore("new3", had), await restore("new3", anew)]).toEqual([1, 0]);
+});
+
+test("--at is the day on this computer's own clock, east of Greenwich too", async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Asia/Shanghai";
+  try {
+    mkdirSync(join(dir, "disk"));
+    const words = passphraseIn((await ducter(["to", join(dir, "disk")])).out);
+    // 3:12 on the 1st and on the 2nd here; the evening before in Greenwich.
+    for (const at of ["2026-11-30T19:12:00Z", "2026-12-01T19:12:00Z"]) expect((await ducter(["now"], { engine: { now: () => Date.parse(at) } })).code).toBe(0);
+    expect((await ducter(["restore", join(dir, "disk")], { to: "new", stdin: words, at: "2026-12-01" })).out).toContain("as it was at 2026-12-01 03:12");
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});
+
+test("two folders there that the passphrase opens: both are named, and naming one takes it; one that was let in is left alone", async () => {
+  mkdirSync(join(dir, "disk"));
+  const words = passphraseIn((await ducter(["to", join(dir, "disk")])).out);
+  await ducter(["now"]);
+  cpSync(join(dir, "home"), join(dir, "second"), { recursive: true });
+  writeFileSync(join(dir, "second", "device-name"), "the-second-one");
+  expect((await ducter(["to", join(dir, "disk")], { to: "second", beside: true })).code).toBe(0);
+  await ducter(["now"], { to: "second" });
+  const both = await ducter(["restore", join(dir, "disk")], { to: "new", stdin: words });
+  expect(both.out).toMatch(/more than one folder[^]*the-second-one[^]*Ducter Backup 2[^]*name its folder/);
+  expect((await ducter(["restore", join(dir, "disk", "Ducter Backup")], { to: "other", stdin: words })).out).not.toContain("the-second-one");
+  arrive(join(dir, "new"));
+  const again = await ducter(["restore", join(dir, "disk")], { to: "new", stdin: words });
+  expect([again.code, again.out]).toEqual([1, expect.stringContaining("already brought here")]);
 });

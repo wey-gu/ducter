@@ -5,18 +5,21 @@
 import { setPriority } from "node:os";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type BringInput, type Brought, type FoundAt, lookBack, type Looked } from "./backup-back.ts";
-import { type EngineOpts, newLock, runBackup, type RunResult, type SetUp, setUpBackup } from "./backup-home.ts";
+import { type EngineOpts, newLock, runBackup, type RunResult, settlePlace, type SetUp, setUpBackup } from "./backup-home.ts";
 
 export type Job =
   | { do: "run" }
   | { do: "use"; pick: PlacePick; beside?: boolean }
   | { do: "relock" }
+  /** key.json as it has to be now that a new passphrase is written down. */
+  | { do: "settle" }
   | { do: "look"; pick: PlacePick; passphrase: string }
   | { do: "bring"; at: FoundAt; passphrase: string; id: string; move?: BringInput["move"] };
 export interface JobEnd {
   run: RunResult;
   use: SetUp;
   relock: Awaited<ReturnType<typeof newLock>>;
+  settle: { ok: boolean };
   look: Looked;
   bring: Brought;
 }
@@ -39,6 +42,11 @@ export async function doJob<J extends Job>(dataDir: string, job: J, said: (s: St
         return setUpBackup(dataDir, j.pick, { ...o, ...(j.beside ? { beside: true } : {}) });
       case "relock":
         return newLock(dataDir, o);
+      case "settle":
+        return settlePlace(dataDir, o).then(
+          () => ({ ok: true }),
+          () => ({ ok: false }), // the next night does it
+        );
       case "look":
         return lookBack(dataDir, j.pick, j.passphrase, o);
       case "bring":

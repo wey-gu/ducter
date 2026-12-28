@@ -109,8 +109,10 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
           const name = `${dir}${AWAY.exec(n)?.[1] ?? n}`;
           if (!name.startsWith(prefix) || (n.startsWith(".") && !AWAY.test(n))) continue;
           // Names and times only: a drive that took the content out of this computer isn't asked for it.
-          const st = await lstat(join(root, dir, n)).catch(() => undefined);
-          if (st?.isFile() && !(AWAY.test(n) && out.has(name))) out.set(name, { name, at: st.mtimeMs, ...(AWAY.test(n) ? {} : { size: st.size }) });
+          // One that is there and doesn't say more is still there: left out, it would count as gone.
+          const st = await lstat(join(root, dir, n)).catch((e) => (e.code === "ENOENT" ? undefined : ("unsaid" as const)));
+          if (st === "unsaid") out.set(name, { name, at: Date.now() });
+          else if (st?.isFile() && !(AWAY.test(n) && out.has(name))) out.set(name, { name, at: st.mtimeMs, ...(AWAY.test(n) ? {} : { size: st.size }) });
         }
         return [...out.values()];
       }),

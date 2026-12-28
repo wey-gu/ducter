@@ -29,6 +29,13 @@ export interface BackupDay {
   /** Tried here, and a piece of it was missing or wrong: still listed, never offered again by itself. */
   damaged?: true;
 }
+/** One folder of backups. `from`: the computer they were made on. `unread`: ISO, about: a newer one is there and can't be read, so the first here isn't the newest. */
+export interface FoundBackups {
+  place: BackupPlace;
+  from: string;
+  backups: BackupDay[];
+  unread?: string;
+}
 export interface MoveCopy {
   /** The file's name in this Ducter's folder, never a path. */
   name: string;
@@ -42,8 +49,8 @@ export type Arriving =
   | { at: "choose"; fresh?: boolean; copies: MoveCopy[]; /** Places on this computer a backup may be in (D1212); left out when it has none. */ places?: PlaceOffer[] }
   /** From a backup: looks what is there and whether the passphrase opens it. `asks`: this Mac may be showing its own question about the folder. */
   | { at: "looking"; place: BackupPlace; asks?: boolean }
-  /** The newest first, never empty. "The latest one: {time}", the others folded. `from`: the computer it was made on. */
-  | { at: "found"; place: BackupPlace; from: string; backups: BackupDay[]; /** ISO, about: a newer one is there and can't be read, so the first here isn't the newest. */ unread?: string }
+  /** The newest first, never empty. "The latest one: {time}", the others folded. `more`: other folders in that place which the same passphrase opens, each with its own computer; `bring` takes any id of them all. */
+  | ({ at: "found"; more?: FoundBackups[] } & FoundBackups)
   /** `code` lasts until `until`, then a new one is here by itself. */
   | { at: "waiting"; address: string; code: string; until: string }
   /** The old one proved the code and is bringing its work to a stopping point. */

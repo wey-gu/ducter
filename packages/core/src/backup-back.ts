@@ -6,12 +6,12 @@ import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, rmSyn
 import { dirname, join, resolve } from "node:path";
 import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
 import type { BackupPlace, BackupWhy, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
-import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, newWriter, openWhere, placeId, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
-import { type Backup, DamagedError, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, numberOf, openMaster, ours, readBackup, readPiece, Shelf, whole, withoutOf } from "./backup-pieces.ts";
+import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, keysThere, newWriter, openWhere, placeId, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
+import { type Backup, DamagedError, type FilePart, isKeyFile, keyFrom, lineOf, logRows, numberOf, openMaster, ours, readPiece, Shelf, whole, withoutOf } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { FORGOTTEN, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
-import { type BundleReadInput, finishReceived, FORBIDDEN_IN_BUNDLE, freeBytes, isSafeRel, logFacts, RECEIVE_HEADROOM } from "./move-bundle.ts";
-import { comingLock, comingOf, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
+import { type BundleReadInput, finishReceived, FORBIDDEN_IN_BUNDLE, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, someOf } from "./move-bundle.ts";
+import { comingLock, comingOf, incomingStand, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
 
 /** Where the backups that were found are, for `bringBack`. Holds the bucket's key: never in a view. */
 export interface FoundAt {
@@ -20,7 +20,27 @@ export interface FoundAt {
   key?: BucketKey;
 }
 /** `unread`: about when a newer one was made that can't be read or can't come back. */
-export type Looked = { ok: true; at: FoundAt; from: string; backups: BackupDay[]; unread?: string } | { ok: false; why: BackupWhy };
+export interface FoundThere {
+  at: FoundAt;
+  from: string;
+  backups: BackupDay[];
+  unread?: string;
+}
+/** `more`: the other folders there that this passphrase opens, the one that was last first. */
+export type Looked = ({ ok: true; more?: FoundThere[] } & FoundThere) | { ok: false; why: BackupWhy };
+/** The backup with this id, and the folder it is in. */
+export function dayOf(l: Extract<Looked, { ok: true }>, id: string): { there: FoundThere; day: BackupDay } | undefined {
+  for (const there of [l, ...(l.more ?? [])]) for (const day of there.backups) if (day.id === id) return { there, day };
+  return undefined;
+}
+
+const openAny = (files: (Uint8Array | undefined)[], passphrase: string) => {
+  for (const f of files) {
+    const master = openMaster(f, passphrase);
+    if (master) return master;
+  }
+  return undefined;
+};
 
 export async function lookBack(dataDir: string, pick: PlacePick, passphrase: string, o: EngineOpts = {}): Promise<Looked> {
   try {
@@ -28,30 +48,44 @@ export async function lookBack(dataDir: string, pick: PlacePick, passphrase: str
     if (!at.spots.length) return { ok: false, why: "nothing" };
     let opened = false;
     let damaged = false;
-    let best: Extract<Looked, { ok: true }> | undefined;
+    let newer: string | undefined;
+    const found: FoundThere[] = [];
     for (const s of at.spots) {
-      const master = s.lock && openMaster(s.lock, passphrase);
-      if (!s.lock) damaged = true;
+      // A key file that isn't whole says nothing about the passphrase.
+      const whole_ = s.keys.files.some((f) => f && isKeyFile(f));
+      if (!whole_) damaged = true;
+      const master = openAny(s.keys.files, passphrase);
       if (!master) continue;
       opened = true;
       const shelf = await new Shelf(s.store, keyFrom(master)).open();
-      if (shelf.lists.some(({ b }) => b.about.schema > SCHEMA_VERSION)) return { ok: false, why: "newer" };
+      const late = shelf.lists.find(({ b }) => b.about.schema > SCHEMA_VERSION);
+      if (late) {
+        newer = late.b.at;
+        continue;
+      }
       const all = await whole(shelf);
       const good = all.filter((x) => !x.broken);
       // The place's own time of a list that doesn't open is about when it was made.
       const bad = [...all.filter((x) => x.broken).map((x) => ({ name: x.name, at: x.b.at })), ...shelf.damaged.map((x) => ({ name: x.name, at: new Date(x.at).toISOString() }))].sort((a, b) => (a.name < b.name ? 1 : -1))[0];
       damaged ||= Boolean(bad);
-      if (!good.length || (best && best.backups[0]!.at > good[0]!.b.at)) continue; // of two folders this opens, the one that was last
+      if (!good.length) continue;
       const place = { ...at.place, at: at.at(s.where) };
-      best = {
-        ok: true,
+      found.push({
         at: { where: s.where, place, ...(at.key ? { key: at.key } : {}) },
         from: good[0]!.b.about.computer,
         backups: good.map(({ name, b, without }) => ({ id: name, at: b.at, entries: b.log.events, bytes: b.bytes, ...(without.length ? { without: without.length } : {}) })),
         ...(bad && numberOf(bad.name) > numberOf(good[0]!.name) ? { unread: bad.at } : {}),
-      };
+      });
     }
-    return best ?? { ok: false, why: opened ? (damaged ? "damaged" : "nothing") : damaged && !at.spots.some((s) => s.lock) ? "damaged" : "passphrase" };
+    // The one that was last first; never a word less about the others: only the person knows which is theirs.
+    found.sort((a, b) => (a.backups[0]!.at < b.backups[0]!.at ? 1 : -1));
+    const ids = new Set<string>();
+    // A folder that was copied has the same names in it.
+    for (const [i, f] of found.entries()) for (const b of f.backups) ids.has(b.id) ? (b.id = `${b.id}#${i}`) : ids.add(b.id);
+    const [first, ...more] = found;
+    if (first && newer && newer > first.backups[0]!.at) first.unread ??= newer;
+    if (first) return { ok: true, ...first, ...(more.length ? { more } : {}) };
+    return { ok: false, why: newer ? "newer" : opened ? (damaged ? "damaged" : "nothing") : damaged ? "damaged" : "passphrase" };
   } catch (e) {
     return { ok: false, why: whyOf(e) };
   }
@@ -75,7 +109,11 @@ export interface BringInput extends EngineOpts {
 
 /** A disk's own fault, told apart from the place's. */
 class DiskError extends Error {
-  constructor(readonly full: boolean) {
+  constructor(
+    readonly full: boolean,
+    /** Only this name can't be here: it is another one's already (a Mac's disk doesn't tell a.jpg from A.jpg), or not one at all. */
+    readonly name_: boolean,
+  ) {
     super("disk");
   }
 }
@@ -83,13 +121,13 @@ const disk = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
-    throw new DiskError((e as { code?: string }).code === "ENOSPC" || /disk is full/i.test((e as Error).message));
+    throw new DiskError((e as { code?: string }).code === "ENOSPC" || /disk is full/i.test((e as Error).message), noSuchName(e));
   }
 };
 
 export async function bringBack(o: BringInput): Promise<Brought> {
   const target = resolve(o.dataDir);
-  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || o.still?.() === false;
+  const taken = () => moveStand(target) === "held" || (moveStand(target) === "home" && !isNewHome(target)) || incomingStand(target) === "arrived" || o.still?.() === false;
   if (taken()) return { ok: false, why: "not_empty" };
   const staging = comingOf(target);
   let unlock: (() => void) | undefined;
@@ -102,11 +140,16 @@ export async function bringBack(o: BringInput): Promise<Brought> {
   let done = false;
   try {
     const store = openWhere(o.at.where, o.at.key, o);
-    const lock = await store.get(KEY_FILE);
-    const master = lock && openMaster(lock, o.passphrase);
-    if (!lock || !master) return { ok: false, why: lock ? "passphrase" : "nothing" };
+    const keys = await keysThere(store);
+    const master = openAny(keys.files, o.passphrase);
+    if (!keys.lock || !master) return { ok: false, why: !keys.lock ? "nothing" : isKeyFile(keys.lock) ? "passphrase" : "damaged" };
     const key = keyFrom(master);
-    const b = await readBackup(store, key, o.id);
+    // All the lists: one can say what another's stretch became since.
+    const id = o.id.split("#")[0]!;
+    const shelf = new Shelf(store, key, o.now);
+    await shelf.look([id]);
+    const b = shelf.lists.find((x) => x.name === id)?.b;
+    if (!b) throw new DamagedError(id);
     if (b.about.schema > SCHEMA_VERSION) return { ok: false, why: "newer" };
     const seen = new Set<string>();
     for (const f of b.files) {
@@ -150,9 +193,9 @@ export async function bringBack(o: BringInput): Promise<Brought> {
       try {
         await put(f);
       } catch (e) {
-        // One photo that went bad there doesn't keep the rest of a life from coming back. It is said.
-        if (!(e instanceof DamagedError)) throw e;
-        rmSync(join(staging, f.path), { force: true });
+        // One photo that went bad there, or that has no name here, doesn't keep the rest of a life from coming back. It is said.
+        if (e instanceof DamagedError) rmSync(join(staging, f.path), { force: true });
+        else if (!(e instanceof DiskError && e.name_)) throw e;
         without.push(f.path);
       }
     const tables = join(staging, "backup-work", "tables.db");
@@ -162,21 +205,21 @@ export async function bringBack(o: BringInput): Promise<Brought> {
 
     // Every one of them, as long as it was.
     for (const f of b.files) if (!without.includes(f.path) && lstatSync(join(staging, f.path), { throwIfNoEntry: false })?.size !== f.size) throw new DamagedError(f.path);
-    const some = without.length ? { n: without.length, some: without.slice(0, 5) } : undefined;
 
     // It goes on from the backup it was made of, in the same place, as a writer of its own.
     writeMaster(staging, master);
     writeBucketKey(staging, o.at.key);
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
-    const n = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: { n, at: (o.now ?? Date.now)() } }, lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
-    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, same: o.id } satisfies BackupStatus);
+    const n = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(id));
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: { n, at: (o.now ?? Date.now)() } }, lock: Buffer.from(keys.lock).toString("base64"), written: true } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: id }, same: id } satisfies BackupStatus);
 
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, left, redo } = b.about;
-    const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left, log: facts, redo }, saved: b.files.filter((f) => f.saved).map((f) => f.path), taken, move: { ...o.move, ...(some ? { without: some } : {}) }, ...(o.machine ? { machine: o.machine } : {}) });
+    const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left, log: facts, redo }, saved: b.files.filter((f) => f.saved && !without.includes(f.path)).map((f) => f.path), without, backup: true, taken, ...(o.move ? { move: o.move } : {}), ...(o.machine ? { machine: o.machine } : {}) });
     if (!fin.ok) return { ok: false, why: fin.error === "not_empty" ? "not_empty" : "failed" };
     done = true;
+    const some = without.length ? someOf(without) : undefined;
     return { ok: true, events: b.log.events, files: b.files.length, at: b.at, ...(some ? { without: some } : {}) };
   } catch (e) {
     if (e instanceof DiskError) return { ok: false, why: e.full ? "no_space" : "failed" };

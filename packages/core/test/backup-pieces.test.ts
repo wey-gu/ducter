@@ -1,6 +1,6 @@
 // D1212 (design/backup.md): backups as pieces, over a store in memory.
 import { expect, test } from "bun:test";
-import { type About, type BackupSource, check, clear, forgetRows, isKeyOf, keyFrom, kept, lineOf, lockMaster, type LogRow, logRows, newMaster, newSeen, openMaster, type PieceStore, pieceName, readBackup, readPiece, seal, type Seen, Shelf, writeBackup, type Work } from "../src/backup-pieces.ts";
+import { type About, type BackupSource, check, clear, forgetRows, isKeyFile, isKeyOf, keyFrom, kept, lineOf, lockMaster, type LogRow, logRows, madeHere, newMaster, newSeen, openMaster, type PieceStore, pieceName, readBackup, readPiece, seal, Shelf, writeBackup, type Work } from "../src/backup-pieces.ts";
 
 const DAY = 86_400_000;
 const key = keyFrom(newMaster());
@@ -13,7 +13,7 @@ function memory(clock = { at: 0 }) {
     list: async (p) => [...all].filter(([n]) => n.startsWith(p)).map(([name, x]) => ({ name, at: x.at, size: x.bytes.length })),
     del: async (n) => void all.delete(n),
   };
-  return { store, all, puts, clock, seen: newSeen() as Seen };
+  return { store, all, puts, clock, seen: madeHere() };
 }
 const about: About = { computer: "made up", os: "linux", partner: "P", left: { dir: "/x" }, redo: [], version: "0", schema: 2 };
 const row = (seq: number, body = `{"text":"made up 中文 ${seq} ${"x".repeat(100)}\\n"}`, ts = "2026-12-28T00:00:00Z"): LogRow => [seq, ts,  "p", "channel", "user", "user_msg", body, seq === 3 ? 2 : null];
@@ -158,7 +158,7 @@ test("a bucket that keeps for ninety days: clearing leaves for later what may no
   const [m, h] = [memory(), home(5)];
   for (let d = 0; d < 12; d++) (m.clock.at = d * DAY), h.rows.push(row(h.rows.length + 1)), await write(m, h, { now: d * DAY });
   m.store.del = () => Promise.reject(new Error("locked"));
-  expect(await sweep(m, h, 40 * DAY, (e) => (e as Error).message === "locked")).toEqual({ backups: 0, pieces: 0, gone: [] });
+  expect(await sweep(m, h, 40 * DAY, (e) => (e as Error).message === "locked")).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [] });
 });
 
 test("a store that changes, swaps, loses or shortens something is noticed", async () => {
@@ -187,12 +187,62 @@ test("names say nothing without the key, and bytes hold no words", async () => {
 
 test("a passphrase opens the key, and a new one can be made without the old", () => {
   const master = newMaster();
-  const file = lockMaster(master, "ABCD-EFGH-JKMN-PQRS");
+  const { file, lock } = lockMaster(master, "ABCD-EFGH-JKMN-PQRS");
   expect(openMaster(file, "abcd efgh jkmn pqrs")).toEqual(master);
   expect([isKeyOf(master, file), isKeyOf(newMaster(), file)]).toEqual([true, false]);
   expect(openMaster(file, "ABCD-EFGH-JKMN-PQRT")).toBeUndefined();
   expect(openMaster(Buffer.from("{}"), "ABCD-EFGH-JKMN-PQRS")).toBeUndefined();
-  expect(openMaster(lockMaster(master, "WXYZ-2345-6789-ABCD"), "WXYZ-2345-6789-ABCD")).toEqual(master);
+  // A new one beside it: both open it, until the file has only the new one.
+  const both = lockMaster(master, "WXYZ-2345-6789-ABCD", [lock]);
+  expect(["WXYZ-2345-6789-ABCD", "ABCD-EFGH-JKMN-PQRS"].map((x) => openMaster(both.file, x)?.equals(master))).toEqual([true, true]);
+  expect(openMaster(lockMaster(master, "WXYZ-2345-6789-ABCD").file, "ABCD-EFGH-JKMN-PQRS")).toBeUndefined();
+  // Changed anywhere, also where it still reads as a file: it is the file that is wrong, and that can be told.
+  const text = file.toString();
+  for (const bad of [text.slice(0, 100), text.replace(lock.salt.slice(0, 6), "AAAAAA"), text.replace('"n":1', '"n":2')]) expect(isKeyFile(Buffer.from(bad))).toBe(false);
+});
+
+test("a list the place shows only later: nothing it needs goes for a month, and what was forgotten meanwhile it takes on", async () => {
+  const [m, h] = [memory({ at: 30 * DAY }), home(20)]; // the last of its month, so it is one to keep
+  Object.assign(m, { seen: newSeen() }); // a place that was there before this Ducter
+  const photo = () => h.files.set("media/a.jpg", { bytes: Buffer.alloc(2500, m.clock.at / DAY + 9), mtime: m.clock.at });
+  photo();
+  const old = await write(m, h);
+  const secret = h.rows[4]![6];
+  const { list } = m.store;
+  m.store.list = async (p) => (await list(p)).filter((x) => x.name !== old.name);
+  m.clock.at = 31 * DAY;
+  photo();
+  await write(m, h);
+  h.rows[4] = row(5, "{}");
+  h.changed.push(5);
+  for (let d = 40; d < 55; d++) (m.clock.at = d * DAY), await write(m, h), await forgetRows({ ...(await work(m, h)), seqs: [5] }), await sweep(m, h, d * DAY);
+  m.store.list = list;
+  m.clock.at = 56 * DAY;
+  await write(m, h);
+  expect(await forgetRows({ ...(await work(m, h)), seqs: [5] })).toBe(true);
+  await sweep(m, h, 56 * DAY);
+  const was = await back(m, old.name);
+  expect(was.files.get("media/a.jpg")).toEqual(Buffer.alloc(2500, 39));
+  expect([was.rows.length, was.rows[4]![6]]).toEqual([20, "{}"]);
+  for (const x of await m.store.list("p/")) expect((await readPiece(m.store, key, x.name)).includes(secret.slice(1, -1))).toBe(false);
+});
+
+test("pieces that aren't there yet cost no backup: said after three days, whole again when they come", async () => {
+  const [m, h] = [memory({ at: 30 * DAY }), home(20)];
+  const first = await write(m, h);
+  const [piece, photo] = [first.backup.log.parts[0]!.piece, first.backup.files.find((f) => f.path === "media/a.jpg")!.pieces[0]!];
+  h.files.clear();
+  h.rows[0] = row(1, "{}"); // so neither can be made again from here
+  h.changed.push(1);
+  const away = [piece, photo].map((n) => [n, m.all.get(n)!] as const);
+  for (const [n] of away) m.all.delete(n);
+  let r;
+  for (let d = 31; d < 55; d++) (m.clock.at = d * DAY), await write(m, h), (r = await sweep(m, h, d * DAY));
+  expect(r).toMatchObject({ gone: [], out: [first.backup.at] });
+  expect(m.all.has(first.name)).toBe(true);
+  for (const [n, x] of away) m.all.set(n, x);
+  expect(await sweep(m, h, 55 * DAY)).toMatchObject({ gone: [], out: [], lost: [] });
+  await back(m, first.name);
 });
 
 test("two Ducters never go on from each other's backup; one that moved does", async () => {
@@ -231,7 +281,7 @@ test("old backups go, and only the pieces nobody needs, never a fresh one", asyn
   const bad = left[0]!.name;
   m.all.set(bad, { bytes: new Uint8Array(50), at: 1 });
   for (const day of [60, 60.5, 61]) {
-    expect(await sweep(m, h, day * DAY)).toEqual({ backups: 0, pieces: 0, gone: [] });
+    expect(await sweep(m, h, day * DAY)).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [] });
     expect(m.all.has(bad)).toBe(true);
   }
   expect((await sweep(m, h, 62 * DAY)).gone).toHaveLength(1);

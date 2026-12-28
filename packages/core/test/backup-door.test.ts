@@ -2,14 +2,14 @@
 // sentence after seven days. The work itself is a stand-in here; the real one is backup-home.test.ts, and with
 // real processes packages/cli/test/backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
 import type { MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { addDevice, newPlace } from "../src/auth.ts";
 import { backupDue, createBackupDoor, keptWords, skippedWords, toldWords, troubleWords } from "../src/backup-door.ts";
-import { readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
+import { dropNewLock, newLock, readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
 import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
@@ -45,9 +45,9 @@ function jobs(clock?: FakeClock) {
   }) as StartJob;
   return { all, start, hold: (on: boolean) => void (holding = on), names: () => all.map((x) => x.job.do) };
 }
-function core(name = "home", o: { clock?: FakeClock; talked?: boolean } = {}) {
+function core(name = "home", o: { clock?: FakeClock; talked?: boolean; giveUpMs?: number } = {}) {
   const j = jobs(o.clock);
-  const c = startCore({ dataDir: join(root, name), port: 0, persona: { id: "p", name: "Stone", identity: "" }, backups: { start: j.start, places }, ...(o.clock ? { clock: o.clock } : {}) });
+  const c = startCore({ dataDir: join(root, name), port: 0, persona: { id: "p", name: "Stone", identity: "" }, backups: { start: j.start, places, ...(o.giveUpMs ? { giveUpMs: o.giveUpMs } : {}) }, ...(o.clock ? { clock: o.clock } : {}) });
   stops.push(() => c.stop());
   if (o.talked !== false) c.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "the blue door" } } as never);
   const at = `http://127.0.0.1:${c.port}`;
@@ -191,6 +191,41 @@ test("from a backup, on a new Ducter's own page: looked for, chosen, brought, ch
   expect((await door({ do: "choose" })).arriving?.at).toBe("choose");
   expect(existsSync(join(root, "fresh.incoming"))).toBe(false);
   expect(readConfig(join(root, "fresh"))).toBeUndefined();
+});
+
+test("two folders one passphrase opens are both on the page, and either can be brought; a passphrase whose making was given up is none", async () => {
+  const pass = async (x: ReturnType<typeof core>, v: BackupVerb) => {
+    const b = (await x.door(v)).backup;
+    if (b.at === "passphrase") await x.door({ do: "written" });
+    await until(async () => (await x.door()).backup.at === "on");
+    return b.at === "passphrase" ? b.passphrase! : "";
+  };
+  const one = core("one", { giveUpMs: 300 });
+  const words = await pass(one, { do: "use", place: disk() });
+  // It takes for ever: given up on, and the one before is the one, with nothing left to write down.
+  one.j.hold(true);
+  expect(await one.door({ do: "new_passphrase" })).toMatchObject({ backup: { at: "on" }, broke: { why: "unreachable" } });
+  one.j.hold(false);
+  // As if it had been killed after its first word.
+  const config = readConfig(join(root, "one"))!;
+  expect((await newLock(join(root, "one"), { places })).ok).toBe(true);
+  dropNewLock(join(root, "one"));
+  expect(readConfig(join(root, "one"))).toMatchObject({ written: true });
+  expect(readConfig(join(root, "one"))!.lock).toBe(config.lock);
+  await one.c.stop();
+  cpSync(join(root, "one"), join(root, "two"), { recursive: true });
+  const two = core("two");
+  await pass(two, { do: "use", place: disk(), beside: true });
+  await two.c.stop();
+  const fresh = core("fresh", { talked: false });
+  const door = async (v?: MoveVerb) => (await fresh.ask<MoveView>("/move", v)).body;
+  const found = (await door({ do: "look", place: disk(), passphrase: words })).arriving;
+  if (found?.at !== "found") throw new Error(JSON.stringify(found));
+  expect([found.place.at, ...found.more!.map((f) => f.place.at)].sort()).toEqual(["Ducter Backup", "Ducter Backup 2"].map((x) => join(root, "disk", x)));
+  const other = found.more![0]!;
+  await door({ do: "bring", id: other.backups[0]!.id });
+  await until(async () => (await door()).arriving?.at === "received");
+  expect((readConfig(join(root, "fresh.incoming"))!.on!.where as { root: string }).root).toBe(other.place.at);
 });
 
 /** The door alone, with jobs that end as told and a clock of its own. */

@@ -59,6 +59,7 @@ import { sameComputer } from "@ducter/protocol/src/computer-name.ts";
 import { HARNESS_KEYS, isHarnessId } from "@ducter/protocol/src/harnesses.ts";
 import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
 import type { MoveView } from "@ducter/protocol/src/arrive.ts";
+import type { Some } from "@ducter/protocol/src/backup.ts";
 import { normalizeBase as wayBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { MsgKey, T } from "./i18n.ts";
@@ -72,6 +73,7 @@ import {
   type BundleNote,
   type BundleReadResult,
   type BundleWriteResult,
+  someOf,
 } from "@ducter/core/src/move-bundle.ts";
 import { askDoor, localMoveHost, type MoveHost } from "./move-host.ts";
 import { sizeOf } from "./uninstall.ts";
@@ -654,6 +656,7 @@ export function formatBundleResult(r: Extract<BundleWriteResult, { ok: true }>, 
     out.push(...itemLines(m.stays, t));
     out.push("");
   }
+  if (m.without?.length) out.push(withoutLine(someOf(m.without), t), "");
   if (m.notes.length) {
     out.push(t("move.section.risks"));
     out.push(...noteLines(m.notes, t));
@@ -669,6 +672,7 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
   out.push(t("move.receive.head", { name: m.from.partner, computer: m.from.computer, dir }));
   out.push(`  ${t("move.receive.checked", counts(t, r.files, r.events))}`);
   if (r.relocked) out.push(`  ${t("move.receive.autofill")}`);
+  if (r.without) out.push(`  ${withoutLine(r.without, t)}`);
   out.push(`  ${t("move.receive.notRunning", { computer: m.from.computer })}`);
   if (r.apart) out.push(`  ${t("move.receive.apart", { computer: m.from.computer })}`);
   if (m.redo.length) {
@@ -686,9 +690,10 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
   out.push("", t("move.receive.next", { computer: m.from.computer }), t("move.receive.delete"));
   return out.join("\n");
 }
+const withoutLine = (s: Some, t: T) => t("move.without", { n: s.n, names: `${s.some.join(", ")}${s.n > s.some.length ? ", …" : ""}` });
 /** The same for one that came straight from the old computer: the rest is said there. */
 function arrivedWords(r: MoveReceived, t: T, dir: string, letIn = false): string {
-  const out = [t("move.receive.head", { name: r.from.partner, computer: r.from.computer, dir }), `  ${t("move.receive.entries", { entries: counts(t, 0, r.log?.events ?? 0).entries })}`];
+  const out = [t("move.receive.head", { name: r.from.partner, computer: r.from.computer, dir }), `  ${t("move.receive.entries", { entries: counts(t, 0, r.log?.events ?? 0).entries })}`, ...(r.without ? [`  ${withoutLine(r.without, t)}`] : [])];
   if (r.redo?.length) out.push("", t("move.section.redo"), ...r.redo.map((x) => `  ${x.name}`));
   if (!letIn) out.push("", t("move.receive.afterSend", { computer: r.from.computer }));
   return out.join("\n");
@@ -974,7 +979,7 @@ async function cmdSend(c: MoveCtx, address: string): Promise<number> {
     for (const until = Date.now() + (c.offerMs ?? 15_000); !(taken = await giveRelease(dataDir, proves(dataDir))) && Date.now() < until; ) await Bun.sleep(500);
     const away = Boolean(await awayAt(c));
     if (c.json) print(JSON.stringify({ ok: true, address, taken, ...(taken ? {} : { code }), ways, files: sent.files, events: sent.events, relocked: sent.relocked, from: p.from, redo: p.redo, stays: p.stays }, null, 2));
-    else print(formatSentResult(p, { ...sent, ways }, address, t, { taken, code, away }));
+    else print([formatSentResult(p, { ...sent, ways }, address, t, { taken, code, away }), ...(w.ok && w.manifest.without?.length ? [withoutLine(someOf(w.manifest.without), t)] : [])].join("\n"));
     return 0;
   } catch (e) {
     return await fail("failed", { why: "failed" }, t("move.send.failed", { detail: (e as Error).message }));

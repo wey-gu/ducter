@@ -1,6 +1,6 @@
 // D1212 (design/backup.md): a backup as pieces, in any store that can put, get, list and delete (backup-store.ts).
 //
-//   key.json      the backup's own key, locked with the passphrase
+//   key.json      the backup's own key, locked with the passphrase; key-copy.json is the same once more
 //   p/<name>      a piece: a stretch of the Log, or up to 8 MB of a file; named by its content, written once
 //   m/<n>-<who>   one backup: which pieces make it up. Written last, so what a kill leaves is only spare pieces
 //
@@ -28,11 +28,19 @@ export interface PieceStore {
 
 export const PIECE_BYTES = 8 * 1024 * 1024;
 export const KEY_FILE = "key.json";
+/** The one thing nothing else there can stand in for. */
+export const KEY_COPY = "key-copy.json";
 const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 128 * 1024 * 1024 };
 /** A source file that isn't there any more. */
 export class GoneError extends Error {}
 /** A source file that is there and can't be read: this computer's trouble, never the place's. */
 export class UnreadError extends Error {}
+/** It was written while it was read, twice: parts of it may be of two moments. */
+class MixedError extends Error {
+  constructor(readonly as: FilePart) {
+    super("changed while it was read");
+  }
+}
 /** The place gave bytes that aren't what was sealed, twice, or none. */
 export class DamagedError extends Error {}
 const IV = 12;
@@ -46,7 +54,7 @@ const part = (master: Buffer, what: string) => Buffer.from(hkdfSync("sha256", ma
 export const newMaster = (): Buffer => randomBytes(32);
 export const keyFrom = (master: Buffer): BackupKey => ({ seal: part(master, "seal"), name: part(master, "name") });
 /** Says whose backups these are, to whoever has the key, and nothing else. */
-const idOf = (master: Buffer) => part(master, "id").toString("hex").slice(0, 32);
+export const idOf = (master: Buffer) => part(master, "id").toString("hex").slice(0, 32);
 
 function encrypt(key: Buffer, name: string, plain: Uint8Array): Buffer {
   const iv = randomBytes(IV);
@@ -64,41 +72,66 @@ function decrypt(key: Buffer, name: string, bytes: Uint8Array): Buffer {
   return Buffer.concat([d.update(b.subarray(IV, -TAG)), d.final()]);
 }
 
-/** The passphrase only opens the key, so a new one can be made while Ducter still runs, and nothing is sent again. */
-export function lockMaster(master: Buffer, passphrase: string): Buffer {
-  const salt = randomBytes(16);
-  const { N, r, p } = SCRYPT;
-  const key = scryptSync(normalizePassphrase(passphrase), salt, 32, SCRYPT);
-  return Buffer.from(JSON.stringify({ v: 1, id: idOf(master), N, r, p, salt: salt.toString("base64"), key: encrypt(key, KEY_FILE, master).toString("base64") }));
+/** One passphrase's way to the key. `n`: the later it was made, the higher. */
+export interface Lock {
+  n: number;
+  N: number;
+  r: number;
+  p: number;
+  salt: string;
+  key: string;
 }
-/** Not any more, when it was cut short or written over. */
-export function isKeyFile(file: Uint8Array): boolean {
-  try {
-    const f = JSON.parse(Buffer.from(file).toString("utf8")) as Record<string, unknown>;
-    return [f.id, f.salt, f.key].every((x) => typeof x === "string");
-  } catch {
-    return false;
-  }
+/** key.json: whose backups these are, and every passphrase that opens them: one, or while a new one isn't written down yet, that and the one before. */
+export interface KeyFile {
+  id: string;
+  locks: Lock[];
 }
-/** Locked in this file: this very key? */
-export function isKeyOf(master: Buffer, file: Uint8Array): boolean {
-  try {
-    return (JSON.parse(Buffer.from(file).toString("utf8")) as { id?: unknown }).id === idOf(master);
-  } catch {
-    return false;
-  }
+/** No file asks for more work than this. */
+const MOST_LOCKS = 8;
+const sumOf = (f: KeyFile) => createHash("sha256").update(JSON.stringify([f.id, f.locks])).digest("hex");
+export function packKeys(f: KeyFile): Buffer {
+  const { id } = f;
+  const locks = [...f.locks].sort((a, b) => b.n - a.n || (a.salt < b.salt ? 1 : -1)).slice(0, MOST_LOCKS);
+  return Buffer.from(JSON.stringify({ v: 1, id, locks, sum: sumOf({ id, locks }) }));
 }
-/** Undefined: another passphrase, or not a key file. */
-export function openMaster(file: Uint8Array, passphrase: string): Buffer | undefined {
+/** Undefined: cut short, written over, or never one. What is wrong is the file then, never a passphrase. */
+export function readKeyFile(file: Uint8Array | undefined): KeyFile | undefined {
+  if (!file) return undefined;
   try {
-    const f = JSON.parse(Buffer.from(file).toString("utf8")) as { v: number; N: number; r: number; p: number; salt: string; key: string };
-    // The file comes from the store: it may not ask for more work than ours does.
-    if (f.v !== 1 || f.N > SCRYPT.N || f.r > SCRYPT.r || f.p > SCRYPT.p) return undefined;
-    const key = scryptSync(normalizePassphrase(passphrase), Buffer.from(f.salt, "base64"), 32, { N: f.N, r: f.r, p: f.p, maxmem: SCRYPT.maxmem });
-    return decrypt(key, KEY_FILE, Buffer.from(f.key, "base64"));
+    const f = JSON.parse(Buffer.from(file).toString("utf8")) as KeyFile & { sum?: unknown };
+    return typeof f.id === "string" && Array.isArray(f.locks) && f.sum === sumOf(f) ? { id: f.id, locks: f.locks } : undefined;
   } catch {
     return undefined;
   }
+}
+export const isKeyFile = (file: Uint8Array): boolean => Boolean(readKeyFile(file));
+/** Locked in this file: this very key? */
+export const isKeyOf = (master: Buffer, file: Uint8Array): boolean => readKeyFile(file)?.id === idOf(master);
+/** The passphrase only opens the key, so a new one can be made while Ducter still runs, and nothing is sent again. `beside`: the ways that go on opening it. */
+export function lockMaster(master: Buffer, passphrase: string, beside: Lock[] = []): { file: Buffer; lock: Lock } {
+  const salt = randomBytes(16);
+  const { N, r, p } = SCRYPT;
+  const key = scryptSync(normalizePassphrase(passphrase), salt, 32, SCRYPT);
+  const lock: Lock = { n: Math.max(0, ...beside.map((x) => x.n)) + 1, N, r, p, salt: salt.toString("base64"), key: encrypt(key, KEY_FILE, master).toString("base64") };
+  return { file: packKeys({ id: idOf(master), locks: [lock, ...beside] }), lock };
+}
+/** `mine`, and what was made after them elsewhere: with an older copy of this home, the passphrase the person has now is only in the place. */
+export function joinLocks(mine: Lock[], there: Lock[]): Lock[] {
+  const top = Math.max(0, ...mine.map((x) => x.n));
+  const out = [...mine];
+  for (const x of there) if (x.n >= top && !out.some((y) => y.salt === x.salt)) out.push(x);
+  return out;
+}
+/** Undefined: another passphrase, or not a key file. */
+export function openMaster(file: Uint8Array | undefined, passphrase: string): Buffer | undefined {
+  for (const l of readKeyFile(file)?.locks.slice(0, MOST_LOCKS) ?? [])
+    try {
+      // The file comes from the store: it may not ask for more work than ours does.
+      if (l.N > SCRYPT.N || l.r > SCRYPT.r || l.p > SCRYPT.p) continue;
+      const key = scryptSync(normalizePassphrase(passphrase), Buffer.from(l.salt, "base64"), 32, { N: l.N, r: l.r, p: l.p, maxmem: SCRYPT.maxmem });
+      return decrypt(key, KEY_FILE, Buffer.from(l.key, "base64"));
+    } catch {}
+  return undefined;
 }
 
 export const pieceName = (key: BackupKey, plain: Uint8Array): string => `p/${createHmac("sha256", key.name).update(plain).digest("hex")}`;
@@ -126,6 +159,8 @@ export interface LogPart {
   full?: boolean;
   /** Entries whose words left it after it was made: its own Log didn't know yet. Whoever comes back from it goes on forgetting them. */
   forgot?: number[];
+  /** The pieces it was before that. A list that names one of them, and only shows up later, takes this one instead. */
+  was?: string[];
 }
 export interface FilePart {
   path: string;
@@ -176,6 +211,8 @@ export interface SourceFile {
   saved?: boolean;
   /** Empty: there is no more of it. */
   read(offset: number, length: number): Promise<Uint8Array>;
+  /** After the last read: was it one and the same file all the while? The next read begins anew. */
+  same?(): boolean;
 }
 export interface BackupSource {
   about: About;
@@ -278,6 +315,8 @@ export class Shelf {
   /** What was put or read in this run: good. */
   readonly fresh = new Set<string>();
   private readonly sizes = new Map<string, Set<number>>();
+  /** Lists that named what was replaced meanwhile: right here, not yet there. */
+  readonly healed = new Set<string>();
   /** Lists written in this run: one that arrived damaged is written again. */
   private readonly written = new Map<string, Backup>();
   constructor(
@@ -330,6 +369,21 @@ export class Shelf {
         }
       this.add(e.name, b);
     }
+    this.heal();
+  }
+  /** What was forgotten took stretches away that a list the place showed only later still names: it takes what they became. */
+  private heal(): void {
+    const parts = this.lists.flatMap(({ b }) => b.log.parts);
+    const now = new Map(parts.flatMap((p) => (p.was ?? []).map((x) => [x, p] as const)));
+    if (!now.size) return;
+    for (const { name, b } of this.lists)
+      for (const p of b.log.parts) {
+        let as = now.get(p.piece);
+        for (let i = 0; as && now.get(as.piece) && i < parts.length; i++) as = now.get(as.piece);
+        if (!as || as === p || as.from !== p.from || as.to !== p.to) continue;
+        Object.assign(p, { piece: as.piece, sealed: as.sealed, forgot: as.forgot, was: as.was });
+        this.healed.add(name);
+      }
   }
   /** Is a list there under this name? One the listing left out is on the shelf from then on. */
   async met(name: string): Promise<boolean> {
@@ -337,6 +391,7 @@ export class Shelf {
     try {
       if (!(await this.store.get(name))) return false;
       this.add(name, await readBackup(this.store, this.key, name));
+      this.heal();
       return true;
     } catch (e) {
       if (!(e instanceof DamagedError)) throw e;
@@ -381,6 +436,7 @@ export class Shelf {
     this.damaged = this.damaged.filter((x) => x.name !== name);
     this.add(name, b);
     this.written.set(name, b);
+    this.healed.delete(name);
     this.fresh.add(name);
     return bytes.length;
   }
@@ -431,7 +487,9 @@ export async function whole(shelf: Shelf): Promise<{ name: string; b: Backup; br
   return out;
 }
 /** Files a backup says itself it doesn't have. */
-export const withoutOf = (b: Backup): string[] => [...(b.lost ?? []), ...(b.skipped ?? []).filter((p) => !b.files.some((f) => f.path === p || (p.endsWith("/") && f.path.startsWith(p))))];
+export const withoutOf = (b: Backup): string[] => [...(b.lost ?? []), ...(b.skipped ?? []).filter((p) => !b.files.some((f) => isIn(f.path, p)))];
+/** `p`: a file, a folder ("folder/"), or a link whose end isn't there now, so nobody knows which. */
+const isIn = (path: string, p: string) => path === p || path.startsWith(p.endsWith("/") ? p : `${p}/`);
 
 export type BackupResult =
   | { ok: true; name: string; backup: Backup; sent: number; pieces: number }
@@ -504,15 +562,24 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
     return { piece: name, sealed: size };
   };
   const file = async (f: SourceFile): Promise<FilePart> => {
-    const out: FilePart = { path: f.path, size: 0, ...(f.stamp ? { stamp: f.stamp } : {}), ...(f.saved ? { saved: true } : {}), pieces: [], sealed: [] };
-    for (;;) {
-      const b = await f.read(out.size, most);
-      if (!b.length) return out;
-      const { piece, sealed } = await keep(b);
-      out.pieces.push(piece);
-      out.sealed.push(sealed);
-      out.size += b.length;
-      if (b.length < most) return out;
+    for (let again = false; ; again = true) {
+      const out: FilePart = { path: f.path, size: 0, ...(f.stamp ? { stamp: f.stamp } : {}), ...(f.saved ? { saved: true } : {}), pieces: [], sealed: [] };
+      let same = false;
+      try {
+        for (let b: Uint8Array | undefined; !b || b.length === most; ) {
+          b = await f.read(out.size, most);
+          if (b.length < most) same = f.same?.() ?? true;
+          if (!b.length) break;
+          const { piece, sealed } = await keep(b);
+          out.pieces.push(piece);
+          out.sealed.push(sealed);
+          out.size += b.length;
+        }
+      } finally {
+        if (!same) f.same?.();
+      }
+      if (same) return out;
+      if (again) throw new MixedError(out);
     }
   };
 
@@ -528,7 +595,9 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
   for (const p of before?.log.parts ?? []) {
     if (!p.full) break;
     // Ends stay where they were, so one changed row costs one piece.
-    parts.push(from === o.same && good(p.piece) && !changed.some((s) => s >= p.from && s <= p.to) ? p : await cut(p.from, p.to));
+    const forgot = changed.some((s) => s >= p.from && s <= p.to);
+    const now = from === o.same && good(p.piece) && !forgot ? p : await cut(p.from, p.to);
+    parts.push(forgot && from === o.same && now.piece !== p.piece ? { ...now, was: [...(p.was ?? []), p.piece] } : now);
     did((p.to - p.from + 1) * logShare);
   }
   for (let from = (parts.at(-1)?.to ?? 0) + 1; from <= head; from = parts.at(-1)!.to + 1) {
@@ -547,16 +616,17 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
       files.set(f.path, was && f.stamp && was.stamp === f.stamp && was.pieces.every(good) ? was : await file(f));
     } catch (e) {
       if (e instanceof UnreadError) skipped.push(f.path), asItWas(was);
+      else if (e instanceof MixedError) skipped.push(f.path), asItWas(was) || files.set(f.path, e.as); // better than nothing, and it is said
       else if (!(e instanceof GoneError)) throw e; // taken away while it was read: as if it had been a moment before
     }
     did(f.size);
   }
   for (const p of source.unread?.() ?? []) {
     skipped.push(p);
-    for (const was of known.values()) if (was.path === p || (p.endsWith("/") && was.path.startsWith(p))) asItWas(was);
+    for (const was of known.values()) if (isIn(was.path, p)) asItWas(was);
   }
 
-  const small = await file(tables);
+  const small = await file(tables); // a copy of our own: nobody writes it
   const bytes = [...files.values(), small, ...parts].reduce((n, x) => n + x.size, 0);
   // Never over another one, whatever the listing left out; and what it names is needed too.
   let n = Math.max(0, ...[...shelf.lists, ...shelf.damaged].map((x) => numberOf(x.name)), o.last && LIST.test(o.last) ? numberOf(o.last) : 0) + 1;
@@ -600,6 +670,24 @@ export interface Seen {
   read: Record<string, number>;
   /** Damaged in the place and not to be mended from here so far: the days it was seen so. */
   bad: Record<string, string[]>;
+  /** What this Ducter knows to be there, and since when nothing of it has gone from sight but by its own hand (`sureOf`). */
+  sure?: { since: number; nights: number; day: string; lists: string[]; gone: string[] };
+}
+/** A place that shows less than it holds (a drive still fetching, a listing that is late) looks like one that lost it. */
+export const HIDDEN = { days: 30, nights: 7 };
+/** Nothing went from sight for so long, seen on so many nights: what the place doesn't show isn't there. */
+export const isSure = (s: Seen, now: number) => Boolean(s.sure && s.sure.nights >= HIDDEN.nights && now - s.sure.since >= HIDDEN.days * DAY);
+/** A place this Ducter made itself, empty: nothing can be hidden in it. */
+export const madeHere = (): Seen => ({ ...newSeen(), sure: { since: 0, nights: HIDDEN.nights, day: "", lists: [], gone: [] } });
+/** Tonight's look at the place: what is out of sight for the first time begins the count anew. */
+function look(seen: Seen, shelf: Shelf, now: number): void {
+  const there = new Set([...shelf.lists, ...shelf.damaged].map((x) => x.name));
+  const named = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
+  const gone = [...(seen.sure?.lists ?? []), ...(seen.sure?.gone ?? []).filter((x) => LIST.test(x))].filter((x) => !there.has(x)).concat([...named].filter((p) => !shelf.pieces.has(p) && !shelf.fresh.has(p)));
+  const was = seen.sure;
+  const calm = was && gone.every((x) => was.gone.includes(x));
+  const day = dayOf(now);
+  seen.sure = { since: calm ? Math.min(was.since, now) : now, nights: calm ? was.nights + Number(was.day !== day) : 0, day, lists: [...there], gone: [...new Set(gone)] };
 }
 export const newSeen = (): Seen => ({ read: {}, bad: {} });
 
@@ -633,7 +721,8 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
     for (const f of [b.tables, ...b.files]) f.pieces.forEach((p, i) => ((it) => it.files.some((x) => x.path === f.path && x.i === i) || it.files.push({ path: f.path, i }))(item(p, f.sealed[i]!)));
   }
   for (const name of Object.keys(seen.read)) if (!items.has(name)) delete seen.read[name];
-  for (const name of Object.keys(seen.bad)) if (!items.has(name) && !shelf.damaged.some((x) => x.name === name)) delete seen.bad[name];
+  // One that no list names now may be needed again: then it is sent, not trusted.
+  for (const name of Object.keys(seen.bad)) if (!items.has(name) && !shelf.pieces.has(name) && !shelf.damaged.some((x) => x.name === name)) delete seen.bad[name];
   for (const name of shelf.fresh) if (items.has(name)) (seen.read[name] = now), delete seen.bad[name];
 
   let sources: Map<string, SourceFile> | undefined;
@@ -647,7 +736,7 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
     for (const { path, i } of it.files)
       try {
         const f = (sources ??= new Map([...source.files()].map((x) => [x.path, x]))).get(path);
-        const got = f && same(await f.read(i * most, most));
+        const got = f && same(await f.read(i * most, most).finally(() => f.same?.()));
         if (got) return got;
       } catch (e) {
         if (!(e instanceof UnreadError || e instanceof GoneError)) throw e;
@@ -693,6 +782,9 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
 
 /** An error that means "not yet": a bucket's own lock. */
 type Later = (e: unknown) => boolean;
+const writeHealed = async (shelf: Shelf) => {
+  for (const { name, b } of [...shelf.lists]) if (shelf.healed.has(name)) await shelf.putList(name, b);
+};
 const gone = async (shelf: Shelf, name: string, later?: Later) => {
   try {
     await shelf.del(name);
@@ -706,7 +798,8 @@ const gone = async (shelf: Shelf, name: string, later?: Later) => {
 /**
  * What the person had forgotten leaves the older backups too: every stretch with such a row is written again without
  * it, each list that named it as well, and the old pieces go at once, also those no list names. Killed anywhere, it is
- * done again from the start. False: something still holds it, because it can't be read or deleted just now; ask again.
+ * done again from the start. False: something still holds it, because it can't be read or deleted just now, or a list the
+ * place doesn't show yet may name it; ask again.
  */
 export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): Promise<boolean> {
   const { shelf, source } = o;
@@ -714,6 +807,7 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
   for (const s of o.seqs) for (const r of source.log.rows(s, 1)) if (r[0] === s) bodies.set(s, r);
   if (!bodies.size) return true;
   for (const e of [...shelf.damaged]) await shelf.mendList(e.name);
+  await writeHealed(shelf);
   let all = !shelf.damaged.length;
   const same = (is: LogRow, was: LogRow | undefined) => was?.[0] === is[0] && was[1] === is[1] && was[5] === is[5];
   const linesIn = (b: Uint8Array) => Buffer.from(b).toString("utf8").split("\n").map((l) => JSON.parse(l) as LogRow);
@@ -746,13 +840,13 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
       }
       const now = anew.get(as);
       if (!now) all = false; // it goes with its list, once that is sure (clear)
-      else if (now.piece !== p.piece) Object.assign(p, now, { forgot: [...new Set([...(p.forgot ?? []), ...now.forgot])] }), (touched = true);
+      else if (now.piece !== p.piece) Object.assign(p, now, { forgot: [...new Set([...(p.forgot ?? []), ...now.forgot])], was: [...new Set([...(p.was ?? []), p.piece])] }), (touched = true);
     }
     if (touched) await shelf.putList(name, b), await o.rest?.();
   }
   if (shelf.damaged.length) return false; // what it names isn't known
   const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
-  const old = new Set([...anew.keys()].map((as) => as.split("-")[2]!));
+  const old = new Set([...[...anew.keys()].map((as) => as.split("-")[2]!), ...shelf.lists.flatMap(({ b }) => b.log.parts.flatMap((p) => p.was ?? []))]);
   // The old ones by their names too: the place's listing can be late.
   for (const name of new Set([...shelf.pieces.keys(), ...old])) {
     if (used.has(name)) continue;
@@ -764,7 +858,7 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
       } catch (e) {
         if (!(e instanceof DamagedError || e instanceof SyntaxError)) throw e;
       }
-    if (has && !(await gone(shelf, name, o.later))) all = false;
+    if (has && ((!old.has(name) && !isSure(o.seen, o.now)) || !(await gone(shelf, name, o.later)))) all = false;
     await o.rest?.();
   }
   return all;
@@ -800,29 +894,47 @@ export function kept(at: { name: string; at: number }[], many = { days: 7, weeks
 
 /** The newest backup of a way this Ducter didn't go on (it was started from an older one, or lost its last hours) stays this long. */
 export const GIVEN_UP = 28 * DAY;
-/** An unnamed piece younger than this stays: a backup being written, or one that was killed, may count on it. */
+/** An unnamed piece younger than this stays: a backup being written, or one that was killed, may count on it. Older ones only when the place is known to show all it has (isSure). */
 export const SPARE = 7 * DAY;
 
 /**
  * Old backups, then the pieces no backup left names, all by what the place itself says now. A list that doesn't open
  * stops it until it was seen so on several days; then it goes, and with it nothing that could have come back. A piece
  * that is bad for good takes its file out of the lists that name it, or the backup when it can't come back without.
+ * What only isn't there is another matter: it may be on its way still, so nothing goes for it, nor any piece whose list
+ * could be, until nothing has gone from sight for a month (isSure). `out` and `lost`: said meanwhile.
  */
-export async function clear(o: Work & { later?: Later; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[] }> {
+export async function clear(o: Work & { later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[]; out: string[]; lost: string[] }> {
   const { shelf, seen, now } = o;
-  await shelf.look(); // another may have written since, and this night's own is read from the place too
-  const forGood = (name: string) => (seen.bad[name]?.length ?? 0) >= BAD_DAYS;
+  await shelf.look(seen.sure?.lists); // another may have written since, and this night's own is read from the place too
+  await writeHealed(shelf);
+  look(seen, shelf, now);
+  const sure = isSure(seen, now);
+  const said = (name: string) => (seen.bad[name]?.length ?? 0) >= BAD_DAYS;
+  const forGood = (name: string) => said(name) && (sure || !seen.sure!.gone.includes(name));
+  /** Taken away by us: written down first, so that a kill in between doesn't make it look lost. */
+  const drop = async (names: string[]) => {
+    seen.sure!.lists = seen.sure!.lists.filter((x) => !names.includes(x));
+    if (names.length) o.save?.();
+    let n = 0;
+    for (const name of names) (await gone(shelf, name, o.later)) ? n++ : seen.sure!.lists.push(name), await o.rest?.();
+    return n;
+  };
   const lost: string[] = [];
-  for (const e of [...shelf.damaged]) if (forGood(e.name) && (await gone(shelf, e.name, o.later))) lost.push(new Date(e.at).toISOString());
-  if (shelf.damaged.length) return { backups: 0, pieces: 0, gone: lost };
+  for (const e of [...shelf.damaged]) if (forGood(e.name) && (await drop([e.name]))) lost.push(new Date(e.at).toISOString());
+  if (shelf.damaged.length) return o.save?.(), { backups: 0, pieces: 0, gone: lost, out: [], lost: [] };
 
   const top = shelf.lists[0]?.name;
+  const out: string[] = [];
+  const files = new Set<string>();
   for (const { name, b } of [...shelf.lists]) {
     if (name === top) continue; // tonight's
     if (vital(b).some(forGood)) {
-      if (await gone(shelf, name, o.later)) lost.push(b.at);
+      if (await drop([name])) lost.push(b.at);
       continue;
     }
+    if (vital(b).some(said)) out.push(b.at);
+    for (const f of b.files) if (f.pieces.some(said)) files.add(f.path);
     const without = b.files.filter((f) => f.pieces.some(forGood));
     if (!without.length) continue;
     b.files = b.files.filter((f) => !without.includes(f));
@@ -846,10 +958,12 @@ export async function clear(o: Work & { later?: Later; many?: Parameters<typeof 
     if (now - since < GIVEN_UP || since === Infinity) stay.add(x.name);
   }
   // The backups first: a kill in between leaves spare pieces, never a backup without its own.
-  let backups = 0;
-  for (const { name } of [...shelf.lists]) if (!stay.has(name) && (await gone(shelf, name, o.later))) backups++, await o.rest?.();
-  const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
+  const backups = await drop(shelf.lists.map((x) => x.name).filter((x) => !stay.has(x)));
   let n = 0;
-  for (const x of [...shelf.pieces.values()]) if (!used.has(x.name) && (x.at < now - SPARE || seen.bad[x.name]) && (await gone(shelf, x.name, o.later))) n++, await o.rest?.();
-  return { backups, pieces: n, gone: lost };
+  const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
+  // What forgetting replaced goes in any case: a list that still names it takes what it became (heal).
+  const old = new Set(shelf.lists.flatMap(({ b }) => b.log.parts.flatMap((p) => p.was ?? [])));
+  for (const x of [...shelf.pieces.values()]) if (!used.has(x.name) && (old.has(x.name) || (sure && (x.at < now - SPARE || seen.bad[x.name]))) && (await gone(shelf, x.name, o.later))) n++, await o.rest?.();
+  o.save?.();
+  return { backups, pieces: n, gone: lost, out, lost: [...files] };
 }

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
 import { bringBack, lookBack } from "@ducter/core/src/backup-back.ts";
-import { type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup } from "@ducter/core/src/backup-home.ts";
+import { confirmLock, type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup } from "@ducter/core/src/backup-home.ts";
 import type { Job } from "@ducter/core/src/backup-job.ts";
 import { openLog } from "@ducter/core/src/log.ts";
 import { arrive, incomingOf, isNewHome, moveStand, settleMove } from "@ducter/core/src/move-state.ts";
@@ -177,7 +177,7 @@ more("setting a place up is killed at every step: done again it is one folder, a
     expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
     expect(await whole(r.passphrase, folder)).toBe(40);
   }
-  expect(steps).toEqual(["put key.json", "get key.json", "put README.txt"]);
+  expect(steps).toEqual(["put key.json", "get key.json", "put key-copy.json", "get key-copy.json", "put README.txt"]);
 }, 60_000);
 
 more("the first night is killed before each piece of every kind: the next one sends only what is missing", async () => {
@@ -224,19 +224,26 @@ more("a night that forgets and clears is killed at every step: every backup ther
   expect(new Set(steps)).toEqual(new Set(["put p", "put m", "del m", "del p"]));
 }, 120_000);
 
-more("a new passphrase is killed at every step: one of the two opens it, and another can always be made", async () => {
+more("a new passphrase is killed at every step: the one the person has opens it, that night and after, and another can always be made", async () => {
   const { folder, passphrase } = await ready();
+  confirmLock(folder);
   expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
   for (let nth = 1; ; nth++) {
     const { at } = await killedAt(folder, { do: "relock" }, nth);
     if (!at) break;
     // Its page asks for another one unless nothing had changed yet.
     if (at.startsWith("put")) expect(readConfig(folder)?.written).toBe(false);
-    expect(await whole(passphrase, folder)).toBe(40); // the one it was: the new one never got there
+    expect(await whole(passphrase, folder)).toBe(40);
+    expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
+    expect(await whole(passphrase, folder)).toBe(40);
   }
   const r = await newLock(folder, fast);
   if (!r.ok) throw new Error(r.why);
+  for (const x of [r.passphrase, passphrase]) expect(await whole(x, folder)).toBe(40);
+  confirmLock(folder);
+  expect((await killedAt(folder, { do: "settle" }, 4)).at).toBe("put key-copy.json"); // half way: the new one opens it already
   expect(await whole(r.passphrase, folder)).toBe(40);
+  expect(await runBackup(folder, fast)).toMatchObject({ ok: true });
   expect(await lookBack(data("x"), disk, passphrase, fast)).toEqual({ ok: false, why: "passphrase" });
 }, 60_000);
 

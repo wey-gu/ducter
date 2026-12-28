@@ -2,16 +2,18 @@
 // our own. The same with real processes killed at every step: packages/cli/test/backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, type Looked, lookBack } from "../src/backup-back.ts";
-import { type EngineOpts, flawsOf, newLock, openWhere, readConfig, readMaster, readSaid, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
-import { type Backup, keyFrom, numberOf, Shelf } from "../src/backup-pieces.ts";
+import { type EngineOpts, flawsOf, confirmLock, newLock, openWhere, readConfig, readMaster, readSaid, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { type Backup, keyFrom, numberOf, readPiece, Shelf } from "../src/backup-pieces.ts";
+import { StoreError } from "../src/backup-store.ts";
 import { openLog } from "../src/log.ts";
-import { arrive, incomingOf, readReceived, settleMove } from "../src/move-state.ts";
+import { finishReceived, readBundle, writeBundle } from "../src/move-bundle.ts";
+import { arrive, comingOf, incomingOf, incomingStand, readReceived, settleMove } from "../src/move-state.ts";
 import { fakeS3, type FakeS3 } from "./fake-s3.ts";
 
 const DAY = 86_400_000;
@@ -162,7 +164,7 @@ test("nothing outside our own folder is ever made, and it holds no name, word or
   await run(data);
   expect(readdirSync(join(dir, "disk")).sort()).toEqual(["Ducter Backup", "somebody's.txt"]);
   const root = join(dir, "disk", "Ducter Backup");
-  expect(readdirSync(root).sort()).toEqual(["README.txt", "key.json", "m", "p"]);
+  expect(readdirSync(root).sort()).toEqual(["README.txt", "key-copy.json", "key.json", "m", "p"]);
   // Whoever finds it while tidying up can read what it is.
   expect(readFileSync(join(root, "README.txt"), "utf8")).toMatch(/keep this whole folder[^]*请整个留着/);
   for (const f of readdirSync(root, { recursive: true }) as string[]) {
@@ -347,7 +349,7 @@ test("a night asks for nothing again but the key and a little to read back: a dr
   await run(data);
   bucket!.refuse = undefined;
   const [mine] = (await listsOf(data)).map((x) => `ducter-backup/${x.name}`);
-  expect(asked.filter((k) => !k.includes("/p/")).sort()).toEqual(["ducter-backup/key.json", mine!, mine!].sort()); // is the number free, and did it arrive
+  expect(asked.filter((k) => !k.includes("/p/")).sort()).toEqual(["ducter-backup/key-copy.json", "ducter-backup/key.json", mine!, mine!].sort()); // is the number free, and did it arrive
   expect(asked.filter((k) => k.includes("/p/")).length).toBeLessThan(4);
 });
 
@@ -531,11 +533,12 @@ test("started from an older one, the newest of the one it was stays for four wee
   expect(ls("m")).not.toContain(newest);
 });
 
+const KEYS = ["key.json", "key-copy.json"];
 test("a bucket whose key was taken away is still somebody's; its own Ducter puts the key back", async () => {
   const [a, b] = [home("a"), home("b")];
   const words = await passphrase(a, inBucket());
   await run(a);
-  bucket!.all.delete("ducter-backup/key.json");
+  for (const f of KEYS) bucket!.all.delete(`ducter-backup/${f}`);
   expect(await setUpBackup(b, inBucket(), fast)).toMatchObject({ ok: false, why: "another" });
   expect(await lookBack(join(dir, "x"), inBucket(), words, fast)).toEqual({ ok: false, why: "damaged" });
   await passphrase(b, inBucket(), { beside: true });
@@ -544,8 +547,11 @@ test("a bucket whose key was taken away is still somebody's; its own Ducter puts
   await run(b);
   await run(a);
   expect(await allComeBack(words, inBucket())).toBe(2);
-  // Cut short instead: the same.
+  // Cut short instead: the same. One of the two is enough, and without either it is never called a wrong passphrase.
   bucket!.all.set("ducter-backup/key.json", { bytes: new Uint8Array(10), at: 0 });
+  expect(await allComeBack(words, inBucket())).toBe(2);
+  bucket!.all.set("ducter-backup/key-copy.json", { bytes: new Uint8Array(10), at: 0 });
+  expect(await lookBack(join(dir, "x"), { bucket: { ...(inBucket() as { bucket: object }).bucket } } as PlacePick, "AAAA-AAAA-AAAA-AAAA", fast)).toMatchObject({ ok: false, why: "damaged" });
   await run(a);
   expect(await allComeBack(words, inBucket())).toBe(3);
 });
@@ -648,4 +654,239 @@ test("a newer one that can't be read is said when bringing one back", async () =
   writeFileSync(newest, "rot");
   utimesSync(newest, 0, (NIGHT0 + DAY) / 1000);
   expect(looked(await lookBack(join(dir, "x"), folder(), words, fast))).toMatchObject({ unread: new Date(NIGHT0 + DAY).toISOString(), backups: [{ entries: 40 }] });
+});
+
+/** Does this passphrase open the place as it is now? */
+const opens = async (words: string, pick = folder()) => (await lookBack(join(dir, "nobody"), pick, words, fast)).ok;
+
+test("a new passphrase, wherever it is cut off or its answer lost: the one the person has goes on opening everything", async () => {
+  const data = home();
+  const had = await passphrase(data, folder());
+  confirmLock(data);
+  await run(data);
+  // Each thing asked of the place on the way: refused before it is done, or done and the answer lost, or killed there.
+  for (const how of ["refused", "lost", "killed"] as const)
+    for (let at = 0; at < 4; at++) {
+      let n = 0;
+      const on = async <T>(f: () => Promise<T>): Promise<T> => {
+        if (n++ !== at) return f();
+        if (how !== "refused") await f();
+        return how === "killed" ? new Promise<never>(() => {}) : Promise.reject(new StoreError("unreachable", "made up"));
+      };
+      const over: EngineOpts["over"] = (st) => ({ ...st, get: (x) => on(() => st.get(x)), put: (x, b) => on(() => st.put(x, b)) });
+      const r = await Promise.race([newLock(data, { ...fast, over }), Bun.sleep(150)]);
+      if (how === "killed") rmSync(join(data, "backup-key.lock"), { force: true });
+      expect(r?.ok ?? false).toBe(false);
+      expect(await opens(had)).toBe(true);
+      if (how !== "killed") expect(readConfig(data)!.written).toBe(true); // as if nothing had been asked
+      await run(data);
+      expect(await opens(had)).toBe(true);
+    }
+  // Made, and not said to be written down: both. Written down: only the new one, from the next night on.
+  const r = await newLock(data, fast);
+  if (!r.ok) throw new Error(r.why);
+  for (const nights of [0, 1]) {
+    if (nights) await run(data);
+    expect([await opens(had), await opens(r.passphrase), readConfig(data)!.written]).toEqual([true, true, false]);
+  }
+  expect(readSaid(data).tell).toBeUndefined();
+  confirmLock(data);
+  expect(readSaid(data).tell).toEqual({ what: "passphrase" });
+  await run(data);
+  expect([await opens(had), await opens(r.passphrase)]).toEqual([false, true]);
+}, 20_000);
+
+test("a night under way, or an older copy of the home, never takes a new passphrase back", async () => {
+  const data = home();
+  const had = await passphrase(data, folder());
+  confirmLock(data);
+  await run(data);
+  cpSync(data, join(dir, "copy"), { recursive: true, preserveTimestamps: true });
+  let steps = 0;
+  await run(data, { step: () => void steps++ });
+  let words = had;
+  const change = async () => {
+    const r = await newLock(data, fast);
+    if (!r.ok) throw new Error(r.why);
+    confirmLock(data);
+    words = r.passphrase;
+  };
+  for (let at = 1; at <= Math.min(steps, 6); at++) {
+    let n = 0;
+    let changed: Promise<void> | undefined;
+    // Another process: where the night has the key file in hand, it waits for it.
+    await run(data, { step: async () => void (++n === at && (await Promise.race([(changed = change()), Bun.sleep(200)]))) });
+    await changed;
+    expect(await opens(words)).toBe(true);
+  }
+  // The folder as it was before all of them: its night leaves the way in that the person has now.
+  rmSync(data, { recursive: true });
+  renameSync(join(dir, "copy"), data);
+  await run(data);
+  expect(await opens(words)).toBe(true);
+}, 20_000);
+
+test("links and names: media on a larger disk goes along, any other link is named, and nothing else is left out without a word", async () => {
+  const data = home();
+  const far = join(dir, "far");
+  mkdirSync(far);
+  renameSync(join(data, "media"), join(far, "media"));
+  symlinkSync(join(far, "media"), join(data, "media"));
+  renameSync(join(data, "keys.env"), join(far, "keys.env"));
+  symlinkSync(join(far, "keys.env"), join(data, "keys.env"));
+  symlinkSync(join(far, "media", "a.jpg"), join(far, "media", "again.jpg"));
+  symlinkSync(dir, join(data, "round"));
+  const mine = ["apps/diary/2026.log", "apps/diary/door.lock", "apps/diary/half.tmp", "apps/site/.git/HEAD", "apps/site/node_modules/own/index.js"];
+  for (const f of [...mine, "apps/shop/package.json", "apps/shop/node_modules/x/index.js"]) mkdirSync(join(data, f, ".."), { recursive: true }), writeFileSync(join(data, f), f);
+  const db = new Database(join(data, "apps/diary/notes.db"));
+  db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (x); INSERT INTO t VALUES (7)");
+  const words = await passphrase(data, folder());
+  await run(data);
+  const named = ["media/again.jpg", "round"];
+  expect(flawsOf(readStatus(data), Date.now())?.skipped).toEqual({ n: 2, some: named });
+  const { data: other } = await back("other", folder(), words);
+  // A move takes the same, and says the same.
+  const file = join(dir, "one.ducter");
+  const w = await writeBundle({ dataDir: data, out: file, passphrase: "made-up-passphrase", from: { computer: "a", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false });
+  expect(w.ok && w.manifest.without).toEqual(named);
+  const moved = await readBundle({ dataDir: join(dir, "moved"), file, passphrase: "made-up-passphrase", machine: "another" });
+  expect(moved).toMatchObject({ ok: true, without: { n: 2, some: named } });
+  db.close();
+  for (const at of [other, incomingOf(join(dir, "moved"))]) {
+    for (const f of ["media/a.jpg", "keys.env", "apps/shop/package.json", ...mine]) expect(readFileSync(join(at, f))).toEqual(readFileSync(join(data, f)));
+    expect(existsSync(join(at, "apps/shop/node_modules"))).toBe(false); // its package.json brings them back
+    const there = new Database(join(at, "apps/diary/notes.db"));
+    expect(there.query("SELECT x FROM t").values()).toEqual([[7]]);
+    there.close();
+  }
+  // The larger disk isn't plugged in: what was there stays in the backups as it last was, and that is said.
+  renameSync(far, `${far}-away`);
+  await run(data);
+  expect(flawsOf(readStatus(data), Date.now())?.skipped?.some).toContain("media");
+  expect((await listsOf(data))[0]!.b.files.map((f) => f.path)).toContain("media/a.jpg");
+}, 20_000);
+
+test("two folders one passphrase opens: both are offered with their computer, each brings its own back, and a folder that is named is the one", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  confirmLock(data);
+  await run(data);
+  cpSync(data, join(dir, "second"), { recursive: true });
+  const second = join(dir, "second");
+  writeFileSync(join(second, "device-name"), "the other one");
+  say(second, "only here", 3);
+  await passphrase(second, folder(), { beside: true });
+  await run(second);
+  const l = looked(await lookBack(join(dir, "x"), folder(), words, fast));
+  expect([l, ...(l.more ?? [])].map((f) => [f.from, f.at.place.at.split("/").at(-1), f.backups[0]!.entries])).toEqual([["the other one", "Ducter Backup 2", 43], ["made-up-computer", "Ducter Backup", 40]]);
+  const first = l.more![0]!;
+  expect(await bringBack({ ...fast, dataDir: join(dir, "x"), at: first.at, passphrase: words, id: first.backups[0]!.id, machine: "another" })).toMatchObject({ ok: true, events: 40 });
+  for (const [name, from] of [["Ducter Backup", "made-up-computer"], ["Ducter Backup 2", "the other one"]]) expect(looked(await lookBack(join(dir, "y"), { folder: join(dir, "disk", name!) }, words, fast))).toMatchObject({ from });
+  expect(looked(await lookBack(join(dir, "y"), { folder: join(dir, "disk", "Ducter Backup") }, words, fast)).more).toBeUndefined();
+});
+
+test("a name this disk can't hold, or has already, costs that file and nothing else", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  const { name } = await run(data);
+  const shelf = await new Shelf(openWhere({ root: root() }, undefined), keyFrom(readMaster(data)!)).open();
+  const { b } = shelf.lists[0]!;
+  const a = b.files.find((f) => f.path === "media/a.jpg")!;
+  // As a disk that tells more names apart gives them: too long here, a file where a folder is, and (on a Mac) one that differs by case.
+  const odd = [`media/${"n".repeat(300)}.jpg`, "media/a.jpg/inside.txt", "media/A.jpg"];
+  b.files.push(...odd.map((path) => ({ ...a, path })));
+  await shelf.putList(name, b);
+  const { data: other, r } = await back("other", folder(), words);
+  const lost = odd.slice(0, readdirSync(join(other, "media")).includes("A.jpg") ? 2 : 3);
+  expect(r).toMatchObject({ without: { n: lost.length, some: lost } });
+  expect(readFileSync(join(other, "media", "a.jpg"))).toEqual(readFileSync(join(data, "media", "a.jpg")));
+});
+
+test("a sign-in that can't be locked here is left out and said, never left open; a move stops instead", () => {
+  for (const backup of [true, false]) {
+    const target = join(dir, `new-${backup}`);
+    const staging = comingOf(target);
+    mkdirSync(join(staging, "saved"), { recursive: true });
+    openLog({ path: join(staging, "ducter.db"), persona: "p" }).close();
+    writeFileSync(join(staging, "saved", "key"), "not a key"); // as a keychain that says no
+    writeFileSync(join(staging, "saved", "vault.enc"), "open words");
+    const about = { createdAt: new Date().toISOString(), from: { computer: "a", os: "linux", partner: "P" }, log: { events: 0, last: { seq: 0, hash: "" } }, redo: [] };
+    const without: string[] = [];
+    const r = finishReceived({ target, staging, about, saved: ["saved/vault.enc"], without, taken: () => false, ...(backup ? { backup } : {}) });
+    expect(r.ok).toBe(backup);
+    if (!backup) continue;
+    expect(without).toEqual(["saved/vault.enc"]);
+    expect(readReceived(target)?.without).toEqual({ n: 1, some: ["saved/vault.enc"] });
+    expect(existsSync(join(incomingOf(target), "saved", "vault.enc"))).toBe(false);
+  }
+});
+
+test("a file another one is put in place of while it is read is one of the two, never both", async () => {
+  const data = home();
+  const path = join(data, "big.json");
+  const [one, two] = ["1", "2"].map((x) => Buffer.from(x.repeat(9000)));
+  const words = await passphrase(data, folder());
+  let night_ = 0;
+  // Put in place of it, or written into it, at every moment of the night there is.
+  for (const how of ["renamed", "written into"] as const)
+    for (let at = 1; at < 40; at += 3) {
+      writeFileSync(path, one!);
+      let n = 0;
+      const step = () => {
+        if (++n !== at) return;
+        if (how === "renamed") writeFileSync(`${path}.new`, two!), renameSync(`${path}.new`, path);
+        else writeFileSync(path, two!);
+      };
+      expect((await nightOf(data, ++night_, { step })).ok).toBe(true);
+      const { b } = (await listsOf(data))[0]!;
+      const f = b.files.find((x) => x.path === "big.json")!;
+      const shelf = new Shelf(openWhere({ root: root() }, undefined), keyFrom(readMaster(data)!));
+      const got = Buffer.concat(await Promise.all(f.pieces.map((p) => readPiece(shelf.store, shelf.key, p))));
+      expect([one!, two!].some((x) => x.equals(got))).toBe(true);
+    }
+  await allComeBack(words);
+}, 30_000);
+
+test("other bytes with the same size and time are seen", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  const path = join(data, "media", "a.jpg");
+  utimesSync(path, 1000, 1000);
+  await run(data);
+  writeFileSync(path, Buffer.alloc(5000, 8));
+  utimesSync(path, 1000, 1000);
+  await run(data);
+  const { b } = (await listsOf(data))[0]!;
+  const store = openWhere({ root: root() }, undefined);
+  expect((await readPiece(store, keyFrom(readMaster(data)!), b.files.find((f) => f.path === "media/a.jpg")!.pieces[0]!))[0]).toBe(8);
+});
+
+test("a home that can't be listed is a night that failed, not one with nothing in it", async () => {
+  if (process.getuid?.() === 0) return;
+  const data = home();
+  await passphrase(data, folder());
+  await run(data);
+  chmodSync(data, 0o300);
+  const r = await nightOf(data, 40);
+  chmodSync(data, 0o700);
+  expect(r).toEqual({ ok: false, why: "failed" });
+  expect(readStatus(data).trouble).toMatchObject({ why: "failed" });
+  expect(ls("m")).toHaveLength(1);
+});
+
+test("one that was let in and hasn't started yet is never replaced by another", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await run(data);
+  const to = join(dir, "other");
+  const l = looked(await lookBack(to, folder(), words, fast));
+  const bring = () => bringBack({ ...fast, dataDir: to, at: l.at, passphrase: words, id: l.backups[0]!.id, machine: "another" });
+  expect((await bring()).ok).toBe(true);
+  arrive(to);
+  writeFileSync(join(incomingOf(to), "mine.txt"), "x");
+  expect(await bring()).toEqual({ ok: false, why: "not_empty" });
+  const file = join(dir, "one.ducter");
+  expect((await writeBundle({ dataDir: data, out: file, passphrase: "made-up-passphrase", from: { computer: "a", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false })).ok).toBe(true);
+  expect(await readBundle({ dataDir: to, file, passphrase: "made-up-passphrase", machine: "another" })).toMatchObject({ ok: false, error: "not_empty" });
+  expect([incomingStand(to), existsSync(join(incomingOf(to), "mine.txt"))]).toEqual(["arrived", true]);
 });

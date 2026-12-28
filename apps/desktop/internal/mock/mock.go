@@ -598,7 +598,7 @@ func (h *hub) handle(c *conn, f protocol.ClientFrame) {
 		head := h.seq
 		h.clients[c] = true
 		h.mu.Unlock()
-		c.send(map[string]any{"t": "welcome", "persona": persona, "personaName": "Ducter", "headSeq": head, "can": []string{"terminal", "line_quotes"}})
+		c.send(map[string]any{"t": "welcome", "persona": persona, "personaName": "Ducter", "headSeq": head, "can": []string{"terminal", "line_quotes", "tasks_per_computer"}})
 		if events == nil {
 			events = []protocol.LogEvent{}
 		}

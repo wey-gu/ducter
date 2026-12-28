@@ -1,12 +1,15 @@
 // The mechanical half of done? -> done (focus-window-states): Ducter checks a done report's
 // evidence refs where that is cheap and reliable, so "done" is not the task's word alone.
 //  - a commit (a hex sha) must exist and be on the task branch;
-//  - a file path must exist inside the task's place;
+//  - a file path must exist inside the task's place (with or without where in it: path:line);
 //  - anything else (a test count, a CI line, a URL, a log) is the task's word: left unchecked.
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { EvidenceRef, Place } from "@ducter/protocol";
 import { git } from "./places.ts";
+
+/** Where in a file, as agents cite code: `:21`, `:21:5`, `:21-40`, `#L21`, `#L21-L40` (#969). */
+const AT = /(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/;
 
 const SHA = /^[0-9a-f]{7,40}$/i;
 
@@ -33,7 +36,7 @@ async function checkOne(place: Place, cwd: string, e: EvidenceRef): Promise<Evid
     const abs = isAbsolute(path) ? path : resolve(cwd, path);
     const rel = relative(resolve(cwd), abs);
     if (rel.startsWith("..") || isAbsolute(rel)) return e; // outside the place: not ours to vouch for
-    return { ...e, check: existsSync(abs) ? "verified" : "missing" };
+    return { ...e, check: existsSync(abs) || (AT.test(abs) && existsSync(abs.replace(AT, ""))) ? "verified" : "missing" };
   }
   return e;
 }

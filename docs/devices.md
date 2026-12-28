@@ -44,7 +44,9 @@ top to bottom like a character in a game:
 - **What it carries:** its AI agents, one coin each. A grey coin is signed out; a small dot means
   a newer version is out. Tap a coin to see its details right there: its version and how it was
   installed, an update, **Use it for tasks** (with **Doesn't work on web pages** under it on an agent
-  that never takes web-page work), and who shares its account. **Add an AI** at the end
+  that never takes web-page work), and who shares its account. With more than one computer the switch
+  is for this one only and says its name, such as **Use it for tasks on MacBook**: turned off, new
+  tasks there go to your other agents, and a task it is already doing there goes on. **Add an AI** at the end
   of the row lists the agents not on that device yet, and the [ACP agents](#acp-agents) on it you
   can add.
 - **What it can do:** a few chips, such as **Browse**, **Use the computer** and **From outside**. One tap
@@ -501,8 +503,9 @@ free now*, *Room for 8 heavy jobs at once (builds, tests)*.
 
 Heavy work (a full test run, type checks, a build, a browser test, a dev server) goes to a computer
 with room for it. When none has room right now, the task waits, saying *Waiting for room on hel*, and
-starts by itself as soon as there is. A task on a roomier computer says why: *Why haswell: hel is
-short on memory*.
+starts by itself as soon as there is. A computer whose cores have all been busy for some minutes is
+passed over too, when another can do the work. A task on a roomier computer says why: *Why haswell:
+hel is short on memory*, or *hel is busy now*.
 
 To steer it yourself, say it once: *"haswell has lots of memory, put verification and test runs
 there"*, or *"no browsers on hel"*. Or, under **You said** on that computer's card, tap **Add one**

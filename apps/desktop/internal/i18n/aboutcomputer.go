@@ -7,6 +7,7 @@ package i18n
 var zhAbout = Table{
 	"where.reason.room":  "%s 内存不够",
 	"where.reason.disk":  "%s 硬盘快满了",
+	"where.reason.busy":  "%s 现在很忙",
 	"where.waiting.room": "在等 %s 腾出内存",
 	"switch.waits.room":  "等它腾出内存再做",
 	"about.title":        "关于这台",
@@ -50,6 +51,7 @@ var zhAbout = Table{
 var enAbout = Table{
 	"where.reason.room":  "%s is short on memory",
 	"where.reason.disk":  "%s is nearly out of disk",
+	"where.reason.busy":  "%s is busy now",
 	"where.waiting.room": "Waiting for room on %s",
 	"switch.waits.room":  "Waits until it has room",
 	"about.title":        "About this computer",

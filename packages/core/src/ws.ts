@@ -1153,7 +1153,7 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
         if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });

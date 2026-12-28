@@ -4794,6 +4794,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 - [ ] **Live on hel and haswell:** a heavy verification task the author asks for lands on haswell
   with **hel 内存不够**, and the card's 关于这台 shows both computers' real numbers. *Trigger:* due, D538 has shipped; the next live walk on hel and haswell.
+- [ ] **D1216 live:** one Claude Code task runs a command over a minute, and words sent meanwhile are
+  read when it goes to the background; the command's end wakes it. *Trigger:* due, before the release that carries D1216.
+- [ ] **D1216, words read in seconds:** Claude Code (2.1.286+) takes a message with `priority: "now"`, a
+  `uuid` and `origin: {kind: "human"}`: running commands go to the background and it is read at once; without
+  support it interrupts the turn instead. OAR's `steer` sends no priority, so this needs an option there, the
+  version checked, and only the person's own words sent so. *Trigger:* the next OAR change.
+- [ ] **D1216, heavy checks elsewhere from a running task:** no tool runs a command on another of the
+  person's computers on a pushed commit. *Trigger:* the author's yes to its shape (what it may run, who sees it).
 - [ ] **A real Mem write:** a computer rule mirrored into the author's Space, read back by his own
   Claude Code, then removed and archived (only fakes so far). *Trigger:* the author's go for one
   real write.
@@ -5596,3 +5604,15 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
 - **自动更新 / Automatic updates on a Ducter in a container** (D1208). The row says a new version waits for 更新; for a home in the image it is the image that changes. Say so, or leave the row out when no other computer uses it. Trigger: the first person who asks why it doesn't.
+
+## An agent kept to some computers, after D1218
+
+- **By talk, the other half.** `rule_save` turns "don't use Claude Code on my MacBook" into the switch
+  when the model names the agent, the computer and `never` with no kind of work. Its description
+  doesn't say so. *Trigger:* the next eval run for any persona or tool change: add a scenario for the
+  sentence and for "use it there again", and if either misses, a sentence in `rule_save`'s
+  description (D175).
+- **"Never this kind of work with this agent on that computer".** A never rule that has a kind of work
+  still drops the computer. *Trigger:* somebody asks for it.
+- **Another account on a worker** (D820 keeps those on the home): its own switch per computer comes
+  with it.

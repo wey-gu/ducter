@@ -791,6 +791,19 @@ export interface BodyChooser {
    * now (its memory free and its heavy tasks under its share). A task waiting for room asks this.
    */
   room?(device: string): Promise<boolean>;
+  /**
+   * D1216: the task's computer while far more runs there than its cores can take, and the person's
+   * others with room for heavy work now that may take this task's; undefined: it isn't, or not known.
+   */
+  load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
+}
+
+/** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
+export interface ComputerLoad {
+  name: string;
+  load: number;
+  cores: number;
+  free: { name: string; load: number; cores: number }[];
 }
 
 /** D157: who does a new task, on which computer, and why. */

@@ -179,6 +179,35 @@ describe("D598: a hand-off on this home", () => {
       expect(r.fr.opened[0]!.untrusted).toEqual({ from: ["web"] });
     }, 20_000);
 
+  test("D1217: once the marked work has its own task, the user's own words go to the helper's task in that turn", async () => {
+    const sent: any[] = [];
+    let free!: () => void;
+    const busy = new Promise<void>((x) => (free = x));
+    let n = 0;
+    const r = await setup(async (input, s) => {
+      if (n++ === 0) await busy;
+      const m = input.match(/message (local-[\w-]+)/);
+      if (m && m[1] !== "local-0") {
+        sent.push(await r.fc.callTool("task_send", { taskId: "h-run", text: "add a test" }));
+        await r.fc.callTool("task_open", { title: "接手 mem#11393", brief: "Review it.", forMessage: m[1] });
+        sent.push(await r.fc.callTool("task_send", { taskId: "h-run", text: "add a test" }));
+      }
+      s.end();
+    });
+    running(r, "working");
+    r.fc.cards.set("m2uifpyn", { ...r.fc.cards.get("m2uifpyn")!, untrusted: { from: ["web"] } });
+    r.partner.onTrigger(r.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "早" } }));
+    await settle();
+    await r.agentMessage({ to: "PR Babysitter", text: ASK });
+    r.partner.onTrigger(r.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "让接手 11000 的那个任务加一个测试" } }));
+    free();
+    await r.partner.idle();
+    await settle();
+    expect(sent.map((x) => x.ok)).toEqual([false, true]);
+    expect(sent[0].error).toContain("send it again");
+    expect(r.fr.sent.filter((x) => x.taskId === "h-run")).toHaveLength(1);
+  }, 20_000);
+
   test("D1217: nor in the turn of the person's Go to a stranger's letter", async () => {
     let sent: any;
     const r = await setup(async (_i, s) => {

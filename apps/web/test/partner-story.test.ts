@@ -9,7 +9,7 @@ const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url),
 const KEYS = [
   "loadout.brain.title", "loadout.tasks.title", "loadout.brain.none", "loadout.brain.none.line", "loadout.model.default.line",
   "loadout.brain.fallback", "loadout.brain.key", "loadout.acct.paid.short", "loadout.use", "said.brain", "loadout.tasks.how",
-  "loadout.tasks.only", "loadout.acct.thinks", "said.tasks.on", "said.tasks.off", "said.tasks.off.noweb", "said.tasks.web.sep", "said.tasks.web.or", "loadout.rule.line", "loadout.rule.add.line",
+  "loadout.tasks.only", "loadout.acct.thinks", "loadout.acct.tasks.here", "loadout.acct.tasks.here.off", "loadout.acct.tasks.here.none", "loadout.acct.tasks.only", "loadout.acct.tasks.not", "said.tasks.on.all", "said.tasks.on", "said.tasks.off", "said.tasks.off.noweb", "said.tasks.web.sep", "said.tasks.web.or", "loadout.rule.line", "loadout.rule.add.line",
   "loadout.tasks.override", "loadout.add.title", "loadout.add.none", "loadout.add.one", "loadout.add.more", "loadout.add.install",
   "loadout.add.install.go", "loadout.add.signin", "loadout.add.signin.go", "partner.header.none", "handoff.one",
 ];
@@ -109,4 +109,35 @@ test("issue #365: Doing work says the web-page limit beside Use it for tasks; an
   expect(strings("en").t("loadout.acct.web.help")).toContain("MCP servers, skills and hooks");
   expect(strings("zh").t("switch.cant.webpages")).toBe("不在网页上做事");
   expect(strings("en").t("switch.cant.webpages")).toBe("Doesn't work on web pages");
+});
+
+// D1218 (#972): the partner's list is every computer's; where an agent works on some only, its row says which.
+test("Who does the tasks: an agent on for some of its computers says which, and only then", async () => {
+  const { A } = await import("../src/app.ts");
+  const { tasksRow } = await import("../src/partner-story.tsx");
+  const { deviceHarness } = await import("@ducter/protocol");
+  const agent = (harness: string) => deviceHarness({ harness, installed: true, loggedIn: true });
+  const pc = (id: string, name: string, harnesses = [agent("claude-code"), agent("codex")]) => ({ id, name, kind: "laptop", home: id === "local", state: "awake", abilities: [], harnesses }) as any;
+  const devices = [pc("local", "hel"), pc("dev_mac", "MacBook"), pc("dev_mini", "Mac mini"), pc("dev_nas", "NAS", [agent("codex")]), { ...pc("ph", "Phone"), kind: "phone" }];
+  const cc = { harness: "claude-code" } as any;
+  const was = A.L;
+  A.L = strings("en");
+  expect(tasksRow(cc, {}, devices)).toEqual({ on: true, line: "", many: true });
+  expect(tasksRow(cc, { "claude-code": { enabled: true, on: { dev_mac: false } } }, devices)).toMatchObject({ on: true, line: "Doesn't work on MacBook" });
+  expect(tasksRow(cc, { "claude-code": { enabled: false, on: { dev_mac: true } } }, devices)).toMatchObject({ on: true, line: "Only works on MacBook" });
+  expect(tasksRow(cc, { "claude-code": { enabled: false } }, devices)).toMatchObject({ on: false, line: "" });
+  // A computer it isn't signed in on is nothing to name.
+  expect(tasksRow(cc, { "claude-code": { enabled: true, on: { dev_nas: false } } }, devices)).toMatchObject({ on: true, line: "" });
+  // One computer: no line, the word as before.
+  expect(tasksRow(cc, {}, devices.slice(0, 1))).toEqual({ on: true, line: "", many: false });
+  A.L = strings("zh");
+  expect(tasksRow({ harness: "codex" } as any, { codex: { enabled: false, on: { local: true, dev_mini: true } } }, devices).line).toBe("只在 hel 和 Mac mini 上做事");
+  // Another account has its own switch, on the home.
+  expect(tasksRow({ harness: "claude-code", slot: 2 } as any, { "claude-code": { enabled: true, on: { local: false } }, "claude-code@2": { enabled: true } } as any, devices)).toEqual({ on: true, line: "", many: false });
+  A.L = was;
+});
+
+test("D1218: a computer's card changes that computer; the list changes every one, its own account only", () => {
+  expect(src("devcard.tsx")).toContain("A.setSettings({ taskAccounts: { [h.harness]: { on: { [at]: v } } } })");
+  expect(src("partner-story.tsx")).toContain("A.setSettings({ taskAccounts: { [key]: { enabled: v, everywhere: true } } })");
 });

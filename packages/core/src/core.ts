@@ -22,7 +22,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
 import { isAuto, lookKind, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
-import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
+import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, tasksOn, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
 import { intlLocale, talkLang } from "./lang.ts";
 import { askComputer } from "./ask-computer.ts";
 import { isOldOp, type CoreApi, type ListedModel, type MemIdentity, type MemLookPort, type NativeEntry, type Partner, type Runner, type TaskMemoryPort } from "@ducter/protocol/src/internal.ts";
@@ -54,6 +54,7 @@ import { createDevLook } from "./plugins/dev.ts";
 import { createTidied, holdOf } from "./tidied.ts";
 import { createResourceProbe, resourcesMoved } from "@ducter/protocol/src/resources.ts";
 import { roomFor } from "./candidates.ts";
+import { loadFull } from "@ducter/protocol/src/room.ts";
 import { createPlacementMem, HINTS_EVERY_MS, type PlacementMemClient } from "./placement-mem.ts";
 import { createRedo } from "./redo.ts";
 import { createOutside } from "./outside.ts";
@@ -898,7 +899,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const allowTaskAgent = (id: string) => !taskAgentError(id, taskAgentCheck);
   // D1022: whether quick calls are made here (a chat app linked, or several partners), set once both exist.
   let decideUsed = () => false;
-  const settings = openSettings({ dataDir, log, push, persona, memoryPinnedOff: process.env.DUCTER_MEMORY === "off", allowAgent: allowTaskAgent, decideUsed: () => decideUsed() });
+  const settings = openSettings({ dataDir, log, push, persona, memoryPinnedOff: process.env.DUCTER_MEMORY === "off", allowAgent: allowTaskAgent, decideUsed: () => decideUsed(), taskComputers: () => (workersRef ? whereComputers().map((c) => c.id) : undefined) });
   // D969 (research/299): the decision port at the chat-app doors. The person's own
   // agent on its cheapest model by default (tool-less, its own folder, once the runner is up); Jev
   // only when offered, switched on and given the person's own key. Every read is logged
@@ -1079,7 +1080,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const rules = openRules(dataDir, undefined, allowTaskAgent);
 
   // D538: a computer rule names one of the home's computers (checked when the rule is saved).
-  registerRuleTools(mcp, rules, { computers: () => whereComputers(), ...taskAgentCheck });
+  registerRuleTools(mcp, rules, { settings, computers: () => whereComputers(), ...taskAgentCheck });
   // D381: what the person pinned at the top of the conversation.
   const pins = openPins({ dataDir, log });
   // D405: the apps the partner made (the partner frees an app's ask when it answers it).
@@ -1266,9 +1267,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         // A folder lives on its computer; a repo's move pushes its branch, which waits for its own Go (task_switch).
         if (!c || c.place.kind === "folder" || c.place.kind === "repo") return undefined;
         const on = c.place.device && c.place.device !== "local" ? c.place.device : "local";
-        if (on !== "local") return { device: "local", name: computers.homeName() };
+        const may = (dev: string) => tasksOn(settings.get().taskAccounts, c.harness, undefined, dev); // D1218
+        if (on !== "local") return may("local") ? { device: "local", name: computers.homeName() } : undefined;
         const fits = (hs?: { id: string; installed: boolean; loggedIn: boolean }[]) => !hs?.length || hs.some((h) => h.id === c.harness && h.installed && h.loggedIn);
-        const w = (workersRef?.list() ?? []).find((x) => x.id !== on && x.online && fits(x.harnesses));
+        const w = (workersRef?.list() ?? []).find((x) => x.id !== on && x.online && fits(x.harnesses) && may(x.id));
         return w ? { device: w.id, name: w.name } : undefined;
       },
       async move(taskId, device) {
@@ -2633,6 +2635,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     said: (id) => keepsRef?.wordsOf(id, { atReport: true }),
     rules: () => rules.list(),
     home: () => devicesView?.harnessesNow(),
+    tasksOff: (h) => !tasksOn(settings.get().taskAccounts, h, undefined, "local"),
     ask: (who, prompt) => createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => who, dataDir, cheap: false, dir: "fresh-look", timeoutMs: 120_000, system: "You answer with one line of JSON and nothing else. You never use tools." })(prompt),
     diff: async (id) => {
       const r = runner;
@@ -2840,6 +2843,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D538: the awake computers without room for heavy work now, with their free memory (no frame: none).
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
+  // D1216: the awake ones with every core taken now, with their load.
+  const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
   const repoWhere = createRepoWhere({
     computers: whereComputers,
     async clones(dev, remote, probe, ms) {
@@ -2856,6 +2861,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     prefer: () => settings.get().newTasks?.where,
     // D538: heavy work goes where there is room (each computer's own measured memory, its heavy tasks).
     noRoom: async () => (await noRoomNow()).map((x) => x.id),
+    busy: async () => (await busyNow()).map((x) => x.id),
   });
   // D510: 以后默认在 hel 上跑，用 Codex: the partner sets New tasks start from the person's words.
   registerNewTasksTool(mcp, { settings, computers: whereComputers, partners, ...taskAgentCheck });
@@ -2907,6 +2913,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     computers: whereComputers,
     rules: () => rules.list(),
     noRoom: () => noRoomNow(),
+    busy: () => busyNow(),
     tasks,
     opened: (id) => {
       const b = log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;
@@ -4380,8 +4387,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     setup: {
       async openTask(brief, title) {
         const home = ((await devicesView?.frame())?.devices ?? []).find((d) => d.home);
-        const body = home?.harnesses.find((h) => h.installed && h.loggedIn);
-        if (!runner || !body) return console.warn(`[anywhere] no agent signed in on the home to set it up (${home ? home.harnesses.map((h) => `${h.harness}:${h.installed ? "installed" : "-"}/${h.loggedIn ? "signed in" : "-"}`).join(", ") || "none probed yet" : "no home"})`), undefined;
+        const body = home?.harnesses.find((h) => h.installed && h.loggedIn && tasksOn(settings.get().taskAccounts, h.harness, undefined, "local")); // D1218
+        if (!runner || !body) return console.warn(`[anywhere] no agent signed in and on for tasks on the home to set it up (${home ? home.harnesses.map((h) => `${h.harness}:${h.installed ? "installed" : "-"}/${h.loggedIn ? "signed in" : "-"}`).join(", ") || "none probed yet" : "no home"})`), undefined;
         const card = await runner.openTask({ persona: persona.id, title, brief, place: { kind: "none" }, harness: body.harness, language: langNow(), origin: "you" });
         return card.taskId;
       },
@@ -4515,6 +4522,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks,
     persona,
     runner: () => runner,
+    tasksOn: (device, h) => tasksOn(settings.get().taskAccounts, h, undefined, device),
     on: memOn,
     lang: langNow,
     inspectLocal:

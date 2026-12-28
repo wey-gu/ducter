@@ -7,11 +7,12 @@
 export type AskWould = "ask" | "go" | "answer" | "own" | "waiting" | "elsewhere" | "asked";
 
 /** Why. After the read, code's own: they can't write there, another task's review isn't there yet, too many at
- *  once, it was sent back before and came again, or while it was read they said to ask first (first) or the earlier card was closed (moved). */
+ *  once, it was sent back before and came again, they didn't all fit to be read (unread), its asker says it can't be
+ *  undone (no_undo); or, since the reading began, they said to ask first (first), said or answered anything (moved), or its task ended or was stopped (ended). */
 export type AskWhy =
   | "handed" | "settled" | "method" | "open" | "nobody"
   | "never" | "theirs" | "held" | "outside" | "finding" | "no_words" | "unproven" | "no_answer"
-  | "write_access" | "not_reviewed" | "failed" | "burst" | "again" | "first" | "moved";
+  | "write_access" | "not_reviewed" | "failed" | "burst" | "again" | "unread" | "no_undo" | "first" | "moved" | "ended";
 
 /** The `ask_read` event, on the "asks" stream: one for each question read, whatever came of it. */
 export interface AskReadBody {

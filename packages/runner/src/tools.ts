@@ -511,14 +511,6 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       // (its own writer, never this task), once its words are checked as the owner's.
       let ruleNote = "";
       if (body.ruleChange && opts.ruleChange) ruleNote = ` ${await opts.ruleChange(ctx.taskId, body.ruleChange).catch((err) => `The rule change wasn't opened: ${(err as Error).message}.`)}`;
-      // D1120: marking a reviewed PR ready that the person's standing words for its Auto cover: done, no card.
-      const readied = body.state === "needs_input" ? await core.readyOnWords?.(ctx.taskId, body) : undefined;
-      if (readied) {
-        body.questions = readied.left;
-        ruleNote += ` ${readied.said}`;
-        // D1222: every question was kept from the person: what it says it did stays on the record, and it goes on.
-        if (!readied.left.length) (body.state = "progress"), (body.spared = true);
-      }
       const persona = core.tasks.get(ctx.taskId)?.persona;
       // D602: what it lets go is let go now, whatever the report's state (each PR's next owned_news).
       const at = new Date().toISOString();
@@ -578,6 +570,16 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       if ((body.state === "done" || body.evidence.some((e) => e.auto)) && body.evidence.length && opts.checkEvidence) {
         const checked = await inTime(opts.checkEvidence(ctx.taskId, body.evidence));
         if (checked?.length === body.evidence.length) body.evidence = body.state === "done" ? checked : body.evidence.map((e, i) => (checked[i]!.sha ? { ...e, sha: checked[i]!.sha } : e));
+      }
+      // D1120: marking a reviewed PR ready that the person's standing words for its Auto cover: done, no card.
+      // D1222: last of what takes time: its answer goes back to the task at once, with nothing in between that
+      // could make it old, or send the report back and lose it. What the user has to look at is never read here.
+      const readied = body.state === "needs_input" ? await core.readyOnWords?.(ctx.taskId, body) : undefined;
+      if (readied) {
+        body.questions = readied.left;
+        ruleNote += ` ${readied.said}`;
+        // D1222: every question was kept from the person: what it says it did stays on the record, and it goes on.
+        if (!readied.left.length) (body.state = "progress"), (body.spared = true);
       }
       const card = core.tasks.get(ctx.taskId);
       // D609: a helper's task sends the work back with why (returned or declined) before the report:

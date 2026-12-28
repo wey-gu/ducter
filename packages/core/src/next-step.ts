@@ -26,7 +26,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
-import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep } from "./next-ask.ts";
+import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
 import type { CoreRegistry } from "./registry.ts";
 
 /** Most stops go on by themselves within seconds (words that waited, a check that came): those are never read. */
@@ -147,6 +147,11 @@ const WHY_KEPT = {
   elsewhere: "a yes couldn't be carried out by the agent or by Ducter: it was told to find who can, or to say what can't be done",
 } as const;
 
+const WHY_NO = "they answered it already, and it was no: that is not to be done, and not to be asked again";
+const WHY_DONE = "inside what they handed over: Ducter did it itself";
+/** What a kept question's yes was for, as a step names it. */
+const ACT_OF: Record<string, StepAct> = { approve_or_merge_by_hand: "merge", mark_ready: "ready", push_own_branch: "push", open_pr: "open_pr", progress_comment: "comment" };
+
 /** A turn runs or is about to (truth.ts, D661): "working" kept by a session that is only warm is a rest. */
 const atWork = (x: { attention: string; residency: string }) => x.attention === "queued" || (x.attention === "working" && x.residency !== "warm" && x.residency !== "parked");
 const OVER = new Set(["dropped", "superseded", "failed"]);
@@ -180,9 +185,10 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const ofRoutine = new Map<string, number>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
-  /** D1222: cards the person hasn't answered, and each task's last question that was kept from them (step: how the work stood then). */
+  /** D1222: cards the person hasn't answered, and each task's questions that were kept from them (step: how the work stood then). */
   const cards = new Map<string, { taskId?: string; text: string; /** D1221: the task whose text this Auto card puts in. */ wrote?: string }>();
-  const kept = new Map<string, { seq: number; b: Bodies["ask_read"]; step?: string }>();
+  type Kept = { seq: number; b: Bodies["ask_read"]; step?: string };
+  const kept = new Map<string, Kept[]>();
   let live = false;
   const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine", "ask_read"] as const;
   const stop = (taskId: string, by: string, seq: number | undefined) => {
@@ -206,7 +212,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (q) answered.set(q.taskId, [...(answered.get(q.taskId) ?? []), { seq: e.seq, own: b.by === "user", at: e.ts.slice(0, 16), asked: q.question, answer: `${b.option}${b.text ? `: ${b.text.slice(0, 400)}` : ""}${b.by === "user" ? "" : ` (${b.by}, not the person)`}` }].slice(-3));
     } else if (e.kind === "ask_read") {
       const b = e.body as Bodies["ask_read"];
-      if (b.taskId) b.would === "ask" ? kept.delete(b.taskId) : kept.set(b.taskId, { seq: e.seq, b, ...(live ? { step: askOf(b.taskId) } : {}) });
+      // Each question by itself: one that is asked after all is kept no more, and says nothing about the others.
+      if (b.taskId) kept.set(b.taskId, [...(kept.get(b.taskId) ?? []).filter((k) => k.b.question !== b.question), ...(b.would === "ask" ? [] : [{ seq: e.seq, b, ...(live ? { step: askOf(b.taskId) } : {}) }])].slice(-6));
     } else if (e.kind === "task_loop") {
       const b = e.body as Bodies["task_loop"];
       stop(b.taskId, "rounds", b.state === "paused" || (b.state === "ended" && (b.endedBy === "user" || b.endedBy === "partner")) ? e.seq : undefined);
@@ -248,8 +255,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return at > 0 && at > lastWord(taskId);
   };
 
-  /** D1222: that question stays kept until they say something. */
-  const keptOf = (taskId: string) => ((k) => (k && k.seq > lastWord(taskId) ? k : undefined))(kept.get(taskId));
+  /** D1222: those questions stay kept until they say something. */
+  const keptOf = (taskId: string): Kept[] => ((from) => (kept.get(taskId) ?? []).filter((k) => k.seq > from))(lastWord(taskId));
   /** Somebody else has this pull request in front of the person, or was told to put it there. */
   const askedBy = (taskId: string, ref: string, head: string | undefined): string | undefined => {
     const on = new Set(o.onPr(ref));
@@ -266,14 +273,22 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
    */
   const settled = (taskId: string, r: NextRead): NextRead => {
     if (!r.steps.some((s) => s.who === "person" && s.pr)) return r;
-    const k = keptOf(taskId);
     // "waiting" is looked up as it is now (below): what it waited for may be gone.
-    const nums = k && k.b.would !== "waiting" && k.step === askOf(taskId) ? refsIn(`${k.b.question}\n${k.b.does ?? ""}`, o.prs(taskId).map((p) => p.ref)) : [];
+    const had = keptOf(taskId).filter((k) => k.b.would !== "waiting" && k.step === askOf(taskId));
+    /** The question that was this very step: the same act on the same pull request. Their no counts where the act wasn't said. */
+    const same = (s: NextStep) =>
+      had.findLast((k) => {
+        const acts = (k.b.acts ?? []).flatMap((a) => ACT_OF[a] ?? []);
+        const known = !!s.act && acts.length > 0;
+        return refsIn(`${k.b.question}\n${k.b.does ?? ""}`, o.prs(taskId).map((p) => p.ref)).includes(s.pr!.toLowerCase()) && (known ? acts.includes(s.act!) : !!k.b.no);
+      });
     const steps = r.steps.flatMap((s): NextStep[] => {
       if (s.who !== "person" || !s.pr) return [s];
       const head = o.prs(taskId).find((p) => p.ref === s.pr)?.standing;
       // It has its answer already, and rests all the same: that answer is what it goes on by.
-      if (nums.includes(s.pr.toLowerCase())) return k!.b.ref ? [] : [{ who: "own", what: `${GO_BY[k!.b.would as keyof typeof GO_BY] ?? ""}${(k!.b.answer || k!.b.does || k!.b.question).slice(0, 200)}` }];
+      // Their no is no step of anybody's, and what Ducter did is done.
+      const k = same(s);
+      if (k) return k.b.no || k.b.done || k.b.ref ? [] : [{ who: "own", what: `${GO_BY[k.b.would as keyof typeof GO_BY] ?? ""}${(k.b.answer || k.b.does || k.b.question).slice(0, 200)}` }];
       const by = askedBy(taskId, s.pr, head?.head);
       return by === undefined ? [s] : [{ who: "agent", what: s.what, pr: s.pr, ...(by ? { on: by } : {}) }];
     });
@@ -288,7 +303,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const keyOf = (taskId: string) => {
     const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
     const k = keptOf(taskId);
-    if (k) more.push(`k:${k.seq}`);
+    if (k.length) more.push(`k:${k.at(-1)!.seq}`);
     for (const [id] of autoCards(taskId)) more.push(`w:${id}`);
     return short([
       o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, s?.merge === "dirty", s?.changes?.length ?? 0, s?.approvedBy ?? [], s?.checks?.failed ?? [], (s?.checks?.pending ?? []).length > 0]).sort(),
@@ -336,7 +351,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(asking.length ? { asking } : {}),
       reports: reports.map((e) => ({ at: e.ts.slice(0, 16), state: (e.body as Bodies["report"]).state, text: (e.body as Bodies["report"]).summary })),
       prs: prs.map((p) => ({ ref: p.ref, stands: prStands(p.standing) })),
-      ...(k ? { notAsked: [{ asked: k.b.question, why: WHY_KEPT[k.b.would as keyof typeof WHY_KEPT] ?? k.b.why }] } : {}),
+      ...(k.length ? { notAsked: k.map(({ b }) => ({ asked: b.question, why: b.no ? WHY_NO : b.done ? WHY_DONE : (WHY_KEPT[b.would as keyof typeof WHY_KEPT] ?? b.why) })) } : {}),
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),
       waits: o.waits(taskId).map((w) => `${w.kind}: ${w.reason}`),

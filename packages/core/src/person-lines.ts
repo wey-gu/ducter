@@ -31,3 +31,18 @@ export function personLine(e: LogEvent): { text: string; at: string } | undefine
   }
   return undefined;
 }
+
+/**
+ * D967, D1222: the same, held to the person this Ducter is for. What is said to a partner somebody else talks
+ * to, or on its cards and tasks, is that person's word. Every place that lets something go on the person's
+ * words (a goal, a message, a reply, a typed answer, their words to a task) reads them here.
+ * `of`: the partner the task or the card belongs to, when the event itself doesn't say.
+ */
+export function ownWordsOf(someoneElse?: (persona: string | undefined) => boolean) {
+  const other = (e: LogEvent, of?: string) => !!someoneElse && (someoneElse(e.persona) || someoneElse(partnerOfStream(e.stream)) || someoneElse(of));
+  return {
+    /** Said or done by somebody else who talks to one of the partners. */
+    other,
+    line: (e: LogEvent, of?: string) => (other(e, of) ? undefined : personLine(e)),
+  };
+}

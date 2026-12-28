@@ -73,6 +73,8 @@ export function createReadyGo(o: {
   used?: (id: string) => void;
   /** D1222: they said to ask first, about this task or everything. */
   asksFirst?: (taskId: string) => boolean;
+  /** D1222: taken when the reading begins; false once they said or changed anything since. */
+  still?: (taskId: string) => () => boolean;
 }): ReadyGo {
   /** Told once that no passing review names the present commit; asked again, it is the person's card. */
   const told = new Set<string>();
@@ -107,6 +109,7 @@ export function createReadyGo(o: {
     const nums = prNumbersIn(`${q.text}\n${q.default ?? ""}`);
     const hits = nums.flatMap((x) => covered(taskId, x) ?? []);
     const judge = o.judge();
+    const still = o.still?.(taskId);
     if (!hits.length || nums.length > 12 || !judge) return undefined;
     const repo = hits[0]!.pr.split("#")[0]!;
     const seen = new Map(await Promise.all(nums.map(async (x) => [x, await inTime(o.read(hits.find((h) => h.n === x)?.pr ?? `${repo}#${x}`), end).catch(() => undefined)] as const)));
@@ -131,7 +134,7 @@ export function createReadyGo(o: {
         told.add(key);
         return `Not sent to the user: they already said ${pr} may leave draft without asking once another task than its writer has reviewed its present commit (${now.head.slice(0, 10)}) and nothing is left to fix, and Ducter found no such review. Get it reviewed (or fix what the review found), with the reviewer naming that commit in its report, then ask again with step pr_ready. Meanwhile go on with the rest. If only the user can settle it, ask once more and it goes to them.`;
       }
-      if (o.asksFirst?.(taskId) || !o.goFor(auto, pr.split("#")[0]!)) return undefined; // said while it was read
+      if (o.asksFirst?.(taskId) || still?.() === false || !o.goFor(auto, pr.split("#")[0]!)) return undefined; // said while it was read
       const r = await o.mark(taskId, pr, now.head);
       if (!r.ok || !r.ref) return undefined;
       o.used?.(go.id);

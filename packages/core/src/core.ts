@@ -168,6 +168,7 @@ import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.t
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { ASK_READ_MS, createAskDoor, type AskDoor } from "./ask-door.ts";
+import { createStill } from "./still-true.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { createGoals } from "./goals.ts";
@@ -984,7 +985,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   let channelDoorRef: ChannelDoor | undefined; // D883: set once the door is made (below); decisions asks it (D939 H)
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
   // D780, D939, D1065: a step Ducter takes for a task through its own git and gh, read back.
-  const takeStep: NonNullable<Parameters<typeof createDecisions>[0]["takeStep"]> = async (taskId, step, at, words) => {
+  // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
+  const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, at: { dir: string; branch: string } | undefined, words: string, by?: { quote?: string; still: () => boolean }): Promise<{ ok: boolean; text: string; ref?: string }> => {
+    const on = by ? "with no tap, inside work the user handed over" : "on the user's Go";
     // D1065, D1118: ready for review: the open PRs of the task's own that the card named, by Ducter's gh, read back from GitHub.
     if (step === "pr_ready") {
       const owned = workRef?.owned.of(taskId) ?? [];
@@ -1017,18 +1020,20 @@ export function startCore(opts: CoreOptions = {}): Core {
     const ladder = [branchWay, branchWay, cloneWay].filter((w): w is Way => !!w);
     const tried: { what: string; said: string }[] = [];
     for (const way of ladder) {
+      if (by && !by.still()) return { ok: false, text: "Nothing more was tried: the user said or changed something meanwhile." };
       const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as { ok: boolean; message: string; ref?: string; sha?: string });
       const got = back(r);
       if (got) {
-        if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR on the user's Go: ${got}`, act: "open_pr", ref: got } });
+        if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR ${on}: ${got}`, act: "open_pr", ref: got, ...(by ? { by: "rule" as const, ...(by.quote ? { said: by.quote } : {}) } : {}) } });
         const again = tried.length ? ` (Ducter's first try didn't go: ${tried[tried.length - 1]!.said} It tried again by itself.)` : "";
-        return { ok: true, text: `Done on the user's Go: ${r.message}${step === "pr_open" ? ` ${got}` : ""}${again} Carry on; anything else that goes out still asks the same way.`, ...(step === "pr_open" ? { ref: got } : {}) };
+        return { ok: true, text: `Done ${by ? `by Ducter, ${on}${by.quote ? ` ("${by.quote}")` : ""}` : on}: ${r.message}${step === "pr_open" ? ` ${got}` : ""}${again} Carry on; anything else that goes out still asks the same way.`, ...(step === "pr_open" ? { ref: got } : {}) };
       }
       tried.push({ what: way.what, said: r.ok ? `${r.message} No ${step === "pr_open" ? "PR link" : "commit"} came back from GitHub.` : r.message });
     }
     // Nothing went out after every way: one honest line, Ducter's own, never a success.
     const list = tried.map((t) => `${t.what}: ${t.said}`).join(" Then ");
-    log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `${step === "pr_open" ? "pr" : "push"}_${taskId}`, taskId, state: "failed", text: `On the user's Go, Ducter couldn't ${step === "pr_open" ? "open this task's PR" : "push this task's branch"}. It tried ${list}` } });
+    log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `${step === "pr_open" ? "pr" : "push"}_${taskId}`, taskId, state: "failed", text: `${by ? "Inside work the user handed over" : "On the user's Go"}, Ducter couldn't ${step === "pr_open" ? "open this task's PR" : "push this task's branch"}. It tried ${list}` } });
+    if (by) return { ok: false, text: `It didn't go out. Ducter tried ${list}` };
     return {
       ok: false,
       text: `It didn't go out, and that is Ducter's to mend, not a new question for the user. Ducter tried ${list} The user's Go still stands for this step: if you can fix the cause (commit, rebase), do, then ask with the same step once more and Ducter takes it on that Go without a new card. If you can't, report blocked with what Ducter tried; never ask the user for another Go on it.`,
@@ -2251,6 +2256,16 @@ export function startCore(opts: CoreOptions = {}): Core {
   // The Auto a task is a round of, however old the round; a task it only looks after is not one.
   const keepOfClock = (rid: string | undefined) => (rid ? keepsRef?.all().find((k) => k.life === "on" && k.from.kind === "routine" && k.from.routineId === rid)?.keepId : undefined);
   const autoOf = (id: string) => keepOfClock(workRef?.routines.ofTask(id));
+  // D1222: whether what was read still holds, right before a step or an answer.
+  const elsesPartner = (p: string | undefined) => !!p && partners.get(p)?.talks === "other"; // D967
+  const stillDeps = {
+    log,
+    on: () => true,
+    asksFirst: (id?: string) => !!standing.asksFirst(id),
+    live: (id: string) => !["done", "failed", "dropped", "superseded"].includes(tasks.get(id)?.attention ?? "") && !nextSteps?.stoppedByThem(id),
+    standing: () => standing.list(),
+    someoneElse: elsesPartner,
+  };
   const readyGo = createReadyGo({
     log,
     goFor: (keepId, repo) => standing.readyGoes(keepId).find((s) => s.orgs!.includes(repo.toLowerCase())),
@@ -2264,14 +2279,16 @@ export function startCore(opts: CoreOptions = {}): Core {
     judge: () => readyJudgeAsk,
     used: (id) => void standing.firstUse(id),
     asksFirst: (id) => !!standing.asksFirst(id), // D1222
+    still: (id) => ((s) => () => s() === undefined)(createStill(stillDeps)(id)),
   });
   // D1135: whose words each piece of work goes back to, by record; shown nowhere and nothing acts on it yet.
   const goals = createGoals({
     log,
     handoffs: () => handoffs?.all() ?? [],
-    auto: (id) => ((k) => (k ? { title: k.title, said: k.said, ...(k.limits ? { limits: k.limits } : {}), at: k.editedAt ?? k.createdAt } : undefined))(keepsRef?.get(id)),
+    auto: (id) => ((k) => (k && !elsesPartner(k.persona) ? { title: k.title, said: k.said, ...(k.limits ? { limits: k.limits } : {}), at: k.editedAt ?? k.createdAt } : undefined))(keepsRef?.get(id)),
     autoOfRoutine: keepOfClock,
     repoOf: (id) => goalRepoOf(id),
+    someoneElse: elsesPartner,
   });
   const goalRepoOf = (id: string): string | undefined => {
     const c = tasks.get(id);
@@ -3128,18 +3145,19 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
-  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: (p: string | undefined) => !!p && partners.get(p)?.talks === "other" };
+  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
   askDoorRef = createAskDoor({
     ...askWords,
     on: () => settings.get().handedGo === true,
     asksFirst: (id) => !!standing.asksFirst(id),
+    live: stillDeps.live,
     ask: () => askReadRef,
     covered: (id, step) => !!standing.covers(step as StandingAction, { taskId: id, ...whereOf(id) }),
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
     canWrite,
-    step: (id, step, at, words) => takeStep(id, step, at, words),
+    step: (id, step, at, words, by) => takeStep(id, step, at, words, by),
     pr: async (pr) => runner?.readPr?.(pr),
     ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     readyJudge: () => readyJudgeAsk,
@@ -5583,7 +5601,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       runner = r;
       inTerminal.start();
       // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
-      for (const x of askDoorRef?.lost() ?? []) if (["working", "queued"].includes(tasks.get(x.taskId)?.attention ?? "")) void r.send(x.taskId, x.text, "queue", "ducter").catch((err: Error) => console.warn(`[asks] ${x.taskId}: ${err.message}`));
+      // Whatever it was doing then: one with an older card open, or blocked, asked something new all the same. Marked as told once it is.
+      for (const x of askDoorRef?.lost() ?? []) if (tasks.get(x.taskId) && stillDeps.live(x.taskId)) void r.send(x.taskId, x.text, "queue", "ducter").then(x.heard, (err: Error) => console.warn(`[asks] ${x.taskId}: ${err.message}`));
       void settlePins().catch((err) => console.warn("[core] the pins couldn't be settled:", (err as Error).message));
       // D360: what was held in line before a restart opens now if its turn came meanwhile.
       void taskGroups.pump().catch((err) => console.warn("[core] the groups' line couldn't move:", (err as Error).message));

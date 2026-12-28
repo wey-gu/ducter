@@ -9,10 +9,9 @@
 import type { Bodies, HandoffBody, LogEvent, StandingView } from "@ducter/protocol";
 import type { AskReadBody, AskWhy, AskWould } from "@ducter/protocol/src/ask-read.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
-import { partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { prNumbersIn } from "./decisions.ts";
 import { githubNames, type Goals, type GoalWords } from "./goals.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf } from "./person-lines.ts";
 
 /** Steps that go on by themselves inside work the person handed over (goal-go.md, the left column). */
 export const COVERED_ACTS = ["push_own_branch", "open_pr", "rerun_ci", "progress_comment", "mark_ready", "edit_own_pr_text", "hand_to_own_agent"] as const;
@@ -62,6 +61,16 @@ export interface AskWords extends GoalWords {
   no?: true;
   /** Typed in answer to a question: it may settle that, and hands no work over. */
   reply?: true;
+  /** What stood right before it, or what they replied to: a bare yes is a yes to that. Never quotable. */
+  after?: string;
+  /** `after` is an earlier line of their own. */
+  afterOwn?: true;
+  /** What they pointed at when they said it (a reply, a card), as `owner/repo#n`: a yes there is no yes to another thing. */
+  about?: string[];
+  /** Too long to stand here whole. What is left out may hold a condition, so it lets nothing go. */
+  cut?: true;
+  /** What it answered didn't fit: read as it stands, it lets nothing go either. */
+  bare?: true;
 }
 
 export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
@@ -88,8 +97,18 @@ const data = (s: string) => s.replace(/<(?=[/!?a-z_])/gi, "‹");
 /** Data that stands on one line: it starts no line of its own either. */
 const flat = (s: string) => data(s.replace(/[\s\u0085\u2028\u2029]+/gu, " ").trim());
 /** One of their lines: only what they typed is said to be theirs; what it was about stands under it, as someone else's. */
-const ownLine = (w: AskWords, i: number) =>
-  `W${i + 1} ${w.at.slice(0, 16)}${w.tied ? " (said about this work)" : ""} ${w.no ? "(they tapped Not now, no words)" : w.tap ? "(they tapped Go, no words)" : `the user typed: ${flat(w.text)}`}${w.on ? `\n   | W${i + 1} was about this, written by an AI, never the user's words: ${flat(w.on)}` : ""}`;
+const ownLine = (w: AskWords, i: number) => {
+  const under = (what: string, text: string) => `\n   | W${i + 1} ${what}: ${flat(text)}`;
+  return `W${i + 1} ${w.at.slice(0, 16)}${w.tied ? " (said about this work)" : ""} ${w.no ? "(they tapped Not now, no words)" : w.tap ? "(they tapped Go, no words)" : w.text ? `the user typed: ${flat(w.text)}` : "(they tapped a button, no words)"}${w.on ? under("was about this, written by an AI, never the user's words", w.on) : ""}${w.after ? under(w.afterOwn ? "was said to this earlier line of their own" : "came right after this, written by an AI, never the user's words; a bare yes is a yes to this and to nothing else", w.after) : ""}${w.bare ? `\n   | what W${i + 1} answered is left out here` : ""}`;
+};
+/** The size a text may have here; past it the start and the end stand, with how much is missing between. */
+const whole = (s: string | undefined, max: number): { text: string; cut?: true } => {
+  const t = (s ?? "").trim();
+  if (t.length <= max) return { text: t };
+  const head = Math.floor(max * 0.6);
+  const tail = max - head;
+  return { text: `${t.slice(0, head)} [… ${t.length - max} characters left out …] ${t.slice(-tail)}`, cut: true };
+};
 
 export function askPrompt(p: AskPacket): string {
   return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
@@ -130,10 +149,10 @@ ${p.own.map(ownLine).join("\n") || "(none)"}
 <asked_before>
 ${p.asked.map((q, i) => `Q${i + 1} ${q.at.slice(0, 16)} ${flat(q.question)} => ${q.answer ? flat(q.answer) : "(still waiting for the user)"}`).join("\n") || "(nothing)"}
 </asked_before>
-<report>${data(clip(p.report, 900))}</report>
-<findings>${p.findings.map((f) => `- ${flat(clip(f, 300))}`).join("\n")}</findings>
-<question asked="${p.at.slice(0, 16)}">${data(clip(p.question, 1200))}
-A yes does: ${data(clip(p.does, 700))}</question>`;
+<report>${data(p.report ?? "")}</report>
+<findings>${p.findings.map((f) => `- ${flat(f)}`).join("\n")}</findings>
+<question asked="${p.at.slice(0, 16)}">${data(p.question)}
+A yes does: ${data(p.does)}</question>`;
 }
 
 /** The facts code knows about a question, set against the model's reading. */
@@ -147,6 +166,14 @@ export interface AskFacts {
   /** The step the task named, and where. */
   step?: string;
   branch?: string;
+  /** When this work began. */
+  opened?: string;
+  /** The newest of their lines that isn't here whole. Whatever stands on older words may be held by it. */
+  unread?: string;
+  /** The question itself, its report or its brief didn't fit whole. */
+  cut?: true;
+  /** Its asker says a yes can't be undone. */
+  fixed?: true;
 }
 
 const BASE = new Set(["main", "master", "trunk", "develop", "release"]);
@@ -202,11 +229,20 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   if (f.branch && BASE.has(f.branch.toLowerCase()) && acts.includes("push_own_branch")) return ask("never", base);
   if (j.can === "nobody") return { would: "elsewhere", why: "nobody", ...base };
   if (j.can !== "asker" && j.can !== "ducter") return ask("theirs", base);
+  // A limit, a condition or a second act may stand in what isn't here.
+  if (f.cut) return ask("unread", base);
+  // What can't be undone, by its asker's own word, is no small step of its own work, whatever it was read as.
+  if (f.fixed && !acts.every((a) => COVERED.has(a))) return ask("no_undo", base);
 
   /** Words it may stand on: a marked task's only by record; the Go that opened the work only for what its card named. */
   const reach = (w: AskWords | undefined): w is AskWords => {
-    if (!w || w.no) return false;
+    if (!w || w.no || w.cut || w.bare) return false;
     if (w.tap && refs.some((r) => !w.tap!.includes(r))) return false;
+    // Said to something that names other things, and naming none of this one's itself: a yes to those.
+    if (w.about?.length) {
+      const said = [...w.about, ...refsIn(w.text, f.items, repo)];
+      if (refs.length ? !refs.every((r) => said.includes(r)) : !said.some((r) => f.items.includes(r))) return false;
+    }
     if (f.marked?.length && !w.tied) return false;
     if (!out) return true;
     const names = githubNames(`${p.question}\n${p.does}`).repos;
@@ -215,6 +251,9 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   };
   // A Not now on this very thing always asks, unless they said more since: code looks, whatever was read.
   const ground = settled ? by : handed;
+  // Newer words of theirs that aren't here whole may hold it. Lasting words (a kept permission, an Auto's) are
+  // older than any work done under them: there, what was said since this work began counts.
+  if (ground && f.unread && f.unread > (ground.id.startsWith("log:") || !f.opened || ground.at > f.opened ? ground.at : f.opened)) return ask("unread", base);
   const card = (t: string | undefined) => norm(t ?? "").slice(0, 80);
   const no = p.own.find((w) => w.no && !(ground && !ground.no && ground.at > w.at) && ((w.tap ?? []).some((r) => refs.includes(r)) || (!!card(w.on) && (card(w.on) === card(p.question) || (!!same && card(w.on) === card(same.question))))));
   if (no) return ask("held", { ...base, held: no.id });
@@ -245,14 +284,23 @@ function terms(s: string): Set<string> {
   return out;
 }
 
-/** The latest lines always, and the older ones most about the question, within a size. */
-export function pickWords(all: AskWords[], about: string, o: { latest?: number; near?: number; chars?: number } = {}): AskWords[] {
-  const latest = o.latest ?? 40;
+/** How much of theirs is read: their lines, and what each of them answered. */
+const OWN_CHARS = 48_000;
+const AFTER_CHARS = 24_000;
+
+/**
+ * Which lines are read: those about this work, then every one since it began, newest first, then the latest and
+ * the older ones most about the question. `unread`: the newest line that isn't there whole, of those that
+ * could hold this step (since `from`; the older ones are chosen, not left out).
+ */
+export function pickWords(all: AskWords[], about: string, o: { from?: string; latest?: number; near?: number; chars?: number } = {}): { own: AskWords[]; unread?: string } {
   const sorted = [...all].sort((a, b) => a.at.localeCompare(b.at));
-  const keep = new Set(sorted.filter((w) => w.tied).slice(-24));
-  const rest = sorted.filter((w) => !w.tied);
-  for (const w of rest.slice(-latest)) keep.add(w);
-  const old = rest.slice(0, -latest);
+  const newest = [...sorted].reverse();
+  const from = o.from ?? "";
+  const order = new Set<AskWords>(newest.filter((w) => w.tied));
+  for (const w of newest) if (w.at >= from) order.add(w);
+  for (const w of newest.filter((x) => !x.tied).slice(0, o.latest ?? 40)) order.add(w);
+  const old = sorted.filter((w) => !order.has(w));
   const df = new Map<string, number>();
   const have = old.map((w) => terms(w.text));
   for (const t of have) for (const x of t) df.set(x, (df.get(x) ?? 0) + 1);
@@ -262,16 +310,12 @@ export function pickWords(all: AskWords[], about: string, o: { latest?: number; 
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n)
     .slice(0, o.near ?? 30)
-    .forEach((x) => keep.add(x.w));
-  // Over the size: what is least tied and oldest goes first.
-  let out = sorted.filter((w) => keep.has(w));
-  let size = out.reduce((s, w) => s + w.text.length, 0);
-  for (const w of [...out].filter((x) => !x.tied)) {
-    if (size <= (o.chars ?? 24_000)) break;
-    size -= w.text.length;
-    out = out.filter((x) => x !== w);
-  }
-  return out;
+    .forEach((x) => order.add(x.w));
+  let left = o.chars ?? OWN_CHARS;
+  const keep = new Set<AskWords>();
+  for (const w of order) if (w.text.length <= left) keep.add(w), (left -= w.text.length);
+  const unread = newest.find((w) => (w.at >= from || w.tied) && (w.cut || !keep.has(w)))?.at;
+  return { own: sorted.filter((w) => keep.has(w)), ...(unread ? { unread } : {}) };
 }
 
 export interface AskWordsDeps {
@@ -284,6 +328,8 @@ export interface AskWordsDeps {
   standing: () => StandingView[];
   /** A partner someone else talks to: what is said there is not the person's. */
   someoneElse?: (persona: string | undefined) => boolean;
+  /** The Auto whose round or work this task is, by its Keep. */
+  autoOf?: (taskId: string) => string | undefined;
 }
 
 /** One question on its way to the person. */
@@ -302,10 +348,16 @@ export interface AskAbout {
 }
 
 const DAYS = 45;
+/** What fits of one line: said about this very work, or anywhere else; of its brief; of the question. */
+const TIED_MAX = 12_000;
+const LINE_MAX = 4_000;
+const BRIEF_MAX = 8_000;
+const QUESTION_MAX = 4_000;
 
 /** What the read gets: the question, how the work came about, and the person's own words before it. */
 export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; facts: AskFacts } {
   const { log, goals } = o;
+  const theirs = ownWordsOf(o.someoneElse); // the one reading of whose words, for every place below
   const d = q.body;
   const before = q.before;
   const taskId = d.taskId;
@@ -317,29 +369,34 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   const refsOf = (text: string, id: string | undefined) => ((w) => refsIn(text, w.items, w.repo))(at(id));
   const refs = refsOf(`${d.question}\n${does}`, taskId);
 
-  const own: AskWords[] = [];
-  const add = (w: AskWords) => {
-    const had = own.find((x) => x.id === w.id);
-    if (had) {
-      if (w.tied) had.tied = true;
-      if (w.text.length > had.text.length) had.text = w.text;
-      if (w.on && !had.on) had.on = w.on;
-    } else own.push(w);
+  const all = new Map<string, AskWords>();
+  const from1 = new Map<string, LogEvent>();
+  /** One line of theirs, once: `most` is what fits of it here. */
+  const add = (w: AskWords, most: number, e?: LogEvent) => {
+    const now = { ...w, ...whole(w.text, most) };
+    const had = all.get(w.id);
+    if (e) from1.set(w.id, e);
+    if (!had) return void all.set(w.id, now);
+    if (w.tied) had.tied = true;
+    if (!now.cut && now.text.length > had.text.length) (had.text = now.text), delete had.cut;
+    if (w.on && !had.on) had.on = w.on;
   };
   const scopes = taskId ? goals.scopes(taskId) : ((g) => (g ? [{ goal: g, repos: g.repos, items: g.items }] : []))(d.goal ? goals.get(d.goal) : undefined);
-  for (const s of scopes) for (const w of goals.words(s.goal)) if (w.at < q.at) add({ ...w, text: clip(w.text, w.id.startsWith("log:") ? 900 : 2600), tied: true });
+  for (const s of scopes) for (const w of goals.words(s.goal)) if (w.at < q.at) add({ ...w, tied: true }, TIED_MAX, w.id.startsWith("log:") ? log.read({ fromSeq: Number(w.id.slice(4)), limit: 1 })[0] : undefined);
+  const rootIds = new Set(all.keys());
   const titles = new Map<string, string>();
   const titleOf = (id: string) => titles.get(id) ?? (titles.set(id, clip((openOf(id)?.body as Bodies["task_open"] | undefined)?.title, 50) || id), titles.get(id)!);
   for (const e of log.read({ kinds: ["user_msg"], beforeSeq: before, limit: 2000 })) {
-    if (e.ts < from || o.someoneElse?.(partnerOfStream(e.stream))) continue;
-    const text = personLine(e)?.text;
-    if (text) add({ id: `log:${e.seq}`, at: e.ts, text: clip(text, 420) });
+    if (e.ts < from) continue;
+    const notes = ((e.body as Bodies["user_msg"]).quotes ?? []).flatMap((x) => x.note ?? []); // typed by them beside what they quoted
+    const text = [theirs.line(e)?.text, ...(theirs.line(e) ? notes : [])].filter(Boolean).join("\n");
+    if (text) add({ id: `log:${e.seq}`, at: e.ts, text }, LINE_MAX, e);
   }
   // Their words to a task, this one's first: a task's own stream, and what they typed into others.
   for (const e of log.read({ kinds: ["task_event"], beforeSeq: before, text: '"from":"user"', limit: 400 })) {
-    const text = e.ts >= from ? personLine(e)?.text : undefined;
     const id = e.stream.slice("task:".length);
-    if (text && !o.someoneElse?.(e.persona)) add({ id: `log:${e.seq}`, at: e.ts, text: clip(text, id === taskId ? 900 : 420), ...(id === taskId ? { tied: true as const } : { on: `the task "${titleOf(id)}"` }) });
+    const text = e.ts >= from ? theirs.line(e, openOf(id)?.persona)?.text : undefined;
+    if (text) add({ id: `log:${e.seq}`, at: e.ts, text, ...(id === taskId ? { tied: true as const } : { on: `the task "${titleOf(id)}"` }) }, id === taskId ? TIED_MAX : LINE_MAX, e);
   }
   const cards = new Map(log.read({ kinds: ["decision"], beforeSeq: before, limit: 3000 }).map((e) => [(e.body as Bodies["decision"]).decisionId, e]));
   const answers = new Map<string, string>();
@@ -348,18 +405,34 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
     const a = e.body as Bodies["decision_resolved"];
     const c = cards.get(a.decisionId);
     if (!c) continue;
-    const said = personLine(e)?.text;
-    answers.set(a.decisionId, a.by === "ended" ? "(closed: its work ended)" : a.option === "reply" ? `${a.by === "user" && said ? "the user" : "Ducter"}: ${clip(a.text, 200)}` : `${a.by === "user" ? "the user" : a.by}: ${a.option === "go" ? "go" : "not now"}`);
-    if (a.by === "user" && !a.relayed && e.origin !== "partner" && !o.someoneElse?.(c.persona) && said) told.set(a.decisionId, said);
-    if (a.by !== "user" || a.relayed || e.origin === "partner" || e.ts < from || o.someoneElse?.(c.persona)) continue;
+    const said = theirs.line(e, c.persona)?.text;
+    const byThem = a.by === "user" && !a.relayed && e.origin !== "partner" && !theirs.other(e, c.persona);
+    const who = byThem ? "the user" : theirs.other(e, c.persona) ? "somebody else" : a.by === "user" ? "Ducter" : a.by;
+    answers.set(a.decisionId, a.by === "ended" ? "(closed: its work ended)" : `${who}: ${a.option === "reply" ? whole(a.text, 600).text : a.option === "go" ? "go" : "not now"}`);
+    if (byThem && said) told.set(a.decisionId, said);
+    if (!byThem || e.ts < from) continue;
     const b = c.body as Bodies["decision"];
     const mine = !!taskId && b.taskId === taskId;
     const named = refsOf(`${b.question}\n${b.goLabel}`, b.taskId);
-    if (said) add({ id: `log:${e.seq}`, at: e.ts, text: clip(said, 500), on: clip(b.question, 160), reply: true, ...(mine ? { tied: true as const } : {}) });
+    if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said, on: whole(b.question, 400).text, reply: true, ...(named.length ? { about: named } : {}), ...(mine ? { tied: true as const } : {}) }, mine ? TIED_MAX : LINE_MAX);
     // A Go was for that once: it is no word for a later question (what opened the work is its goal, above).
-    else if (a.option !== "go" && (mine || named.some((n) => refs.includes(n)))) add({ id: `log:${e.seq}`, at: e.ts, text: "", on: clip(b.question, 260), tap: named, no: true as const, ...(mine ? { tied: true as const } : {}) });
+    else if (a.option !== "go" && (mine || named.some((n) => refs.includes(n)))) add({ id: `log:${e.seq}`, at: e.ts, text: "", on: clip(b.question, 260), tap: named, no: true as const, ...(mine ? { tied: true as const } : {}) }, LINE_MAX);
   }
-  for (const s of o.standing()) if (s.createdAt < q.at && (!s.taskId || s.taskId === taskId)) add({ id: `rule:${s.id}`, at: s.createdAt, text: s.text, on: `kept as a standing go for ${s.action}${s.orgs?.length ? ` in ${s.orgs.join(", ")}` : ""}${s.taskId ? ", this task" : ""}`, ...(s.taskId ? { tied: true as const } : {}) });
+  const marked = d.untrusted?.from ?? (taskId ? (openOf(taskId)?.body as Bodies["task_open"] | undefined)?.untrusted?.from : undefined);
+  const mineItems = taskId ? o.owned(taskId) : [];
+  const repo = taskId ? o.repoOf(taskId) : undefined;
+  const repos = [...new Set([...(repo ? [repo] : []), ...mineItems.map((x) => x.split("#")[0]!), ...scopes.flatMap((s) => s.repos)].map((x) => x.toLowerCase()))];
+  // A kept permission reaches only what it was kept for: its task, its Auto, its owners or repositories. Code
+  // holds that; elsewhere it isn't shown at all. The label of a tapped one is no word of theirs.
+  const named = githubNames(`${d.question}\n${does}`).repos;
+  const where = [...new Set([...named, ...refs.flatMap((r) => (r.includes("/") ? [r.split("#")[0]!] : []))])];
+  const reaches = (s: StandingView) => {
+    const at = where.length ? where : repos;
+    if ((s.taskId && s.taskId !== taskId) || (s.keepId && s.keepId !== (taskId && o.autoOf?.(taskId)))) return false;
+    if (s.seq !== undefined && ((e) => !!e && e.seq === s.seq && theirs.other(e))(log.read({ fromSeq: s.seq, limit: 1 })[0])) return false;
+    return !s.orgs?.length || (at.length > 0 && at.every((r) => s.orgs!.some((x) => x.toLowerCase() === r || x.toLowerCase() === r.split("/")[0])));
+  };
+  for (const s of o.standing()) if (s.createdAt < q.at && reaches(s)) add({ id: `rule:${s.id}`, at: s.createdAt, text: s.by === "tap" ? "" : s.text, on: `kept as a standing go for ${s.action}${s.orgs?.length ? ` in ${s.orgs.join(", ")}` : ""}${s.taskId ? ", this task" : ""}`, ...(s.taskId ? { tied: true as const } : {}) }, TIED_MAX);
 
   const asked: AskedBefore[] = [...cards.values()]
     .filter((e) => {
@@ -368,27 +441,33 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
       return (!!taskId && b.taskId === taskId) || refsOf(b.question, b.taskId).some((n) => refs.includes(n)) || (!taskId && !b.taskId && !answers.has(b.decisionId) && e.persona === q.persona);
     })
     .slice(-12)
-    .map((e) => ((b) => ({ id: b.decisionId, at: e.ts, ...((taskId ? b.taskId === taskId : !b.taskId && (e.persona ?? "default") === q.persona) ? { mine: true as const } : {}), question: `${clip(b.question, 260)} (a yes does: ${clip(b.goLabel, 80)})`, ...(answers.has(b.decisionId) ? { answer: answers.get(b.decisionId)! } : {}), ...(told.has(b.decisionId) ? { told: told.get(b.decisionId)! } : {}) }))(e.body as Bodies["decision"]));
+    .map((e) => ((b) => ({ id: b.decisionId, at: e.ts, ...((taskId ? b.taskId === taskId : !b.taskId && (e.persona ?? "default") === q.persona) ? { mine: true as const } : {}), question: `${whole(b.question, 600).text} (a yes does: ${clip(b.goLabel, 80)})`, ...(answers.has(b.decisionId) ? { answer: answers.get(b.decisionId)! } : {}), ...(told.has(b.decisionId) ? { told: told.get(b.decisionId)! } : {}) }))(e.body as Bodies["decision"]));
   // What this read answered before without a card is an earlier question of this work too.
   if (taskId)
     for (const e of log.read({ stream: "asks", kinds: ["ask_read"], beforeSeq: before, text: taskId, limit: 40 })) {
       const b = e.body as AskReadBody;
-      if (b.taskId === taskId && (b.would === "go" || b.would === "answer" || b.would === "own")) asked.push({ id: b.id, at: e.ts, question: clip(b.question, 260), answer: `Ducter, without asking: ${b.would === "go" ? "go" : clip(b.answer, 200) || "go"}` });
+      if (b.taskId === taskId && (b.would === "go" || b.would === "answer" || b.would === "own")) asked.push({ id: b.id, at: e.ts, question: b.question, answer: `Ducter, without asking: ${b.done ? "Ducter did it" : b.no ? "their earlier answer was no" : `${clip(b.answer, 200) || "it may go on"} (whether it was done isn't known)`}` });
     }
   asked.sort((a, b) => a.at.localeCompare(b.at)).splice(0, Math.max(0, asked.length - 14));
 
   const chain: string[] = [];
   const seen = new Set<string>();
+  let cut = false; // the question, its report or its brief isn't here whole
   const walk = (id: string, depth: number) => {
     if (seen.has(id) || depth > 4) return;
     seen.add(id);
     const e = openOf(id);
     if (e) {
       const b = e.body as Bodies["task_open"];
-      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${!b.own?.trim() ? "Ducter" : b.own.trim() === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${clip(b.brief, depth ? 500 : 1300)}`);
+      const typed = theirs.line(e)?.text;
+      const brief = whole(b.brief, depth ? 1500 : BRIEF_MAX);
+      if (!depth && brief.cut) cut = true;
+      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${!typed ? "Ducter" : typed === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${brief.text}`);
     }
     for (const h of o.handoffs().filter((x) => x.taskId === id && x.givenAt <= q.at).slice(-2)) {
-      chain.push(`- handed over by ${h.from.task ? `the user's own task "${h.from.taskTitle ?? h.from.name ?? h.from.task}"` : `"${h.from.name ?? h.from.agent ?? "an agent"}" (outside Ducter)`}: ${h.item.ref}: ${clip(h.said, 450)}`);
+      const given = whole(h.said, depth ? 1500 : BRIEF_MAX);
+      if (!depth && given.cut) cut = true;
+      chain.push(`- handed over by ${h.from.task ? `the user's own task "${h.from.taskTitle ?? h.from.name ?? h.from.task}"` : `"${h.from.name ?? h.from.agent ?? "an agent"}" (outside Ducter)`}: ${h.item.ref}: ${given.text}`);
       if (h.from.task) walk(h.from.task, depth + 1);
     }
   };
@@ -398,20 +477,68 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
     if (e?.seq !== seq) continue;
     if (e.kind === "bridge_msg") ((b) => chain.push(`- a message from ${b.mine ? "the user's own agent" : "another person's agent"} "${b.from ?? b.agent ?? "?"}": ${clip(b.text, 900)}`))(e.body as Bodies["bridge_msg"]);
     else if (e.kind === "report") ((b) => chain.push(`- a report from the user's task "${titleOf(b.taskId)}": ${clip(b.summary, 700)}`))(e.body as Bodies["report"]);
-    else if (e.kind === "user_msg") ((b) => chain.push(personLine(e) ? "- the user's own message just now" : `- a message passed on, not the user's own words: ${clip(b.text, 700)}`))(e.body as Bodies["user_msg"]);
+    else if (e.kind === "user_msg") ((b) => chain.push(theirs.line(e) ? "- the user's own message just now" : `- a message passed on, not the user's own words: ${clip(b.text, 700)}`))(e.body as Bodies["user_msg"]);
   }
 
-  const marked = d.untrusted?.from ?? (taskId ? (openOf(taskId)?.body as Bodies["task_open"] | undefined)?.untrusted?.from : undefined);
-  const mine = taskId ? o.owned(taskId) : [];
-  const repo = taskId ? o.repoOf(taskId) : undefined;
+  const opened = taskId ? openOf(taskId)?.ts : undefined;
+  // Every line since the words this work goes back to (or since it began) could hold it.
+  const roots = [...all.values()].filter((w) => w.tied && w.id.startsWith("log:")).map((w) => w.at);
+  const picked = pickWords([...all.values()], `${d.question}\n${does}\n${taskId ? titleOf(taskId) : ""}`, { from: [...roots, ...(opened ? [opened] : [])].sort()[0] ?? new Date(Date.parse(q.at) - 86_400_000).toISOString() });
+  // What each of them answered, the newest first while there is room.
+  let room = AFTER_CHARS;
+  for (const w of [...picked.own].reverse().sort((a, b) => Number(!!b.tied) - Number(!!a.tied))) {
+    const e = from1.get(w.id);
+    if (!e || w.no || w.tap) continue;
+    const x = answered(log, e, w.on ? 160 : w.tied ? 400 : 240);
+    if (!x) continue;
+    if (x.text.length > room) {
+      w.bare = true;
+      continue;
+    }
+    room -= x.text.length;
+    // The words this work began with were about it, by record.
+    const about = !x.pointed || rootIds.has(w.id) ? [] : ((a) => (a.length || !x.taskId || x.taskId === taskId ? a : [`task:${x.taskId}`]))(refsOf(x.text, x.taskId ?? taskId));
+    Object.assign(w, { after: x.text, ...(x.own ? { afterOwn: true as const } : {}), ...(about.length ? { about } : {}) });
+  }
+  const parts = { question: whole(d.question, QUESTION_MAX), does: whole(does, QUESTION_MAX), report: whole(r?.summary, QUESTION_MAX) };
+  if (parts.question.cut || parts.does.cut || parts.report.cut) cut = true;
   return {
-    packet: { at: q.at, question: d.question, does, asker: taskId ? "task" : "partner", ...(r?.summary ? { report: r.summary } : {}), findings: d.look?.left ?? [], chain, own: pickWords(own, `${d.question}\n${does}\n${taskId ? titleOf(taskId) : ""}`), asked },
+    packet: { at: q.at, question: parts.question.text, does: parts.does.text, asker: taskId ? "task" : "partner", ...(r?.summary ? { report: parts.report.text } : {}), findings: (d.look?.left ?? []).map((x) => whole(x, 1500).text), chain, own: picked.own, asked },
     facts: {
       ...(marked?.length ? { marked } : {}),
-      repos: [...new Set([...(repo ? [repo] : []), ...mine.map((x) => x.split("#")[0]!), ...scopes.flatMap((s) => s.repos)].map((x) => x.toLowerCase()))],
-      items: [...new Set([...mine, ...scopes.flatMap((s) => s.items)].map((x) => x.toLowerCase()))],
+      repos,
+      items: [...new Set([...mineItems, ...scopes.flatMap((s) => s.items)].map((x) => x.toLowerCase()))],
       ...(q.step ? { step: q.step } : {}),
       ...(q.branch ? { branch: q.branch } : {}),
+      ...(opened ? { opened } : {}),
+      ...(picked.unread ? { unread: picked.unread } : {}),
+      ...(cut ? { cut: true as const } : {}),
+      ...(d.reversible ? {} : { fixed: true as const }),
     },
   };
+}
+
+/**
+ * What a line of theirs answered: what they replied to or quoted, else the last thing an AI said there before
+ * it. pointed: they pointed at it themselves.
+ */
+function answered(log: LogStore, e: LogEvent, max: number): { text: string; own?: true; pointed?: true; taskId?: string } | undefined {
+  const text = (s: string | undefined) => whole(s, max).text;
+  if (e.kind === "user_msg") {
+    const b = e.body as Bodies["user_msg"];
+    if (b.reply) return { text: text(b.reply.quote), pointed: true, ...(b.reply.from === "you" ? { own: true as const } : {}), ...(b.reply.taskIds?.length === 1 ? { taskId: b.reply.taskIds[0]! } : {}) };
+    if (b.quotes?.length) return { text: text(b.quotes.map((x) => x.quote).join(" / ")), pointed: true, ...(b.quotes.every((x) => x.from === "you") ? { own: true as const } : {}) };
+    if (b.externalQuote?.text) return { text: text(b.externalQuote.text), pointed: true };
+  }
+  const taskId = e.stream.startsWith("task:") ? e.stream.slice("task:".length) : undefined;
+  const before = log.read({ stream: e.stream, beforeSeq: e.seq, kinds: taskId ? ["task_event", "report"] : ["ai_msg", "decision"], limit: taskId ? 60 : 1 });
+  for (const x of before.reverse()) {
+    const said =
+      x.kind === "ai_msg" ? (x.body as Bodies["ai_msg"]).text
+      : x.kind === "decision" ? (x.body as Bodies["decision"]).question
+      : x.kind === "report" ? ((r) => [r.summary, ...r.questions.map((y) => y.text)].join(" "))(x.body as Bodies["report"])
+      : ((t) => (t.role === "assistant" ? t.text : undefined))(x.body as Bodies["task_event"]);
+    if (said?.trim()) return { text: text(said) };
+  }
+  return undefined;
 }

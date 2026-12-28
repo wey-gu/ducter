@@ -144,7 +144,7 @@ test("work started by outside words stands only on what ties the person to it", 
 test("a choice of method that can be undone is the task's own; one of taste, or with no way back, is theirs", async () => {
   const b = boot();
   const own = { acts: ["own_work"], kind: "method", way: "Guard in the exporter", undo: "revert the commit" };
-  expect((await b.take(own, "Guard here or there?"))?.said).toContain("Guard in the exporter");
+  expect((await b.take(own, "Guard here or there?", undefined, { reversible: true }))?.said).toContain("Guard in the exporter");
   expect(b.last()?.would).toBe("own");
   expect(await b.take({ ...own, kind: "theirs" }, "Solid or outline?")).toBeUndefined();
   expect(await b.take({ ...own, undo: null }, "Drop the old table?")).toBeUndefined();
@@ -153,7 +153,7 @@ test("a choice of method that can be undone is the task's own; one of taste, or 
 test("work of its own they handed over goes on; nobody known to carry it out, or theirs to decide, asks", async () => {
   const b = boot();
   const step = { ...HANDED, acts: ["own_work"] };
-  expect((await b.take(step, "Go on with the second bug?"))?.left).toEqual([]);
+  expect((await b.take(step, "Go on with the second bug?", undefined, { reversible: true }))?.left).toEqual([]);
   expect(await b.take({ ...step, can: null }, "Go on with the third?")).toBeUndefined();
   expect(await b.take({ ...step, kind: "theirs" }, "Go on, or stop here?")).toBeUndefined();
   expect(await b.take({ ...HANDED, kind: "theirs" }, "Push this look or the other?")).toBeUndefined();
@@ -278,7 +278,7 @@ test("on the record as done only when Ducter took every step that leaves the tas
   const done = async (x: NonNullable<Parameters<typeof boot>[0]>, acts: string[]) => {
     const h = boot(x);
     h.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "推上去吧" } });
-    await h.take({ ...HANDED, acts }, "Do it for #41 at 1111111?");
+    await h.take({ ...HANDED, acts }, "Do it for #41 at 1111111?", undefined, { reversible: true });
     return [h.last()?.would, h.last()?.done, h.last()?.ref];
   };
   // An unmarked task pushes by itself: told to, not seen.

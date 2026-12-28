@@ -64,8 +64,15 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 
 **The model judges meaning, once:** every act a yes sets going, which words handed the work over, whether
 any words answer it, whether any hold it, whose decision it is, who could carry it out. It gets the
-question, how the work came about, and up to 24,000 characters of the person's own words: all of those tied
-to this work by record, the latest 40 others, and the older ones that share the question's terms.
+question, how the work came about, and up to 48,000 characters of the person's own words: all of those tied
+to this work by record, every other one since it began, the latest 40, and the older ones that share the question's terms.
+
+**What it is shown is whole, or said not to be.** A condition often stands at the end of a line, so lines
+aren't shortened: 12,000 characters fit of one said about this work, 4,000 of any other. A longer one shows
+its start and end with how much is missing between, and lets nothing go. When a line newer than the words a step stands
+on isn't there whole, or the question, its report or its brief isn't, the person is asked. Each line carries what it answered (what
+they replied to or quoted, else the last thing an AI said before it), marked as an AI's words, which no
+quote is ever found in. Words said to something that names another pull request or task hold for that alone.
 
 **Code holds the rest:** every act must be in the left column (one other act keeps the whole question on
 the card); a quote must be found in their words as it was said; a Go hands work over only when it opened that work, and only for what its card named; the
@@ -73,7 +80,9 @@ repository must be the work's own and one they can write to; never a shared bran
 outside words (D780) stands only on what ties the person to it by record, whoever the words came from, and Ducter pushes for it; ready
 needs another task's review of the present commit and no hold label (without one the task hears so once,
 then it is a card); more than six steps on one hand-over in ten minutes asks. A typed answer to
-another question may settle a matter by its quoted words, but hands nothing over. Words read as settling it that aren't found leave it a question, whatever else was handed over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
+another question may settle a matter by its quoted words, but hands nothing over. A kept permission counts only for its own
+owners or repositories, its Auto and its task, and the label of a tapped one is no word of theirs. What its asker says can't be undone
+is never its own choice, nor a small step of its own work. Words read as settling it that aren't found leave it a question, whatever else was handed over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
 are said at most twice on one matter, "asked" once; then the person sees it.
 
 **No way round to save a tap.** Six small ones were taken out on 2026-12-29: a card that didn't name the pull request
@@ -84,22 +93,32 @@ question handing over the work. Together they had spared 7 of 207 (research/339 
 **Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
 stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
 
-**Looked at anew:** after the read, and again right before each step Ducter takes: whether that card is
-still open, the switch, and "ask me first". What changed meanwhile wins, and it is a card.
+**Still true?** One function (`still-true.ts`) says whether what was read still holds, from the moment the
+reading began. It is asked right before every step Ducter takes (each new try of one too), and once more for every question of
+the report before any of its answers goes to the task. The switch, "ask me first", the earlier card, a permission taken back, any
+new line, tap or stop of theirs whatever it is about, the task ended or dropped: any of them makes the old
+reading worthless, and it is a card. An Auto's ready permission (D1120) asks the same function. The read is the last
+thing a report waits for, so nothing comes between its answer and the task.
 
-**Whose words:** only what the person typed stands as their words. What it was about, a card's or a task's
+**Whose words:** one reading for all of them (`person-lines.ts`, `ownWordsOf`): a message, a goal, a brief, a typed answer,
+words to a task, a kept permission. What somebody else says to a partner of theirs (D967) is in none. Only what the person typed stands as their words. What it was about, a card's or a task's
 text, has a line of its own, on one line, with every tag neutralised. The stand-in's prompt and the next
 step's hold to the same.
 
 **One time for a report:** its questions are read together within 20 s, 5 s under the shortest wait any
 agent gives a tool call (`MCP_CALL_WAIT`). Out of time, the rest are cards. If Ducter stops while one is read, the
-task is told after the start that nobody has its question (`ask_reading`), so it asks again. An agent that gave up on the
+task is told after the start that nobody has its question (`ask_reading`), so it asks again: whatever it was at, unless it is over, and marked as told only once it was. An agent that gave up on the
 call because a step took long gets its answer as a message too.
 
 **Nothing stalls, nothing is lost:** a question kept from the person always gives the task words to go on
 by, and a report whose questions were all kept back stays in the Log with its summary and evidence. The
 task's next report the person sees carries one line, **没停下来问你就定了：… / Decided without stopping to
 ask you: …**, which they can answer ("yes, but keep it unmerged").
+
+**The record is what happened:** a step Ducter took is written down once, on the words it stood on, and the task
+hears the same: no tap is claimed that nobody made. A step a task was only told it may take is never told on as done. Their no is
+nobody's next step, and a question kept back counts in the next step's reading (D1214) only for the same act on the same pull request.
+What this read found to be the person's is answered by nobody else, the partner's own questions and after a restart too.
 
 Each read is one `ask_read` in the Log: what came of it, why, the acts, the words it stands on. It
 replaces three: the silent goal check (removed, with its trial file), the stand-in's own session on every

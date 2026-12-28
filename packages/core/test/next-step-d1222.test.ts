@@ -26,7 +26,7 @@ const exec: Exec = async (argv) => {
   if (/\/status$/.test(path)) return out({ state: "success", n: 0, failed: [], pending: [] });
   return out([]);
 };
-const ASK: NextRead = { steps: [{ who: "person", what: "your yes to merge #42", pr: PR }] };
+const ASK: NextRead = { steps: [{ who: "person", what: "your yes to merge #42", pr: PR, act: "merge" }] };
 
 async function boot(answer: (f: NextFacts) => NextRead = () => ASK) {
   gh.draft = false;
@@ -89,7 +89,7 @@ test("two tasks on one pull request: only the first is told to ask; its card ope
 test("a question that was kept from the person isn't sent back to them by another way, until they say something", async () => {
   const h = await boot();
   await h.open("t1");
-  h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a1", taskId: "t1", question: "Merge #42?", does: "Merge it", would: "asked", why: "again", ms: 1 } } as never);
+  h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a1", taskId: "t1", question: "Merge #42?", does: "Merge it", would: "asked", why: "again", acts: ["approve_or_merge_by_hand"], ms: 1 } } as never);
   await h.turn("t1", "Green. Not merged.");
   await h.turn("t1", "Nothing new.", AGAIN_MS);
   expect(h.facts[0]!.notAsked).toMatchObject([{ asked: "Merge #42?" }]);
@@ -120,4 +120,34 @@ test("an Auto's card that puts in what a task wrote is an open question of that 
   await h.turn("a", "Merged the two texts and handed the file over.", AGAIN_MS + SETTLE_MS);
   expect(h.facts.length).toBeGreaterThan(n);
   expect(h.facts.at(-1)!.asking).toBeUndefined();
+});
+
+const kept = (h: Awaited<ReturnType<typeof boot>>, b: Partial<Bodies["ask_read"]>) => h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: `a_${b.question}`, taskId: "t1", ms: 1, ...b } } as never);
+
+test("their no is nobody's step: the task isn't told to carry on with it, nor to ask again", async () => {
+  for (const act of ["ready", undefined] as const) {
+    const h = await boot(() => ({ steps: [{ who: "person", what: "your yes to take #42 out of draft", pr: PR, ...(act ? { act } : {}) }] }));
+    await h.open("t1");
+    kept(h, { question: "Mark #42 ready?", does: "Mark #42 ready for review", would: "answer", why: "settled", no: true, quote: "keep it a draft", acts: ["mark_ready"] });
+    await h.turn("t1", "Green. Not merged.");
+    expect(h.facts).toHaveLength(1);
+    expect(h.facts[0]!.notAsked![0]!.why).toContain("it was no");
+    expect(h.sent).toEqual([]);
+  }
+});
+
+test("a comment let go is no answer about the merge of the same pull request: that is still asked", async () => {
+  const h = await boot();
+  await h.open("t1");
+  kept(h, { question: "Merge #42 if I rebase it?", does: "Rebase", would: "asked", why: "again", acts: ["own_work"] });
+  kept(h, { question: "Post the test results on #42?", does: "Post the results on #42", would: "go", why: "handed", acts: ["progress_comment"] });
+  await h.turn("t1", "Posted the results. Only the merge is left.");
+  expect(h.facts[0]!.notAsked).toHaveLength(2); // each kept question is known, not only the last
+  expect(h.asks()).toEqual(["t1"]);
+});
+
+test("what a person's yes would do is read from the reading, never guessed", () => {
+  const w = { title: "t", asked: "a", said: [], reports: [], prs: [{ ref: PR, stands: "open" }], waits: [] } as unknown as NextFacts;
+  const of = (act: string, who = "person") => parseNext(JSON.stringify({ steps: [{ who, what: "it", pr: PR, act }] }), w).steps[0]!.act;
+  expect([of("merge"), of("other"), of("merge", "outside")]).toEqual(["merge", undefined, undefined]);
 });

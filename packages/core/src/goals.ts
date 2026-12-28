@@ -9,7 +9,7 @@ import type { GoalBody, GoalFrom, GoalRoot } from "@ducter/protocol/src/goal.ts"
 import type { HandoffFrom, HandoffItem } from "@ducter/protocol/src/handoff.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf } from "./person-lines.ts";
 
 /** Words a goal or a hold can stand on, with where they are. */
 export interface GoalWords {
@@ -75,8 +75,11 @@ export function createGoals(o: {
   autoOfRoutine: (routineId: string) => string | undefined;
   /** The repository a task works in, `owner/repo`. */
   repoOf: (taskId: string) => string | undefined;
+  /** A partner someone else talks to: what is said there is no goal of the person's. */
+  someoneElse?: (persona: string | undefined) => boolean;
 }): Goals {
   const { log } = o;
+  const theirs = ownWordsOf(o.someoneElse);
   const byId = new Map<string, GoalBody>();
   const byRoot = new Map<string, GoalBody>();
   const keep = (g: GoalBody) => (byId.set(g.goalId, g), byRoot.set(JSON.stringify(g.root), g), g);
@@ -92,11 +95,12 @@ export function createGoals(o: {
   };
 
   const openOf = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined;
-  const question = (decisionId: string) => log.read({ kinds: ["decision"], text: decisionId, limit: 20 }).map((e) => e.body as Bodies["decision"]).find((d) => d.decisionId === decisionId);
+  const asked = (decisionId: string) => log.read({ kinds: ["decision"], text: decisionId, limit: 20 }).find((e) => (e.body as Bodies["decision"]).decisionId === decisionId);
+  const question = (decisionId: string) => asked(decisionId)?.body as Bodies["decision"] | undefined;
   const goOn = (decisionId: string) =>
     log.read({ kinds: ["decision_resolved"], text: decisionId, limit: 20 }).find((e) => {
       const b = e.body as Bodies["decision_resolved"];
-      return b.decisionId === decisionId && b.by === "user" && b.option === "go" && !b.relayed && e.origin === "user";
+      return b.decisionId === decisionId && b.by === "user" && b.option === "go" && !b.relayed && e.origin === "user" && !theirs.other(e, asked(decisionId)?.persona);
     });
   const cardWords = (d: Bodies["decision"]) => `${d.question}\n${d.goLabel}`;
   /** Their Go on a card that named the work. "Always take from X" and "let this agent write to me" name none. */
@@ -117,7 +121,7 @@ export function createGoals(o: {
       const b = e.body as Bodies["user_msg"];
       if (b.shared || b.thread) return undefined;
     }
-    return personLine(e)?.text;
+    return theirs.line(e)?.text;
   };
   const message = (messageId: string) => log.read({ stream: "channel", kinds: ["bridge_msg"], text: messageId, limit: 50 }).find((e) => ((b) => b.messageId === messageId && b.direction === "in")(e.body as Bodies["bridge_msg"]));
   /** The goal a message's hand-offs carry, when every one of them carries the same. */
@@ -220,7 +224,7 @@ export function createGoals(o: {
       const r = goal.root;
       if ("said" in r) return r.said.flatMap((seq) => ((e, text) => (e && text ? [{ id: `log:${seq}`, at: e.ts, text }] : []))(at(seq), ((e) => e && own(e))(at(seq))));
       if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: "", on: d.question, tap: goal.items }] : []))(goOn(r.go), question(r.go));
-      if ("opened" in r) return ((e, text) => (e && text ? [{ id: `task:${r.opened}`, at: e.ts, text }] : []))(...((e) => [e, e && personLine(e)?.text] as const)(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]));
+      if ("opened" in r) return ((e, text) => (e && text ? [{ id: `task:${r.opened}`, at: e.ts, text }] : []))(...((e) => [e, e && theirs.line(e)?.text] as const)(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]));
       const a = o.auto(r.auto);
       return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}`, on: `their standing work "${a.title}"` }] : [];
     },

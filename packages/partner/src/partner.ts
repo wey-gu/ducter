@@ -5311,7 +5311,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // out. What an agent brings over Bridge (their own too: "they asked me to hand you this" is its word, not
       // theirs), a teammate or an app asks for is always asked.
       if (!asker && !body.forApp && !about.length && !(turn && teammateTurnOf(turn))) {
-        const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
+        const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, reversible: body.reversible, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
         if (r && "said" in r) return { ok: false, error: r.said };
         if (r) body.question = `${body.question}\n\n${r.changed}`;
       }

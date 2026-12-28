@@ -38,7 +38,7 @@ import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import type { NextAsk } from "./next-ask.ts";
 import type { NextSteps } from "./next-step.ts";
-import { beganText, changedKeys, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, ruleOfWord, saidSoFar, saidText, wordId, wordsOfKeep, type Rule, type SaidWord } from "./said-so-far.ts";
+import { beganText, changedKeys, goneOfOpening, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, ruleOfWord, saidSoFar, saidText, wordId, wordsOfKeep, type Rule, type SaidWord } from "./said-so-far.ts";
 import { helperItems, type Helpers } from "./helpers.ts";
 import type { Loops } from "./loops.ts";
 import { sayOngoing, type Ongoing } from "./ongoing.ts";
@@ -88,6 +88,8 @@ const W = {
     standingHead: "「{title}」现在的要求：Ducter 给过你的那一份「对方说过、仍然算数的话」，加上对方之后说的，新的为准，都高过最初的交代。你之前的笔记、检查点、上一轮给自己记下要查的事，都只是你的笔记：和对方说的不一样时以对方为准，对方没要的事不再做。",
     standingBegan: "「{title}」现在的要求：就是最初交代的那些。你之前的笔记、检查点、上一轮给自己记下要查的事，都只是你的笔记：和它不一样时以它为准，它没要的事不再做。",
     standingSaid: "对方的话：「{said}」",
+    beganGone: "最初交代里的这一句已经拿掉，不再算数：「{said}」",
+    beganBack: "最初交代里的这一句又算数了：「{said}」",
     standingUntil: "整件事做到：{until}。只有它成立、这件事从此不用再做时才报 done；报 done 这件事就彻底停了，不再有下一轮。",
     standingNow: "这一轮对方交代先做（只限这一轮）：「{ask}」。",
     alsoNow: "对方刚补充，从现在起每一轮都照这个做：「{also}」。这一轮也是。",
@@ -140,6 +142,8 @@ const W = {
     standingHead: "What “{title}” asks now: the list Ducter gave you of what the person said that still holds, and what they said after it; the newer holds, and all of it holds over the opening brief. Your earlier notes, checkpoints and what you noted to check last round are only your notes: where they differ from the person's words, those hold, and work they don't ask for is not done any more.",
     standingBegan: "What “{title}” asks now: what your brief asks. Your earlier notes, checkpoints and what you noted to check last round are only your notes: where they differ from it, it holds, and work it doesn't ask for is not done any more.",
     standingSaid: "The person's words: “{said}”",
+    beganGone: "Taken out of what this work began with, so it no longer holds: “{said}”",
+    beganBack: "Back in from what this work began with, so it holds again: “{said}”",
     standingUntil: "The whole thing ends when: {until}. Report done only once that holds and nothing is left to do for good: done stops it for good, with no next round.",
     standingNow: 'First, this round only, the person asked: "{ask}".',
     alsoNow: 'The person just added, from now on, every round: "{also}". This round too.',
@@ -745,7 +749,9 @@ export function createKeeps(o: {
     if (k.from.kind !== "loop" || k.spec) return k.said;
     const text = saidText(wordsOf(k.from.taskId), lang(), whenWords);
     const o = openingOf(log, k.from.taskId);
-    return !text ? k.said : `${text}${o ? `\n${beganText(o, lang(), whenWords)}` : ""}`;
+    if (!text) return k.said;
+    const gone = goneOfOpening(log, k).map((said) => fill(words(W, lang()).beganGone, { said }));
+    return [text, o ? beganText(o, lang(), whenWords) : "", ...gone].filter(Boolean).join("\n");
   };
   type Shape = Pick<KeepBody, "title" | "said" | "run" | "wakes" | "life" | "createdAt"> & Partial<Pick<KeepBody, "persona" | "until" | "endedAt" | "met">>;
   const fromLoop = (b: TaskLoopBody): Shape => {
@@ -1346,9 +1352,10 @@ export function createKeeps(o: {
   /** D1220: what an Auto asks of its rounds that no message of the task's own holds: a file's words, its end, when it speaks, its limits, what they said elsewhere about it. */
   /**
    * `lasts`: its own words and its limits, which bind the work while it is paused and after it ended too.
+   * `gone`: lines of the opening brief taken out since, which that brief still says.
    * `runs`: when it ends and when it speaks, for its rounds. `told`: what Ducter read of the person's words, its own to drop.
    */
-  function rulesOfRecord(k: KeepBody, taskId: string, l: LangTag): Record<"lasts" | "runs" | "told", string[]> {
+  function rulesOfRecord(k: KeepBody, taskId: string, l: LangTag): Record<"lasts" | "gone" | "runs" | "told", string[]> {
     const w = words(W, l);
     const end = endSentenceOf(k); // D650: only a testable end; a rule or a no-end is not the loop's condition
     // Words of its own that aren't in the brief nor said since (a Keep's words rewritten as a whole).
@@ -1357,6 +1364,7 @@ export function createKeeps(o: {
     const some = (...x: string[]) => x.filter(Boolean);
     return {
       lasts: some(own ? fill(w.standingSaid, { said: own }) : "", k.limits ? fill(w.limitsLine, { limits: k.limits }) : ""),
+      gone: goneOfOpening(log, k).map((x) => fill(w.beganGone, { said: x })),
       runs: some(end ? fill(w.standingUntil, { until: end }) : "", k.speaks ? fill(w.speaksLine, { speaks: k.speaks }) : ""),
       told: toldLines(k, l),
     };
@@ -3283,9 +3291,10 @@ export function createKeeps(o: {
       // Paused or over, it still says what the work may not do; when it ends and speaks is for its rounds.
       const inL = k && rulesOfRecord(k, taskId, l);
       const same = k && rulesOfRecord(k, taskId, KEY_LANG);
-      const of = (kind: "lasts" | "runs" | "told"): Rule[] => inL?.[kind].map((text, i) => ({ key: same![kind][i]!, text })) ?? [];
-      const its = { lasts: of("lasts"), runs: of("runs"), told: of("told") };
-      const rules = [...its.lasts, ...(on ? [...its.runs, ...its.told] : []), ...(r.also ?? [])];
+      const of = (kind: "lasts" | "gone" | "runs" | "told"): Rule[] => inL?.[kind].map((text, i) => ({ key: same![kind][i]!, text })) ?? [];
+      const gone = k ? goneOfOpening(log, k) : [];
+      const its = { lasts: of("lasts"), gone: of("gone").map((x, i) => ({ ...x, back: fill(words(W, l).beganBack, { said: gone[i]! }) })), runs: of("runs"), told: of("told") };
+      const rules = [...its.lasts, ...its.gone, ...(on ? [...its.runs, ...its.told] : []), ...(r.also ?? [])];
       // Words added to an Auto reach its task in no message either.
       const apart = [...all.filter((x) => x.keep || x.held).map(ruleOfWord), ...rules];
       const keys = (xs: Rule[] | undefined) => (xs ?? []).map((x) => x.key);

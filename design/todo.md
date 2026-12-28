@@ -9,15 +9,20 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
-## Backups (D1212, a draft: `backup.md`)
+## Backups (D1212, `backup.md`)
 
-- [ ] **The author's five answers** (`backup.md` "For the author"). Then the words join the glossary, and phase 1.
-- [x] **`ducter move --bundle` never finished on a busy Ducter** (research/335 §6): SQLite's copy starts over whenever another process
-  writes. One read is held open now, so the copy is of one moment (`move-bundle.test.ts`, with a process that keeps writing).
+- [ ] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`. With them: the line where something is forgotten, and
+  `docs/backup.md` gets its `order` and its line in `docs/README.md`.
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
-  addresses), Tencent COS. Trigger: phase 1 is built.
-- [ ] **A synced folder whose files went to the cloud** (iCloud Drive "optimise storage"): list and read must fetch them, not call them missing. Trigger: phase 1.
+  addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.
+- [ ] **A real drive's folder and a real NAS, once:** Google Drive, Dropbox and iCloud Drive on a Mac, what the Mac asks and when, a restore after the drive took the content out of the computer; a disk that is really full; Windows.
+- [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
+  Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
+- [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
+- [ ] **Read back a few old pieces each night**, and the partner's one offer to turn backups on (`backup.md` phase 2).
+- [ ] **OpenDAL**: only when `backup.md` "The store" says so.
+- [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
 
 ## Words straight to the task, after D1194
 

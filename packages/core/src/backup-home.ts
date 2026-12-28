@@ -245,6 +245,7 @@ function sourceOf(dataDir: string, work: string, about: About, changed: number[]
     log: {
       // The events are about a third of their file (research/335 §4).
       size: Math.round((sizeAt(path) + sizeAt(`${path}-wal`)) / 3),
+      file: sizeAt(path),
       head() {
         const to = join(work, "tables.db");
         const seq = copyTables(path, to);
@@ -300,6 +301,16 @@ function forgotten(dataDir: string, after: number): { seqs: number[]; n: number 
   }
 }
 
+/** Asking every agent whether it is signed in starts each of their programs (20 s of a night): once a week is enough. */
+async function redoOf(work: string, o: EngineOpts, now: number): Promise<BundleItem[]> {
+  if (!o.redo) return [];
+  const had = read<{ at: number; redo: BundleItem[] }>(work, "redo.json");
+  if (had && Math.abs(now - had.at) < 7 * 86_400_000) return had.redo;
+  const redo = await o.redo().catch(() => undefined);
+  if (redo) writeDurable(join(work, "redo.json"), { at: now, redo });
+  return redo ?? had?.redo ?? [];
+}
+
 // ---------- one night ----------
 
 export type RunResult =
@@ -345,7 +356,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     }
     const store = remembering(place, join(work, `lists-${Bun.hash(JSON.stringify(c.on.where)).toString(36)}`));
     const { seqs, n } = forgotten(dataDir, status.forgot ?? 0);
-    source = sourceOf(dataDir, work, aboutHome(dataDir, (await o.redo?.().catch(() => [])) ?? []), seqs);
+    source = sourceOf(dataDir, work, aboutHome(dataDir, await redoOf(work, o, now())), seqs);
     const sleep = pace(o.share ?? 0.25);
     const rest = async () => {
       if (!home()) throw new Stopped();

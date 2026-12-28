@@ -92,8 +92,8 @@ export async function bringBack(o: BringInput): Promise<Brought> {
       seen.add(f.path);
     }
     const log = b.log.parts.reduce((n, p) => n + p.size, 0);
-    // The events, and as much again twice for search and its indexes (research/335 §4).
-    const need = b.bytes + 2 * log + RECEIVE_HEADROOM;
+    // The events, and as much again twice for search and its indexes (research/335 §4), or what it was there.
+    const need = b.bytes - log + Math.max(3 * log, b.log.file ?? 0) + RECEIVE_HEADROOM;
     const free = o.freeBytes ?? freeBytes(dirname(staging));
     if (free !== undefined && free < need) return { ok: false, why: "no_space", need, free };
 

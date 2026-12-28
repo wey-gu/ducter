@@ -132,7 +132,8 @@ export interface Backup {
   bytes: number;
   /** The Log's own small tables, read in the same moment as its last number. */
   tables: FilePart;
-  log: { events: number; last: string; parts: LogPart[] };
+  /** `file`: how large the Log's whole file was, search and all: what it needs again. */
+  log: { events: number; file?: number; last: string; parts: LogPart[] };
   files: FilePart[];
 }
 
@@ -155,6 +156,7 @@ export interface BackupSource {
     rows(from: number, limit: number): LogRow[];
     /** About how large it is, for the bar. */
     size: number;
+    file?: number;
     /** Rows changed after they were written, and not yet in the backups (log.ts forgetIn). */
     changed: number[];
   };
@@ -289,7 +291,7 @@ export async function writeBackup(o: { store: PieceStore; key: BackupKey; writer
 
   const small = await file(tables);
   const bytes = [...files, small, ...parts].reduce((n, x) => n + x.size, 0);
-  const backup: Backup = { v: 1, n, at: new Date(o.now ?? Date.now()).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, last: source.log.line(head) ?? "", parts }, files };
+  const backup: Backup = { v: 1, n, at: new Date(o.now ?? Date.now()).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, ...(source.log.file ? { file: source.log.file } : {}), last: source.log.line(head) ?? "", parts }, files };
   const name = backupName(n, o.writer);
   const list = seal(key, name, Buffer.from(JSON.stringify(backup)));
   await store.put(name, list);

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.330 - 2026-12-28
+
+<!-- whats-new
+zh: 任务停下来时，Ducter 会看下一步该谁做，并让它接着走
+en: When a task stops short, Ducter sees whose step is next and moves it on
+-->
+
+**Work that stops short moves on**
+- When a task stops with work left, Ducter reads where it stands. If the next step is the task's own, it is told to
+  carry on. A finished piece goes out first, without waiting for the rest.
+- If only you can take the next step, the task asks you, in one question, with the link.
+- If it waits for a pull request Ducter already watches, it sleeps until there is news. If nothing would wake it, it is
+  told to set a wait or say who has it.
+- What you stopped, paused or ended stays so until you say something to it. If nothing moves after a few tries,
+  your partner looks.
+- Two tasks on one pull request hear each other's findings at once, and stop going back and forth when nothing changes.
+- Run now on work you had stopped starts it again.
+
+**A server's clock**
+- The install and `ducter doctor` now tell you when a server's clock is off by more than a few seconds, and how to fix it.
+
+**Fixed**
+- Chrome that Ducter opens by itself no longer asks for your Mac's keychain.
+
 ## 0.1.329 - 2026-12-28
 
 <!-- whats-new

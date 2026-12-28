@@ -5,7 +5,7 @@ import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { AskWhy } from "@ducter/protocol/src/ask-read.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { partnerOfStream } from "@ducter/protocol/src/partners.ts";
-import { ownWordsOf } from "./person-lines.ts";
+import { ownWordsOf, type SomeoneElse } from "./person-lines.ts";
 
 export interface StillDeps {
   log: LogStore;
@@ -16,7 +16,7 @@ export interface StillDeps {
   live?: (taskId: string) => boolean;
   /** Their kept permissions, by id. */
   standing: () => readonly { id: string }[];
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
 }
 
 /** What a verdict rests on: the earlier card it waits for, the words it goes by. */

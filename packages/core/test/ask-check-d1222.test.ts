@@ -14,6 +14,7 @@ import { createGoals } from "../src/goals.ts";
 import { openLog } from "../src/log.ts";
 import { nextPrompt } from "../src/next-ask.ts";
 import { standInPrompt } from "@ducter/protocol/src/stand-in.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const cleanups: (() => unknown)[] = [];
@@ -39,7 +40,7 @@ function boot(o: { say?: string[]; deps?: Partial<AskDoorDeps>; during?: () => v
   const door = createAskDoor({
     log, goals, handoffs: () => [], owned: (id) => (id === "t1" ? ["acme/board#41"] : []), repoOf: (id) => (id === "t1" ? "acme/board" : "shop/site"), standing: () => [],
     on: () => true, asksFirst: () => false, covered: () => false, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
-    ask: () => async (p) => (prompts.push(p), await o.during?.(), { text: JSON.stringify({ ...READ, ...next }) }),
+    ask: () => async (p) => wordsAlone(p) ?? (prompts.push(p), await o.during?.(), { text: JSON.stringify({ ...READ, ...next }) }),
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),
     pr: async () => ({ open: true, draft: true, head: HEAD, labels: [], branch: "fix/a" }),
     ready: async (_id, p) => (did.push(`ready ${p}`), { ok: true, message: `Marked ${p} ready.`, ref: "https://x/41" }),
@@ -168,7 +169,7 @@ test("A7: one time for the whole report, under the most impatient agent's; its q
   const q = (id: string) => ({ id, text: `Push part ${id} to #41?`, blocking: true, reversible: false, default: "Push" });
   expect(await b.door.take("t1", { taskId: "t1", state: "needs_input", summary: "x", evidence: [], questions: [q("a"), q("b"), q("c")] } as never)).toBeUndefined();
   expect(Date.now() - t0).toBeLessThan(2500); // 1 s once, not three times
-  expect(b.prompts).toHaveLength(6); // each of the three, twice
+  expect(b.prompts).toHaveLength(3); // each of the three; a reading that never came is put to nobody else
 });
 
 // ---- Through the core and the task's own tool.
@@ -176,7 +177,7 @@ async function whole(read: Read | ((p: string) => Read), o: object = {}, tools: 
   const t = tempDir();
   const clock = new FakeClock(Date.now());
   const sent: { id: string; text: string }[] = [];
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, askRead: async (p: string) => ({ text: JSON.stringify({ ...READ, ...(typeof read === "function" ? read(p) : read) }) }), ...o } as never);
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, askRead: async (p: string) => wordsAlone(p) ?? ({ text: JSON.stringify({ ...READ, ...(typeof read === "function" ? read(p) : read) }) }), ...o } as never);
   cleanups.push(t.cleanup, () => core.stop());
   registerTaskTools(core as unknown as CoreApi, tools);
   core.setPartner({ onTrigger: () => {} });
@@ -237,7 +238,7 @@ test("A5, F4: it stops an Auto's kept mark-ready, and ends only when they take i
 });
 
 test("A7: an agent that gave up on the call still hears its answer; one that waited hears it once", async () => {
-  const slow = { askRead: async () => (await Bun.sleep(60), { text: JSON.stringify({ ...READ, ...GO }) }) };
+  const slow = { askRead: async (p: string) => (await Bun.sleep(60), wordsAlone(p)) ?? (await Bun.sleep(0), { text: JSON.stringify({ ...READ, ...GO }) }) };
   const h = await whole(GO, { ...slow, askCallMs: 20 });
   const said = await h.report("needs_input", "One is fixed.", "继续修第二个吗？");
   expect(said).toContain("Go ahead with it");

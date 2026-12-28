@@ -275,12 +275,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!r.steps.some((s) => s.who === "person" && s.pr)) return r;
     // "waiting" is looked up as it is now (below): what it waited for may be gone.
     const had = keptOf(taskId).filter((k) => k.b.would !== "waiting" && k.step === askOf(taskId));
-    /** The question that was this very step: the same act on the same pull request. Their no counts where the act wasn't said. */
+    /** The question that was this very step: the same act on the same pull request, each known. An answer to anything else ends no wait. */
     const same = (s: NextStep) =>
       had.findLast((k) => {
         const acts = (k.b.acts ?? []).flatMap((a) => ACT_OF[a] ?? []);
-        const known = !!s.act && acts.length > 0;
-        return refsIn(`${k.b.question}\n${k.b.does ?? ""}`, o.prs(taskId).map((p) => p.ref)).includes(s.pr!.toLowerCase()) && (known ? acts.includes(s.act!) : !!k.b.no);
+        return refsIn(`${k.b.question}\n${k.b.does ?? ""}`, o.prs(taskId).map((p) => p.ref)).includes(s.pr!.toLowerCase()) && !!s.act && acts.includes(s.act);
       });
     const steps = r.steps.flatMap((s): NextStep[] => {
       if (s.who !== "person" || !s.pr) return [s];

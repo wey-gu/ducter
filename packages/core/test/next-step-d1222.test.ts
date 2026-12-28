@@ -125,8 +125,9 @@ test("an Auto's card that puts in what a task wrote is an open question of that 
 const kept = (h: Awaited<ReturnType<typeof boot>>, b: Partial<Bodies["ask_read"]>) => h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: `a_${b.question}`, taskId: "t1", ms: 1, ...b } } as never);
 
 test("their no is nobody's step: the task isn't told to carry on with it, nor to ask again", async () => {
-  for (const act of ["ready", undefined] as const) {
-    const h = await boot(() => ({ steps: [{ who: "person", what: "your yes to take #42 out of draft", pr: PR, ...(act ? { act } : {}) }] }));
+  {
+    const act = "ready" as const;
+    const h = await boot(() => ({ steps: [{ who: "person", what: "your yes to take #42 out of draft", pr: PR, act }] }));
     await h.open("t1");
     kept(h, { question: "Mark #42 ready?", does: "Mark #42 ready for review", would: "answer", why: "settled", no: true, quote: "keep it a draft", acts: ["mark_ready"] });
     await h.turn("t1", "Green. Not merged.");
@@ -150,4 +151,15 @@ test("what a person's yes would do is read from the reading, never guessed", () 
   const w = { title: "t", asked: "a", said: [], reports: [], prs: [{ ref: PR, stands: "open" }], waits: [] } as unknown as NextFacts;
   const of = (act: string, who = "person") => parseNext(JSON.stringify({ steps: [{ who, what: "it", pr: PR, act }] }), w).steps[0]!.act;
   expect([of("merge"), of("other"), of("merge", "outside")]).toEqual(["merge", undefined, undefined]);
+});
+
+test("an answer to one question about a pull request never ends the wait for another: the merge is still asked", async () => {
+  for (const act of ["merge", undefined] as const)
+    for (const b of [{ question: "Give #42 a new title?", does: "New title for #42", acts: ["edit_own_pr_text"] }, { question: "Post the numbers on #42?", does: "Post on #42", acts: ["progress_comment"] }]) {
+      const h = await boot(() => ({ steps: [{ who: "person", what: "your yes to merge #42", pr: PR, ...(act ? { act } : {}) }] }));
+      await h.open("t1");
+      kept(h, { ...b, would: "answer", why: "settled", no: true, quote: "no" });
+      await h.turn("t1", "Green, only the merge is left.");
+      expect([act, b.question, h.asks()]).toEqual([act, b.question, ["t1"]]);
+    }
 });

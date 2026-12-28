@@ -62,17 +62,23 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 | **elsewhere** | neither the asker nor Ducter could carry a yes out | the asker finds who can, or says what can't be done |
 | **ask** | everything else; unsure, slow (20 s for a whole report) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
 
-**The model judges meaning, read twice at once:** one reading can't say how sure it is, and one in six of those that
-let a question go came out as a card when read again. So nothing is kept from the person unless two readings that don't know of
-each other would both keep it; the first that says ask is enough. Each says: every act a yes sets going, which words handed the work over, whether
+**The model judges meaning, and is read again before it keeps anything from the person:** one reading can't say how sure it is, and
+one in six of those that let a question go came out as a card when read again. The first that says ask is enough. One that would keep the
+question is put to others at once (`readAsk`), none knowing of it: the same question again, and, for a step that goes out, two short ones that see less, since two
+readings of one long prompt share a mistake. **The words alone**: only the quoted words of theirs and the act, nothing an AI wrote, and whether those words by themselves ask for it. "Sounds right, do
+that" doesn't, whatever it answered. **What they typed since**, each line with what it answered: whether one of them puts the step off, such as a yes to an AI's
+"let's wait"; the meaning is written out before the verdict. The one other way is a typed answer to a card of Ducter's, for the acts that card was recorded to set going.
+Two answers found in different words, or an answer beside a choice of its own, are no agreement. Where the readings name different acts, only a step
+Ducter takes itself may be the smaller part both name; a task is told to do exactly what was checked, or nothing. Each reading of the question says: every act a yes sets going, which words handed the work over, whether
 any words answer it, whether any hold it, whose decision it is, who could carry it out. It gets the
-question, how the work came about, and up to 48,000 characters of the person's own words: all of those tied
-to this work by record, every other one since it began, the latest 40, and the older ones that share the question's terms.
+question, how the work came about, and the person's own words. Every line typed in this task, with its goal and brief, is read from the start and in full
+(64,000 characters), whatever was typed elsewhere since; of the rest, all since the work began, the latest 40, and the older ones that share the question's terms.
 
 **What it is shown is whole, or said not to be.** A condition often stands at the end of a line, so lines
 aren't shortened: 12,000 characters fit of one said about this work, 4,000 of any other. A longer one shows
-its start and end with how much is missing between, and lets nothing go. When a line newer than the words a step stands
-on isn't there whole, or the question, its report or its brief isn't, the person is asked. Each line carries what it answered (what
+its start and end with how much is missing between, and lets nothing go. When a line of this work isn't there whole, or the question, its report or its
+brief isn't, or more was typed elsewhere than was looked at, the person is asked. A long line about something else costs nothing: only one that names this work's repository or pull request, or that a reading says may
+concern it. A note beside a quote is a message like any other. Each line carries what it answered (what
 they replied to or quoted, else the last thing an AI said before it), marked as an AI's words, which no
 quote is ever found in. Words said to something that names another pull request or task hold for that alone.
 
@@ -103,7 +109,9 @@ reading worthless, and it is a card. An Auto's ready permission (D1120) asks the
 thing a report waits for, so nothing comes between its answer and the task.
 
 **Whose words:** one reading for all of them (`person-lines.ts`, `ownWordsOf`): a message, a goal, a brief, a typed answer,
-words to a task, a kept permission. What somebody else says to a partner of theirs (D967) is in none. Only what the person typed stands as their words. What it was about, a card's or a task's
+words to a task, a kept permission. What somebody else says to a partner of theirs (D967) is in none. That is a fact about when it was typed: who talks to a
+partner is kept in the Log (`partner_talks`), so removing or changing the partner later changes nothing, and where it can't be known the words aren't theirs. A conversation
+brought in from another app was not said to Ducter and has no true time: it never lets anything go, though a hold in this task's own still holds. The Auto gate (D1221) asks the same function. Only what the person typed stands as their words. What it was about, a card's or a task's
 text, has a line of its own, on one line, with every tag neutralised. The stand-in's prompt and the next
 step's hold to the same.
 
@@ -118,8 +126,9 @@ task's next report the person sees carries one line, **没停下来问你就定�
 ask you: …**, which they can answer ("yes, but keep it unmerged").
 
 **The record is what happened:** a step Ducter took is written down once, on the words it stood on, and the task
-hears the same: no tap is claimed that nobody made. A step a task was only told it may take is never told on as done. Their no is
-nobody's next step, and a question kept back counts in the next step's reading (D1214) only for the same act on the same pull request.
+hears the same: no tap is claimed that nobody made. It is written the moment it is taken, before anything else of the report is read, and what is about to be tried is
+written just before (`ask_reading.taking`): after a stop the task hears what was done, or that nobody knows whether it went, and isn't led to do it again. A step a task was only told it may take is never told on as done. Their no is
+nobody's next step, and a question kept back counts in the next step's reading (D1214) only for the same act on the same pull request: a no to a new title never ends the wait for a merge.
 What this read found to be the person's is answered by nobody else, the partner's own questions and after a restart too.
 
 Each read is one `ask_read` in the Log: what came of it, why, the acts, the words it stands on. It

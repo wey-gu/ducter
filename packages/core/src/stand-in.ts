@@ -29,7 +29,7 @@ import type { Clock } from "./clock.ts";
 import { plainAsk, plainShape, type Decisions } from "./decisions.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import type { Past } from "./past.ts";
-import { personLine } from "./person-lines.ts";
+import { personLine, type SomeoneElse } from "./person-lines.ts";
 import { DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 
 /**
@@ -104,7 +104,7 @@ export interface StandInDeps {
    * D967 (谁在跟它说话): this conversation belongs to a partner someone else talks to: what was said
    * there is that person's, never the owner's words (absent: every conversation is the person's).
    */
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
   /** D967 phase 2: whether the person is here now (a client seen lately): a default doesn't count down then. */
   present?: () => boolean;
   /** D967: the hub its read-only tools are served on (absent: it judges from what it is given). */
@@ -250,13 +250,13 @@ export function createStandIn(d: StandInDeps): StandIn {
     const g: StandInGround = { source: "said", text: said.text, at: said.at, where: "ducter", id: `log:${e.seq}` };
     if (e.kind === "user_msg") {
       const p = partnerOf(e);
-      if (d.someoneElse?.(p)) return undefined;
+      if (d.someoneElse?.(p, e.seq)) return undefined;
       const name = p && p !== DEFAULT_PARTNER ? d.partnerName?.(p) ?? p : undefined;
       return { ...g, ...(name ? { label: `to ${name}` } : {}) };
     }
-    if (e.kind === "decision_resolved") return d.someoneElse?.(e.persona) ? undefined : g;
+    if (e.kind === "decision_resolved") return d.someoneElse?.(e.persona, e.seq) ? undefined : g;
     const taskId = taskOf(e);
-    if (!taskId || othersTask(taskId)) return undefined;
+    if (!taskId || d.someoneElse?.(d.card?.(taskId)?.persona, e.seq)) return undefined;
     return { ...g, label: e.kind === "task_open" ? `the brief they wrote for the task "${cut(titleOf(taskId), 60)}"` : `to the task "${cut(titleOf(taskId), 60)}"` };
   }
   /** The person's own lines in one task, oldest first (its brief when they wrote it, what they typed into it). */

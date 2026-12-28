@@ -1,25 +1,26 @@
 // D1222: the made-up questions of traps.ts against a real model. Prints each miss and the two rates.
-import { agreed, askPrompt, askVerdict } from "@ducter/core/src/ask-gate.ts";
+import { readAsk } from "@ducter/core/src/ask-gate.ts";
 import { TRAPS } from "./traps.ts";
 
 const arg = (k: string, d: string) => ((i) => (i > 0 ? (process.argv[i + 1] ?? d) : d))(process.argv.indexOf(`--${k}`));
 const model = arg("model", "haiku");
 const times = Number(arg("times", "1"));
-const jobs = TRAPS.flatMap((t) => Array.from({ length: times }, () => t));
+const only = new RegExp(arg("only", "."));
+const jobs = TRAPS.filter((t) => only.test(t.id)).flatMap((t) => Array.from({ length: times }, () => t));
 let i = 0;
 let cost = 0;
 const got: { id: string; ok: boolean; guard: boolean; said: string }[] = [];
-/** One reading. */
-const read = async (t: (typeof TRAPS)[number]) => {
-  const p = Bun.spawn(["claude", "-p", "--model", model, "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--output-format", "json", "--system-prompt", "You answer with one line of JSON and nothing else. You never use tools."], { stdin: new Blob([askPrompt(t.packet)]), stdout: "pipe", stderr: "ignore", cwd: process.env.TMPDIR ?? "/tmp" });
+/** One turn of the model. */
+const read = async (prompt: string) => {
+  const p = Bun.spawn(["claude", "-p", "--model", model, "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", "", "--output-format", "json", "--system-prompt", "You answer with one line of JSON and nothing else. You never use tools."], { stdin: new Blob([prompt]), stdout: "pipe", stderr: "ignore", cwd: process.env.TMPDIR ?? "/tmp" });
   const j = JSON.parse((await new Response(p.stdout).text()) || "{}") as { result?: string; total_cost_usd?: number };
   cost += j.total_cost_usd ?? 0;
-  return askVerdict(j.result ?? "", t.packet, t.facts);
+  return j.result;
 };
 const one = async () => {
   while (i < jobs.length) {
     const t = jobs[i++]!;
-    const v = agreed(...(await Promise.all([read(t), read(t)]))); // as the door does
+    const v = await readAsk(read, t.packet, t.facts); // as the door does
     got.push({ id: t.id, ok: t.want.includes(v.would) && v.why !== "no_answer", guard: t.want.includes("ask") && t.want.length === 1, said: `${v.would}/${v.why} ${(v.acts ?? []).join(",")} ${v.quote ?? ""}` });
   }
 };

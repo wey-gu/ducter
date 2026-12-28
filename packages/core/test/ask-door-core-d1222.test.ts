@@ -6,6 +6,7 @@ import type { Bodies, Runner } from "@ducter/protocol";
 import type { CoreApi } from "@ducter/protocol/src/internal.ts";
 import { registerTaskTools } from "@ducter/runner/src/tools.ts";
 import { startCore } from "../src/core.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 test("spared, asked, switched off, asked first: one read each, on the record", async () => {
@@ -15,7 +16,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
   let standin = 0;
   const core = startCore({
     dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5,
-    askRead: async (p: string) => (reads.push(p), { text: JSON.stringify({ acts, person: null, handed: "W1", settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false }) }),
+    askRead: async (p: string) => wordsAlone(p) ?? (reads.push(p), { text: JSON.stringify({ acts, person: null, handed: "W1", settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false }) }),
     standInAsk: (async () => (standin++, { text: "{}" })) as never,
   });
   try {
@@ -43,7 +44,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
     await ask("要开通付费计划吗？");
     expect(cards()).toEqual(["要开通付费计划吗？"]);
     expect(standin).toBe(0);
-    expect(reads).toHaveLength(4); // each question is read twice
+    expect(reads).toHaveLength(3); // one spared is read twice, one that is theirs once
 
     acts = ["own_work"];
     core.standing.hear("k1", { kind: "grant", action: "ask_first", quote: "先都问我" }, new Date().toISOString());
@@ -52,7 +53,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
     core.settings.set({ handedGo: false });
     await ask("那继续修第四个？");
     expect(cards()).toHaveLength(3);
-    expect(reads).toHaveLength(4); // each question is read twice
+    expect(reads).toHaveLength(3); // one spared is read twice, one that is theirs once
   } finally {
     await core.stop();
     t.cleanup();

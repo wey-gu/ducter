@@ -41,10 +41,8 @@ export interface AskReadBody {
   kind?: string;
   /** What Ducter itself did for it (a pull request opened or marked ready), as GitHub has it. */
   ref?: string;
-  /** Ducter took every outward step of it itself, and it went. Absent: the task was told to, and nobody saw whether it did. */
+  /** Ducter took these acts itself, and they went: written the moment they had. Absent: the task was told to, and nobody saw whether it did. */
   done?: true;
-  /** The steps of it Ducter took itself and that went, when not all of it: the rest was only let go. */
-  took?: string[];
   /** How long the read took. */
   ms?: number;
 }
@@ -53,5 +51,7 @@ export interface AskReadBody {
 export interface AskReadingBody {
   taskId: string;
   questions: string[];
+  /** The step Ducter was about to take for it: a stop after this, and nobody knows whether it went. */
+  taking?: string[];
   told?: true;
 }

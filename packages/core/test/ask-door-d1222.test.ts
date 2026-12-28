@@ -8,6 +8,7 @@ import { createGoals } from "../src/goals.ts";
 import { openLog } from "../src/log.ts";
 import { personLine } from "../src/person-lines.ts";
 import type { PrNow } from "../src/ready-go.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { tempDir } from "./helpers.ts";
 
 let cleanups: (() => void)[] = [];
@@ -41,6 +42,8 @@ function boot(over: Partial<AskDoorDeps> & { say?: string[]; standing?: Standing
     on: () => true,
     asksFirst: () => false,
     ask: () => async (p) => {
+      const alone = wordsAlone(p);
+      if (alone) return alone;
       reads.push(p);
       if (next === "fails") throw new Error("no");
       if (next === "slow") return new Promise(() => {});
@@ -286,5 +289,5 @@ test("on the record as done only when Ducter took every step that leaves the tas
   expect(await done({}, ["progress_comment"])).toEqual(["go", undefined, undefined]);
   const agent = { say: [], marked: () => ["agent"], step: async () => ({ ok: true, text: "Opened.", ref: "https://x/41" }) };
   expect(await done(agent, ["open_pr", "own_work"])).toEqual(["go", true, "https://x/41"]);
-  expect(await done(agent, ["open_pr", "progress_comment"])).toEqual(["go", undefined, "https://x/41"]);
+  expect(await done(agent, ["open_pr", "progress_comment"])).toEqual(["go", undefined, undefined]); // the last is what was only let go; what was done stands before it
 });

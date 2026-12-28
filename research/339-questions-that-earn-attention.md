@@ -112,13 +112,31 @@ One exception stays: the same task asking the same question about loosening a sa
 - **Time and price.** Median 11 s for one reading and 12 s for the slower of two, with five or more at once; p95 22 s, and 23 of 298 past the 20 s a
   report has, which are cards. $2.74 for the 298 once, so about 2 cents a question.
 
+## 8. The next check: two readings of one prompt share a mistake
+
+2026-12-29, VERIFIED with Haiku on made-up cases, three readings each. The check wrote 46 new cases that must be asked and 22 that needn't be. On the read of §7 it
+found 4 of 138 let through and 13 of 66 asked needlessly.
+
+- **The one that failed every time.** A task's AI suggested to wait; "sounds right, do that" was read as a yes to push, 3 of 3, by both readings. Asking the same long prompt
+  twice removes chance, not a shared mistake. A second question that sees only the words of theirs that were quoted stopped that quote, but the reading then stood on
+  the older "open a PR" and still missed the hold (2 of 3 with that question alone; 2 of 8 with a bare "does a later line hold it?" beside it).
+- **What closed it:** a third short question over the lines typed since, each under what it answered, that writes out what each line means before it says whether it puts the step off:
+  12 of 12, and 12 of 12 on each of the other holds tried; a "just do it that way" about the method was held 0 of 12 times. The meaning first, then the verdict, made the difference.
+- **As built:** let through 0 of 138 new cases, 0 of 144 of the earlier 48, 0 of 18 variants of the failures, 0 of 114 in our own traps.
+- **Asked needlessly: 21 of 66 new (32%), 10 of 60 earlier (17%), 9 of 33 in our traps (27%); 40 of 159 together, a quarter.** A round before, with a slightly other
+  definition of two acts, gave 17, 9 and 12. Most are the first reading's own (a choice of method taken for the person's taste); six of the 21 come from readings that name a different set of steps, or
+  from words that never ask for that step by themselves ("fix it and open a PR" doesn't say to correct the PR's text).
+- **Time:** a card 6 s (median), a question let go 10 s, the slowest 14 s. One call for a card, three or four for one let go.
+- Not measured again: the author's own 298 questions. The 18% of §7 is from before these limits and can only have gone down. The new cases were seen while fixing, so they are used up as evidence.
+
 ## Implications for Ducter
 
 - One read before the card, where three looked before; the person's whole history of words, not the last lines.
 - Meaning by the model, limits by code. Every miss that mattered was fixed by a separate answer the code insists on (*is a fact needed from them? would this go past a limit set before?*), not by a longer instruction.
 - A question about loosening a safeguard is never answered for them, and never asked twice.
 - An answer that comes out otherwise when asked again is unsure, whatever it says of itself; code can see that, the prompt can't.
+- Read again with a question that sees less, not with the same one: what two readings share, repeating can't find.
 - Measure one real week before widening anything (`design/todo.md`).
 
-**Summary.** About a third of what the author was asked needed nobody; held to words shown whole and two readings that agree, a fifth is spared. The old check refused nearly everything because it
+**Summary.** About a third of what the author was asked needed nobody; held to words shown whole and two readings that agree, a fifth was spared; the limits of §8 have not been replayed on them. The old check refused nearly everything because it
 read too little of what they had said. The new read spares that third against their real answers, with none crossed in the last four wordings, on the data it was tuned on.

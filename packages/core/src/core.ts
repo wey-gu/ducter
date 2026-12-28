@@ -168,6 +168,7 @@ import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.t
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { ASK_READ_MS, createAskDoor, type AskDoor } from "./ask-door.ts";
+import type { SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
@@ -2078,7 +2079,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1189: 用我手上这台手机 is already the yes for that one loan; anything unclear is the card.
     said: async ({ taskId, device, phone, others, since }) => {
       const card = tasks.get(taskId);
-      if (!loanAskRef || !card || partners.get(card.persona ?? "")?.talks === "other") return undefined;
+      if (!loanAskRef || !card || elsesPartner(card.persona)) return undefined;
       const lines = loanLines({ log, goals, taskId, ...(since !== undefined ? { since } : {}), now: clock.now(), typedOn: (seq) => (typedOn.has(seq) ? (typedOn.get(seq) === device ? "this_phone" : "elsewhere") : undefined) });
       return lines.length ? loanVerdict((await loanAskRef(loanPrompt({ task: card.title, phone, others, lines }))).text, lines) : undefined;
     },
@@ -2257,7 +2258,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   const keepOfClock = (rid: string | undefined) => (rid ? keepsRef?.all().find((k) => k.life === "on" && k.from.kind === "routine" && k.from.routineId === rid)?.keepId : undefined);
   const autoOf = (id: string) => keepOfClock(workRef?.routines.ofTask(id));
   // D1222: whether what was read still holds, right before a step or an answer.
-  const elsesPartner = (p: string | undefined) => !!p && partners.get(p)?.talks === "other"; // D967
+  // D967: as it was when the event was written (D1222); now, without one.
+  const elsesPartner: SomeoneElse = (p, seq) => ((w) => (w === undefined ? "unknown" : w === "other"))(partners.talkedBy(p, seq));
   const stillDeps = {
     log,
     on: () => true,
@@ -3087,7 +3089,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D967: a silent verdict scored against the person's own answer (the cheap model judges the words).
     // D967 phase 2: where the person is, a default doesn't count down.
     present: () => ws.present(),
-    someoneElse: (p) => !!p && partners.get(p)?.talks === "other",
+    someoneElse: elsesPartner,
     // D987: Ducter's own history, read on demand: Past tasks' search, a task's card,
     // a partner's name, and the asking task's Auto.
     // (Past is made further down; a question can't reach a tool before start-up is over.)

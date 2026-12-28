@@ -9,7 +9,7 @@ import type { GoalBody, GoalFrom, GoalRoot } from "@ducter/protocol/src/goal.ts"
 import type { HandoffFrom, HandoffItem } from "@ducter/protocol/src/handoff.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
-import { ownWordsOf } from "./person-lines.ts";
+import { ownWordsOf, type SomeoneElse } from "./person-lines.ts";
 
 /** Words a goal or a hold can stand on, with where they are. */
 export interface GoalWords {
@@ -76,7 +76,7 @@ export function createGoals(o: {
   /** The repository a task works in, `owner/repo`. */
   repoOf: (taskId: string) => string | undefined;
   /** A partner someone else talks to: what is said there is no goal of the person's. */
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
 }): Goals {
   const { log } = o;
   const theirs = ownWordsOf(o.someoneElse);

@@ -34,7 +34,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Helper } from "@ducter/protocol/src/helpers.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
-import { ownWordsOf } from "./person-lines.ts";
+import { ownWordsOf, type SomeoneElse } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import { againText, ASKED, STAYS_IN, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
@@ -619,7 +619,7 @@ const AT_WORK = new Set(["working", "queued"]);
 export function createKeeps(o: {
   dataDir?: string;
   /** D967: somebody else talks to that partner: nothing said there is the person's. */
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
   log: LogStore;
   tasks: CoreRegistry;
   routines: Routines;

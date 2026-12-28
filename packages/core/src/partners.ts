@@ -109,6 +109,8 @@ export interface Partners {
   remove(id: string): { ok: true; partner: PartnerInfo } | { ok: false; error: PartnerError };
   /** Reorders partners for display and shortcuts (default included); persists in partners.json. */
   reorder(ids: readonly string[]): { ok: true; partners: PartnerInfo[] } | { ok: false; error: PartnerError };
+  /** D967, D1222: who talked to it when the event `seq` was written (now, without one); undefined: not known. */
+  talkedBy(id: string | undefined, seq?: number): "me" | "other" | undefined;
   /** D486: a partner by its name (trimmed, case folded), the default included. */
   byName(name: string): PartnerInfo | undefined;
   /** The name to say for an event's partner (push, the menu bar): its conversation's, else the default's. */
@@ -196,6 +198,21 @@ export function openPartners(opts: {
     }
   };
   let file = read();
+  /** Who talked to each partner, and since which event: kept in the Log, for one that was changed or removed since. */
+  const talked = new Map<string, { seq: number; talks: "me" | "other"; found?: true }[]>();
+  const heard = (seq: number, b: Bodies["partner_talks"]) => void talked.set(b.id, [...(talked.get(b.id) ?? []), { seq, talks: b.talks, ...(b.found ? { found: true as const } : {}) }]);
+  for (const e of opts.log.read({ stream: "partners", kinds: ["partner_talks"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER })) heard(e.seq, e.body as Bodies["partner_talks"]);
+  /** made: the partner made here just now; before it, nobody talked to it. */
+  const noteTalks = (made?: string) => {
+    for (const p of file.others) {
+      const talks = p.talks === "other" ? ("other" as const) : ("me" as const);
+      const had = talked.get(p.id);
+      if (had?.at(-1)?.talks === talks) continue;
+      const body = { id: p.id, talks, ...(had || p.id === made ? {} : { found: true as const }) };
+      heard(opts.log.append({ stream: "partners", origin: "system", kind: "partner_talks", body }).seq, body);
+    }
+  };
+  noteTalks();
   let lastStamp = stamp();
   let syncing = false;
   let watcher: ReturnType<typeof setInterval> | undefined;
@@ -216,6 +233,7 @@ export function openPartners(opts: {
     if (cur === lastStamp) return false;
     lastStamp = cur;
     file = read();
+    noteTalks();
     if (notify && listeners.size) notifyListeners();
     return true;
   };
@@ -236,11 +254,12 @@ export function openPartners(opts: {
     watcher = undefined;
   };
 
-  const save = () => {
+  const save = (made?: string) => {
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify(file, null, 2), { mode: 0o600 });
     renameSync(tmp, path);
     lastStamp = stamp();
+    noteTalks(made);
     notifyListeners();
   };
 
@@ -335,7 +354,7 @@ export function openPartners(opts: {
       const nextOrder = file.order ? normalizePartnerOrder([...file.order, kept.id], naturalIds(others)) : undefined;
       const { order: _wasOrder, ...rest } = file;
       file = { ...rest, others, ...(nextOrder && !sameIds(nextOrder, naturalIds(others)) ? { order: nextOrder } : {}) };
-      save();
+      save(kept.id);
       return { ok: true, partner: info(kept) };
     },
     set(id, patch) {
@@ -458,6 +477,14 @@ export function openPartners(opts: {
         save();
       }
       return { ok: true, partners: listOrdered() };
+    },
+    talkedBy(id, seq) {
+      if (!id || id === DEFAULT_PARTNER) return "me";
+      sync(true);
+      const had = talked.get(id) ?? [];
+      if (seq === undefined) return had.at(-1)?.talks;
+      const then = had.findLast((x) => x.seq <= seq);
+      return then?.talks ?? (had[0]?.found ? undefined : had[0]?.talks);
     },
     byName(name) {
       sync(true);

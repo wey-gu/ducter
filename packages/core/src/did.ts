@@ -314,18 +314,17 @@ export function createDid(d: DidDeps): Did {
             if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
             // Said as done only when Ducter took the step itself: what a task was told to do, nobody saw it do.
             const out = wentOut(b);
-            const acts = b.took ?? (b.done && out ? b.acts ?? [] : []);
+            const acts = b.done && out ? b.acts ?? [] : [];
             const took = DID_STEPS.filter((x) => acts.includes(x) && !(x === "push_own_branch" && acts.includes("open_pr")));
             if (took.length && b.ref) taken.add(b.ref);
             const link = b.ref && /^https:/.test(b.ref) ? b.ref : undefined;
             const pr = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(b.ref ?? "");
             const base = { sub: "auto" as const, at: e.ts, undoHow: b.undo ?? "", who: who(b.taskId), go: { by: "handed" as const, at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(link ? { link } : {}) };
             took.forEach((step, n) => items.push({ ...base, id: n ? `e${e.seq}.${n}` : `e${e.seq}`, kind: "sent", line: clip(b.does || b.question)!, step, ...(pr ? { to: `${pr[1]}#${pr[2]}` } : {}) }));
-            if (b.done && took.length) break;
+            if (took.length) break;
             // What was decided, and the question it was decided on; a step only let go, or refused, says itself.
             const answer = b.would === "go" ? undefined : clip(b.answer);
-            const { link: _l, ...rest } = base;
-            items.push({ ...(took.length ? rest : base), id: `e${e.seq}${took.length ? ".rest" : ""}`, kind: "changed", line: answer ?? clip(b.does || b.question)!, decided: true, ...(out ? { letGo: true as const } : {}), ...(answer ? { asked: clip(b.question)! } : { says: b.no ? ("refused" as const) : ("allowed" as const) }) });
+            items.push({ ...base, id: `e${e.seq}`, kind: "changed", line: answer ?? clip(b.does || b.question)!, decided: true, ...(out ? { letGo: true as const } : {}), ...(answer ? { asked: clip(b.question)! } : { says: b.no ? ("refused" as const) : ("allowed" as const) }) });
             break;
           }
           case "report": {

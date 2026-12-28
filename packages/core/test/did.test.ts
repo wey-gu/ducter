@@ -284,7 +284,8 @@ test("D1222: a row says what was decided and on which question, a step as done o
     read({ would: "go", does: "Fix the next", acts: ["own_work"] });
     read({ would: "go", does: "Mark #41 ready", acts: ["mark_ready"], done: true, ref });
     read({ would: "go", does: "Push, then open the PR", acts: ["push_own_branch", "open_pr"], done: true, ref });
-    read({ would: "go", does: "Mark #41 ready and post the results", acts: ["mark_ready", "progress_comment"], took: ["mark_ready"], ref });
+    read({ would: "go", does: "Mark #41 ready and post the results", acts: ["mark_ready"], done: true, ref });
+    read({ would: "go", does: "Mark #41 ready and post the results", acts: ["progress_comment"] });
     const { items, counts } = createDid({ log, tasks: { get: () => undefined } as never }).query({});
     const of = (x: (typeof items)[number]) => [x.kind, x.line, x.asked, x.step, x.to, x.says, x.decided].map((v) => v ?? "").join("|");
     expect(items.map(of).sort()).toEqual([

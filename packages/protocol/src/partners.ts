@@ -392,3 +392,14 @@ export function movePartnerId(ids: readonly string[], id: string, toIndex: numbe
   next.splice(to, 0, id);
   return next;
 }
+
+/**
+ * D1222: the `partner_talks` event, on the "partners" stream: who talks to a partner from here on. Whose words
+ * a line holds is a fact about when it was typed, so it outlives a change and the partner itself.
+ * found: it was so when first looked at; what was so before isn't known.
+ */
+export interface PartnerTalksBody {
+  id: string;
+  talks: "me" | "other";
+  found?: true;
+}

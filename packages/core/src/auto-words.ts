@@ -12,7 +12,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
-import { ownWordsOf, type OwnWords } from "./person-lines.ts";
+import { ownWordsOf, type OwnWords, type SomeoneElse } from "./person-lines.ts";
 import { saidSoFar } from "./said-so-far.ts";
 
 type Log = Pick<LogStore, "read">;
@@ -401,7 +401,9 @@ export function personOn(log: Log, taskId: string, since = "", own: OwnWords = o
   }
   // An answer Ducter carried in is read below, where it says whose it was (the CLI relays other programs' too).
   const carried = new Set(log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"answer":true', limit: ALL }).map((e) => e.seq));
-  for (const w of saidSoFar(log, taskId)) if (w.own && !carried.has(w.seq)) add(w.seq, w.text);
+  // What stood in a conversation brought in from another app was never said to Ducter: it asks for no change here.
+  const not = new Set(log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"from":"user"', limit: ALL }).filter((e) => (e.body as Bodies["task_event"]).from === "user" && !own.line(e)).map((e) => e.seq));
+  for (const w of saidSoFar(log, taskId)) if (w.own && !carried.has(w.seq) && !not.has(w.seq)) add(w.seq, w.text);
   out.push(...answers(log, taskId, (d) => d.taskId === taskId, own));
   return out;
 }
@@ -432,7 +434,7 @@ export function lastSaid(log: Log, isMine: (stream: string) => boolean, keepId?:
       const b = e.body as Bodies["user_msg"];
       if (keepId && b.keep && b.keep.id !== keepId) return [];
       const text = unquoted(own.line(e)?.text ?? "");
-      return text ? [{ seq: e.seq, text: heard(text, b.reply?.quote ?? b.externalQuote?.text) }] : [];
+      return text ? [{ seq: e.seq, text: heard(text, b.reply?.quote ?? b.externalQuote?.text ?? (b.quotes?.map((x) => x.quote).join(" / ") || undefined)) }] : [];
     })
     .slice(-n);
 }
@@ -682,7 +684,7 @@ export interface AutoWordsDeps {
   /** Said to the partner calling, by whoever talks to it. */
   mineStream: (stream: string) => boolean;
   /** D967: somebody else talks to that partner: nothing said there is the person's. */
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
   /** A file of a task's, read on the computer it is on, and only from that task's own folders. */
   open?: (path: string, taskId: string) => Promise<MediaRef>;
   /** Where the home keeps those bytes. */

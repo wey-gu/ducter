@@ -1,7 +1,7 @@
 # Work gets there
 
 How work handed to Ducter reaches what the person asked for without the person pushing it. (D1215, draft; §3.1 is D1214,
-being built; the rest is not built.) Extends `one-work.md` (who does the work) and `self-repair.md` (what breaks).
+being built; §3.5 is D1216, built; the rest is not built.) Extends `one-work.md` (who does the work) and `self-repair.md` (what breaks).
 
 ## 1. Who, and what they feel
 
@@ -49,7 +49,8 @@ asked of the person once.** Anything else is a fault of Ducter's, found by Ducte
    author's yes: it narrows D780 to words that come from outside.*
 5. **Heavy work runs where there is room, in memory and in load.** A task sees how busy its computer is and which of the person's
    others are free. Editing may stay where the files are while tests run elsewhere on the pushed commit. A long command goes to the
-   background early, so words are heard in seconds and a drop in the link stops nothing.
+   background early, so words are heard within a minute and a drop in the link stops nothing. (D1216, `where.md` §24.
+   Still open: a task has no way of its own to run a command on another of the person's computers.)
 6. **One honest line.** Where it is, what holds it, what happens next and when. A lost link is shown only if it holds the work. "Checked
    again, nothing new" is not shown at all.
 

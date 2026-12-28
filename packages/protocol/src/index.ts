@@ -3701,7 +3701,9 @@ export interface DeviceResources {
   memTotal: number;
   memFree: number;
   cores: number;
+  /** The 1-minute load; load5 the 5-minute one (D1216; absent from a worker before it, and on Windows). */
   load?: number;
+  load5?: number;
   swapTotal?: number;
   diskFree?: number;
   diskTotal?: number;

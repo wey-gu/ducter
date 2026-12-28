@@ -12,7 +12,7 @@
 import { accountKey, directOnly, HARNESSES, HARNESS_IDS, harnessName, isHarnessId, isWorkKind, PARTNER_RESERVE, type BodyWhy, type Candidate, type CandidateBlock, type DeviceHarness, type DeviceView, type HarnessId, type KindDefault, type Place, type RuleView, type Settings, type TaskNeeds, type WhereBlock, type WhereWhy, type WorkKind } from "@ducter/protocol";
 import { HARNESS_FACTS } from "@ducter/protocol/src/harness-facts.ts";
 import { neverFor, placeRulesFor, ruleFor, rulesOut, type RuleWork } from "./rules.ts";
-import { diskLow, roomFor } from "@ducter/protocol/src/room.ts";
+import { diskLow, loadFull, roomFor, type CpuLook } from "@ducter/protocol/src/room.ts";
 import type { NoAgent } from "@ducter/protocol/src/refusal.ts";
 
 /** One AI agent and model, as the tier table knows it. smart: the strongest; fast: quick and light on the limit. */
@@ -67,6 +67,8 @@ export interface Computer {
   computer?: boolean;
   /** D538: its memory as it measured it (bytes); absent: not known (a worker before D538), no opinion. */
   mem?: { total: number; free: number };
+  /** D1216: its cores and load as it measured them; absent, or a load not known: no opinion. */
+  cpu?: CpuLook;
   /** D1174: its disk is nearly full: another computer that can do the work comes first, under the person's own word. */
   diskLow?: true;
   /** D538: heavy tasks running or starting there now (the home counts them). */
@@ -97,7 +99,7 @@ export function computersOf(devices: DeviceView[], sites?: (deviceId: string) =>
         ...(sites ? { sites: sites(d.id) } : {}),
         ...(phone?.state === "on" && !phone.setup ? { phone: true } : {}),
         ...(computer?.state === "on" ? { computer: true } : {}),
-        ...(d.resources && d.state === "awake" ? { mem: { total: d.resources.memTotal, free: d.resources.memFree }, ...(diskLow(d.resources) ? { diskLow: true as const } : {}) } : {}),
+        ...(d.resources && d.state === "awake" ? { mem: { total: d.resources.memTotal, free: d.resources.memFree }, cpu: { cores: d.resources.cores, ...(d.resources.load !== undefined ? { load: d.resources.load } : {}), ...(d.resources.load5 !== undefined ? { load5: d.resources.load5 } : {}) }, ...(diskLow(d.resources) ? { diskLow: true as const } : {}) } : {}),
       };
     });
 }
@@ -266,9 +268,11 @@ interface Row extends Candidate {
 /**
  * Steps of the ranking, in order; the index into Row.key. D538: avoid (the person's 少放 rule for this
  * work) comes right after what it needs, so an avoided computer takes it only when no other can;
- * now includes room for heavy work; word includes a 多放 rule's computer; disk (D1174) is one not nearly full.
+ * now includes room for heavy work; word includes a 多放 rule's computer; load (D1216) is heavy work's
+ * other half of room, a computer with a core to give: under the person's word and what the work needs,
+ * over the defaults, and never a wait; disk (D1174) is one not nearly full.
  */
-const STEP = { ok: 0, avoid: 1, now: 2, word: 3, access: 4, prefer: 5, disk: 6, keeps: 7, continuity: 8, agent: 9, home: 10 } as const;
+const STEP = { ok: 0, avoid: 1, now: 2, word: 3, access: 4, load: 5, prefer: 6, disk: 7, keeps: 8, continuity: 9, agent: 10, home: 11 } as const;
 
 /** D510: the ruleId a pick's why carries when the person's New tasks start set it. */
 export const NEW_TASKS = "new_tasks";
@@ -350,7 +354,7 @@ function rank(inp: CandidateInput): { rows: Row[]; multi: boolean } {
         // partner's own task default comes before New tasks start's agent (its computer still holds).
         const nt = inp.settings.newTasks;
         const prefer = (nt?.where && isComputer(c, nt.where) ? 4 : 0) + (inp.partner && t.harness === inp.partner.agent ? 2 : 0) + (nt?.agent && t.harness === nt.agent ? 1 : 0);
-        const key = [blocked ? 0 : 1, avoided ? 0 : 1, waits ? 0 : 1, word, access, prefer, c.diskLow ? 0 : 1, inp.needs?.long && c.alwaysOn ? 1 : 0, inp.current?.device && isComputer(c, inp.current.device) ? 1 : 0, agent, c.home ? 1 : 0];
+        const key = [blocked ? 0 : 1, avoided ? 0 : 1, waits ? 0 : 1, word, access, inp.needs?.heavy && loadFull(c.cpu) ? 0 : 1, prefer, c.diskLow ? 0 : 1, inp.needs?.long && c.alwaysOn ? 1 : 0, inp.current?.device && isComputer(c, inp.current.device) ? 1 : 0, agent, c.home ? 1 : 0];
         const reason: Candidate["reason"] = ruled ? { kind: "rule", ruleId: rule!.id, text: rule!.text } : { kind: t.kind === "smart" ? "fit" : "fast" };
         all.push({
           harness: t.harness,
@@ -599,6 +603,11 @@ function whereWhy(top: Row, all: Row[], inp: CandidateInput, rule: RuleView | un
       if (short) return { ...base, kind: "room", other: short.name };
     }
     if (inp.place?.kind === "repo" && nt?.where && isComputer(c, nt.where)) return { ...base, kind: "you", ruleId: NEW_TASKS };
+    if (inp.place?.kind === "repo") {
+      // D1216: the same for load.
+      const busy = needs?.heavy && !loadFull(c.cpu) ? inp.computers?.find((x) => x.id !== c.id && x.state === "awake" && loadFull(x.cpu)) : undefined;
+      if (busy) return { ...base, kind: "busy", other: busy.name };
+    }
     if (inp.place && (inp.place.kind === "repo" || inp.place.kind === "folder")) return { ...base, kind: "changes_here" };
     if (needs?.app) return { ...base, kind: "only_here", thing: "app", app: needs.app };
     if (needs?.phone) return { ...base, kind: "only_here", thing: "phone" };
@@ -631,6 +640,8 @@ function whereWhy(top: Row, all: Row[], inp: CandidateInput, rule: RuleView | un
       if (top.uses === "chrome") return { ...base, kind: "signed_in", ...(needs?.site ? { site: needs.site } : {}) };
       if (needs?.signedIn) return { ...base, kind: "signed_in", ...(needs.site ? { site: needs.site } : {}) };
       return { ...base, kind: "no_signin" };
+    case STEP.load: // D1216
+      return { ...base, kind: "busy", other: other.comp.name };
     case STEP.prefer:
       if (inp.settings.newTasks?.where && isComputer(c, inp.settings.newTasks.where)) return { ...base, kind: "you", ruleId: NEW_TASKS };
       return { ...base, kind: "agent_here", agent: top.harness };

@@ -117,12 +117,15 @@ asked of the user: every fact comes from a computer's hello or its ability state
    when no other can; a computer named in the moment passes it.
 2. **Can it start now?** A computer that is asleep or can't be reached keeps its rows, marked
    **waits**, ranked under every row that can start now. D538: for heavy work (`needs.heavy`), a
-   computer without **room** (3 GB free, its heavy tasks under its share) waits the same way.
+   computer without **room** (3 GB free, its heavy tasks under its share) waits the same way. Load is
+   never a reason to wait (4b).
 3. **The person's word**: your pin, then the most specific rule (a rule may name a computer:
    "要登录的网页都用我 Mac 上的 Chrome"; D538: a 多放 / prefer computer rule), then Ducter's default.
    As principle 14; a pin of an agent that lives on one computer pins that computer too.
 4. **Least access that does the job**: among rows that meet the needs, Ducter's own browser
    over the user's Chrome; a computer with only the site's sign-in over one with all of them.
+4b. **A core to give** (D1216, §24): for heavy work, a computer whose cores are all taken comes after
+   one that has room. Under the person's word and what the task needs, over every default below.
 5. **New tasks start** (D510, §22): the computer the person set as the default, then their default
    agent. Under what the task needs, so a default never sends signed-in work away from their Chrome.
 5b. **Keeps going**: for long or ongoing work, a computer that doesn't sleep.
@@ -134,7 +137,7 @@ asked of the user: every fact comes from a computer's hello or its ability state
 
 The pick is the top row. Its **one reason** is the highest step above that set it apart from the
 best row on another computer, in plain words (§8): **一直醒着，合上 MacBook 也不停** · **要用你登录着的淘宝**
-· **只有 MacBook 有 Keynote** · **MacBook 睡着了，hel 醒着** · **改动在 MacBook 上** · **Claude Code 只在 MacBook 上，是你选的** · **hel 内存不够** (D538).
+· **只有 MacBook 有 Keynote** · **MacBook 睡着了，hel 醒着** · **改动在 MacBook 上** · **Claude Code 只在 MacBook 上，是你选的** · **hel 内存不够** (D538) · **MacBook 现在很忙** (D1216).
 When only one computer exists the reason is the agent's, exactly as today.
 
 The partner may override the ranking with a reason, as today (principle 14).
@@ -993,7 +996,38 @@ computer has no room waits (**在等 hel 腾出内存 / Waiting for room on hel*
 person's 少放 rule excludes, or that has no room while another does, pre-flight gives it the facts and
 it places the work again; a computer the person named holds.
 
-**Said.** The reason on a task: **为什么在 haswell 上：hel 内存不够。** or **按你的规则「验证的活多放
+**Load, the other half of room (D1216).** A laptop with 8 cores and a load of 58 to 77 ran browser tests
+for an hour, 3.5 to 10 minutes each, while a 72-core server was free: load was measured and shown, and
+placing work read memory only.
+- **Full** is at least one running program per core in the last minute *and* over the last five (the
+  computer sends both). A spike never reaches the five; the end of the work shows in the one. So no
+  state is kept and nothing flaps. It is read once, when work is placed: running work never moves for it.
+- **Heavy work goes elsewhere** when another computer it may use has room in memory and in load: in the
+  ranking (4b), in the repository resolver (a copy there, or a clone when its own git can read it), and
+  in pre-flight, which gives the partner the load and names a computer only after checking that it can
+  have the code. A folder's work stays with its folder.
+- **It is a preference, never a wait.** A pin, a 多放 or 少放 rule and what the task needs come first. With
+  nowhere better, work starts where it would have: a busy computer is slow, not unsafe as one without memory is.
+- **Not known** (Windows, a worker from before, which sends the 1-minute number alone): as before.
+- The partner's `[devices]` line says `8 cores, all busy now`, no number, so the line stays the same while it is so.
+
+**A task hears it where it works.** Once one of its own commands took two minutes or more, and its
+computer has twice the load its cores can run (its own tests may rightly fill them; this is beyond
+that), the task is told once where it reads next: its computer, the load, up to three of the others with
+room, and what can be weighed. Nothing it may do changes. It is said again only after things got better and
+worse, or when the session lost it: a compaction, a new session, another computer. A computer the
+person's words or a 少放 rule keep this work off is never named, and work from outside is told of none.
+There is no tool to run a command on another of the person's computers: a task reaches one through CI, or by
+what it can already reach.
+
+**A long command doesn't make a task deaf (D1216).** Words sent into a turn are read when the agent's model
+is next asked. Codex asks again while its shell runs (research/116). Claude Code waits for the command: up
+to two minutes, or the ten it may ask for. A task's Claude Code is started with
+`CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` at one minute, so a longer command goes on in the background, as it
+already did at its own timeout, and words are read then. Its end wakes the task as any background job's does
+(D266, D515). The person's own value stands. Documented by Claude Code; not run live here yet.
+
+**Said.** The reason on a task: **为什么在 haswell 上：hel 内存不够。**, **MacBook 现在很忙。** or **按你的规则「验证的活多放
 haswell」**. The card's row: **等它腾出内存再做 / Waits until it has room**.
 
 **关于这台 / About this computer** on every computer's card (Mac `views/aboutcomputer.go`, web

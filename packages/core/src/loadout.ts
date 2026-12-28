@@ -8,8 +8,9 @@ import { allowedBy } from "./bound.ts";
 import { HARNESSES, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, harnessName, isHarnessId, isWorkKind, NO_LOOK_KIND, whichPhone, WORK_KINDS, taskAgentError, type HarnessId, type TaskAgentCheck, type TaskAgentId } from "@ducter/protocol";
 import { effectiveBrain } from "./brain.ts";
 import { resolveModel } from "@ducter/protocol/src/harness-facts.ts";
-import type { BodyChoice, LogStore, MoveBehind, Runner } from "@ducter/protocol/src/internal.ts";
+import type { BodyChoice, ComputerLoad, LogStore, MoveBehind, Runner } from "@ducter/protocol/src/internal.ts";
 import { blockOf, chooseBody, computersOf, fwCandidates, kindDefaults, kindOf, noAgentRefusal, roomFor, signInRoute, smartestFor, type Computer, noPhoneLine } from "./candidates.ts";
+import { loadFull, loadOver } from "@ducter/protocol/src/room.ts";
 import { checkEffort, type ModelCatalog } from "./models.ts";
 
 /** D395: the levels tried, in order, when the model doesn't offer the one asked for in words. */
@@ -20,7 +21,7 @@ const EFFORT_CHECK_MS = 10_000;
 import type { DevicesView } from "./devices.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import { taskStream, type CoreRegistry } from "./registry.ts";
-import { tidyRules, neverFor, rulesOut, type RuleWork, type RulesStore } from "./rules.ts";
+import { tidyRules, neverFor, placeRulesFor, rulesOut, type RuleWork, type RulesStore } from "./rules.ts";
 import type { SaidStore } from "./said.ts";
 import type { SettingsStore } from "./settings.ts";
 import type { Partners } from "./partners.ts";
@@ -61,6 +62,8 @@ export interface Loadout {
   candidates(taskId: string, opts?: { every?: true }): Promise<Candidate[]>;
   /** D538: whether that computer ("local" the home) has room for heavy work now (a task waiting for room asks). */
   room(device: string): Promise<boolean>;
+  /** D1216: this computer while it is overloaded, and which others are free for this task (BodyChooser.load). */
+  load(taskId: string, device: string): Promise<ComputerLoad | undefined>;
   /** D538: heavy tasks at work or starting now, per computer ("local" the home). */
   heavyNow(): Map<string, number>;
   /** D128: who could do new work at this place, best first (the New task card's 谁来做 / Who does it).
@@ -249,6 +252,19 @@ export function createLoadout(o: {
       const c = comps?.find((x) => x.id === device || (device === "local" && x.home));
       // Gone from the frame, or no frame at all: no opinion; the task starts and its computer says.
       return !c || (c.state === "awake" && roomFor(c));
+    },
+
+    async load(taskId, device) {
+      const comps = await computers();
+      const c = comps?.find((x) => x.id === device || (device === "local" && x.home));
+      if (!comps || !c || c.state !== "awake" || !loadOver(c.cpu)) return undefined;
+      const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
+      const look = (x: Computer) => ({ name: x.name, load: Math.round(x.cpu!.load5!), cores: x.cpu!.cores });
+      // Only a computer the person lets this work run on; work that came from outside isn't told of the others.
+      const places = placeRulesFor(rulesWith(undefined), { title: open?.title ?? "", ...(open?.brief ? { brief: open.brief } : {}) }, { ...open?.needs, heavy: true }, open?.place);
+      const may = (x: Computer) => allowedBy(open?.bound, x.home ? "local" : x.id) && !places.some((r) => r.where?.avoid && (r.device === x.id || r.device?.toLowerCase() === x.name.toLowerCase() || (x.home && r.device === "local")));
+      const free = open?.untrusted ? [] : comps.filter((x) => x.id !== c.id && x.state === "awake" && x.cpu?.load5 !== undefined && !loadFull(x.cpu) && roomFor(x) && may(x)).map(look);
+      return { ...look(c), free: free.sort((x, y) => y.cores - y.load - (x.cores - x.load)).slice(0, 3) };
     },
 
     stop() {

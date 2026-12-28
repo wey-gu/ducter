@@ -6,9 +6,11 @@
 > (D627): `ducter move --receive --listen` and `ducter move --to <address> --code <code>`,
 > the freeze, and the same bundle sent over one X25519 connection; `ducter move --unfreeze` is
 > the way back. Fourth slice built (D1210; tried for real Mac to Linux and back, 2026-12-28): the switch-over, the restore from a file and the way back (§5a).
+> Fifth slice's backend built (D1211): one door, `/move`, for the pages and the command line; the new one keeps running while it
+> receives, and the old one goes on as a computer that does tasks (`box.md` "Arriving, and leaving").
 > Tested over fake homes on localhost (`packages/cli/test/move.test.ts`,
 > `packages/cli/test/move-bundle.test.ts`, `packages/cli/test/move-send.test.ts`,
-> `packages/core/test/move-receiving.test.ts`, `packages/core/test/move-freeze.test.ts`), and over two real
+> `packages/core/test/move-door.test.ts`, `packages/core/test/move-state.test.ts`, `packages/core/test/move-freeze.test.ts`), and over two real
 > processes killed at every step (`packages/cli/test/move-switch.test.ts`).** Still
 > owed: the Mem/Bridge handover, sending only what changed on the way back, the known-worker shortcut and resumable
 > chunks, the app's row (`design/todo.md` "Moving Ducter"). Labels: **VERIFIED** (code read this
@@ -184,8 +186,9 @@ bundle goes only their SHA-256. The old one gives the letters out only once *gon
 | old | **home** (none; or `move-frozen.json`, held but running) | yes | runs | `--to`, `--unfreeze` |
 | old | **held** (`move-held.json`): stopped, and the bundle is made and sent | no | stand-in: "being moved", serves nothing | `--to` again, which goes on to *gone*; `--unfreeze`, back to *home* |
 | old | **gone** (`move-gone.json`): let go | no | stand-in: offers the release until the new one has it, tells devices the new address | the move back (`--receive --listen`); `--other-is-gone` after a yes |
-| new | empty | no Ducter yet | a fresh one | `--receive` |
-| new | **received** (`move-receiving.json`): every file and the Log checked | no | stand-in: waits for the release | the release over the network or typed (`--code`); `--other-is-gone` after a yes; `--receive` again, which replaces it |
+| new | **new**: nobody has said anything to it | yes, as a new Ducter | runs | `--receive`, or its page |
+| new | **received** (`<folder>.incoming/move-receiving.json`): every file and the Log checked | what was received: no. The new Ducter beside it runs on | the new Ducter, waiting for the release | the release over the network or typed (`--code`); `--other-is-gone` after a yes; `--receive` again, which replaces it |
+| new | **let in** (`<folder>.incoming/move-arrived.json`) | the next start | finishes the swap of the two folders, then runs | none needed |
 | new | **home** (`move-arrived.json`, a record only) | yes | runs | a move of its own |
 
 The order of one move, and what a kill or a lost answer means at each step:
@@ -193,13 +196,14 @@ The order of one move, and what a kill or a lost answer means at each step:
 | # | Step | Lost or killed here |
 |---|---|---|
 | 1 | old asks the new one: does the code match, is its Ducter as new as mine | nothing has changed on either side |
-| 2 | old freezes; its tasks reach the end of their turn | *home*, frozen; `--unfreeze` |
+| 2 | old freezes; its tasks reach the end of their turn | *home*; it unfreezes by itself once the sender is gone |
 | 3 | old writes **held**, then stops: agents, Log, port | *held* |
 | 4 | old, stopped, makes the bundle and sends it; new checks all of it and writes **received** | *held* + empty or *received*. A lost answer is the same: old hasn't let go, so new can't start. Send again or unfreeze |
 | 5 | old renames held to **gone** | *held* or *gone*, never between |
-| 6 | old gives new the release; new renames received to **arrived**, answers, and starts | *gone* + *received* or *home*. Old offers again every few seconds, also after a restart. If the answer is lost and new already runs, old stays *gone* and says so: look at the new one, and type the code there if it still waits |
+| 6 | old gives new the release; new renames received to **arrived**, answers, puts the folder in place and starts over in the same process | *gone* + *received* or *home*. Old offers again every few seconds, also after a restart. If the answer is lost and new already runs, old stays *gone* and says so: look at the new one, and type the code there if it still waits |
 
-Nobody guesses. Between 5 and 6 there may be no home for a while; there are never two. The bundle is made with
+Nobody guesses. Between 5 and 6 there may be no home for a while; there are never two. Whatever runs on
+the new computer meanwhile is another Ducter, with a key of its own and nothing said to it. The bundle is made with
 the old one stopped, so nothing can be written after it: what arrives is the whole Log.
 
 **A bundle file has no old one to ask.** Its received copy carries no release, so only the person can say it: *the other
@@ -240,9 +244,9 @@ cut-over is what adds the rest.
   consistent snapshots and every file is hashed before it is streamed, but a chat cursor or a
   settings write can land between two files. The network slice freezes first; the file slice
   still says it does not.
-- **One request, no resume** (D627): the bundle crosses as one encrypted body. A drop
-  leaves the old home held on purpose (nothing is half-switched), and `--unfreeze` is the way
-  back; resumable chunks are next. It streams from file to file, so its size is the disk's matter.
+- **No resume across tries** (D627, D1211): inside one try a lost part is sent again; a try that ended (three minutes of
+  silence, a killed sender) starts from the beginning. The old home stays held on purpose, and `--unfreeze` is the
+  way back. It streams from file to file, so its size is the disk's matter.
 - **A yes nobody can check** (D1210): `--other-is-gone` with the other one switched off, not gone, makes two
   homes when it comes back. Nothing on either computer can see that. It is asked in those words, never
   offered as the ordinary way, and refused whenever the other one answers.
@@ -274,9 +278,12 @@ cut-over is what adds the rest.
 - `packages/core/test/move-freeze.test.ts` (D627): a fake clock and runner: a routine due
   during the freeze does not start and starts after `unfreeze`; a new task is refused with the
   moving line and opens after; the running list names a task at work; a freeze survives a restart
-  through `move-frozen.json` until `--unfreeze`.
-- `packages/cli/test/move-send.test.ts` (D627): two temp homes on localhost, a real one-shot
-  listener and a fake core host: the send round-trips the same events, `readLog` projection and
-  files; a wrong code is refused with nothing written; a dropped connection leaves the old home
-  frozen and `--unfreeze` restores it; the listener stops after one use; a non-empty target refuses
-  before listening. The cut-over is §5a.
+  only while its sender lives.
+- `packages/cli/test/move-send.test.ts` (D627, D1211): the command against a new computer's door in one process: the
+  same events, projection and files arrive; a wrong code, an older Ducter and a task in the person's terminal change
+  nothing; a broken line leaves the old home held and `--unfreeze` restores it.
+- `packages/core/test/move-door.test.ts` (D1211): who may ask, addresses, a line that loses, repeats, changes or refuses
+  parts, guesses, copies, and what goes along to the device that asked.
+- `packages/core/test/move-state.test.ts` (D1211): the swap of the two folders, killed after each of its renames.
+- `packages/cli/test/move-switch.test.ts` (D1210, D1211): two real processes; three tests in every run, five that kill
+  each side at each step with `LINK_FAULTS=all`.

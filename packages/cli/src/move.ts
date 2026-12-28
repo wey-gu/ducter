@@ -1005,6 +1005,7 @@ async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
       if (!at) return said(c, false, "bad_address", [t("move.at.bad")]);
       writeDurable(join(incomingOf(dataDir), MOVE_RECEIVED), { ...r, ways: [wayTo(at)] });
     }
+    if (stand === "gone" && !running) await c.stopSessions?.(); // what this computer did for the other one
     if (!(stand === "gone" ? takeOver(dataDir) : arrive(dataDir))) return said(c, false, "changed", standWords(c));
     said(c, true, "", [t(stand === "gone" ? "move.otherGone.took" : "move.arrived")]);
     unlock();

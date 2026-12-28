@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
@@ -70,7 +70,6 @@ const ducter = (s: Side, ...args: string[]) => spawn([MAIN, ...args, "--port", S
 const up = (s: Side) => ducter(s, "up", "--headless", "--no-desktop");
 async function run(s: Side, ...args: string[]): Promise<{ code: number; out: string }> {
   const p = ducter(s, "move", ...args);
-  if (process.env.MOVE_TIMES) void p.exited.then(() => console.error(args.join(" "), readFileSync(`${p.log}.err`, "utf8").slice(0, 900)));
   const code = await p.exited;
   return { code, out: read(p) };
 }
@@ -95,7 +94,7 @@ function send(s: Side, l: { code: string; address: string }, stopAt?: string): P
     import { stopHolders } from ${JSON.stringify(HOLD)};
     process.exit(await cmdMove({
       t: translator("en"), dataDir: ${JSON.stringify(data(s))}, json: false, plan: false, computer: ${JSON.stringify(s)}, platform: process.platform,
-      port: ${port[s]}, to: ${JSON.stringify(l.address)}, code: ${JSON.stringify(l.code)}, env: process.env, offerMs: ${stopAt ? 1000 : 15_000}, stopSessions: () => stopHolders(${JSON.stringify(data(s))}),
+      port: ${port[s]}, to: ${JSON.stringify(l.address)}, code: ${JSON.stringify(l.code)}, env: process.env, app: true, offerMs: ${stopAt ? 1000 : 15_000}, stopSessions: () => stopHolders(${JSON.stringify(data(s))}),
       async step(at) {
         if (at !== ${JSON.stringify(stopAt ?? "")}) return;
         writeFileSync(${JSON.stringify(dir)} + "/at-" + at, "");
@@ -224,6 +223,13 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const names = async (s: Side) => ((await (await fetch(`${at(s)}/devices/online`)).json()) as { workers: { name: string }[] }).workers.map((w) => w.name).sort();
   await until("the old computer does tasks for the new one", async () => (await names("new")).join() === "far,old");
 
+  // Its own app gets a place as well, in a file only it reads.
+  const app = JSON.parse(readFileSync(join(data("old"), "move-app.json"), "utf8")) as { url: string; token: string };
+  expect(statSync(join(data("old"), "move-app.json")).mode & 0o777).toBe(0o600);
+  expect(app.url).toBe(`${at("new").replace("http", "ws")}/ws`);
+  expect((await fetch(`${at("new")}/move`, { headers: { "x-forwarded-for": "192.168.1.9", authorization: `Bearer ${app.token}` } })).status).toBe(200);
+  for (const p of running) for (const f of [p.log, `${p.log}.err`]) expect(readFileSync(f, "utf8")).not.toContain("dvc.");
+
   // The same process, now the one that says where it went. It proves nothing and starts nothing.
   expect(old.exitCode).toBeNull();
   expect(await isAway("old", "gone")).toBe(true);
@@ -240,7 +246,7 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   // Its place there ended with the way back; the one it came from has it now.
   await until("the other one does tasks for it", async () => (await names("old")).join() === "far,new");
   expect(devices("old").filter((d) => !d.endsWith("|new"))).toEqual(known);
-  expect(existsSync(join(data("old"), "worker.json"))).toBe(false);
+  for (const f of ["worker.json", "move-app.json", "move-after.json"]) expect([f, has("old", f)]).toEqual([f, false]);
   expect(existsSync(`${data("old")}.before`) || existsSync(`${data("old")}.incoming`)).toBe(false);
   expect(old.exitCode).toBeNull();
   expect(await back.p.exited).toBe(0);

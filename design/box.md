@@ -53,7 +53,7 @@ One screen on the old Ducter: what goes, what to sign in to again, what stays; t
 
 **A backup** is by hand today: the same file (`ducter move --bundle`). Restoring it is "Bring my Ducter here" and
 asks one thing: is the old one gone? A restored copy beside a living one would answer twice. Regular ones, to a folder or
-the person's own bucket, are drafted in `backup.md` (D1212): only what is new is sent, and they come back through this page.
+the person's own bucket, are in `backup.md` (D1212), being built: only what is new is sent, and they come back through this page.
 
 ## Arriving, and leaving (D1211)
 
@@ -190,7 +190,7 @@ services:
    never two running, nothing lost; then the author's own next move.
 2. **The image**, with an update, a killed update and a restored volume tested in CI on both CPUs.
 3. **The arrival page and the Move screen** (Mac, web and phone; D1211): the prototype is agreed.
-4. **Backups** (`backup.md`, D1212, a draft), then the user docs and an answer on #959.
+4. **Backups** (`backup.md`, D1212, being built), then the user docs and an answer on #959.
 
 ## Settled with the author (2026-12-28)
 

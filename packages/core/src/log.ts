@@ -19,7 +19,7 @@ export interface SqliteLog extends LogStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 2;
 const CANDIDATES = 50; // per ranked list, before fusion
 
 interface Row {
@@ -52,6 +52,28 @@ export function textOf(body: unknown): string {
   };
   walk(body);
   return out.join("\n").slice(0, MAX_INDEXED_CHARS);
+}
+
+/** What the search indexes hold of one event; empty: nothing. */
+const indexed = (kind: string, body: unknown) => (DERIVED_KINDS.has(kind) ? "" : textOf(body));
+
+/** Search made again for a Log whose events were put in by themselves (D1212, a backup). Nothing else has it open. */
+export function indexEvents(db: Database, said?: (seq: number) => void): void {
+  const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
+  const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
+  const next = db.query("SELECT seq, kind, body FROM events WHERE seq > ? ORDER BY seq LIMIT 2000");
+  for (let at = 0; ; ) {
+    const rows = next.all(at) as Pick<Row, "seq" | "kind" | "body">[];
+    if (!rows.length) return;
+    db.transaction(() => {
+      for (const r of rows) {
+        const text = indexed(r.kind, JSON.parse(r.body));
+        if (text) fts.run(r.seq, text), bg.run(r.seq, indexText(text));
+      }
+    })();
+    at = rows.at(-1)!.seq;
+    said?.(at);
+  }
 }
 
 /**
@@ -231,7 +253,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
     // Seq is taken inside the write transaction, so it stays gapless and unique.
     e.seq = (maxSeq.get() as { h: number }).h + 1;
     insert.run(e.seq, e.ts, e.persona, e.stream, e.origin, e.kind, JSON.stringify(e.body), e.supersedes ?? null);
-    const text = DERIVED_KINDS.has(e.kind) ? "" : textOf(e.body);
+    const text = indexed(e.kind, e.body);
     if (text) {
       insertFts.run(e.seq, text);
       insertBg.run(e.seq, indexText(text));
@@ -369,6 +391,9 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       // indexes forget it too.
       db.transaction(() => {
         db.prepare("UPDATE events SET body = ? WHERE seq = ?").run(JSON.stringify(body), seq);
+        // D1212: the backups forget it too, the next time one is made (backup-home.ts).
+        db.exec("CREATE TABLE IF NOT EXISTS forgotten (n INTEGER PRIMARY KEY AUTOINCREMENT, seq INTEGER NOT NULL)");
+        db.prepare("INSERT INTO forgotten (seq) VALUES (?)").run(seq);
         db.prepare("DELETE FROM events_fts WHERE rowid = ?").run(seq);
         db.prepare("DELETE FROM events_bg WHERE rowid = ?").run(seq);
         const text = textOf(body);

@@ -8,9 +8,13 @@ import { basename, join } from "node:path";
 import { MOVE_PATH, type Arriving, type Leaving, type MoveCopy, type MoveVerb, type MoveView } from "@ducter/protocol/src/arrive.ts";
 import { ducterFolder } from "@ducter/protocol/src/ducter-folder.ts";
 import { IMAGE_DATA, inImage } from "@ducter/protocol/src/image.ts";
+import type { BackupPlace } from "@ducter/protocol/src/backup.ts";
 import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { isLocalRequest, rateKey, sameOriginWs, type Gate } from "./auth.ts";
+import { guess, mayAsk, offersOf, pickOf } from "./backup-door.ts";
+import { type Job, type JobEnd, jobStarter, type Running, type StartJob } from "./backup-job.ts";
+import { offerOf, type PlacesInput } from "./backup-places.ts";
 import { homeIdentity } from "./home-key.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
 import { isLoopback, isLoopbackHost, jsonWithin, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
@@ -107,6 +111,8 @@ export interface DoorInput {
   env?: Record<string, string | undefined>;
   platform?: string;
   /** Test seams. */
+  job?: StartJob;
+  places?: Omit<PlacesInput, "dataDir">;
   copyDirs?: string[];
   addresses?: () => string[];
   codeMs?: number;
@@ -141,6 +147,20 @@ interface Coming {
   listen?: { host: string; port: number };
 }
 
+/** From a backup (D1212): the place is asked by a process of its own (backup-job.ts). */
+interface Back {
+  phase: "looking" | "found" | "receiving" | "checking";
+  place: BackupPlace;
+  pick: Extract<Job, { do: "look" }>["pick"];
+  passphrase: string;
+  since: number;
+  job?: Running<Job>;
+  found?: Extract<JobEnd["look"], { ok: true }>;
+  got: number;
+  size: number;
+  asOf?: string;
+}
+
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
 /** On its own: it outlives the Ducter it stops, and leaves no dead child whose number still counts. */
@@ -152,6 +172,9 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
   const { dataDir } = o;
   const env = o.env ?? process.env;
   let coming: Coming | undefined;
+  let back: Back | undefined;
+  const startJob = o.job ?? jobStarter(o.self, { env, ...(o.places ? { places: o.places } : {}) });
+  const places = offersOf(dataDir, o.places);
   let broke: Broke | undefined;
   /** The one that received answers "what did you say?" a while longer. */
   let last: Receiver | undefined;
@@ -177,6 +200,12 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
 
   function arriving(): Arriving | undefined {
     if (incomingStand(dataDir) === "arrived") return { at: "starting" };
+    if (back) {
+      const b = back;
+      if (b.phase === "looking") return { at: "looking", place: b.place, ...(mayAsk(b.pick, b.since, o.platform) ? { asks: true } : {}) };
+      if (b.phase === "found") return { at: "found", place: b.found!.at.place, from: b.found!.from, backups: b.found!.backups };
+      return b.phase === "receiving" ? { at: "receiving", got: b.got, size: b.size, copy: true, asOf: b.asOf! } : { at: "checking", copy: true, asOf: b.asOf! };
+    }
     if (coming) {
       const c = coming;
       if (c.phase === "waiting") return { at: "waiting", address: c.address, code: c.code, until: new Date(c.until).toISOString() };
@@ -189,7 +218,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (moveStand(dataDir) !== "home" || sending(dataDir)) return undefined;
     const a = readArrived(dataDir);
     if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true }) };
-    return o.isNew() ? { at: "choose", ...(existsSync(join(dataDir, MOVE_FRESH)) ? { fresh: true } : {}), copies: copies().map(({ path: _, ...c }) => c) } : undefined;
+    return o.isNew() ? { at: "choose", ...(existsSync(join(dataDir, MOVE_FRESH)) ? { fresh: true } : {}), copies: copies().map(({ path: _, ...c }) => c), ...(places.known().length ? { places: places.known().map(offerOf) } : {}) } : undefined;
   }
   function leaving(): Leaving {
     const stand = moveStand(dataDir);
@@ -255,6 +284,8 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
   }
 
   function forget(): void {
+    back?.job?.kill();
+    back = undefined;
     const c = coming;
     coming = undefined;
     c?.receiver?.stop();
@@ -395,6 +426,44 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     await Promise.race([done, first]); // a wrong passphrase is this answer, not a state to come back for
   }
 
+  async function look(pick: Back["pick"], passphrase: string, who: string): Promise<void> {
+    if (!mayArrive()) return;
+    if (!canSwap(dataDir)) return void (broke = { why: "failed" });
+    forget();
+    await places.offers();
+    const job = startJob(dataDir, { do: "look", pick, passphrase }, () => {});
+    const mine: Back = (back = { phase: "looking", place: guess(pick, places.known()), pick, passphrase, since: Date.now(), job, got: 0, size: 0 });
+    const ended = job.end.then((r) => {
+      if (back !== mine) return;
+      if (r?.ok) return void ((mine.found = r), (mine.phase = "found"));
+      back = undefined;
+      broke = { why: r && r.why !== "another" ? r.why : "failed" };
+      if (r?.why === "passphrase") wrong(who);
+    });
+    await Promise.race([ended, Bun.sleep(1500)]);
+  }
+  function bring(id: string, req: Request): void {
+    const b = back;
+    const day = b?.found?.backups.find((x) => x.id === id);
+    if (!b?.found || !day || !mayArrive()) return;
+    const asked = askedBy(req);
+    b.phase = "receiving";
+    Object.assign(b, { got: 0, size: day.bytes, asOf: day.at, since: Date.now() });
+    const job = startJob(dataDir, { do: "bring", at: b.found.at, passphrase: b.passphrase, id, ...(asked ? { move: { asked } } : {}) }, (s) => {
+      b.got = s.done;
+      b.size = s.size;
+      if (s.checking) b.phase = "checking";
+      b.since = Date.now();
+    });
+    b.job = job;
+    void job.end.then((r) => {
+      if (back !== b || b.job !== job) return;
+      if (r?.ok) return void (back = undefined); // `received` is said by the folder itself
+      b.phase = "found"; // another one can be tried, or this one again
+      broke = r?.why === "no_space" ? { why: "no_space", need: r.need ?? 0, free: r.free ?? 0 } : { why: !r || r.why === "not_empty" || r.why === "another" ? "failed" : r.why };
+    });
+  }
+
   // ---------- the old computer ----------
 
   async function go(address: string, code: string): Promise<void> {
@@ -469,6 +538,17 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
         if (locked(who)) return (broke = { why: "passphrase" }), json(view(), 429);
         await fromCopy(v.name, v.passphrase, req, who);
         break;
+      case "look": {
+        const pick = pickOf(v.place);
+        if (!pick || !text(v.passphrase, 1000)) return bad();
+        if (locked(who)) return (broke = { why: "passphrase" }), json(view(), 429);
+        await look(pick, v.passphrase, who);
+        break;
+      }
+      case "bring":
+        if (!text(v.id, 200)) return bad();
+        bring(v.id, req);
+        break;
       case "let_in": {
         if (!text(v.code, 100)) return bad();
         if (locked(who)) return (broke = { why: "wrong_code" }), json(view(), 429);
@@ -505,9 +585,10 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     const gate = o.gate();
     const local = isLocalRequest(req, peer) && env.DUCTER_LOCAL_TRUST !== "off";
     if (local ? !sameOriginWs(req) : (gate?.deviceOf(req)?.kind ?? "") !== "client") return json({ error: local ? "forbidden" : "unauthorized" }, local ? 403 : 401);
+    if (moveStand(dataDir) !== "home" || o.isNew()) await places.offers(); // `choose` names them
     if (req.method === "GET") return json(view());
     if (req.method !== "POST") return json({ error: "bad_request" }, 400);
-    const v = (await jsonWithin(req, 8192)) as MoveVerb | undefined;
+    const v = (await jsonWithin(req, 16_384)) as MoveVerb | undefined;
     if (!v || typeof v !== "object" || typeof v.do !== "string") return json({ error: "bad_request" }, 400);
     return act(v, req, rateKey(req, peer));
   }
@@ -525,6 +606,13 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
   const tick = () => {
     try {
       if (!told && incomingStand(dataDir) === "arrived") (told = true), o.changed(); // let in by the command line
+      if (back?.job && back.phase !== "found" && Date.now() - back.since > (back.phase === "looking" ? 3 : 30) * 60_000) {
+        const looking = back.phase === "looking";
+        back.job.kill();
+        if (looking) back = undefined;
+        else back.phase = "found";
+        broke = { why: "unreachable" };
+      }
       if (coming?.receiver && coming.phase === "waiting" && Date.now() >= coming.until && !coming.receiver.busy()) listen(coming);
       if (near?.until === Infinity && !coming && !readReceived(dataDir)) near.until = Date.now() + LINGER_MS;
       if (near && Date.now() > near.until) farther();

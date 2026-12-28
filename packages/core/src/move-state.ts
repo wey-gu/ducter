@@ -187,6 +187,7 @@ export const NOT_CARRIED = new Set([
   "accounts",
   "agents-seen.json",
   "alive.json",
+  "backup-work", // what a backup keeps on this computer for itself (backup-home.ts)
   "bin",
   "browser",
   "checks",
@@ -464,8 +465,8 @@ const lockHeld = (file: string, pid: number) => {
   }
 };
 /** One `ducter move --to` at a time in a folder. Undefined: another one runs. */
-export function sendLock(dataDir: string): (() => void) | undefined {
-  const file = join(dataDir, MOVE_LOCK);
+export function sendLock(dataDir: string, name = MOVE_LOCK): (() => void) | undefined {
+  const file = join(dataDir, name);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 }); // a new computer's isn't there yet
   for (let i = 0; i < 2; i++) {
     try {
@@ -516,10 +517,10 @@ export function sayProgress(dataDir: string, p: MoveProgress | undefined): void 
 }
 
 /** A `ducter move --to` is under way in this folder. */
-export function sending(dataDir: string): number | undefined {
+export function sending(dataDir: string, name = MOVE_LOCK): number | undefined {
   try {
-    const pid = Number(readFileSync(join(dataDir, MOVE_LOCK), "utf8"));
-    return pid && lockHeld(join(dataDir, MOVE_LOCK), pid) ? pid : undefined;
+    const pid = Number(readFileSync(join(dataDir, name), "utf8"));
+    return pid && lockHeld(join(dataDir, name), pid) ? pid : undefined;
   } catch {
     return undefined;
   }

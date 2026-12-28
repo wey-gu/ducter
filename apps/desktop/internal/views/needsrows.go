@@ -72,7 +72,12 @@ func (a *App) doorLineWords(items []needItem) string {
 		return a.L.T("door.line", len(items))
 	}
 	if name := a.needName(items[0]); name != "" {
-		return a.L.T("door.line.one", clipQuote(name, 18))
+		// D1213: waiting is a question they owe. A task that stopped says that.
+		say := "door.line.one"
+		if t := items[0].task; t != nil && t.Attention() == protocol.Blocked {
+			say = "door.line.stopped"
+		}
+		return a.L.T(say, clipQuote(name, 18))
 	}
 	return a.L.T("door.line", 1)
 }

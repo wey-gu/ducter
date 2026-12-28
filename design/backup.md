@@ -1,15 +1,15 @@
 # Backups
 
-> 2026-12-28 · **Agreed by the author with all five defaults (D1212);** phase 1 is being built. Nothing here is in the product yet. Built and tested as a part of its
-> own: the pieces (`packages/core/src/backup-pieces.ts`). Evidence, prices and measurements:
-> [research/335](../research/335-off-site-backups.md). Restoring is the arrival of [box.md](box.md) and the
+> 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212).** Phase 1's engine, doors and command line are built and
+> tested on made-up data ("As built" below); its screens for the web and the phone too; the Mac app's come after. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
 **Recommendation.** Every night Ducter sends what is new, in locked pieces, to one place the person chose: a folder (a disk,
 a NAS, a folder that syncs) or their own bucket (Cloudflare R2 or another that speaks S3). One engine for both.
 A made-up day costs 1 to 3 MB instead of a full copy, and the heavy home stays free on R2 for over four months (INFERRED).
 **Its main cost:** the engine knows how the Log is stored, so a change to the `events` table is a change here too, and search is
-made again when it comes back (about 80 s for 3 GB, INFERRED). **The alternative:** today's one file, weekly. It
+made again when it comes back (about 90 s for a file of 3.4 GB, VERIFIED on made-up words). **The alternative:** today's one file, weekly. It
 is nearly built, and right for a few hundred MB; for the heavy home it is 5.5 GB up the line and on the disk each time.
 
 ## Who, what they feel, how it starts
@@ -52,8 +52,9 @@ holds all of them, every reason included); the Mac's come from the same.
 | Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
 | Stopping, asked in the row under its title | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
 | Seven days without one, said once by the partner | 已经 7 天没备份成了：{why}。 | I haven't managed a backup for 7 days: {why}. |
-| {why} | 连不上 {place} · {place} 不认这把钥匙了 · {place} 满了 · 那块硬盘没接上 | I can't reach {place} · {place} no longer takes the key · {place} is full · the disk isn't plugged in |
+| {why} | 连不上 {place} · 找不到 {place} · 那块硬盘没接上 · {place} 不认这把钥匙了 · {place} 这个存储桶不在了 · {place} 满了 · 这台电脑的时间不对，{place} 不收 · 这台电脑不让我进 {place} · {place} 里现在是另一个 Ducter 的备份 · {place} 里有更新版本的 Ducter 做的备份，要先更新 · 往 {place} 放东西时出了错 | I can't reach {place} · I can't find {place} · the disk isn't plugged in · {place} no longer takes the key · the bucket {place} isn't there any more · {place} is full · this computer's clock is wrong, so {place} refuses it · this computer doesn't let me into {place} · {place} now holds another Ducter's backups · {place} has backups made by a newer Ducter, so this one has to be updated first · something went wrong while putting it in {place} |
 | Another Ducter's | 这里放的是另一个 Ducter 的备份。换个地方，它的不会动。 | These are another Ducter's backups. Choose another place; I won't touch them. |
+| Where something is forgotten, with backups on | 备份里的今晚也会去掉。网盘自己还会把删掉的文件留一阵。 | Tonight it leaves the backups too. A cloud drive keeps deleted files for a while longer. |
 
 **When it speaks.** Never that a backup went well. Never at the first failure: a laptop shut for a weekend or a disk in a drawer is
 life. Seven days with no backup while Ducter was running for some of each: once, in the conversation, with the one
@@ -86,7 +87,11 @@ on GitHub or made again. **Work that is only in a working copy isn't in a backup
 key.json          the backup's own key, locked with the passphrase
 p/<name>          a piece: a stretch of the Log, or up to 8 MB of a file
 m/<number>-<who>  one backup: the pieces it is made of. Written last
+README.txt        for whoever tidies up: what this folder is, in both languages
 ```
+
+All of it in one folder of our own name, `Ducter Backup` (`ducter-backup/` in a bucket). Nothing beside it is read or written. Next to another
+Ducter's it is `Ducter Backup 2`, and on the way back the passphrase finds its own.
 
 - **The Log, cut by number.** Events never change and have no holes, so a stretch of about 8 MB is sent once. Only the
   last, unfinished one is sent again each night. Search tables and indexes (two thirds of the file) aren't sent.
@@ -97,7 +102,7 @@ m/<number>-<who>  one backup: the pieces it is made of. Written last
   changed, or given in place of another, doesn't open.
 - **A night:** list what is there, send what is missing, write the backup last. Killed or cut off anywhere, the next try
   finds the pieces and goes on. No multipart, no lock, nothing remembered here that matters.
-- **The folder is the same store**, written to a temporary name and renamed.
+- **The folder is the same store**, written to a temporary name and renamed. A store never shows a piece that isn't whole: a rule for every store to come.
 
 **Where it runs.** A process of its own (as a move is), only while this folder is the home (`moveStand`). Short reads of 200 rows,
 none that holds the Log back; a quarter of the time working, the rest asleep; at night, in quiet hours, or at the
@@ -114,8 +119,8 @@ lists, then pieces none names, and only pieces over 7 days old. If one list can'
 
 **Forgetting.** What the person has Ducter forget (`forgetIn`) must leave the backups too. The row's number is noted in the same step;
 the next night sends its stretch again, writes the kept lists anew with it, and deletes the old piece. Until
-that night the backups still have it, and with backups on, the place that offers forgetting says so. Not built: the pieces send the
-stretch again, the rest is phase 1.
+that night the backups still have it, and a drive keeps deleted files for weeks after (Dropbox up to 30 days, 坚果云 its old versions 1 to 3 months). With backups on, the
+place that offers forgetting says both.
 
 ### Keys
 
@@ -129,14 +134,29 @@ stretch again, the rest is phase 1.
   `m/` for 90 days, which Ducter's key can't lift. Clearing takes "locked" for "later". It protects pieces for 90 days from when they were sent,
   not old ones still in use; a lock for good does, at the price of never clearing. Offered in the user docs, not on screen.
 
+### The places
+
+**A drive is a folder its own app keeps here**, offered by its name, so nobody picks a path (`backup-places.ts`). On a Mac `~/Library/CloudStorage` and iCloud Drive; the older folders in the home;
+on Windows what OneDrive and Dropbox say themselves, and Google Drive's letter; on Linux Dropbox's own file. Then disks and NAS that are mounted now. In a container,
+whatever was mounted beside `/data`. Two accounts of one drive show whose they are.
+
+- **The app may take the content out of this computer** ("optimise storage"). A night needs only names: each list is kept here once it was seen, and a piece is never read again. Restoring needs the
+  content; the store asks the drive for a stand-in's (`.icloud`) and waits two minutes for each.
+- **The Mac asks its own question** before a program may use those folders, disks and NAS (INFERRED for the exact cases). It is asked only when the person has pressed the place, by Ducter's own
+  process, and shown on the screen of the Mac Ducter runs on. After 4 s of waiting the page says to look there; after 3 minutes it says the Mac doesn't let Ducter in.
+- **Signing in to a drive** (research/336, decided by the author): after phase 1 comes **WebDAV** with a small client of our own (坚果云 / Nutstore, Nextcloud, Koofr,
+  another address), each piece sent under a temporary name and then renamed. **Dropbox** waits for the first person who asks. **Google Drive and OneDrive never by our sign-in**: both
+  providers' terms for programs stand against backups. They are reached through their app's folder, or a NAS that syncs on, and the user page says so.
+
 ### The store
 
-Four verbs (put, get, list, delete) and two of them: a folder, and S3 with a small signed client of our own (42 lines in the trial).
+Four verbs (put, get, list, delete) and two of them: a folder, and S3 with a small signed client of our own (`backup-store.ts`). WebDAV is the third behind the same four.
 
-**Why not OpenDAL now** (the author's idea, judged in research/335 §1): it's healthy, and would bring WebDAV and the drives; it adds 21 to 95 MB
+**Why not OpenDAL** (the author's idea, judged in research/335 §1 and research/336 §2): it's healthy, and would bring WebDAV and the drives; it adds 21 to 95 MB
 and a native module on every platform to a program of about 90, for a protocol that takes 40 lines. Bun's own S3 client can't be told to give up on a store that never
-answers, and can't say why one refused. When someone needs a store that neither a folder nor S3 reaches, OpenDAL can be the third one
-behind the same four verbs.
+answers, and can't say why one refused. For the drives, what is missing is the sign-in and the providers' yes, which it doesn't bring. **It becomes the better choice** when a fourth or
+fifth kind of store is really asked for that is neither WebDAV nor S3 and whose rules allow it, when its package gives each service apart in a few MB on Windows too, or when two real WebDAV servers in a row
+work with it and not with ours.
 
 ## When things go wrong
 
@@ -154,6 +174,42 @@ behind the same four verbs.
 | A newer Ducter made it | The list has a version; an older one asks for an update and opens nothing |
 | The clock is wrong | Backups are ordered by number; clearing counts by their dates, and never takes the newest |
 
+## As built (phase 1)
+
+| Part | Where |
+|---|---|
+| Pieces, lists, clearing, forgetting | `backup-pieces.ts`; what was forgotten: the Log's own table `forgotten` |
+| Folder and bucket | `backup-store.ts` |
+| Places by name | `backup-places.ts` |
+| A night, setting up, the passphrase | `backup-home.ts`; files `backup.json`, `backup.key`, `backup-status.json` (they move along), `backup-work/` (it doesn't) |
+| Bringing back | `backup-back.ts`, ending as a bundle does (`finishReceived`, `move-bundle.ts`) |
+| Its own process | `backup-job.ts`: `ducter backup job`, what to do on stdin with its secrets, how it goes on stdout. It ends when the Ducter that started it does |
+| The door and the nights | `backup-door.ts` (`/backup`), `move-door.ts` (`/move`: looking, found) |
+| The terminal | `packages/cli/src/backup-cmd.ts` |
+| The screens, web and phone | `backup-settings.tsx` (Settings › Your devices), `move.tsx` (from a backup), `backup-places.tsx`, the words in `i18n-backup.ts` |
+
+Decided while building:
+
+- **When.** In quiet hours, or 1:00 to 6:00 when the person has none; 36 hours without one and it is any hour. The first starts as soon as the place is set. A try that failed waits 30
+  minutes, then twice as long each time, up to 6 hours. A move stops it, and it goes on after.
+- **Seven days** are days with a try that failed, so a computer that was off for a month doesn't complain. Said once for each time it stops working, in a quiet moment.
+- **The passphrase is shown only to the device that asked.** Another one, or Ducter started over before "I've written it down", sees that one is waiting and can have a new one made.
+- **Another place keeps the passphrase**; so does stopping and starting again in the same place. A person should have one to look after.
+- **Forgetting reads the old piece, not our Log.** So backups of a branch that was given up lose the row too.
+- **A day keeps its last backup only.** Ten presses of Back up now are one.
+- **A list that can't be read** stops the clearing for 7 days, then is dropped itself; or one bad file would keep everything forever.
+- **What to sign in to again** is asked once a week, not each night: starting every agent's program took 20 s, the rest of an empty night under half a second.
+- **The bucket's key and the passphrase** go to the process by stdin, so they are in no argument, no environment and no log. No Auto's script gets a `DUCTER_` key, whatever its file names.
+
+Measured (VERIFIED, 2026-12-28, made up, on an M-series Mac: 251,000 entries, 284 MB of them, the Log's file 1.5 GB, 52 MB of files; to a folder): the first 146 MB in 21 s at a quarter of the
+time; a night with nothing new 7 KB in 0.4 s; 1,000 new entries 0.6 MB; Ducter's own answers meanwhile 0.3 ms in the middle and 21 ms at worst, no worse than without; back in 106 s, nearly all of it search.
+
+**Proof** (`packages/cli/test/backup-switch.test.ts`): a real process killed before each thing it asks of the place, while setting up, in a first night, in a night that forgets and clears, with a new passphrase and in a
+restore. After each kill every backup that is offered comes back whole, and the next try finishes. Also a running Ducter killed in its night, a disk pulled out, two Ducters setting up in one place at once,
+and a lost one started elsewhere from the command line.
+
+**Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real home.
+
 ## One system, not two
 
 - **存一份 / Save a copy is this**, with a folder. `box.md`'s weekly full file is dropped.
@@ -166,7 +222,8 @@ behind the same four verbs.
    after 7 days, `ducter backup` (now, status) for a server. Forgetting reaches the backups. Clearing is on. Proof: two real processes killed at every step, as D1210;
    Windows and Linux; then the author's own R2 bucket and one real restore, before anyone is told to rely on it.
 2. **Read back a few old pieces each night.** The passphrase kept in the phone's own keychain or 1Password. The partner's offer.
-3. **On request:** unsaved work in working copies; a third store (OpenDAL).
+3. **WebDAV**, by our own client; then Dropbox when somebody asks.
+4. **On request:** unsaved work in working copies.
 
 Not planned: continuous copying. A night is the most that can be lost, and what an agent did is mostly in GitHub too.
 
@@ -178,4 +235,5 @@ Not planned: continuous copying. A night is the most that can be lost, and what 
 4. **A passphrase made by Ducter, shown once, and a new one any time while Ducter runs?** Lost with the computer, nothing opens it. *Default: yes.*
 5. **Our own small S3 client now, OpenDAL when a store needs it?** *Default: yes.*
 6. **Personal cloud drives** (Google Drive, Dropbox and the like), asked for by the author the same day. Phase 1: a drive whose app already keeps a
-   folder on this computer is offered by its own name, as a folder. Signing in to a drive directly, for a server without such an app: research/336 first.
+   folder on this computer is offered by its own name, as a folder. After it: WebDAV by our own client; Dropbox when somebody asks; no sign-in to Google Drive or
+   OneDrive; OpenDAL stays out (research/336).

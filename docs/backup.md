@@ -1,0 +1,129 @@
+---
+title: Backups
+description: Let Ducter put a locked backup of itself in your cloud drive, on a disk, on a NAS or in your own bucket every night, and start again from one on a new computer.
+---
+
+<!-- Not published yet: a page without `order` stays off the site, and it isn't in README.md. Both come with the screens. -->
+
+# Backups
+
+Everything your partner knows of you lives on one computer. With backups on, losing that computer costs you a new
+computer and at most a day.
+
+Every night Ducter puts what is new in the place you choose. It is locked before it leaves, so nobody can read it there. The
+first one takes a while. After that a night is usually a few megabytes.
+
+## Turn it on
+
+Open Settings › Where it runs › **Backup** and choose where backups should go:
+
+- **A cloud drive whose app is on this computer**, by its name: iCloud Drive, Google Drive, Dropbox, OneDrive, Box, Nutstore
+  or Synology Drive. Press it, and that is all. Its own app sends the files on.
+- **A disk or a NAS** that is connected, by its name.
+- **Any other folder.** One on this computer's own disk works too, but if you lose the computer you lose both. Ducter says so.
+- **Cloud storage**: your own bucket at Cloudflare R2, or another that works like S3. See [Your own bucket](#your-own-bucket).
+
+Ducter makes a folder there called **Ducter Backup** and touches nothing else. Leave it whole: a note inside says what it is, for the
+day you tidy up.
+
+Then it shows a **passphrase**, once. **Write it down, and not only on this computer.** You need it to open the backup on a new
+computer. Without it nobody can open it, Ducter included.
+
+On a Mac, the system may ask whether Ducter may use that folder. The question is on the screen of the Mac that Ducter runs
+on, so answer it there.
+
+## What is in it
+
+What a move to another computer takes: the conversation and every task's record, your partners, settings, projects, Autos, the keys you gave
+Ducter, saved sign-ins and cards, your paired devices, chat apps, and what Ducter made for you.
+
+**Your code repositories aren't in it**, and neither is work that is only in a task's own folder. Push what matters.
+Your AI agents' sign-ins stay out too: you sign in to them again on the new computer.
+
+Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself.
+
+## When a night doesn't work
+
+A laptop that was asleep or a disk in a drawer is nothing to hear about. Ducter tries again, and goes on where it stopped. After seven days without a backup your
+partner tells you once, and says why. The Backup row says the same until it works again.
+
+## Lost the passphrase?
+
+While Ducter still runs, choose **New passphrase**. It opens every backup there is, and the old one stops working. Nothing is
+sent again. If both the computer and the passphrase are gone, the backup can't be opened.
+
+If somebody may have both the old passphrase and a copy of the folder, a new passphrase doesn't shut them out. Stop backing up, delete the folder, and
+start in a new place.
+
+## Bring it back
+
+On the new computer, open Ducter and choose **Bring my Ducter here**, then **From a backup**. Choose the place, type the passphrase, and take the
+latest one or an earlier one. Every piece is checked before anything changes on that computer.
+
+Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
+chats, every Auto runs twice, and the two drift apart.
+
+What happened after that backup isn't in it. The new one goes on backing up to the same place.
+
+## Your own bucket
+
+You need four things from your provider: the **address**, the **bucket**'s name, an **Access Key ID** and a **Secret Access Key**.
+
+For Cloudflare R2: make a bucket, then an API token with **Object Read & Write** for that one bucket. The address looks like
+`https://<account id>.r2.cloudflarestorage.com`.
+
+Give the key only this one bucket. Ducter keeps it on its own computer, never shows it again, and never gives it to a task or
+an AI model.
+
+If you want backups to survive somebody taking over the computer Ducter runs on, lock objects in the bucket for 90 days in your provider's
+own settings. Leave out `key.json`, so a new passphrase still works. Ducter then clears old backups later, when the lock allows it.
+
+## Google Drive or OneDrive on a server
+
+Ducter doesn't sign in to these itself. Their terms for other companies' programs rule out backups. Two ways work:
+
+- Run Ducter, or its backup folder, where the drive's own app runs.
+- Back up to a NAS, and let the NAS's own sync send that folder on. Synology's Cloud Sync and others like it do that. Set it to upload only.
+
+## When you have something forgotten
+
+What you have Ducter forget leaves the backups too, the next night. Until then the older ones still hold it, locked.
+Cloud drives also keep deleted files for a while, often 30 days and sometimes longer. Empty the drive's own trash if that matters.
+
+## From a terminal
+
+For a server, or because you are there anyway:
+
+```sh
+ducter backup                                # how it stands, and the places this computer has
+ducter backup to "Google Drive"              # or a disk's name, or a folder: ducter backup to /mnt/nas
+ducter backup to https://<address> <bucket>  # asks for the key
+ducter backup now
+ducter backup passphrase                     # a new one
+ducter backup stop                           # what is there stays
+```
+
+In a script, the key comes as two lines on standard input, never as an argument.
+
+Start from a backup on a new computer:
+
+```sh
+ducter backup restore /mnt/nas               # the latest one; an earlier one: --at 2026-12-01
+ducter move --other-is-gone                  # once you are sure the other one is
+```
+
+**In a container**, mount the folder beside Ducter's own and name it:
+
+```yaml
+    volumes:
+      - ./ducter:/data
+      - /mnt/nas/ducter:/backup
+```
+
+```sh
+docker compose exec ducter ducter backup to /backup
+```
+
+The folder has to be writable for the user that owns `/data`.
+
+One file you carry by hand is something else, and still there: [Keep a backup file](move.md#keep-a-backup-file).

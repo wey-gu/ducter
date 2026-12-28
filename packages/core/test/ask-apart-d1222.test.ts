@@ -107,13 +107,24 @@ test("Done for you counts what changed; what was only decided is said apart", as
     { acts: ["own_work"], kind: "method", way: "Check for null in the exporter", undo: "revert it" },
     { acts: ["own_work"], settled: { by: "W1", quote: "Fix the export", says: "no" } },
   ]) (r = x), await h.ask("Go on this way?");
-  h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a1", taskId: "t1", question: "Push it?", does: "Push the fix", would: "go", why: "handed", acts: ["push_own_branch"] } });
-  h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a2", taskId: "t1", question: "Have it reviewed?", does: "Hand it to the reviewer", would: "go", why: "handed", acts: ["hand_to_own_agent"] } });
+  const put = (id: string, x: Partial<Bodies["ask_read"]>) => h.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, taskId: "t1", question: "Do it?", would: "go", why: "handed", ...x } as Bodies["ask_read"] });
+  put("a2", { does: "Hand it to the reviewer", acts: ["hand_to_own_agent"] });
+  expect(h.core.did.query({}).counts).toEqual({});
+  expect(h.core.did.query({}).items.some((i) => i.letGo)).toBe(false);
+  // Ducter did it, so it went; the pull request it opened for that is the same card.
+  const link = "https://github.com/acme/board/pull/41";
+  h.core.log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: "pr_t1", taskId: "t1", state: "done", text: "opened", act: "open_pr", ref: link } });
+  expect(h.core.did.query({}).counts).toEqual({ changed: 1 });
+  put("a1", { does: "Open the pull request", acts: ["open_pr"], done: true, ref: link });
+  // The task was told to, and nobody saw it: let go, never sent; the same where nobody noted what a yes does.
+  put("a3", { does: "Post the results on #41", acts: ["progress_comment"] });
+  put("a4", { would: "answer", why: "settled", does: "Post them again", acts: [] });
   const all = h.core.did.query({});
-  expect(all.items).toHaveLength(5);
-  expect(all.counts).toEqual({ changed: 1 });
-  expect(all.items.filter((i) => !i.decided).map((i) => i.line)).toEqual(["Push the fix"]);
-  expect(h.core.did.query({ kinds: ["changed"] }).items).toHaveLength(1);
+  expect(all.items).toHaveLength(7);
+  expect(all.counts).toEqual({ sent: 1 });
+  expect(all.items.filter((i) => !i.decided).map((i) => [i.kind, i.line])).toEqual([["sent", "Open the pull request"]]);
+  expect(all.items.filter((i) => i.letGo).map((i) => [i.kind, i.decided, i.line]).sort()).toEqual([["changed", true, "Post the results on #41"], ["changed", true, "Post them again"]]);
+  expect(h.core.did.query({ kinds: ["changed"] }).items).toEqual([]);
 });
 
 test("an Auto's words or settings card is the person's Go: no read, no stand-in, no kept permission, no clock answers it", async () => {

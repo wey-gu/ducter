@@ -38,8 +38,10 @@ export interface AskReadBody {
   same?: string;
   changed?: string;
   kind?: string;
-  /** What Ducter itself did for it (a push, a pull request marked ready), as GitHub has it. */
+  /** What Ducter itself did for it (a pull request opened or marked ready), as GitHub has it. */
   ref?: string;
+  /** Ducter took every outward step of it itself, and it went. Absent: the task was told to, and nobody saw whether it did. */
+  done?: true;
   /** How long the read took. */
   ms?: number;
 }

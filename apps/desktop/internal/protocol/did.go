@@ -126,6 +126,9 @@ type DidItem struct {
 	// Decided (D1222): something was settled and nothing changed by it; never
 	// counted as a change.
 	Decided bool `json:"decided,omitempty"`
+	// LetGo (D1222, with Decided): a step that leaves the task was let go and
+	// nobody saw whether it was taken: never said as sent.
+	LetGo bool `json:"letGo,omitempty"`
 }
 
 // DidQuery narrows the list; every field optional.

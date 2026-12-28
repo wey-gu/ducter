@@ -273,3 +273,18 @@ test("what the partner writes to a task is not the person's word", () => {
   expect(personLine(answer("partner"))).toBeUndefined();
   expect(personLine(answer("user"))?.text).toBe("go on");
 });
+
+test("on the record as done only when Ducter took every step that leaves the task", async () => {
+  const done = async (x: NonNullable<Parameters<typeof boot>[0]>, acts: string[]) => {
+    const h = boot(x);
+    h.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "推上去吧" } });
+    await h.take({ ...HANDED, acts }, "Do it for #41 at 1111111?");
+    return [h.last()?.would, h.last()?.done, h.last()?.ref];
+  };
+  // An unmarked task pushes by itself: told to, not seen.
+  expect(await done({}, ["push_own_branch"])).toEqual(["go", undefined, undefined]);
+  expect(await done({}, ["progress_comment"])).toEqual(["go", undefined, undefined]);
+  const agent = { say: [], marked: () => ["agent"], step: async () => ({ ok: true, text: "Opened.", ref: "https://x/41" }) };
+  expect(await done(agent, ["open_pr", "own_work"])).toEqual(["go", true, "https://x/41"]);
+  expect(await done(agent, ["open_pr", "progress_comment"])).toEqual(["go", undefined, "https://x/41"]);
+});

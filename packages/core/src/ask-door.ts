@@ -56,7 +56,7 @@ export interface AskDoorDeps extends AskWordsDeps {
   /** Whether the person can write to this repository; undefined: not known. */
   canWrite: (repo: string) => Promise<boolean | undefined>;
   /** Ducter's own push or draft pull request for a task that can't (D780), read back. */
-  step: (taskId: string, step: "branch_push" | "pr_open", at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string }>;
+  step: (taskId: string, step: "branch_push" | "pr_open", at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string; ref?: string }>;
   pr: (pr: string) => Promise<PrNow | undefined>;
   ready: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   readyJudge: () => ReadyJudge | undefined;
@@ -138,8 +138,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     return { v, packet, facts, ms: Date.now() - t0 };
   }
 
-  const note = (v: AskVerdict, q: { taskId?: string; question: string; does: string; ms: number; ref?: string }) => {
-    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(q.taskId ? { taskId: q.taskId } : {}), question: clip(q.question, 600), ...(q.does ? { does: clip(q.does, 300) } : {}), ...v, ...(q.ref ? { ref: q.ref } : {}), ms: q.ms };
+  const note = (v: AskVerdict, q: { taskId?: string; question: string; does: string; ms: number; ref?: string; done?: boolean }) => {
+    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(q.taskId ? { taskId: q.taskId } : {}), question: clip(q.question, 600), ...(q.does ? { does: clip(q.does, 300) } : {}), ...v, ...(q.done ? { done: true as const } : {}), ...(q.ref ? { ref: q.ref } : {}), ms: q.ms };
     log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
   };
   /** Sent back twice already on this matter: the person's. */
@@ -189,6 +189,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const text = `${q.text}\n${does}`;
     let v = anew(tired(r.v, taskId), taskId);
     let ref: string | undefined;
+    let done = false;
     let said: string | undefined;
     const stop = (why: AskVerdict["why"]) => void (v = { ...v, would: "ask", why });
     const going = () => v.would !== "ask";
@@ -216,17 +217,18 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       if (going() && marked.length) v = anew(v, taskId);
       if (going() && Date.now() > end && marked.length) stop("no_answer");
       if (going() && marked.length && (acts.includes("push_own_branch") || acts.includes("open_pr"))) {
-        const got = await o.step(taskId, acts.includes("open_pr") ? "pr_open" : "branch_push", q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined, text).catch((err: Error) => ({ ok: false, text: err.message }));
+        const got = await o.step(taskId, acts.includes("open_pr") ? "pr_open" : "branch_push", q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined, text).catch((err: Error) => ({ ok: false, text: err.message, ref: undefined }));
         if (!got.ok) stop("failed");
-        else said = `${said ?? ""}${got.text} (Ducter did this for you: the user handed this work over${v.quote ? `: "${v.quote}"` : ""}. Don't push or open it yourself.) `;
+        else (ref = got.ref ?? ref), (said = `${said ?? ""}${got.text} (Ducter did this for you: the user handed this work over${v.quote ? `: "${v.quote}"` : ""}. Don't push or open it yourself.) `);
       }
       if (going()) {
         if (out.length) went.set(v.words ?? "", [...(went.get(v.words ?? "") ?? []), now()]);
         const rest = acts.filter((a) => !(a === "mark_ready" || (marked.length && (a === "push_own_branch" || a === "open_pr"))));
+        done = out.length > 0 && rest.every((a) => a === "own_work");
         said = `${said ?? ""}${!said || rest.length ? notAsked(v, does || q.text) : STILL}`;
       }
     }
-    note(v, { taskId, question: q.text, does, ms: r.ms, ...(ref ? { ref } : {}) });
+    note(v, { taskId, question: q.text, does, ms: r.ms, ...(ref ? { ref } : {}), ...(done ? { done } : {}) });
     if (v.would === "ask") {
       if (v.why !== "no_answer") wasRead.add(keyOf(taskId, q.text));
       const asked = v.same && v.changed ? `${q.text}\n\n${sinceLine(v.changed, o.lang())}` : q.text;

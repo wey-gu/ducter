@@ -153,7 +153,8 @@ The top: the title; one large field **找一条：发给谁、付给谁、哪个
 who was paid, which task…** (searches as you type); one row of filters on a sunk track (the chosen
 one the knob, D270): **全部 / All · 发出的 / Sent · 付款 / Paid · 电话 / Calls · 登录和填写 /
 Sign-ins and fills · 改动 / Changed · 删除 / Deleted · 看过的 / Looked at**, each with its count
-for the range when there is one.
+for the range, and only those there is something of. With one kind only there is no row: it would filter
+nothing (a chosen filter stays, so it can be left).
 
 Then the days, newest first: **今天 / Today · 昨天 / Yesterday · {weekday, date}**. Each day's
 header has its counts as separate small facts (**发了 {n} / {n} sent · 付了 {n} 笔 / {n} paid ·
@@ -163,9 +164,17 @@ last seven days come first; **更早的 / Earlier** adds seven more.
 **The empty day.** Today with nothing sent, paid or called: the clay character with its notebook
 (`idle`), **今天没有替你发出、付过或打过什么。/ Nothing sent, paid or called for you today.**, and
 under it what did happen, as facts: **看了 {n} 个账户 / Looked at {n} accounts**, **下面有 {n} 处改动 /
-{n} things changed, below** (the cards follow; the day's header then says no counts of its own), **替你定了 {n} 个问题 / {n} things decided for you** (D1222: settled
-without asking and nothing changed by it, so it is no change: not in 改动 / Changed, in no count but this one), or **其他也没有 / Nothing else either**. A filter or words with no match: **没有找到 /
-Nothing found** and **全部 / All** to clear.
+{n} things changed, below** (the cards follow; the day's header then says no counts of its own),
+**替你定了 {n} 个问题 / {n} things decided for you**, or **其他也没有 / Nothing else either**. A filter or
+words with no match: **没有找到 / Nothing found** and **全部 / All** to clear.
+
+**What was settled without asking (D1222)** says only what is known:
+- A step Ducter took itself (it marked a pull request ready, pushed or opened one for a task) is **sent**, on
+  one card; a pull request it opened for it isn't listed twice.
+- A step a task was only told it may take is **放行了：{step} / Allowed: {step}**. Nobody saw whether it was
+  taken, so it is counted as decided, never as sent or changed, and a day that has one doesn't claim that
+  nothing went out: no character, only the cards and **替你定了 {n} 个问题** on the day's header.
+- A choice of method, an answer given before and a no change nothing outside: decided, and the claim stands.
 
 Esc clears the field, then goes back to where it came from.
 

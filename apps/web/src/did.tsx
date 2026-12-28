@@ -4,12 +4,12 @@
 // task, and offers Undo only where one truly exists. A sheet like Past tasks: a centred panel
 // when wide, the whole screen on a phone. Facts are separate elements (D291), never joined.
 import type { DidItem, DidKind, ServerFrame } from "@ducter/protocol";
-import { DID_GLYPH_STROKE, DID_KINDS, DID_OUTWARD, DID_TINTS, didGlyph } from "@ducter/protocol";
+import { DID_GLYPH_STROKE, DID_OUTWARD, DID_TINTS, didGlyph } from "@ducter/protocol";
 import { useEffect, useRef } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
-import { didCounts, didDecided } from "./did-counts.ts";
+import { didCounts, didDecided, didFilters, didNothingOut } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -126,7 +126,8 @@ export function lineOf(it: DidItem): string {
       return t("did.l.read.account", it.via ?? "");
     // D850: an Auto's act for a teammate: the act itself is the title ("Marked kai's claim E-104 agreed").
     case "changed.auto":
-      return it.line ?? t("did.l.changed.write", app);
+    case "sent.auto":
+      return it.letGo && it.line ? t("did.l.letGo", it.line) : it.line ?? t("did.l.changed.write", app);
     default:
       return t(`did.l.${it.kind}.${it.sub}`, app);
   }
@@ -258,7 +259,8 @@ function Card({ it }: { it: DidItem }) {
 
 function Chips() {
   const counts = D.res?.counts ?? {};
-  const keys: ("all" | DidKind)[] = ["all", ...DID_KINDS.filter((k) => counts[k] || D.kind === k)];
+  const keys = didFilters(counts, D.kind);
+  if (!keys.length) return null;
   return (
     <div class="pchips" role="radiogroup">
       {keys.map((k) => (
@@ -345,8 +347,8 @@ export function DidSheet() {
             .sort((a, b) => b[0] - a[0])
             .map(([start, list]) => (
               <section key={start} class="past-sec did-day">
-                <DayHead start={start} items={list} hero={browsing && start === today && !!D.res && !list.some((i) => DID_OUTWARD.includes(i.kind))} />
-                {browsing && start === today && D.res && !list.some((i) => DID_OUTWARD.includes(i.kind)) && <EmptyDay items={list} />}
+                <DayHead start={start} items={list} hero={browsing && start === today && !!D.res && didNothingOut(list)} />
+                {browsing && start === today && D.res && didNothingOut(list) && <EmptyDay items={list} />}
                 {list.map((it) => (
                   <Card key={it.id} it={it} />
                 ))}

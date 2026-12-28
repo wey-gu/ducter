@@ -310,7 +310,7 @@ export function createDecisions(opts: {
    * card), and the step Ducter takes on the person's own Go (push its branch, or push and open its
    * PR), answering with what the task hears of it.
    */
-  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string }>;
+  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string; ref?: string }>;
   /** D939 (H): a task that is an Auto's run (a bound channel's item): its relayed answers carry AUTO_ANSWER_SCOPE. */
   autoRun?: (taskId: string) => boolean;
 }): Decisions {

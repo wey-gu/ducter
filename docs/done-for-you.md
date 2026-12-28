@@ -53,6 +53,9 @@ Most days nothing goes out. Then the page says so, plainly: **Nothing sent, paid
 you today.** Under it you see what did happen, such as how many accounts it looked at, and how many
 things it decided for you without asking.
 
+A line that starts with **Allowed:** is a step a task was told it may take because of something you had said.
+Ducter didn't see whether the task took it, so it isn't counted as sent. Open the task to see.
+
 ## What isn't here
 
 This lists what went through Ducter. If an AI agent runs a command on its own on your computer

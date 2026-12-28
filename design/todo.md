@@ -5648,6 +5648,9 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 
 - **One week on the author's server, counted:** questions that reach them a day, `ask_read` by what came of it, and
   every spared one they undid or complained of. *Trigger:* seven days after the release that carries it.
+- **An Auto's own words, or a kept permission, handing over an outward step.** The read lets neither: 12 of the 298
+  questions replayed were asked for that reason alone (research/339). *Trigger:* only after a week of real counts, and
+  only if they show the same.
 - **A question asked in plain prose** (the partner's own words, not `ask`) isn't read. *Trigger:* one shows up in that week.
 - **The three permissions beside it** (D1120's per-Auto ready, D1004's later pushes, D596's opening) could go once the
   read has covered them for a month; what people kept stays valid. *Trigger:* that month without a wrong pass.

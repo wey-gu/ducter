@@ -234,12 +234,22 @@ func (a *App) didField(c *ui.Context) ui.Element {
 	return in
 }
 
-// didChips is the one row of filters on a sunk track: All, then each kind,
-// with its count for the range when there is one (its own element).
+// didChips is the one row of filters on a sunk track: All, then each kind the
+// range has something of, with its count (its own element).
 func (a *App) didChips(c *ui.Context, res *protocol.DidFrame) {
 	t := a.T
 	ds := &a.did
-	kinds := append([]string{""}, protocol.DidKinds...)
+	// Only kinds there is something of, and no bar with one kind only: it would
+	// filter nothing. A chosen one stays, so it can be left.
+	kinds := []string{""}
+	for _, k := range protocol.DidKinds {
+		if res.Counts[k] > 0 || ds.kind == k {
+			kinds = append(kinds, k)
+		}
+	}
+	if len(kinds) < 3 && ds.kind == "" {
+		return
+	}
 	const pad = float32(3)
 	ui.Row(c.Key("did-chips-row")).Children(func() {
 		ui.ScrollHorizontal(c.Key("did-chips-scroll")).Shrink(1).MinWidth(0).Children(func() {
@@ -388,8 +398,12 @@ func (a *App) didDayName(day, now time.Time) string {
 // then the empty day or its cards.
 func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 	t := a.T
-	counts := map[string]int{}
+	counts, decided, letGo := map[string]int{}, 0, false
 	for _, it := range g.items {
+		if it.Decided {
+			decided++
+			letGo = letGo || it.LetGo
+		}
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
 		if it.Decided || it.Undone && it.Text != "" {
 			continue
@@ -397,7 +411,8 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 		counts[it.Kind]++
 	}
 	outward := counts["sent"] + counts["paid"] + counts["called"]
-	isToday := pastDayDiff(g.day, now) == 0
+	// Said only when it is known: a step let go that nobody saw the end of leaves the claim out.
+	empty := pastDayDiff(g.day, now) == 0 && outward == 0 && !letGo && !a.didNarrowed()
 	ui.Column(c.Key("day:" + g.day.Format("2006-01-02"))).Gap(t.S3).Children(func() {
 		ui.Row(c.Key("head")).Gap(t.S3).AlignItems(ui.Center).MinHeight(24).Padding(0, t.S2).Wrap().Children(func() {
 			uiText(c, a.didDayName(g.day, now)).Font(t.Display).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).SingleLine()
@@ -411,8 +426,13 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 				uiText(c.Key("n:"+k.kind), k.n).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
 					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
 			}
+			// Under the empty day's character it is said there, not twice.
+			if decided > 0 && !empty {
+				uiText(c.Key("n:decided"), a.L.N("did.empty.decided", decided, decided)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
+					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
+			}
 		})
-		if isToday && outward == 0 && !a.didNarrowed() {
+		if empty {
 			a.didEmptyDay(c, g.items)
 		} else if outward == 0 && counts["read"] == len(g.items) && len(g.items) > 0 {
 			uiText(c.Key("reads-only"), a.L.T("did.reads.only")).FontSize(t.SM).TextColor(t.InkMuted).Padding(0, t.S2)
@@ -496,7 +516,9 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.N("did.l.changed.files", n, n)
 	case k == "sent" && s == "message" && it.To == "":
 		return l.T("did.l.sent.message.none")
-	case k == "changed" && s == "auto" && it.Line != "":
+	case s == "auto" && it.LetGo && it.Line != "":
+		return l.T("did.l.letGo", it.Line) // D1222: let go, and nobody saw it done
+	case (k == "changed" || k == "sent") && s == "auto" && it.Line != "":
 		return it.Line // D850: the act itself is the title
 	}
 	// The ones that name what they reached, or what they went through.

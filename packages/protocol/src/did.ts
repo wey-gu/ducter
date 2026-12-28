@@ -135,8 +135,10 @@ export interface DidItem {
   noUndo?: true;
   /** D1222: settled without asking: how it is undone, in words; empty: by telling the task (or the partner). */
   undoHow?: string;
-  /** D1222: something was settled, and nothing it reaches changed by it (a way of working, an answer they had given, a no): never counted as a change. */
+  /** D1222: something was settled, and nothing is known to have changed by it (a way of working, an answer they had given, a no, a step only let go): never counted as sent or changed. */
   decided?: true;
+  /** D1222, with `decided`: a step that leaves the task was let go, and nobody saw whether it was taken: never said as sent, and no day with one says nothing went out. */
+  letGo?: true;
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
   undone?: true;
   /** D965: an answer the stand-in gave: 撤回 / Take back while its task is open (`standin_undo`). */

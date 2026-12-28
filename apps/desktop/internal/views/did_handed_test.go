@@ -64,3 +64,46 @@ func TestDidDecidedIsNoChange(t *testing.T) {
 		}
 	}
 }
+
+// A step let go that nobody saw taken: no word that nothing went out, none
+// that it was sent, and the count of what was settled on the day's head.
+func TestDidLetGoClaimsNothing(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, _ := pastApp(t, lang)
+		app.OpenDid()
+		none := ""
+		items := []protocol.DidItem{{ID: "a", Kind: "changed", Sub: "auto", Line: "x", At: didAt(0, 9, 0), Go: &protocol.DidGo{By: "handed"}, UndoHow: &none, Decided: true, LetGo: true}}
+		app.Receive(didResult(items, nil, ""))
+		tt := didTester(app)
+		l := i18n.New(lang)
+		if hasText(tt, l.T("did.empty")) || slices.Contains(tt.Texts(), "x") {
+			t.Errorf("%s: claims something nobody saw: %q", lang, tt.Texts())
+		}
+		for _, w := range []string{l.N("did.empty.decided", 1, 1), l.T("did.l.letGo", "x")} {
+			if !hasText(tt, w) {
+				t.Errorf("%s: no %q in %q", lang, w, tt.Texts())
+			}
+		}
+	}
+}
+
+// One kind only: no filters; two, or one chosen: the bar.
+func TestDidFiltersOnlyWhereThereIsAChoice(t *testing.T) {
+	app, _ := pastApp(t, i18n.EN)
+	app.OpenDid()
+	all := didDayItems(i18n.EN)
+	one := didOfKind(all, "changed")
+	bar := func(kind string, of []protocol.DidItem) bool {
+		app.did.kind = kind
+		app.Receive(didResult(of, of, ""))
+		tt := didTester(app)
+		return hasText(tt, i18n.New(i18n.EN).T("did.all"))
+	}
+	quiet := didQuietItems(i18n.EN)
+	if !bar("", quiet) || hasText(didTester(app), i18n.New(i18n.EN).T("did.f.filled")) {
+		t.Error("a kind with nothing of it is offered as a filter")
+	}
+	if bar("", nil) || bar("", one) || !bar("", all) || !bar("changed", one) {
+		t.Error("the filters show where there is nothing to choose, or hide where there is")
+	}
+}

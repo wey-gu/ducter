@@ -89,7 +89,9 @@ func didQuietItems(lang i18n.Lang) []protocol.DidItem {
 func didResult(items, all []protocol.DidItem, id string) protocol.ServerFrame {
 	counts := map[string]int{}
 	for _, it := range all {
-		counts[it.Kind]++
+		if !it.Decided {
+			counts[it.Kind]++
+		}
 	}
 	return protocol.ServerFrame{T: "did_result", DidFor: &protocol.DidFrame{T: "did_result", ID: id, Items: items, Counts: counts,
 		Since: didAt(6, 0, 0), Before: pastNow.UTC().Format(time.RFC3339)}}

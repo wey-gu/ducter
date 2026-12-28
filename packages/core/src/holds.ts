@@ -15,6 +15,8 @@ const TRIES = 3;
 const IN_A_ROW = 3;
 /** Messages from before this start that are read in it: the rest stay whole. */
 export const CATCH_UP = 40;
+/** Longer is a file somebody pasted: it stays whole on the record, never read. */
+const READ_MAX = 60_000;
 const BACK_OFF_MS = 60_000;
 const BACK_OFF_MAX_MS = 60 * 60_000;
 
@@ -56,7 +58,7 @@ export function createHolds(o: {
    * (outside Ducter, in their terminal) is on the record whole, and is read only once that no longer fits.
    */
   function unread(said: SaidWord[]) {
-    const all = said.filter((w) => !w.note && !w.keep && !w.once && !w.pieces);
+    const all = said.filter((w) => !w.note && !w.keep && !w.held && w.text.length <= READ_MAX && !w.once && !w.pieces);
     return all.some((w) => w.outside) && whatHolds(said).reduce((n, w) => n + tokensOf(w.text), 0) <= OLDER_ROOM ? all.filter((w) => !w.outside) : all;
   }
   const next = (taskId: string, said: SaidWord[]) => unread(said).reverse().find((x) => (tries.get(`${taskId} ${wordId(x.text)}`) ?? 0) < TRIES && ((x.seq > began && !x.outside) || caughtUp < CATCH_UP));

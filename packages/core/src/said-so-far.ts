@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { fill, words, type Bodies, type KeepBody, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
-import { cutAt } from "./holds-ask.ts";
+import { cutAt, endsOf, ownSentences, sentencesOf } from "./holds-ask.ts";
 
 export interface SaidWord {
   /** Where it is in the Log, and the task it was said to: each word points at its own place, so several tasks' can be read as one. */
@@ -32,6 +32,8 @@ export interface SaidWord {
   note?: true;
   /** From the Auto it runs in, which is no stream a task can read: never shortened. */
   keep?: true;
+  /** The Auto it runs in holds the same words: nothing said to the task alone ends them. */
+  held?: true;
   /** D1220: what of it still holds, as it was read when it came ([]: it was over once done). Absent: not read, so all of it does. */
   pieces?: Piece[];
   /** Pieces that held until something they said later changed them, with when that was said. */
@@ -130,13 +132,14 @@ export function partsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): KeepPart[
  * newer ones that went straight to it, and an earlier message it cites is no newer for being cited.
  */
 export function newestFirst(words: SaidWord[]): SaidWord[] {
-  const kept: SaidWord[] = [];
+  const kept = new Map<string, SaidWord>();
   for (const w of [...words].sort((a, b) => second(b.at) - second(a.at) || b.seq - a.seq)) {
-    const same = kept.find((x) => flat(x.text) === flat(w.text));
+    const same = kept.get(flat(w.text));
+    if (same && !same.keep && (w.keep || w.held)) same.held = true;
     if (same) (same.own ||= w.own), w.note || delete same.note, w.pictures && (same.pictures ??= w.pictures); // the newest stands, and the person's own mark is kept
-    else kept.push({ ...w });
+    else kept.set(flat(w.text), { ...w });
   }
-  return kept;
+  return [...kept.values()];
 }
 
 /** Its turn of work ended after `seq`: it reported, or it rests or is over. */
@@ -158,7 +161,8 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
   for (const e of log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: ALL })) {
     const b = e.body as Bodies["task_event"];
     if (b.clientId && notHere.has(b.clientId)) continue;
-    const text = b.text?.trim();
+    // The line keeps the first 16K for a page to show; the rest of a longer one is beside it.
+    const text = ((b.raw as { whole?: string } | undefined)?.whole ?? b.text)?.trim();
     // A command to the agent (/compact) is no word about the work.
     if (b.role !== "user" || !text || /^\/\S+$/.test(text)) continue;
     const own = b.from === "user";
@@ -191,7 +195,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
   const there = new Set(of.size ? all.flatMap((w) => (w.note ? [] : [wordId(w.text)])) : []);
   if (of.size)
     for (const w of all) {
-      const r = w.note || w.keep ? undefined : of.get(wordId(w.text));
+      const r = w.note || w.keep || w.held ? undefined : of.get(wordId(w.text));
       // Said again since it was read: what it is now is not known yet.
       if (!r || second(w.at) > second(r.at)) continue;
       const changed: NonNullable<SaidWord["changed"]> = [];
@@ -229,7 +233,9 @@ export function whatHolds(said: SaidWord[], notes = false): SaidWord[] {
   return said.flatMap((w) => (w.note ? (notes && !w.spent ? [w] : []) : newest.has(w) || !w.pieces ? [w] : w.pieces.length ? [{ ...w, text: piecesText(w) }] : []));
 }
 const size = (t: string) => t.replace(/\s+/g, "").length;
-const partly = (w: SaidWord) => w.pieces!.reduce((n, p) => n + size(p.text), 0) < size(w.text);
+/** Something of its own words is left out: a line it quotes is none of them. */
+const partly = (w: SaidWord) => w.pieces!.reduce((n, p) => n + size(p.text), 0) < ownSentences(w.text).reduce((n, [a, b]) => n + size(w.text.slice(a, b)), 0);
+const unquoted = (gap: string) => gap.replace(/^[ \t]*>.*$/gm, "").trim();
 const piecesText = (w: SaidWord) => {
   let at = 0;
   const out: string[] = [];
@@ -238,12 +244,12 @@ const piecesText = (w: SaidWord) => {
     // The lines they quoted right above it, as quoted: "yes, always so" says nothing without them.
     const above = /(?:^|\n)((?:[ \t]*>[^\n]*\n)+)\s*$/.exec(w.text.slice(at, from));
     const before = above ? w.text.slice(at, from).slice(0, above.index) : w.text.slice(at, from);
-    if (before.trim()) out.push("……");
+    if (unquoted(before)) out.push("……");
     if (above) out.push(`${above[1]!.trim().replace(/\s*\n\s*(?:>\s*)+/g, " ")}\n`);
     out.push(text);
     at = from + text.length;
   }
-  if (w.text.slice(at).trim()) out.push("……");
+  if (unquoted(w.text.slice(at))) out.push("……");
   return out.join(" ");
 };
 
@@ -282,14 +288,37 @@ const W = {
   },
 };
 
-/** One message's part of the list at most; less where they don't all fit, and never under the second. The newest is said whole. */
+/**
+ * One of the newest that is longer than its part: its start, its end (what is wanted often comes last, after
+ * something pasted), and between them the pieces that were read as holding.
+ */
+function startAndEnd(w: SaidWord, max: number): string {
+  if (w.text.length <= max) return w.text;
+  const head = cutAt(w.text, Math.floor(max * 0.7));
+  const last = Math.floor(w.text.length - max * 0.3);
+  const from = Math.max(head.length, sentencesOf(w.text).find(([a]) => a >= last)?.[0] ?? last);
+  if (!w.text.slice(head.length, from).trim()) return w.text; // they meet
+  const out = [head];
+  let at = head.length;
+  let room = max * 0.3;
+  for (const { text } of w.pieces ?? []) {
+    const a = w.text.indexOf(text, at);
+    if (a < 0 || a + text.length > from || (room -= text.length) < 0) continue;
+    out.push("……", text);
+    at = a + text.length;
+  }
+  return [...out, "……", w.text.slice(from).trim()].join(" ");
+}
+
+/** One message's part of the list at most; less where they don't all fit, and never under the second. */
 export const OLDER_CHARS = 1_200;
 export const LEAST_CHARS = 240;
-/** The two before the newest are whole up to this; the newest always is. */
+/** The newest is whole up to the first, the two before it up to the second. */
+export const LAST_CHARS = 16_000;
 export const NEWEST_CHARS = 4_000;
 /**
- * The room for the older ones together, in tokens as Codex counts them (UTF-8 bytes over four): about 8,000
- * characters of Chinese or 24,000 of English. What passes it is counted, with where it is.
+ * The room for the older ones together, each line with its date and what stands around it, in tokens as Codex
+ * counts them (UTF-8 bytes over four): about 8,000 characters of Chinese or 24,000 of English at most. What passes it is counted, with where it is.
  */
 export const OLDER_ROOM = 6_000;
 export const tokensOf = (t: string) => Math.ceil(Buffer.byteLength(t) / 4);
@@ -298,12 +327,28 @@ const SEQS = 40;
 /** The partner's own notes, together. */
 export const NOTE_ROOM = 1_200;
 
+/** News of words that hold again, together. */
+const BACK_ROOM = 1_500;
+/** How many there are, and where: a line for each task they were said to. */
+const whereIs = (xs: SaidWord[], words: string) =>
+  [...new Set(xs.map((x) => x.taskId))].map((task) => {
+    const of = [...new Set(xs.filter((x) => x.taskId === task).map((x) => x.seq))].sort((a, b) => a - b);
+    return fill(words, { n: of.length, task, seqs: (of.length > SEQS ? [`${of[0]}…${of.at(-SEQS)}`, ...of.slice(1 - SEQS)] : of).join(", ") });
+  });
+
 /** The record as an agent hears it ("" when nothing was said since it opened). What holds is never left out without saying so. */
 export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => string): string {
   const w = words(W, lang);
   const left: SaidWord[] = [];
-  const line = (x: SaidWord, text: string) => `- ${fill(x.own ? w.own : x.note ? w.note : w.relayed, { at: when(x.at), said: text })}${x.once ? w.once : ""}`;
-  const cut = (x: SaidWord, max: number) => (x.text.length > max ? cutAt(x.text, max) + fill(w.cut, { task: x.taskId, seq: x.seq }) : x.text);
+  // A long task has thousands of lines at worst, each tried at several lengths: what doesn't change is made once.
+  const once = <T>(f: (x: SaidWord) => T) => ((had: Map<SaidWord, T>) => (x: SaidWord) => had.has(x) ? had.get(x)! : (had.set(x, f(x)), had.get(x)!))(new Map());
+  const at = once((x) => when(x.at));
+  const ends = once((x) => endsOf(x.text));
+  const line = (x: SaidWord, text: string) => `- ${fill(x.own ? w.own : x.note ? w.note : w.relayed, { at: at(x), said: text })}${x.once ? w.once : ""}`;
+  const rest = (x: SaidWord) => fill(w.cut, { task: x.taskId, seq: x.seq });
+  const cut = (x: SaidWord, max: number) => (x.text.length > max ? cutAt(x.text, max, ends(x)) + rest(x) : x.text);
+  const around = once((x) => tokensOf(line(x, "") + "\n"));
+  const cost = (x: SaidWord, max: number) => around(x) + tokensOf(cut(x, max));
   const lines = new Map<SaidWord, string>();
   const holds = whatHolds(said);
   // Where there isn't room for all, the longest are shortened first, all to one length, before any is left
@@ -312,21 +357,25 @@ export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => 
   // is the likeliest to be in the agent's own memory still, and what the work began from the least.
   // The newest few come whole, before anything is shortened, and never take more than a third of the room from the rest.
   const newest = whole(said);
-  const lately = holds.filter((x) => newest.has(x) && x !== holds[0]);
-  for (const x of lately) lines.set(x, line(x, cut(x, NEWEST_CHARS)));
-  let room = Math.max(OLDER_ROOM - lately.reduce((n, x) => n + tokensOf(cut(x, NEWEST_CHARS)), 0), Math.ceil((OLDER_ROOM * 2) / 3));
+  let room = OLDER_ROOM;
+  for (const x of newest) {
+    const text = startAndEnd(x, x === holds[0] ? LAST_CHARS : NEWEST_CHARS);
+    lines.set(x, line(x, text === x.text ? text : text + rest(x)));
+    if (x !== holds[0]) room -= tokensOf(lines.get(x)! + "\n");
+  }
+  room = Math.max(room, Math.ceil((OLDER_ROOM * 2) / 3));
   const older = holds.filter((x) => x !== holds[0] && !x.keep && !newest.has(x));
   let most = OLDER_CHARS;
-  while (most > LEAST_CHARS && older.reduce((n, x) => n + tokensOf(cut(x, most)), 0) > room) most -= 60;
-  const first = (x: SaidWord) => (x.pieces ? 0 : 2) + (x.own ? 0 : 1);
+  while (most > LEAST_CHARS && older.reduce((n, x) => n + cost(x, most), 0) > room) most -= 60;
+  const first = (x: SaidWord) => (x.pieces || x.held ? 0 : 2) + (x.own ? 0 : 1);
   for (const x of [...holds].reverse().sort((a, b) => first(a) - first(b))) {
     // What is in the Auto can be read nowhere else: always here (its words have their own ceiling).
     if (lines.has(x)) continue;
-    if (x === holds[0] || x.keep) lines.set(x, line(x, x.text));
+    if (x.keep) lines.set(x, line(x, x.text));
     else {
-      const text = cut(x, most);
-      if (tokensOf(text) > room) left.push(x);
-      else (room -= tokensOf(text)), lines.set(x, line(x, text));
+      const n = cost(x, most);
+      if (n > room) left.push(x);
+      else (room -= n), lines.set(x, line(x, cut(x, most)));
     }
   }
   let notes = NOTE_ROOM;
@@ -339,17 +388,11 @@ export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => 
   }
   if (!lines.size) return "";
   const place = new Map(said.map((x, i) => [`${x.seq} ${x.at} ${!!x.note}`, i]));
-  const at = (x: SaidWord) => place.get(`${x.seq} ${x.at} ${!!x.note}`)!;
-  const out = [...lines].sort(([a], [b]) => at(a) - at(b)).map(([, l]) => l);
-  const where = (xs: SaidWord[], words: string) => {
-    for (const task of new Set(xs.map((x) => x.taskId))) {
-      const of = xs.filter((x) => x.taskId === task).map((x) => x.seq).sort((a, b) => a - b);
-      out.push(fill(words, { n: of.length, task, seqs: (of.length > SEQS ? [`${of[0]}…${of.at(-SEQS)}`, ...of.slice(1 - SEQS)] : of).join(", ") }));
-    }
-  };
-  where(left, w.more);
+  const nth = (x: SaidWord) => place.get(`${x.seq} ${x.at} ${!!x.note}`)!;
+  const out = [...lines].sort(([a], [b]) => nth(a) - nth(b)).map(([, l]) => l);
+  out.push(...whereIs(left, w.more));
   // Whatever was left out as not holding any more: a quick reading's word, so it is said, with where it is.
-  where(said.filter((x) => !x.note && !newest.has(x) && x.pieces && (x.changed?.length || !x.pieces.length || partly(x))), w.ended);
+  out.push(...whereIs(said.filter((x) => !x.note && !newest.has(x) && x.pieces && (x.changed?.length || !x.pieces.length || partly(x))), w.ended));
   return `${w.head}\n${out.join("\n")}`;
 }
 
@@ -358,26 +401,38 @@ export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => 
  * no message of its own, and pieces already known to be changed. Its keeper (the runner) only hands it back.
  */
 export interface RecordMark {
-  rules: string[];
+  rules: Rule[];
   changed: string[];
-  /** Of the rules, what Ducter read out of the person's words by itself: no rule of theirs, so never said to be gone. */
+  /** Of the rules (by key), what Ducter read out of the person's words by itself: no rule of theirs, so never said to be gone. */
   told?: string[];
-  /** Of the rules, those its routine holds it to: gone only while the routine says what there is. */
+  /** Of the rules (by key), those its routine holds it to: gone only while the routine says what there is. */
   also?: string[];
 }
+/** A line that holds: as it was said to the session, and what it is whatever language the app speaks and whichever door it came by. */
+export interface Rule {
+  key: string;
+  text: string;
+}
+/** The language keys are written in: any one, always the same. */
+export const KEY_LANG: LangTag = "en";
+export const ruleOfWord = (w: SaidWord): Rule => ({ key: `word:${wordId(w.text)}`, text: w.text });
 export const changedKeys = (said: SaidWord[]) => said.flatMap((w) => (w.changed ?? []).map((c) => `${wordId(w.text)}:${c.part}`));
 
-/** What is new or changed since the list was given ("" when nothing is). `still`: every rule there is now, said or not: one that isn't said for the moment isn't gone. Words said to the task reached it as they were said: never here. */
-export function recordNews(said: SaidWord[], rules: string[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules): string {
+/** What is new or changed since the list was given ("" when nothing is). `still`: the key of every rule there is now, said or not: one that isn't said for the moment isn't gone. Words said to the task reached it as they were said: never here. */
+export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules.map((r) => r.key)): string {
   const w = words(W, lang);
   // Ended, as it was told, and not any more: the words that ended it were taken back.
   const ends = new Set(changedKeys(said));
-  const back = said.flatMap((x) => (x.pieces ?? []).filter((c) => since.changed.includes(`${wordId(x.text)}:${c.part}`) && !ends.has(`${wordId(x.text)}:${c.part}`)).map((c) => `- ${fill(w.newsBack, { at: when(x.at), said: c.text })}`));
+  const back = said.flatMap((x) => (x.pieces ?? []).filter((c) => since.changed.includes(`${wordId(x.text)}:${c.part}`) && !ends.has(`${wordId(x.text)}:${c.part}`)).map((c) => ({ x, line: `- ${fill(w.newsBack, { at: when(x.at), said: c.text.length > 120 ? `${clip(c.text)}${fill(w.cut, { task: x.taskId, seq: x.seq })}` : c.text })}` })));
+  let room = BACK_ROOM;
+  const shown = back.filter((b) => (room -= tokensOf(b.line)) >= 0);
+  const more = back.filter((b) => !shown.includes(b)).map((b) => b.x);
   const lines = [
-    ...rules.filter((r) => !since.rules.includes(r)).map((r) => `- ${fill(w.newsAdded, { said: r })}`),
-    ...since.rules.filter((r) => !still.includes(r)).map((r) => `- ${fill(w.newsGone, { said: clip(r) })}`),
+    ...rules.filter((r) => !since.rules.some((x) => x.key === r.key)).map((r) => `- ${fill(w.newsAdded, { said: r.text })}`),
+    ...since.rules.filter((r) => !still.includes(r.key)).map((r) => `- ${fill(w.newsGone, { said: clip(r.text) })}`),
     ...said.flatMap((x) => (x.changed ?? []).filter((c) => !since.changed.includes(`${wordId(x.text)}:${c.part}`)).map((c) => `- ${fill(w.newsChanged, { at: when(x.at), by: when(c.by), said: clip(c.text) })}`)),
-    ...back,
+    ...shown.map((b) => b.line),
+    ...whereIs(more, w.more),
   ];
   return lines.length ? `${w.newsHead}\n${lines.join("\n")}` : "";
 }

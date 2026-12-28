@@ -9,7 +9,7 @@ import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { cutAt, holdsAsk, holdsPrompt, ownSentences, parseHolds, UnreadableAnswer, type HoldsAsk, type HoldsFacts } from "../src/holds-ask.ts";
 import { CATCH_UP, createHolds } from "../src/holds.ts";
-import { NOTE_ROOM, OLDER_ROOM, saidText, tokensOf, whatHolds, type SaidWord } from "../src/said-so-far.ts";
+import { NOTE_ROOM, OLDER_ROOM, recordNews, saidText, wordId, tokensOf, whatHolds, type SaidWord } from "../src/said-so-far.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const T = "ttrip001";
@@ -434,4 +434,89 @@ test("the newest three are whole however long the rest is, and a cut comes at th
   expect(cutAt(`就这样定了。${never}`, 12)).toBe("就这样定了。");
   expect(cutAt(never, 12)).toBe(never); // the first sentence is let run on
   expect(cutAt("字".repeat(100), 12)).toHaveLength(12);
+});
+
+// What the second check found.
+/** An Auto on this task as its record has it, read by a home that starts on it. */
+async function withAuto(b: Boot, over: object) {
+  const body = { keepId: "k1", title: "春天的旅行", from: { kind: "loop", taskId: T }, run: "in_task", said: "排一个五天的行程。", limits: LIMITS, speaks: "Only when a price drops.", wakes: [], life: "on", createdAt: new Date(NOW).toISOString(), ...over };
+  b.core.log.append({ stream: "keep:k1", origin: "system", kind: "keep", body } as never);
+  await b.stop();
+  return boot({ dir: b.dir });
+}
+test("a rule that still holds is never said to be gone: said in the task too, or in another language of the app", async () => {
+  const FOOD = "早餐都要包在里面。";
+  let b = boot();
+  open(b);
+  b = await withAuto(b, {});
+  b = await withAuto(b, { said: `排一个五天的行程。\n\n${FOOD}` });
+  const had = b.core.record!(T);
+  expect(had.text).toContain(FOOD);
+  clock = Date.now();
+  hear(b, FOOD);
+  expect(b.core.record!(T, { since: had.mark }).news).toBe("");
+  // The Auto lets go of it, the task was told it all the same: it holds.
+  b = await withAuto(b, {});
+  expect(b.core.record!(T, { since: had.mark }).news).toBe("");
+  const zh = b.core.record!(T);
+  b.core.settings.set({ language: "en" });
+  const en = b.core.record!(T, { since: zh.mark });
+  expect(en.text).toContain("night");
+  expect(en.text).not.toBe(zh.text);
+  expect(en.news).toBe("");
+  b = await withAuto(b, { limits: "No hotel over 700 a night." });
+  const news = b.core.record!(T, { since: en.mark }).news;
+  expect(news).toContain("900");
+  expect(news).toContain("700");
+  expect(news).not.toContain("price drops");
+});
+
+test("a reply all of whose own words are shown isn't counted as cut", async () => {
+  const b = boot({ ask: reader((s) => s.includes("以后都这样")) });
+  open(b);
+  hear(b, "> 以后的图都用蓝色，可以吗？\n\n可以，以后都这样。\n\n> 还有一句。");
+  await settle();
+  const said = [word(9, "在吗3"), word(8, "在吗2"), word(7, "在吗1"), ...b.core.keeps.recordFor(T).said];
+  expect(said[3]!.pieces).toHaveLength(1);
+  const text = saidText(said, "zh", (at) => at);
+  expect(text).toContain("> 以后的图都用蓝色，可以吗？");
+  expect(text).toContain("可以，以后都这样。");
+  expect(text).not.toContain("略去了");
+  expect(text.split("\n").filter((l) => l.startsWith("-")).join()).not.toContain("……");
+});
+
+test("a long message is read whole, and what it wants at its end stays on the list", async () => {
+  const b = boot({ ask: reader((s) => s.includes("要离")) });
+  open(b);
+  const whole = `名单如下。${"张三，李四，王五。".repeat(2_500)}${WANT}`;
+  hear(b, `${whole.slice(0, 16_000)}… [truncated]`, { raw: { delivered: "turn", owed: true, whole } });
+  for (let n = 0; n < 4; n++) hear(b, `在吗${n}`);
+  await settle();
+  expect(facts[0]!.message.text).toBe(whole);
+  expect(record(b)).toContain(`…… ${WANT}`);
+});
+
+test("one of the newest that is too long is its start and its end, never a stretch twice", () => {
+  const long = (n: number, body: string) => ({ ...word(n, body), pieces: undefined });
+  const of = (body: string) => saidText([long(3, "好的。"), long(2, body)], "zh", (at) => at);
+  const lines = Array.from({ length: 900 }, (_, i) => `第${i}行是名单。`).join("");
+  const text = of(`${lines}${WANT}`);
+  for (const x of ["第0行", "第899行", WANT, "没完，全文"]) expect(text).toContain(x);
+  expect(text).not.toContain("第500行");
+  expect(text.split("第0行")).toHaveLength(2);
+  // No sentence to cut at, or hardly longer than its part: whole, and once.
+  const run = `始${"字".repeat(4_003)}终`;
+  expect(of(run)).toContain(`「${run}」`);
+});
+
+test("the date and the marks of a line count too: a list of short words keeps to its room", () => {
+  const at = (iso: string) => iso;
+  const many = (count: number, text: (n: number) => string) => Array.from({ length: count }, (_, i) => ((n) => ({ ...word(n, text(n)), pieces: [{ part: 0, text: text(n) }] }))(count - i));
+  for (const [count, len, most] of [[3_000, 5, 6_800], [400, 20, 6_800], [400, 300, 7_500], [400, 4_000, 16_000]] as const)
+    expect({ count, len, ok: tokensOf(saidText(many(count, (n) => `第${n}句${"字".repeat(len)}。`), "zh", at)) < most }).toEqual({ count, len, ok: true });
+  // A plan of forty pieces holds again: the news is short, and counts what it doesn't show.
+  const plan = many(40, (n) => `第${n}句${"字".repeat(1_500)}。`);
+  const news = recordNews(plan, [], { rules: [], changed: plan.map((w) => `${wordId(w.text)}:0`) }, "zh", at);
+  expect(tokensOf(news)).toBeLessThan(2_000);
+  expect(news).toMatch(/还有 \d+ 句也算数/);
 });

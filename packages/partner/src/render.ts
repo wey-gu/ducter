@@ -1094,9 +1094,12 @@ const FINDS_SHOWN = 6;
  */
 export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | undefined, ctx: RenderCtx, now: ReadonlySet<number>, fresh: boolean): string {
   const lines: string[] = [];
+  const back: string[] = [];
   for (const e of events) {
     if (e.kind === "straight") {
       const b = e.body as Bodies["straight"];
+      // D1220: said to a task first, and nobody knows whether it arrived: one of the two does it, never both.
+      if (b.mayHave) back.push(`[${hhmm(e.ts)}] the user's message #${b.msgSeq} went to task ${b.mayHave.taskId} "${clip(b.mayHave.title, 80)}" first and came back to you, but the task may have got it all the same: look there (task_read) before you act on it or pass it on, so it isn't done twice.`);
       if (!b.taskId || now.has(b.msgSeq)) continue;
       const m = fresh ? undefined : at(b.msgSeq); // a fresh session has the words in its window
       const said = m?.seq === b.msgSeq ? `: "${clip((m.body as Bodies["user_msg"]).text, 600)}"` : ` (their message #${b.msgSeq})`;
@@ -1106,8 +1109,8 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
       lines.push(`[${hhmm(e.ts)}] task ${b.by!.taskId} answered them: "${clip(b.text, 500)}"`);
     }
   }
-  if (!lines.length) return "";
-  return `[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
+  if (!lines.length) return back.join("\n");
+  return `${back.length ? `${back.join("\n")}\n\n` : ""}[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
 }
 
 /** Compact one-line rendering of a channel event for the background block, or null to skip. */

@@ -42,10 +42,11 @@ export function sentencesOf(text: string): Span[] {
 const quoted = (text: string, at: number) => /^[ \t]*>/.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at + 1));
 export const ownSentences = (text: string): Span[] => sentencesOf(text).filter(([a]) => !quoted(text, a));
 
+export const endsOf = (text: string) => sentencesOf(text).map(([, b]) => b);
 /** The first of it, up to a sentence's end where there is one: a cut never falls inside "never …" when it can be helped. */
-export function cutAt(text: string, max: number): string {
+export function cutAt(text: string, max: number, ends?: number[]): string {
   if (text.length <= max) return text;
-  const ends = sentencesOf(text).map(([, b]) => b);
+  ends ??= endsOf(text);
   // No sentence ends in time: the first goes on a while longer, and one that doesn't end is cut.
   const end = ends.findLast((b) => b <= max) ?? (ends[0]! <= max * 2 ? ends[0]! : max);
   return text.slice(0, end).trimEnd();

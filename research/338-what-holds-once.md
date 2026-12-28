@@ -67,6 +67,18 @@ that lift a limit, the line about what was replaced) came after it and were chec
 | a third, 29 messages | 1 of 2 | 2 | 5 | 0 | 1,600 |
 | a fourth and fifth, 14 and 2 | none labelled | | 0 | 0 | 800, 200 |
 
+The sizes above are from before the newest three came whole and each line's date was counted. The list by its size alone,
+measured again on made-up Chinese messages that all hold, in tokens (UTF-8 bytes over four), with the lines shown. VERIFIED:
+
+| Messages | Before | Now | Lines shown now |
+|---|---|---|---|
+| 400 of 20 characters | 8,975 | 6,062 | 223 |
+| 3,000 of 20 characters | 8,977 | 6,063 | 223 |
+| 400 of 300 characters | 6,596 | 6,339 | 24 |
+| 400 of 4,000 characters | 13,272 | 13,230 | 22 |
+| 50 of 16,000 characters (the most a list can be, about) | 22,237 | 22,241 | 22 |
+| news that a plan of 40 pieces of 1,500 characters holds again | 45,521 | 1,556 | 12, the rest counted |
+
 - Before the ends and the room, the reader kept something of every labelled want: 19 of 19, 19 of 19, 2 of 2.
 - The four always missing were ended by one message of the person's that says the whole of what was asked is replaced. The
   labels say those four still stood; read literally, they didn't. In another run the two readings disagreed and ended none.

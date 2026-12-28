@@ -3790,7 +3790,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   if (opts.keeps?.exampleJudge) keeps.setExampleJudge(opts.keeps.exampleJudge);
   // D533: a round of a Keep the person changed hears its rules as they are now.
   // D1120: an Auto whose reviewed PRs may leave draft: its rounds hear it with their rules, edited or not.
-  work.setKeepRules((of, part) => [keeps.rulesFor(of, part), "routineId" in of && part !== "ring" ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
+  work.setKeepRules((of, part, lang) => [keeps.rulesFor(of, part, lang), "routineId" in of && part !== "ring" ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
   work.setKeepGoal((routineId) => keeps.goalFor({ routineId }));
   work.setKeepGoOn(async (routineId, reports) => {
     const last = work.routines.get(routineId)?.lastRun?.taskId;

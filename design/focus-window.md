@@ -293,10 +293,12 @@ said outside Ducter (a conversation brought in, their own terminal) is on the re
 record no longer fits. A start reads at most 40 messages from before it. When the agent itself can't be had, all reading
 stops and tries again after a minute, then two, up to an hour; the words stay whole meanwhile.
 
-*As an agent hears it* (`saidText`): the rule in one paragraph; the newest three messages whole, whatever they are (the second and
-third up to 4,000 characters each); of every older one the pieces that hold, "……" where something is left out, cut at 1,200
-characters, at a sentence's end, with the `log_read` that gives the rest; 6,000 tokens for them together, of which the
-second and third newest take a third at most. Where they don't all fit, the longest are cut shorter
+*As an agent hears it* (`saidText`): the rule in one paragraph; the newest three messages whole, whatever they are, up to 16,000
+characters for the newest and 4,000 for the second and third; a longer one is its start, its end and what holds between them.
+Of every older one the pieces that hold, "……" where something is left out, cut at 1,200
+characters, at a sentence's end, with the `log_read` that gives the rest; 6,000 tokens for them together, each line's date and
+marks counted, of which the second and third newest take a third at most. Measured on made-up messages (research/338): 3,000
+short ones are 6,100 tokens, 400 of 300 characters 6,300, 400 of 4,000 characters 13,200, nearly all of it the newest three. Where they don't all fit, the longest are cut shorter
 first, all to one length and never under 240 characters, before any is left out. After that, the read ones go before the unread,
 the person's own before what was passed on, and then the oldest first (what was said lately is the likeliest to be in the
 agent's memory still); the rest is counted, with the numbers to read them by. One closing line says of
@@ -305,7 +307,9 @@ reading can be wrong, and where they are: a want it missed can still be found. N
 characters of their own, newest first, and one falls out once its step is over and the words it came with don't hold.
 What came from an Auto is never cut: a task can't read that stream, and an Auto's words have a ceiling of their own.
 An Auto's end, limits and when it speaks, and a changed brief of a goal's work, are part of the record. One that is paused or
-over keeps its words and its limits there; "no longer there" is said only of a rule the person took away.
+over keeps its words and its limits there; "no longer there" is said only of a rule the person took away: what a session
+was told is kept by what the rule is, whatever language the app speaks, and one that was also said to the task holds from there.
+Messages are read as they were said, up to 60,000 characters; a longer one is a pasted file and is never read.
 
 *The pictures they gave* (with the opening, or with words that hold) are named with the list, by a path on the
 computer the agent works on (a worker's session gets the bytes, as for files, D259): at most 6 and 12 MB. One that is no
@@ -321,9 +325,12 @@ when the session lacks it.
 - *An input that may not have arrived* (its send failed, or the agent dropped it at a Stop) counts as not told, and what
   Ducter itself had put into it (the saved progress after a compaction) goes with the next one.
 - *A conversation that was emptied*: `/clear` and the commands like it, or a context that shrank by half with no
-  compaction said. The list, and the brief where the instructions don't hold it, come with the next words.
+  compaction said. The list, and the brief where the instructions don't hold it or may have been its first message, come
+  with the next words.
 - *Another home taking up the same process* knows only what the one that opened it noted down in its link: whether the
-  instructions hold the brief. The list is told again.
+  instructions hold the brief, and whether the words that follow a compaction (the saved progress, and the brief where it was
+  lost) were still waiting: then it says them. The list is told again.
+- A list that can't be built never keeps the words themselves from the agent: it comes with the next.
 - Otherwise an input carries only what no message of its own brought: a rule added or gone, words that ended others.
 
 A round's wake says that the list holds and names this round's ask; it repeats neither the list nor the brief. The

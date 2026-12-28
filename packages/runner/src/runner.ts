@@ -446,6 +446,9 @@ interface TaskRt {
   told: Memory;
   /** Ducter's own words (a checkpoint, a note) by the input they went in with, while it may still drop them. */
   wentIn: Map<string, string[]>;
+  /** Ducter's own words on their way in, and those a session that lost its messages is to hear (again()). */
+  flying: string[];
+  again?: { how: "compacted" | "cleared"; text: string };
   /** D394: the compaction count when the task's last round began, and whether the next one starts afresh. */
   roundFrom?: number;
   roundArmedAt?: number;
@@ -1507,6 +1510,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (owed.length) t.steers = [...t.steers.filter((o) => !owed.includes(o)), ...owed];
     }
     const ours = from === "runner" && mode === "steer" ? [text] : waits;
+    t.flying.push(...ours);
+    const landed = () => (t.flying = t.flying.filter((x) => !ours.includes(x)));
     if (ours.length) {
       t.wentIn.set((inputId ??= randomUUID()), ours);
       if (t.wentIn.size > 20) t.wentIn.delete(t.wentIn.keys().next().value!);
@@ -1521,6 +1526,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (mode === "turn") t.midTurn = undefined;
       asking = s.send(sent, mode, pics.images.length ? pics.images : undefined, docs.files.length ? docs.files : undefined, inputId, once);
       const got = await answered(t, s, asking, owed.length > 0);
+      landed();
       if (t.session === s) noteTurn(t);
       if (command && !t.compactTurn && t.session === s) emptied(t);
       // Asked again after a restart, it says which words that first asking held. A computer from before
@@ -1536,6 +1542,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (mode === "turn" && (s.linkKey || t.ops.device) && got?.since === undefined) for (const o of took) o.unsure = true;
       carried(t, took);
     } catch (err) {
+      landed();
       t.told.unsure(s); // whether it has any of it isn't sure: said again
       if (inputId) t.wentIn.delete(inputId);
       if (isUnanswered(err) && s && t.session === s && t.stops === stops0 && !t.moving && owed.length && owed.every((o) => t.steers.includes(o))) {
@@ -1722,9 +1729,11 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.owed = t.owed.filter((o) => !gone.includes(o));
     for (const o of gone) o.err = new Error("the task ended before it could hear this");
     const own = gone.some((o) => o.from === "user" || o.answer);
-    logEvent(t, { role: "system", from: "runner", ...(own ? { text: "delivery failed: the task ended before it could hear this; send it again if it still matters" } : {}), raw: { letGo: gone.map((o) => o.seq), ...(own ? notArrived(gone) : {}) } });
+    logEvent(t, { role: "system", from: "runner", ...(own ? { text: "delivery failed: the task ended before it could hear this; send it again if it still matters" } : {}), raw: { letGo: gone.map((o) => o.seq), ...mayHave(gone), ...(own ? notArrived(gone) : {}) } });
   }
   /** `undelivered` (one seq) is what a client or home from before D1155 reads; `notArrived` is all of them. */
+  /** D1220: of those let go, the ones its agent may have all the same: who gets them next is told. */
+  const mayHave = (words: readonly Owed[]) => ((had) => (had.length ? { mayHave: had.map((o) => o.seq) } : {}))(words.filter((o) => o.maybe || o.had));
   const notArrived = (words: readonly Owed[]) => (words.length ? { undelivered: words.at(-1)!.seq, ...(words.length > 1 ? { notArrived: words.map((x) => x.seq) } : {}) } : {});
 
   /** The agent's own word that it dropped an input: a Stop did (it is said next), or it refuses it (told once). */
@@ -1773,7 +1782,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.owed = t.owed.filter((x) => !back.includes(x));
     for (const x of back) x.err = err;
     if (!o.text && !back.length && !o.raw) return;
-    logEvent(t, { role: "system", from: "runner", ...(o.text ? { text: o.text } : {}), raw: { ...o.raw, ...notArrived(batch.filter((x) => x.answer || !x.keep || x === batch.at(-1))), ...(back.length ? { letGo: back.map((x) => x.seq) } : {}) } });
+    logEvent(t, { role: "system", from: "runner", ...(o.text ? { text: o.text } : {}), raw: { ...o.raw, ...notArrived(batch.filter((x) => x.answer || !x.keep || x === batch.at(-1))), ...(back.length ? { letGo: back.map((x) => x.seq), ...mayHave(back) } : {}) } });
   }
 
   /** The one way words reach a task's session, one delivery at a time, in the order they were accepted. */
@@ -2460,6 +2469,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     bgOwed?: true;
     /** D1220: which brief its instructions hold (told.ts): the spec made again from the Log can't say. */
     brief?: string;
+    /** D1220: it lost its messages, and what is said to it after that hadn't arrived. */
+    again?: "compacted" | "cleared";
     /** A turn's end that is in the Log, with what follows from it not done yet. */
     ended?: HarnessEvent;
   }
@@ -2472,6 +2483,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     ...(t.bg?.size ? { bg: [...t.bg] } : {}),
     ...(t.bgOwed ? { bgOwed: true } : {}),
     ...(t.told.note() ? { brief: t.told.note() } : {}),
+    ...(owesAgain(t) ? { again: owesAgain(t) } : {}),
     ...(ended ? { ended: { role: ended.role, turnEnd: true, raw: ended.raw } } : {}),
   });
 
@@ -2525,6 +2537,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.bgOwed = !!k.bgOwed;
     t.told.attached(got.session, k.brief);
     hold(t, got.session);
+    if (k.again) ((text) => text && t.prefix.push(text))(again(t, k.again));
     t.midTurn = t.running || !!k.running; // its end, if it had one, is among what comes now
     t.heard = row.n;
     // Its computer kept count of what it was asked (SendOnce). Words this home accepted itself were never asked before.
@@ -3387,12 +3400,33 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** D1220: its conversation is empty now, or shorter than it was: nothing said in it can be relied on. */
   function emptied(t: TaskRt) {
     loadForgotten(t);
-    t.told.unsure(t.session);
-    const { brief } = briefAndProgress(t);
-    if (!t.session || t.told.hasBrief(t.session, brief)) return;
-    t.told.tellBrief(t.session, brief!);
-    t.prefix.push(afterClear(brief!)); // never into the turn that empties it
+    t.told.emptied(t.session, t.spec.harness);
+    const text = again(t, "cleared");
+    if (text) t.prefix.push(text); // never into the turn that empties it
   }
+
+  /**
+   * D1220: what Ducter says to a session that lost its messages: the brief where it went with them, and after
+   * a compaction the saved progress. One that still waits is replaced, never said beside it. It is noted with
+   * the session's link until it arrived (turnOf), so another home says it (attachNow).
+   */
+  function again(t: TaskRt, how: "compacted" | "cleared"): string | undefined {
+    const waits = t.again && t.prefix.includes(t.again.text) ? t.again : undefined;
+    if (waits) {
+      t.prefix = t.prefix.filter((p) => p !== waits.text);
+      t.told.unsaid(t.session);
+      if (waits.how === "compacted") how = "compacted";
+    }
+    t.again = undefined;
+    const { brief, progress } = briefAndProgress(t);
+    const has = t.told.hasBrief(t.session, brief);
+    if (how === "cleared" && has) return undefined;
+    if (!has && t.session) t.told.tellBrief(t.session, brief!);
+    const text = how === "cleared" ? afterClear(brief!) : afterCompaction(has ? null : brief, progress);
+    t.again = { how, text };
+    return text;
+  }
+  const owesAgain = (t: TaskRt) => (t.again && [...t.prefix, ...t.flying].includes(t.again.text) ? t.again.how : undefined);
 
   function onCompacted(t: TaskRt) {
     loadForgotten(t);
@@ -3400,13 +3434,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.saveAsked = false;
     t.context = undefined; // unknown until the harness's next call
     t.prefix = t.prefix.filter((p) => p !== SAVE_BEFORE_COMPACT); // too late for it now
-    const { brief, progress } = briefAndProgress(t);
     // D1220: what the agent still has word for word isn't said again: the list of what the person said
     // goes in with this (deliver) only where the session let it go, the brief only where its instructions did.
     t.told.compacted(t.session, t.spec.harness);
-    const has = t.told.hasBrief(t.session, brief);
-    const text = afterCompaction(has ? null : brief, progress);
-    if (!has && t.session) t.told.tellBrief(t.session, brief!);
+    const text = again(t, "compacted")!;
     // The person's own Compact now: this goes before their next words, never into
     // the compacting turn itself (steered in, it reads as "carry on" and the agent redoes the work).
     if (t.compactTurn) t.prefix.push(text);
@@ -3424,7 +3455,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const had = t.told.has(s);
     // What is on its way comes as itself, with this message or right after it.
     const coming = [...new Set([...owed, ...t.owed].map((o) => o.seq))];
-    const r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}) });
+    let r: ReturnType<NonNullable<typeof core.record>>;
+    try {
+      r = core.record(t.id, { ...(coming.length ? { without: coming } : {}), ...(had ? { since: had.mark } : {}) });
+    } catch (err) {
+      // What is being said goes in all the same; this comes with the next.
+      console.warn(`[runner] ${t.id}: what still holds couldn't be read: ${(err as Error).message}`);
+      return { words: "", files: [] };
+    }
     t.told.tell(s, r.mark);
     return had ? { words: r.news, files: [] } : { words: [r.text, r.pictures].filter(Boolean).join("\n\n"), files: r.files };
   }
@@ -3515,7 +3553,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
     }
     const compaction = early === "compaction_ended" || early === "compaction_started" ? (ev.raw as { kind: string; outcome?: string; trigger?: string; before?: number; after?: number }) : undefined;
-    const compacted = compaction?.kind === "compaction_ended" && (compaction.outcome ?? "completed") === "completed";
+    // One of the session before this says nothing of what this one has.
+    const compacted = own && compaction?.kind === "compaction_ended" && (compaction.outcome ?? "completed") === "completed";
     if (compaction) {
       // Logged first (with the count and the size it had reached), then the brief goes back in.
       // D288: before and after, the agent's own sizes when it gives them (Claude Code), else the
@@ -4469,6 +4508,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       steers: [],
       told: new Memory(),
       wentIn: new Map(),
+      flying: [],
       over: overAs(card),
     };
   }

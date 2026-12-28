@@ -18,6 +18,9 @@ const RELIED = 0.75;
 /** Words that empty the conversation of an agent that takes slash commands (Claude Code's /clear and its other names; /rewind goes back). */
 export const empties = (harness: string, text: string) => harness === "claude-code" && /^\s*\/(clear|new|reset|rewind)(\s|$)/i.test(text);
 
+/** What it was started with stands outside its messages; an agent nothing is known of may have got it as the first of them. */
+const keepsInstructions = (harness: string) => !!HARNESS_FACTS[harness as HarnessId]?.afterCompaction?.value?.instructions;
+
 const named = (brief: string) => createHash("sha256").update(brief.trim()).digest("hex").slice(0, 16);
 
 export class Memory {
@@ -58,6 +61,10 @@ export class Memory {
     if (this.session !== session) this.take(session, undefined);
     this.list = { mark, since: this.list?.since ?? 0 };
   }
+  /** What was to be said to it isn't, after all. */
+  unsaid(session: object | undefined) {
+    if (session && this.session === session) this.said = undefined;
+  }
   tellBrief(session: object, brief: string) {
     if (this.session === session) this.said = { brief: named(brief), since: 0 };
   }
@@ -69,16 +76,20 @@ export class Memory {
 
   /** An input may not have arrived, or the conversation is empty now: its messages can't be relied on. */
   unsure(session: object | undefined) {
-    if (session && this.session === session) this.list = this.said = undefined;
+    if (session && this.session === session) this.list = this.said = this.size = undefined;
   }
-  /** Its context's size: one that shrank by half with no compaction said has lost something. True: it has. */
+  /** The conversation is empty now, or lost its start: the instructions too, where the agent has them only in there. */
+  emptied(session: object | undefined, harness: string) {
+    if (!session || this.session !== session) return;
+    this.unsure(session);
+    if (!keepsInstructions(harness)) this.brief = undefined;
+  }
+  /** Its context's size. True: it shrank by half with no compaction said, so it has lost something. */
   reads(session: object, tokens: number): boolean {
     if (this.session !== session) return false;
     const was = this.size;
     this.size = tokens;
-    if (was === undefined || tokens * 2 > was) return false;
-    this.unsure(session);
-    return true;
+    return was !== undefined && tokens * 2 <= was;
   }
   compacted(session: object | undefined, harness: string) {
     if (this.session !== session) return;
@@ -87,7 +98,7 @@ export class Memory {
     const relied = (f?.userTokens ?? 0) * RELIED;
     if (this.list && this.list.since > relied) this.list = undefined;
     if (this.said && this.said.since > relied) this.said = undefined;
-    if (!f?.instructions) this.brief = undefined;
+    if (!keepsInstructions(harness)) this.brief = undefined;
   }
 
   /** Is this brief surely in front of it: in its instructions, or in a message it still has? */

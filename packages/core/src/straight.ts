@@ -91,19 +91,20 @@ export function createStraight(d: StraightDeps): Straight {
 
   const write = (stream: string, body: Bodies["straight"]) => void d.log.append({ stream, origin: "system", kind: "straight", body });
   /** Ducter's partner has it after all: on the Log first, so a restart gives it to the partner again. */
-  const toPartner = (e: LogEvent, by: "read" | "you" = "read") => {
-    write(e.stream, { msgSeq: e.seq, by });
+  const toPartner = (e: LogEvent, by: "read" | "you" = "read", mayHave?: Hold) => {
+    write(e.stream, { msgSeq: e.seq, by, ...(mayHave ? { mayHave: { taskId: mayHave.taskId!, title: mayHave.title ?? "" } } : {}) });
     d.pass(e);
   };
   const notHere = (taskId: string, id: string) => void d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { notHere: id } } });
   const messageAt = (seq: number) => d.log.read({ fromSeq: seq, limit: 1 }).find((e) => e.seq === seq && e.kind === "user_msg");
   /** Still the task's by our record, and it won't be said there: the partner's, once. */
-  const back = (h: Hold) => {
+  const back = (h: Hold, mayHave = false) => {
     const e = messageAt(h.msgSeq);
     if (!e || holds.get(h.msgSeq) !== h) return;
     // Its agent never had them, so they are no word to this task any more: one of two would do them twice.
-    if (h.taskId && readOf(h)?.read === false) notHere(h.taskId, h.id);
-    toPartner(e);
+    // Where it may have them, they stay its own, and the partner hears that.
+    if (h.taskId && !mayHave && readOf(h)?.read === false) notHere(h.taskId, h.id);
+    toPartner(e, "read", mayHave ? h : undefined);
   };
   const close = (h: Hold) => write(h.stream, { msgSeq: h.msgSeq, taskId: h.taskId!, ...(h.title ? { title: h.title } : {}), by: h.by, answered: true });
   const openOf = (taskId: string) => [...holds.values()].filter((h) => h.taskId === taskId && !h.answered);
@@ -269,13 +270,13 @@ export function createStraight(d: StraightDeps): Straight {
       if (saidTo(b)) last.set(b.taskId, b);
       // A turn stopped before it answered, and they go on in the task's own box: what it says next is about that.
       if (b.role === "user" && b.from === "user" && !isStraight(b.clientId) && d.tasks.get(b.taskId)?.attention === "blocked") for (const h of openOf(b.taskId)) if (readOf(h)?.read) close(h);
-      const raw = b.raw as { settled?: unknown; read?: unknown; letGo?: unknown } | undefined;
+      const raw = b.raw as { settled?: unknown; read?: unknown; letGo?: unknown; mayHave?: unknown } | undefined;
       if (!raw || (!raw.settled && !raw.read && !raw.letGo)) return;
       const has = (x: unknown, seq: number) => Array.isArray(x) && x.includes(seq);
       for (const h of openOf(b.taskId)) {
         const at = readOf(h);
         if (!at) continue;
-        if (has(raw.letGo, at.seq)) back(h); // it will never be said there
+        if (has(raw.letGo, at.seq)) back(h, has(raw.mayHave, at.seq)); // it will never be said there
         else if (at.read || has(raw.settled, at.seq) || has(raw.read, at.seq)) {
           places.set(h.id, { seq: at.seq, read: true });
           d.asks.straight(h.msgSeq, { taskId: b.taskId, title: h.title ?? "", phase: "read" });
@@ -310,11 +311,11 @@ export function createStraight(d: StraightDeps): Straight {
       const first = () => {
         if (words && open.length) return say(words);
         // Its turn is over and it said nothing to them: someone does.
-        if (end) open.forEach(back);
+        if (end) open.forEach((h) => back(h));
       };
       // Its own work came to its end in the same breath: the partner tells that, once. What they said meanwhile
       // still gets its own answer: the task's last words, or the partner's.
-      if (end && told.some((r) => r.state === "done" && !r.direct)) return short(words) ? open.forEach(back) : first();
+      if (end && told.some((r) => r.state === "done" && !r.direct)) return short(words) ? open.forEach((h) => back(h)) : first();
       if (!opened) return first();
       // The end of a turn their words opened: what came of it, unless that was already said.
       const result = done && short(words) ? done.summary : words || done?.summary || "";

@@ -48,8 +48,9 @@ class Session implements HarnessSession {
     this.done = true;
     this.wake?.();
   }
+  private static n = 0;
   emit(e: HarnessEvent) {
-    this.buf.push(e);
+    this.buf.push(this.linkKey ? { ...e, at: ++Session.n } : e);
     this.wake?.();
   }
   events(): AsyncIterable<HarnessEvent> {
@@ -92,7 +93,7 @@ beforeEach(() => {
   files = [];
   core.record = (id, o) => {
     const said = saidSoFar(core.log, id).filter((x) => !o?.without?.includes(x.seq));
-    return { text: [saidText(said, "en", (at) => at), ...rules].filter(Boolean).join("\n"), pictures: files.map((f) => f.path).join("\n"), files, news: o?.since ? recordNews(said, rules, o.since as RecordMark, "en", (at) => at) : "", mark: { rules: [...rules], changed: [] } };
+    return { text: [saidText(said, "en", (at) => at), ...rules].filter(Boolean).join("\n"), pictures: files.map((f) => f.path).join("\n"), files, news: o?.since ? recordNews(said, rules.map((text) => ({ key: text, text })), o.since as RecordMark, "en", (at) => at) : "", mark: { rules: rules.map((text) => ({ key: text, text })), changed: [] } };
   };
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -457,4 +458,133 @@ test("nothing is known of a session this place wasn't told of, or of a brief tha
   expect([m.has(b), m.hasBrief(b, BRIEF)]).toEqual([undefined, false]);
   m.attached(b, note);
   expect([m.has(b), m.hasBrief(b, BRIEF)]).toEqual([undefined, true]);
+});
+
+// What the second check found.
+const size = (s: Session, contextTokens: number) => s.emit({ role: "system", usage: { contextTokens } } as HarnessEvent);
+const PROGRESS = "Chapters one and two are written.";
+
+for (const early of [true, false])
+  test(`a compaction between turns, then a restart before the next words: the saved progress${early ? " and the brief" : ""} still come, once`, async () => {
+    const l = lasting();
+    const first = l.port();
+    const runner = createRunner(core, { harness: first, newId: () => "treport1", parkIdleMs: 0 });
+    if (early) {
+      let write = (_: string) => {};
+      await runner.openTaskEarly!({ persona: "p1", title: "The yearly report", harness: "claude-code" }, new Promise((r) => (write = r)));
+      await waitFor(() => first.sessions.length === 1, "its session");
+      write(BRIEF);
+    } else await runner.openTask({ persona: "p1", title: "The yearly report", brief: BRIEF, harness: "claude-code" });
+    await runner.whenStarted("treport1");
+    await core.call("checkpoint", { text: PROGRESS }, "treport1");
+    await read(first, "treport1");
+    first.sessions[0]!.emit(compacted);
+    await Bun.sleep(30);
+    await runner.dispose();
+    const next = l.port();
+    const again = createRunner(core, { harness: next, newId: () => "x", parkIdleMs: 0 });
+    await waitFor(() => next.sessions.length === 1, "taken up");
+    for (let n = 0; n < 3; n++) await again.send("treport1", `Round ${n}`, undefined, "partner");
+    const got = all(next.sessions[0]!);
+    expect({ progress: copies(got, PROGRESS), brief: copies(got, BRIEF) }).toEqual({ progress: 1, brief: early ? 1 : 0 });
+    await again.dispose();
+    // Said now: a home after that owes nothing.
+    const third = l.port();
+    const last = createRunner(core, { harness: third, newId: () => "y", parkIdleMs: 0 });
+    await waitFor(() => third.sessions.length === 1, "taken up again");
+    await last.send("treport1", "Round 9", undefined, "partner");
+    expect(copies(all(third.sessions[0]!), PROGRESS)).toBe(0);
+    await last.dispose();
+  });
+
+test("after a /clear the list comes once, though the size of the context falls with it", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  size(s, 90_000);
+  await read(port, id);
+  s.sent = [];
+  await runner.send(id, "/clear", undefined, "user");
+  s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+  await Bun.sleep(20);
+  for (let n = 1; n <= 3; n++) {
+    await runner.send(id, `Round ${n}`, undefined, "partner");
+    size(s, 18_000 + n * 1_000);
+    await Bun.sleep(10);
+  }
+  expect(copies(all(s), LIST)).toBe(1);
+  await runner.dispose();
+});
+
+test("an agent that may have its instructions in its first message gets the brief too once its context shrank", async () => {
+  const { port, runner, id } = await open("kimi");
+  const s = port.sessions[0]!;
+  await runner.send(id, WANT, undefined, "user");
+  size(s, 90_000);
+  await read(port, id);
+  s.sent = [];
+  size(s, 9_000);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 1", undefined, "partner");
+  expect([copies(all(s), LIST), copies(all(s), BRIEF)]).toEqual([1, 1]);
+  // The size came before the word of the compaction that did it: one brief, not two.
+  s.sent = [];
+  size(s, 80_000), size(s, 8_000), s.emit(compacted);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 2", undefined, "partner");
+  expect([copies(all(s), LIST), copies(all(s), BRIEF), copies(all(s), "just compacted")]).toEqual([1, 1, 1]);
+  await runner.dispose();
+});
+
+test("a compaction of a session that was replaced says nothing to the one there now", async () => {
+  const { port, runner, id } = await open("codex");
+  await runner.send(id, WANT, undefined, "user");
+  await read(port, id);
+  const old = port.sessions[0]!;
+  old.close = async () => {};
+  await runner.switchBody!(id, "claude-code");
+  await runner.send(id, "Go on.", undefined, "partner");
+  const now = port.sessions.at(-1)!;
+  expect(now).not.toBe(old);
+  now.sent = [];
+  old.emit(compacted);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 2", undefined, "partner");
+  expect([copies(all(now), "just compacted"), copies(all(now), LIST)]).toEqual([0, 0]);
+  await runner.dispose();
+});
+
+test("a list that can't be read never keeps words from the agent, and comes with the next", async () => {
+  const { port, runner, id } = await open("codex");
+  await runner.send(id, WANT, undefined, "user");
+  await read(port, id);
+  await runner.switchBody!(id, "codex", "gpt-6-luna");
+  const record = core.record;
+  core.record = () => {
+    throw new Error("the disk is full");
+  };
+  await runner.send(id, "The newest words.", undefined, "user");
+  const s = port.sessions.at(-1)!;
+  expect(all(s)).toContain("The newest words.");
+  core.record = record;
+  await read(port, id);
+  await runner.send(id, "Round 1", undefined, "partner");
+  expect(copies(all(s), LIST)).toBe(1);
+  await runner.dispose();
+});
+
+test("words over sixteen thousand characters keep what was asked at their end", async () => {
+  const { port, runner, id } = await open("claude-code");
+  const s = port.sessions[0]!;
+  await runner.send(id, `Here is the list of members. ${"name ".repeat(5_000)}\n${WANT}`, undefined, "user");
+  await read(port, id);
+  s.sent = [];
+  s.emit(compacted);
+  await Bun.sleep(20);
+  await runner.send(id, "Round 1", undefined, "partner");
+  expect(copies(all(s))).toBe(1);
+  expect(all(s)).toContain("Here is the list of members.");
+  expect(all(s)).toContain("whole: log_read");
+  expect(all(s).length).toBeLessThan(20_000);
+  await runner.dispose();
 });

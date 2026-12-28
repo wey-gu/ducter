@@ -27,6 +27,7 @@
 //     first run that works clears it ("works_again").
 //   - A change watch that isn't sure of what it saw (all of it gone at once) asks before it runs.
 //   - The runner not wired yet (just after a restart): the firing waits a few seconds, not skipped.
+import { UI_LANGS } from "@ducter/protocol/src/lang.ts";
 import type { Bodies, LangTag, LogEvent, Place, RoutineBody, RoutineTrigger, RoutineTrouble, RoutineView, WatchBaseline } from "@ducter/protocol";
 import { directOnly, directOnlyWhy, fill, harnessName, languageOfTexts, words } from "@ducter/protocol";
 import { intlLocale, langOfText } from "./lang.ts";
@@ -40,7 +41,7 @@ import { actingPersona } from "./acting.ts";
 import { conversationOf as conversationOfStream, createReadPositions } from "./read-positions.ts";
 import { lookAfterOf, LOOK_AGAIN_MS } from "./loops.ts";
 import { roundFacts } from "./round-facts.ts";
-import { openingOf } from "./said-so-far.ts";
+import { openingOf, KEY_LANG, type Rule } from "./said-so-far.ts";
 
 /** D312: a routine made while another partner acts (its tool call, its New task) is that partner's. */
 const personaNow = (): { persona?: string } => {
@@ -234,7 +235,7 @@ export interface Routines {
    * D1220: what a task that does a goal's rounds one after another is held to beyond the brief it began with:
    * the brief as it is now, once changed, and the rules the person changed. Its session is told once.
    */
-  standingOf(taskId: string): string[] | undefined;
+  standingOf(taskId: string): Rule[] | undefined;
   /** D1117: the goal of the Auto this task does the rounds of, if it has one. */
   goalOf(taskId: string): string | undefined;
   /** D285: 立即运行 / Run now: one run at once, outside the schedule (active or paused; a paused one stays paused). */
@@ -408,7 +409,7 @@ export function createRoutines(opts: {
   /** The person's zone as Ducter knows it now (Settings, or the zone their app said last, kept across a restart). */
   zone?: () => string | undefined;
   /** D533: its Keep's rules as they are now, once the person changed them: told to every run. D1220: only the doorbell's line, or only what isn't about one round. */
-  rules?: (routineId: string, part?: "ring" | "standing") => string | undefined;
+  rules?: (routineId: string, part?: "ring" | "standing", lang?: LangTag) => string | undefined;
   /** D1067: the goal its Keep works toward ("keep at it until …"): its rounds are work, carried on in one task. */
   goal?: (routineId: string) => string | undefined;
   /** D1115: whether a goal's work can still be advanced now, read from its last reports (oldest first). */
@@ -1686,8 +1687,11 @@ export function createRoutines(opts: {
       const r = id && opts.goal?.(id) ? states.get(id)?.r : undefined;
       if (!r) return undefined;
       const began = openingOf(log, taskId)?.text ?? "";
-      const rules = opts.rules?.(r.routineId, "standing");
-      return [...(began.includes(r.brief.trim()) ? [] : [briefNow(r.brief)]), ...(rules && !began.includes(rules) ? [rules] : [])];
+      const rules = (l?: LangTag) => opts.rules?.(r.routineId, "standing", l);
+      const text = rules();
+      // It may have begun with them in another language of the app's.
+      const had = !text || began.includes(text) || UI_LANGS.some((l) => began.includes(rules(l)!));
+      return [...(began.includes(r.brief.trim()) ? [] : [{ key: `brief:${r.brief}`, text: briefNow(r.brief) }]), ...(had ? [] : [{ key: `rules:${rules(KEY_LANG)}`, text }])];
     },
     goalOf: (taskId) => {
       const id = byTask.get(taskId);

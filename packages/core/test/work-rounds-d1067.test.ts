@@ -141,7 +141,7 @@ test("D1113: a round may send out what the person's words ask for; the going-on 
   await round();
   // D1220: part of what its session is told once (runner/src/told.ts), never of each round.
   expect(sent.at(-1)!.text).not.toContain("This replaces the brief");
-  expect(work.routines.standingOf(taskId)).toEqual([expect.stringContaining("This replaces the brief it began with:\n\nOpen the pull request first, then verify.")]);
+  expect(work.routines.standingOf(taskId)).toMatchObject([{ text: expect.stringContaining("This replaces the brief it began with:\n\nOpen the pull request first, then verify.") }]);
 });
 
 test("D1113: work with no testable end is still work; the rewrite sees rules said as when it speaks", async () => {

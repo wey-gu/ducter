@@ -129,7 +129,7 @@ func (a *App) stacks(prev, cur row) bool {
 		return false
 	}
 	if isUser(cur) {
-		// D-PENDING: written somewhere else (a chat app, or back here): a run of its own.
+		// D1209: written somewhere else (a chat app, or back here): a run of its own.
 		var from, to *protocol.UserMsg
 		if prev.entry != nil {
 			from = prev.entry.User

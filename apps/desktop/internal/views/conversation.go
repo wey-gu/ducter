@@ -121,7 +121,7 @@ func (a *App) rows() []row {
 			}
 		}
 	}
-	// D-PENDING: what has nothing to say is no row (its gaps piled up as an
+	// D1209: what has nothing to say is no row (its gaps piled up as an
 	// empty stretch between two messages).
 	kept = rows[:0]
 	for _, r := range rows {
@@ -164,7 +164,7 @@ func (a *App) rows() []row {
 // Ducter's own traffic with its tasks and helpers, a request the partner's
 // words already say, a send that failed, a job's status its task's newer
 // message took. Such an entry is no row at all: it takes no room, no time
-// line, and never counts as something new (D-PENDING). The web's twin is
+// line, and never counts as something new (D1209). The web's twin is
 // drawsNothing in apps/web/src/app.ts.
 func (a *App) drawsNothing(e *store.Entry) bool {
 	switch {
@@ -290,7 +290,7 @@ func (a *App) conversation(c *ui.Context) {
 			default:
 				top = t.S3
 			}
-			// D-PENDING: written in a chat app: which one, over the first of a run.
+			// D1209: written in a chat app: which one, over the first of a run.
 			saidIn := e != nil && saidApp(e.User) != "" && (when || prev == nil || skip[i-1] || !samePlace(prev.User, e.User))
 			if saidIn && join {
 				top, join = t.S3, false

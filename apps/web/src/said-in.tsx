@@ -1,4 +1,4 @@
-// D-PENDING: where the person's words were written, when it wasn't in Ducter. One quiet line over
+// D1209: where the person's words were written, when it wasn't in Ducter. One quiet line over
 // the first of a run of messages from one chat app: the app's own mark and 来自 Slack / via Slack,
 // in the muted ink. When the app's thread came along (D580, `user_msg.thread`), 前面 6 条 / 6 earlier
 // messages unfolds what was said there before these words, as plain text under who said it: outside

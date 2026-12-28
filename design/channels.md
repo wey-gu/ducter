@@ -53,7 +53,7 @@ chat app; that client calls the same paths the apps use:
 
 Nothing about the Log, the partner, memory or the digest changes. The partner is triggered by
 the same `user_msg` subscription. The app's conversation shows the message in the person's
-own bubble, with where it was written said once over the first of a run (D-PENDING):
+own bubble, with where it was written said once over the first of a run (D1209):
 
 - **The line:** the app's own mark at 14 and **来自 Slack / via Slack**, muted captions set in to the
   bubble's words. A run is the person's messages in a row from one app; the partner's words, a time

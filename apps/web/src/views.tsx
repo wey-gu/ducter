@@ -2081,7 +2081,7 @@ function bare(e: Entry, chipOwner: Map<string, number>): boolean {
 /** Whether e's first bubble stacks on prev's last one: the same voice, prev bare, no time line. */
 function stacks(prev: Entry | undefined, e: Entry, chipOwner: Map<string, number>): boolean {
   if (!prev || !!prev.user !== !!e.user || !bare(prev, chipOwner)) return false;
-  if (e.user && !samePlace(prev.user, e.user)) return false; // D-PENDING: written somewhere else: a run of its own
+  if (e.user && !samePlace(prev.user, e.user)) return false; // D1209: written somewhere else: a run of its own
   return !!e.user || !!e.ai || !!e.job?.ack;
 }
 
@@ -3104,7 +3104,7 @@ function ConvBody() {
   const empty = rows.length === 0 && A.pending.length === 0 && A.S.welcomed;
   // D305: the reply to a message sent by voice, read aloud (with the setting on).
   const lastRow = rows.at(-1);
-  // What is sent here stacks on what was typed here, never on words from a chat app (D-PENDING).
+  // What is sent here stacks on what was typed here, never on words from a chat app (D1209).
   const typedHere = !!lastRow?.user && !saidApp(lastRow.user);
   useReadback(lastRow ? { seq: lastRow.firstSeq, ts: lastRow.ev.ts, text: lastRow.ai?.text ?? "", partner: !!lastRow.ai } : undefined);
   // D442: while talking hands-free, the partner's new messages and cards are said.
@@ -3149,7 +3149,7 @@ function ConvBody() {
             ) : null;
           }
           const gap = timeGap(rows[i - 1], e);
-          // D-PENDING: written in a chat app: which one, over the first of a run.
+          // D1209: written in a chat app: which one, over the first of a run.
           const saidIn = !!e.user && !!saidApp(e.user) && (gap || skip[i - 1] || !samePlace(rows[i - 1]?.user, e.user));
           const prevUser = lastUser;
           if (e.user) lastUser = e.firstSeq;

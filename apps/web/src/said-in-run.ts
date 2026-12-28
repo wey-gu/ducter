@@ -1,4 +1,4 @@
-// D-PENDING: which of the person's messages say the chat app they were written in: the first of a
+// D1209: which of the person's messages say the chat app they were written in: the first of a
 // run only. Pure, so the rule is tested without a page (the Mac's: saidin.go).
 import type { Bodies } from "@ducter/protocol";
 

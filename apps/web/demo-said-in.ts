@@ -1,4 +1,4 @@
-// A demo core for D-PENDING: words the person wrote in Slack (in a thread, then three in a row) and
+// A demo core for D1209: words the person wrote in Slack (in a thread, then three in a row) and
 // in WeChat, between words typed in Ducter, with Ducter's own quiet hand-offs among them.
 // Real core and real web client; no model, no network.
 //   DUCTER_PORT=7871 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh bun apps/web/demo-said-in.ts

@@ -5721,7 +5721,7 @@ class AppState {
     return { rows, livingItems, chipOwner };
   }
 
-  /** D-PENDING: an entry the conversation has nothing to say for (Ducter's own traffic with its tasks
+  /** D1209: an entry the conversation has nothing to say for (Ducter's own traffic with its tasks
    *  and helpers, a request the partner's words already say, a send that failed, a job's status its
    *  task's newer message took) is no row at all: it takes no room, no time line and never counts as
    *  something new. The Mac's: drawsNothing in views/conversation.go. */

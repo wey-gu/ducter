@@ -31078,7 +31078,7 @@ html.kb body { touch-action: none; }
 .fv-list .p { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: var(--sm); }
 .fv-list .sz { flex: none; font-size: var(--sm); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 
-/* D-PENDING: the person's words were written in a chat app: which one, one quiet line over the first
+/* D1209: the person's words were written in a chat app: which one, one quiet line over the first
    of a run, set in to the bubble's words; the thread before them unfolds under it as plain text. */
 .said-in {
   align-self: flex-end;

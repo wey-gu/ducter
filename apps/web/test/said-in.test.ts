@@ -1,4 +1,4 @@
-// D-PENDING: words written in a chat app say which, once for a run; an entry with nothing to say is
+// D1209: words written in a chat app say which, once for a run; an entry with nothing to say is
 // no row (its time line stood alone, and it counted as something new). The Mac's: saidin_test.go.
 import { expect, test } from "bun:test";
 import type { LogEvent } from "@ducter/protocol";

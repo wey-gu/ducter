@@ -12,7 +12,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
-// D-PENDING, the author's screenshot of 2026-12-28: words written in a Slack
+// D1209, the author's screenshot of 2026-12-28: words written in a Slack
 // thread stood in the conversation as if typed there ("here", "above"), under
 // a tall empty stretch: Ducter's own hand-offs, each an empty row.
 

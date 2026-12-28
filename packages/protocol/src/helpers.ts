@@ -6,6 +6,8 @@
 // sent it, from the helper's address. A helper is not a partner (no conversation, no memory of its
 // own) and not a harness session (nothing on it listens or wakes itself).
 
+import type { UntrustedFrom } from "./untrusted.ts";
+
 /** At most this many helpers on a home. */
 export const HELPERS_MAX = 6;
 /** A helper's name, the one other agents find it by. */
@@ -44,9 +46,11 @@ export function isHelperWork(b: HelperMailBody, questions: Set<string>): boolean
 /**
  * D598: a hand-off to a helper on this very home, as the Log keeps it: mail at its address that never
  * went through Nowledge Mem. `fromTask`: the task that handed it (its claim and outcome go there);
- * absent: the person handed it, through the partner.
+ * absent: the person handed it, through the partner. `outside` (D1217): whose words it holds when they
+ * aren't the person's (a teammate in a chat, another agent, a page the partner read): the task that takes
+ * it carries that mark. `mine` says only that it came through this home.
  */
-export function localHandoff(a: { id: string; helper: string; text: string; from: string; fromTask?: string; head?: string }) {
+export function localHandoff(a: { id: string; helper: string; text: string; from: string; fromTask?: string; head?: string; outside?: readonly UntrustedFrom[] }) {
   return {
     direction: "in" as const,
     messageId: `${LOCAL_MSG}${a.id}`,
@@ -56,6 +60,7 @@ export function localHandoff(a: { id: string; helper: string; text: string; from
     helper: a.helper,
     local: true as const,
     ...(a.fromTask ? { fromTask: a.fromTask } : {}),
+    ...(a.outside?.length ? { outside: [...a.outside] } : {}),
     text: a.head ? `${a.head}\n${a.text}` : a.text,
   };
 }

@@ -1,7 +1,7 @@
 // Every model-visible string the runner produces lives in this file (snapshot-tested).
 import { SKILL_AUTO_METHOD_URL } from "@ducter/protocol/src/skill-auto.ts";
 import type { DocAsk, FreshBase, Place, RecalledMemory, StandingAction } from "@ducter/protocol";
-import type { TaskMemoryNote } from "@ducter/protocol/src/internal.ts";
+import type { ComputerLoad, TaskMemoryNote } from "@ducter/protocol/src/internal.ts";
 import { STEP_WORDS } from "@ducter/protocol/src/standing.ts";
 import type { TaskUntrusted, UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import { LANGUAGES, langName, normalizeTag, baseTag, type LangTag } from "@ducter/protocol/src/lang.ts";
@@ -525,6 +525,16 @@ export const PRECOMPACT_NOTE =
 /** D135: sent once the context nears the compaction point, so the progress is saved before it. */
 export const SAVE_BEFORE_COMPACT =
   "Your context is nearly full and will be compacted soon. Call `checkpoint` now with where the work stands, what is done and what comes next (files, commits, open questions), then carry on with the task.";
+
+/**
+ * D1216: said once to a task whose command just took long on a computer with far more running than its
+ * cores can take. What is so, and what can be weighed; nothing it may do changes by it.
+ */
+export function overloadedNote(l: ComputerLoad): string {
+  const one = (x: { load: number; cores: number }) => `load ${x.load} on ${x.cores} cores`;
+  const free = l.free.length ? `The user's other computers with room now: ${l.free.map((x) => `${x.name} (${one(x)})`).join(", ")}.` : "None of the user's other computers is known to have room now.";
+  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.`;
+}
 
 /**
  * D135, D1220: the next input after a compaction: the latest saved progress, and the brief where the agent

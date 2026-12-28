@@ -1,5 +1,7 @@
 package protocol
 
+import "strconv"
+
 // What the partner thinks with, and who does the tasks (D89): mirrors
 // packages/protocol/src/loadout.ts and the harnesses branch's Settings.brain
 // and DeviceHarness fields. Field names and JSON tags are identical.
@@ -31,9 +33,44 @@ type Brain struct {
 
 // TaskAccount is one account's 用它做事 / Use it for tasks switch, plus an optional
 // explicit opt-in (`Web`) letting a `noWebTasks` harness run browser/web tasks.
+// Enabled is every computer's value where On (D1218: by device id, "local" the
+// home) doesn't name one, a computer added later included.
 type TaskAccount struct {
-	Enabled bool  `json:"enabled"`
-	Web     *bool `json:"web,omitempty"`
+	Enabled bool            `json:"enabled"`
+	Web     *bool           `json:"web,omitempty"`
+	On      map[string]bool `json:"on,omitempty"`
+}
+
+// TaskAccountPatch changes only what it carries (D1218): On these computers
+// (a computer's card), Enabled every computer, and Everywhere that it is meant
+// for every one even where Enabled already reads so. The home merges it.
+type TaskAccountPatch struct {
+	Enabled    *bool           `json:"enabled,omitempty"`
+	Web        *bool           `json:"web,omitempty"`
+	On         map[string]bool `json:"on,omitempty"`
+	Everywhere bool            `json:"everywhere,omitempty"`
+}
+
+// Can is this agent's Use it for tasks on a computer ("local" the home).
+func (t TaskAccount) Can(device string) bool {
+	if v, ok := t.On[device]; ok {
+		return v
+	}
+	return t.Enabled
+}
+
+// TasksOn is whether an agent may do tasks on a computer (task-accounts.ts
+// tasksOn): a missing entry is on, and slot (D820, 2 and up) is an extra
+// account, which has its own switch beside its agent's.
+func TasksOn(accounts map[string]TaskAccount, harness string, slot int, device string) bool {
+	if t, ok := accounts[harness]; ok && !t.Can(device) {
+		return false
+	}
+	if slot < 2 {
+		return true
+	}
+	t, ok := accounts[harness+"@"+strconv.Itoa(slot)]
+	return !ok || t.Can(device)
 }
 
 // WebAllowed reports whether the user explicitly opted this account into web/browser tasks.

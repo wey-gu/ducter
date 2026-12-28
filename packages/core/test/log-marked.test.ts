@@ -90,6 +90,35 @@ test("reads by kind come whole from the facts index: same events, same order, sa
   expect(plan).toContain("COVERING INDEX events_facts");
 });
 
+// D1214: the words said to a task are read from their own index, whatever else its stream holds.
+test("a task's words come from the words index: same events, same order; an older Log gets it on open", () => {
+  const path = at();
+  const log = openLog({ path, persona: "p" });
+  const say = (stream: string, body: object) => log.append({ stream, origin: "user", kind: "task_event", body: { taskId: "a", ...body } as never }).seq;
+  const w1 = say("task:a", { role: "user", from: "user", text: "one" });
+  say("task:a", { role: "assistant", text: "a step" });
+  say("task:b", { role: "user", from: "user", text: "elsewhere" });
+  const w2 = say("task:a", { role: "user", from: "partner", text: "two" });
+  const n = say("task:a", { role: "system", raw: { notHere: "c1" } });
+  const words = { stream: "task:a", kinds: ["task_event"] as ["task_event"], limit: Number.MAX_SAFE_INTEGER };
+  const check = (l: ReturnType<typeof openLog>) => {
+    expect(seqs(l.read({ ...words, text: '"role":"user"' }))).toEqual([w1, w2]);
+    expect(seqs(l.read({ ...words, text: '"role":"user"', limit: 1 }))).toEqual([w2]);
+    expect(seqs(l.read({ ...words, text: '"notHere"' }))).toEqual([n]);
+  };
+  check(log);
+  log.close();
+  const db = new Database(path);
+  db.exec("DROP INDEX events_words");
+  db.close();
+  const again = openLog({ path, persona: "p" });
+  check(again);
+  again.close();
+  const now = new Database(path);
+  expect(now.query("SELECT 1 AS one FROM sqlite_master WHERE name = 'events_words'").get()).toBeTruthy();
+  now.close();
+});
+
 // D1205: a start's reads of the channel's whole history come from there too; a task's own and a bounded read don't change.
 test("the channel's whole history of a kind is the same from the facts index", () => {
   const log = openLog({ path: at(), persona: "p" });

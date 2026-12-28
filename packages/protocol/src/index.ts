@@ -4,6 +4,9 @@
 
 export * from "./harnesses.ts";
 export * from "./fuzzy.ts";
+// D1218: 用它做事 / Use it for tasks, for all computers and where one differs.
+export * from "./task-accounts.ts";
+import type { TaskAccount, TaskAccountPatch } from "./task-accounts.ts";
 export * from "./mentions.ts";
 import type { FirstMeet } from "./first-meet.ts";
 export * from "./api-keys.ts";
@@ -738,6 +741,9 @@ export interface Bodies {
     // hands it; Hold tells the teammate nothing. Answered by code (core/src/team-hands.ts), never
     // by a partner turn: the record's from names the chat app and the teammate (D609).
     handFrom?: import("./handoff.ts").HandoffFromChat & { keepId: string; helper: string; auto: string; text: string };
+    // D1217: the agents' messages (ids) the turn that asked was woken by: work opened on its Go is still
+    // from them, after a restart too.
+    askedOf?: string[];
     // D1135: a question of the partner's own, asked in a turn that belongs to one goal of the person's: its id.
     goal?: string;
     // D965: the same question asked again because the person took back the answer the
@@ -935,7 +941,7 @@ export interface Bodies {
    * more (`refusal`), or the person took it back.
    */
   pr_merge: { taskId: string; pr: string; state: "waiting" | "merged" | "stopped"; at: string; since?: string; head?: string; base?: string; queued?: true; ours?: true; updating?: true; ref?: string; refusal?: import("./refusals.ts").Refusal };
-  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[] };
+  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[]; /** D1214: two tasks answered each other about it several times with nothing pushed: what the last one said wakes nobody, the partner looks once. */ stuck?: { from: string; text: string } };
   // D341: a task bound to one outside to-do (item null: unbound). by: who bound it (the person in
   // New task, the partner when it took one, or a standing go).
   task_bound: { taskId: string; item: SourceItemRef | null; by: "you" | "partner" | "rule" };
@@ -1089,8 +1095,17 @@ export interface Bodies {
    * D1214: what comes next for a task's work and whose step it is, as read once when it stopped
    * (core/src/next-step.ts). key: the facts it was read under; the same facts are never read twice.
    * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
+   * act: how often it was told while the work stood so (`moved`), and for which step of the person's.
    */
-  next_step: { taskId: string; key: string; steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[]; standing?: true; said?: "own" | "person"; stuck?: true };
+  next_step: {
+    taskId: string;
+    key: string;
+    steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string }[];
+    standing?: true;
+    said?: "own" | "person" | "wait";
+    stuck?: true;
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; handed?: Record<string, number> };
+  };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
    * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
@@ -1246,6 +1261,8 @@ export interface Bodies {
     // answer: hel, mem#11393). messageId starts "local-"; the claim and the outcome go into `fromTask`.
     local?: true;
     fromTask?: string;
+    // D1217, in, local: whose words it holds when they aren't the person's own (helpers.ts localHandoff).
+    outside?: import("./untrusted.ts").UntrustedFrom[];
     // D604, in: what the person wrote on its sender card as they let it through (their words for the
     // partner about it; never sent to the sender). A card answered with words is never 不理.
     told?: string;
@@ -1929,7 +1946,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -2943,7 +2960,7 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).
@@ -3713,7 +3730,9 @@ export interface DeviceResources {
   memTotal: number;
   memFree: number;
   cores: number;
+  /** The 1-minute load; load5 the 5-minute one (D1216; absent from a worker before it, and on Windows). */
   load?: number;
+  load5?: number;
   swapTotal?: number;
   diskFree?: number;
   diskTotal?: number;
@@ -4373,23 +4392,12 @@ export interface BrainHeld {
   free?: import("./free-budget.ts").FreeProvider;
 }
 
-export interface TaskAccount {
-  enabled: boolean;
-  /**
-   * Explicit opt-in for harnesses marked `noWebTasks` (D416/D241): allow this agent to take
-   * browser/web tasks even though OAR cannot exclude the user's own config/MCP/skills for the
-   * session (or cannot deny individual tools). Off (absent) by default so D241's isolation
-   * boundary stays intact unless the user deliberately opts in.
-   */
-  web?: boolean;
-}
-
 export type SettingsPatch = Omit<Partial<Settings>, "languages" | "memTalkOffer" | "taskAccounts" | "decide"> & {
   /** D969, D1158: who makes the quick calls, and a pasted key each ("" clears it). `backend` wins over
    *  the older `jev`; a typed one needs its key, kept or in the same patch. Keys are written to
    *  their own 0600 files on the home, never into settings.json, the Log or a frame. */
   decide?: { jev?: boolean; key?: string; backend?: DecideBackendKind; geminiKey?: string };
-  taskAccounts?: Partial<Record<HarnessId, Partial<TaskAccount>>>;
+  taskAccounts?: Partial<Record<HarnessId, TaskAccountPatch>>;
   /** D750: the person's languages as they chose them; [] goes back to inferring them. */
   languages?: LangTag[];
   /** D822: 不用了 / No thanks on memTalk's one offer: it is never offered again. */

@@ -22,7 +22,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
 import { isAuto, lookKind, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
-import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
+import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, tasksOn, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
 import { intlLocale, talkLang } from "./lang.ts";
 import { askComputer } from "./ask-computer.ts";
 import { isOldOp, type CoreApi, type ListedModel, type MemIdentity, type MemLookPort, type NativeEntry, type Partner, type Runner, type TaskMemoryPort } from "@ducter/protocol/src/internal.ts";
@@ -54,6 +54,7 @@ import { createDevLook } from "./plugins/dev.ts";
 import { createTidied, holdOf } from "./tidied.ts";
 import { createResourceProbe, resourcesMoved } from "@ducter/protocol/src/resources.ts";
 import { roomFor } from "./candidates.ts";
+import { loadFull } from "@ducter/protocol/src/room.ts";
 import { createPlacementMem, HINTS_EVERY_MS, type PlacementMemClient } from "./placement-mem.ts";
 import { createRedo } from "./redo.ts";
 import { createOutside } from "./outside.ts";
@@ -225,7 +226,7 @@ import { createInTerminal, sessionLook, type SessionLook } from "./in-terminal.t
 import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
-import { countsOfTruth, onHandTruth, truthOf } from "./truth.ts";
+import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -813,6 +814,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "keep_stuck") return true;
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
+  if (e.kind === "owned_news") return !!(e.body as Bodies["owned_news"]).stuck;
   // D473: a failure Ducter couldn't mend by itself goes to the partner to rethink, with what was tried.
   if (e.kind === "mend") return (e.body as Bodies["mend"]).rung === "rethink";
   // An incoming Bridge message wakes the partner, unless it was set aside or predates Bridge (D170).
@@ -915,7 +917,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const allowTaskAgent = (id: string) => !taskAgentError(id, taskAgentCheck);
   // D1022: whether quick calls are made here (a chat app linked, or several partners), set once both exist.
   let decideUsed = () => false;
-  const settings = openSettings({ dataDir, log, push, persona, memoryPinnedOff: process.env.DUCTER_MEMORY === "off", allowAgent: allowTaskAgent, decideUsed: () => decideUsed() });
+  const settings = openSettings({ dataDir, log, push, persona, memoryPinnedOff: process.env.DUCTER_MEMORY === "off", allowAgent: allowTaskAgent, decideUsed: () => decideUsed(), taskComputers: () => (workersRef ? whereComputers().map((c) => c.id) : undefined) });
   // D969 (research/299): the decision port at the chat-app doors. The person's own
   // agent on its cheapest model by default (tool-less, its own folder, once the runner is up); Jev
   // only when offered, switched on and given the person's own key. Every read is logged
@@ -1096,7 +1098,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const rules = openRules(dataDir, undefined, allowTaskAgent);
 
   // D538: a computer rule names one of the home's computers (checked when the rule is saved).
-  registerRuleTools(mcp, rules, { computers: () => whereComputers(), ...taskAgentCheck });
+  registerRuleTools(mcp, rules, { settings, computers: () => whereComputers(), ...taskAgentCheck });
   // D381: what the person pinned at the top of the conversation.
   const pins = openPins({ dataDir, log });
   // D405: the apps the partner made (the partner frees an app's ask when it answers it).
@@ -1231,6 +1233,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
   };
   let nextSteps: NextSteps | undefined;
+  const ranFor = new Map<string, number>();
   const work = createWork({
     log,
     tasks,
@@ -1240,6 +1243,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
+    stoppedByThem: (taskId) => !!nextSteps?.stoppedByThem(taskId),
+    // D1214: a program that runs on for hours is said with how long: the list hears each hour, though the look saw nothing new.
+    looked: (w, since) => {
+      const n = w.taskId && watchesOwnProgram(w.check, tasks.get(w.taskId)?.place ?? { kind: "none" }) ? longRun(since, clock.now()) : 0;
+      if (n && ranFor.get(w.waiterId) !== n) ranFor.set(w.waiterId, n), onHandChanged();
+    },
     stalls: { paused: (id) => !!stallsRef?.paused(id), asked: (id) => stallsRef?.asked(id) },
     runner: () => runner,
     workers: () => workersRef,
@@ -1286,9 +1295,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         // A folder lives on its computer; a repo's move pushes its branch, which waits for its own Go (task_switch).
         if (!c || c.place.kind === "folder" || c.place.kind === "repo") return undefined;
         const on = c.place.device && c.place.device !== "local" ? c.place.device : "local";
-        if (on !== "local") return { device: "local", name: computers.homeName() };
+        const may = (dev: string) => tasksOn(settings.get().taskAccounts, c.harness, undefined, dev); // D1218
+        if (on !== "local") return may("local") ? { device: "local", name: computers.homeName() } : undefined;
         const fits = (hs?: { id: string; installed: boolean; loggedIn: boolean }[]) => !hs?.length || hs.some((h) => h.id === c.harness && h.installed && h.loggedIn);
-        const w = (workersRef?.list() ?? []).find((x) => x.id !== on && x.online && fits(x.harnesses));
+        const w = (workersRef?.list() ?? []).find((x) => x.id !== on && x.online && fits(x.harnesses) && may(x.id));
         return w ? { device: w.id, name: w.name } : undefined;
       },
       async move(taskId, device) {
@@ -2653,6 +2663,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     said: (id) => ((said) => said && whatHolds(said, true))(keepsRef?.wordsOf(id, { atReport: true })),
     rules: () => rules.list(),
     home: () => devicesView?.harnessesNow(),
+    tasksOff: (h) => !tasksOn(settings.get().taskAccounts, h, undefined, "local"),
     ask: (who, prompt) => createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => who, dataDir, cheap: false, dir: "fresh-look", timeoutMs: 120_000, system: "You answer with one line of JSON and nothing else. You never use tools." })(prompt),
     diff: async (id) => {
       const r = runner;
@@ -2860,6 +2871,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D538: the awake computers without room for heavy work now, with their free memory (no frame: none).
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
+  // D1216: the awake ones with every core taken now, with their load.
+  const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
   const repoWhere = createRepoWhere({
     computers: whereComputers,
     async clones(dev, remote, probe, ms) {
@@ -2876,6 +2889,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     prefer: () => settings.get().newTasks?.where,
     // D538: heavy work goes where there is room (each computer's own measured memory, its heavy tasks).
     noRoom: async () => (await noRoomNow()).map((x) => x.id),
+    busy: async () => (await busyNow()).map((x) => x.id),
   });
   // D510: 以后默认在 hel 上跑，用 Codex: the partner sets New tasks start from the person's words.
   registerNewTasksTool(mcp, { settings, computers: whereComputers, partners, ...taskAgentCheck });
@@ -2927,6 +2941,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     computers: whereComputers,
     rules: () => rules.list(),
     noRoom: () => noRoomNow(),
+    busy: () => busyNow(),
     tasks,
     opened: (id) => {
       const b = log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;
@@ -3297,7 +3312,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D540: a one-off ask while a round is under way reaches it now.
     tell: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "partner", undefined, undefined, { keep: true }).then(() => true) : Promise.resolve(false)),
     // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
-    hand: ({ keep, helper, text, from, partner }) => {
+    hand: ({ keep, helper, text, from, partner, outside }) => {
       // D837: a teammate's ask in a chat-app thread is never a Go: code guards it (a rule for
       // that teammate and that Auto hands at once; otherwise the person gets the card).
       if (from) {
@@ -3309,7 +3324,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       }
       // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
       const goal = partner ? goals.ofEvents(goalTurns.get(keep.persona ?? persona.id) ?? []) : undefined; // D1135
-      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
+      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), ...(outside ? { outside } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
     },
     // D837: the quiet rules that take what one teammate in one chat app hands an Auto, for its page.
     takesFrom: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],
@@ -3325,11 +3340,13 @@ export function startCore(opts: CoreOptions = {}): Core {
     clock: workClock,
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
-    waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
+    waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
     said: (id) => whatHolds(keeps.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
     local: async (id) => runner?.onlyHere?.(id),
-    held: (id) => work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id) || work.loops.get(id)?.state === "paused",
-    round: (id) => !!work.routines.ofTask(id),
+    // A question in its chat thread (D982) has no card, and is a question all the same.
+    held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+    busy: (id) => freshLook.busy(id),
+    round: (id) => work.routines.ofTask(id),
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.
   const holds = createHolds({
@@ -3338,7 +3355,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     live: () => tasks.list().filter((c) => !["done", "dropped", "failed"].includes(c.attention)).map((c) => c.taskId),
     said: (id) => keeps.wordsOf(id),
   });
-  const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: a, read: steps.read }));
+  const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
   const syncKeeps = () => {
     if (keepSync) return;
@@ -3775,7 +3792,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1120: an Auto whose reviewed PRs may leave draft: its rounds hear it with their rules, edited or not.
   work.setKeepRules((of, part) => [keeps.rulesFor(of, part), "routineId" in of && part !== "ring" ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
   work.setKeepGoal((routineId) => keeps.goalFor({ routineId }));
-  work.setKeepGoOn((routineId, reports) => keeps.goOn({ routineId }, reports));
+  work.setKeepGoOn(async (routineId, reports) => {
+    const last = work.routines.get(routineId)?.lastRun?.taskId;
+    return !(last && nextSteps?.stoppedByThem(last)) && keeps.goOn({ routineId }, reports);
+  });
   // D612: an app a Keep's rounds fill: each round's task may write it with app_data, and hears how once.
   apps.taskKeep((taskId) => {
     const k = keeps.ofTask(taskId);
@@ -4428,8 +4448,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     setup: {
       async openTask(brief, title) {
         const home = ((await devicesView?.frame())?.devices ?? []).find((d) => d.home);
-        const body = home?.harnesses.find((h) => h.installed && h.loggedIn);
-        if (!runner || !body) return console.warn(`[anywhere] no agent signed in on the home to set it up (${home ? home.harnesses.map((h) => `${h.harness}:${h.installed ? "installed" : "-"}/${h.loggedIn ? "signed in" : "-"}`).join(", ") || "none probed yet" : "no home"})`), undefined;
+        const body = home?.harnesses.find((h) => h.installed && h.loggedIn && tasksOn(settings.get().taskAccounts, h.harness, undefined, "local")); // D1218
+        if (!runner || !body) return console.warn(`[anywhere] no agent signed in and on for tasks on the home to set it up (${home ? home.harnesses.map((h) => `${h.harness}:${h.installed ? "installed" : "-"}/${h.loggedIn ? "signed in" : "-"}`).join(", ") || "none probed yet" : "no home"})`), undefined;
         const card = await runner.openTask({ persona: persona.id, title, brief, place: { kind: "none" }, harness: body.harness, language: langNow(), origin: "you" });
         return card.taskId;
       },
@@ -4563,6 +4583,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks,
     persona,
     runner: () => runner,
+    tasksOn: (device, h) => tasksOn(settings.get().taskAccounts, h, undefined, device),
     on: memOn,
     lang: langNow,
     inspectLocal:

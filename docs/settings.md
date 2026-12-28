@@ -142,7 +142,10 @@ own behind **More** — shown only once an AI agent is signed in.
 - **Who does the tasks.** One card that says how your partner picks: the best fit with the most
   limit left, or the one your rule names. Each signed-in AI agent's limit is said once, on this
   card, one agent per line, with the agent's name. Open it to see each agent: with two or
-  more, each has **Use it for tasks** (on unless you turn it off); one paid per use says so, and one
+  more, each has **Use it for tasks** (on unless you turn it off), for all your computers at once. To
+  keep an agent off one computer, use the switch in that computer's card on **Your devices**; its row
+  here then says where, such as **Doesn't work on MacBook**. This decides who works there; your
+  partner still reads what the task reports. One paid per use says so, and one
   that can't keep your own setup out of web pages (Antigravity, for one) says **Doesn't work on web
   pages** until you turn on its **Work on web pages too**, on its row on **Your devices**. Turned on,
   it browses for you in Ducter's own browser with your own MCP servers, skills and hooks still

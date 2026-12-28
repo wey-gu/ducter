@@ -10,7 +10,7 @@
 // With no reset known, it tries again on its own (in 10 minutes for a throttle, else every hour,
 // at most a day), and the partner says it once when nobody else can take it (it matters then).
 // Hand it to {agent} now (`handoff`) and Stop waiting (`cancel`) are the card's two actions.
-import { accountKey, directOnly, fill, harnessName, moreAccounts, LIMIT_RESET_GRACE_MS, words, type Bodies, type Candidate, type LimitWait, type LogEvent, type WaiterView } from "@ducter/protocol";
+import { accountKey, directOnly, tasksOn, fill, harnessName, moreAccounts, LIMIT_RESET_GRACE_MS, words, type Bodies, type Candidate, type LimitWait, type LogEvent, type WaiterView } from "@ducter/protocol";
 import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { allowanceOf, type AccountUsageBook } from "./account-usage.ts";
 import type { AgentLimit } from "./agent-limits.ts";
@@ -137,11 +137,11 @@ export function createLimitWaits(o: LimitDeps): LimitWaits {
   async function otherAccount(harness: string, from: number | undefined): Promise<{ slot?: number; who?: string } | undefined> {
     const rows = (o.homeAgents?.() ?? []).filter((r) => r.harness === harness && r.loggedIn && r.installed !== false && r.billing !== "usage" && (r.slot ?? 1) !== (from ?? 1));
     if (!rows.length || !moreAccounts(harness)) return undefined;
-    const off = (o.settings?.get().taskAccounts ?? {}) as Record<string, { enabled: boolean } | undefined>;
+    const switches = o.settings?.get().taskAccounts;
     let best: { slot?: number; who?: string; left: number } | undefined;
     for (const r of rows) {
       const key = accountKey(harness, r.slot);
-      if (r.slot && off[key]?.enabled === false) continue;
+      if (!tasksOn(switches, harness, r.slot, "local")) continue;
       const u = o.usage ? await o.usage.get(key).catch(() => undefined) : undefined;
       const left = allowanceOf(u?.usage)?.left ?? 0.5;
       if (left <= 0.001) continue;

@@ -77,15 +77,16 @@ export function lookRuledOff(rules: RuleView[], work: { title: string; brief?: s
 /**
  * Who looks: another agent signed in on the home than the worker, with a cheapest model of its own,
  * never one the person ruled out for everything; else the worker's own agent in a fresh session.
+ * off (D1218): an agent whose Use it for tasks is off on the home never looks, the worker's included.
  */
-export function pickLooker(worker: string, home: { harness: string; loggedIn?: boolean }[] | undefined, rules: RuleView[]): { harness: HarnessId; model?: string } | undefined {
+export function pickLooker(worker: string, home: { harness: string; loggedIn?: boolean }[] | undefined, rules: RuleView[], off: (harness: string) => boolean = () => false): { harness: HarnessId; model?: string } | undefined {
   const out = (h: string) => rules.some((r) => r.never && !r.notice && r.harness === h && !r.model && !r.match.length && !r.kinds?.length);
   const signedIn = (h: string) => !!home?.find((x) => x.harness === h)?.loggedIn;
   const cheap = (h: HarnessId) => HARNESSES[h]?.cheapModel;
   // Claude Code and Codex first (the two whose cheap models are measured), then the rest in order.
   const order = [...(["claude-code", "codex"] as HarnessId[]), ...HARNESS_IDS.filter((h) => h !== "claude-code" && h !== "codex")];
-  for (const h of order) if (h !== worker && signedIn(h) && cheap(h) && !out(h)) return { harness: h, model: cheap(h) };
-  if ((HARNESS_IDS as readonly string[]).includes(worker)) {
+  for (const h of order) if (h !== worker && signedIn(h) && cheap(h) && !out(h) && !off(h)) return { harness: h, model: cheap(h) };
+  if ((HARNESS_IDS as readonly string[]).includes(worker) && !off(worker)) {
     const w = worker as HarnessId;
     return { harness: w, ...(cheap(w) ? { model: cheap(w) } : {}) };
   }
@@ -259,6 +260,8 @@ export interface LookDeps {
   rules: () => RuleView[];
   /** The agents on the home, and whether each is signed in. */
   home: () => { harness: string; loggedIn?: boolean }[] | undefined;
+  /** D1218: Use it for tasks is off for this agent on the home, where the look runs. */
+  tasksOff?: (harness: string) => boolean;
   /** One tool-less turn on that agent and model: its text. Absent: no look (fails open). */
   ask?: (who: { harness: HarnessId; model?: string }, prompt: string) => Promise<{ text: string; tokens?: number }>;
   /** What the task changed, as a unified diff, at most about DIFF_CHARS; undefined when unknown. */
@@ -310,6 +313,8 @@ export interface FreshLookApi {
   readonly heldWithDocWords: string;
   /** D450: a round waits for this task's fix (its next report is checked, never sent back again). */
   waiting(taskId: string): boolean;
+  /** D1214: a report of this task is with the look, or back with the task for its fix. */
+  busy(taskId: string): boolean;
   /** Every look and check in flight (tests). */
   idle(): Promise<void>;
   stop(): void;
@@ -491,6 +496,7 @@ export function createFreshLook(d: LookDeps): FreshLookApi {
     heldWords: HELD_WORDS,
     heldWithDocWords: HELD_WITH_DOC_WORDS,
     waiting: (taskId) => rounds.get(taskId)?.phase === "asked",
+    busy: (taskId) => rounds.has(taskId),
     take(taskId, body, also) {
       try {
         const r = rounds.get(taskId);
@@ -527,7 +533,7 @@ export function createFreshLook(d: LookDeps): FreshLookApi {
         if (!card) return false;
         const open = d.log.read({ stream: stream(taskId), kinds: ["task_open"], beforeSeq: d.log.head() + 1, limit: 20 }).find((e) => (e.body as Bodies["task_open"]).brief?.trim())?.body as Bodies["task_open"] | undefined;
         if (lookRuledOff(d.rules(), { title: card.title, brief: open?.brief, ...(open?.workKind ? { kind: open.workKind } : {}) })) return false;
-        const by = pickLooker(card.harness, d.home(), d.rules());
+        const by = pickLooker(card.harness, d.home(), d.rules(), d.tasksOff);
         if (!by) return false;
         if (d.frugal?.(by, what)) {
           note(taskId, { phase: "done", by: by.harness, skipped: "free_key" });

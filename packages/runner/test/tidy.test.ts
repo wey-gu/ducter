@@ -484,6 +484,11 @@ test("on a worker: the facts and the removal run there over the worker protocol;
   expect(await ops.scratchTidy!("y1", undefined, DAY)).toMatchObject({ removed: [], live: 1 });
   expect(existsSync(target)).toBe(true);
   expect((await before.scratchTidy!("y1", undefined, 3600_000))!.removed).toEqual(["rs/target"]);
+  // D1214: a brief look measures no folder; an older worker refuses its name, so it never measures one either.
+  const asked: string[] = [];
+  const noBrief = remoteOps(link(async (op, args) => (asked.push(op), op === "copyBrief" ? Promise.reject(new Error(`unknown op ${op}`)) : call(op, args))));
+  expect(await noBrief.copyFacts(p, true)).toBeUndefined();
+  expect(asked).toEqual(["copyBrief"]);
   // A worker from before D514 doesn't know copyFacts: can't tell, so nothing there is tidied.
   const old = remoteOps(link(async (op) => Promise.reject(new Error(`unknown op ${op}`))));
   expect(await old.copyFacts(p)).toBeUndefined();

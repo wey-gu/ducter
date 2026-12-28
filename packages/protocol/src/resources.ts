@@ -6,6 +6,7 @@
 import { cpus, freemem, loadavg, totalmem } from "node:os";
 import { existsSync, readFileSync, statfsSync } from "node:fs";
 import type { DeviceResources } from "./index.ts";
+import { loadFull } from "./room.ts";
 import { spawnNow, whichNow } from "./which.ts";
 
 const DAY_MS = 24 * 3600_000;
@@ -19,6 +20,8 @@ export interface ResourceSys {
   cores(): number;
   cpu(): string | undefined;
   load(): number | undefined;
+  /** The 5-minute load (D1216); absent: not known. */
+  load5?(): number | undefined;
   read(path: string): string | undefined;
   statfs(dir: string): { free: number; total: number } | undefined;
   /** A command's output (vm_stat, nvidia-smi), or undefined. */
@@ -34,6 +37,7 @@ export function realResourceSys(): ResourceSys {
     cores: () => cpus().length || 1,
     cpu: () => cpus()[0]?.model?.trim() || undefined,
     load: () => (process.platform === "win32" ? undefined : loadavg()[0]),
+    load5: () => (process.platform === "win32" ? undefined : loadavg()[1]),
     read: (p) => {
       try {
         return existsSync(p) ? readFileSync(p, "utf8") : undefined;
@@ -134,6 +138,7 @@ export function createResourceProbe(o: { dir: string; sys?: ResourceSys }) {
       const disk = sys.statfs(o.dir);
       const swap = sys.platform === "linux" ? meminfo(sys.read("/proc/meminfo"), "SwapTotal") : undefined;
       const load = sys.load();
+      const load5 = sys.load5?.();
       const cpu = sys.cpu();
       const stopped = oom();
       return {
@@ -142,6 +147,7 @@ export function createResourceProbe(o: { dir: string; sys?: ResourceSys }) {
         memFree,
         cores: sys.cores(),
         ...(load !== undefined ? { load: Math.round(load * 100) / 100 } : {}),
+        ...(load5 !== undefined ? { load5: Math.round(load5 * 100) / 100 } : {}),
         ...(swap !== undefined ? { swapTotal: swap } : {}),
         ...(disk ? { diskFree: disk.free, diskTotal: disk.total } : {}),
         ...(cpu ? { cpu: cpu.slice(0, 80) } : {}),
@@ -152,13 +158,13 @@ export function createResourceProbe(o: { dir: string; sys?: ResourceSys }) {
   };
 }
 
-export { HEAVY_FREE, HEAVY_PER, heavySlots, roomFor } from "./room.ts";
+export { HEAVY_FREE, HEAVY_PER, heavySlots, loadFull, loadOver, roomFor } from "./room.ts";
 
 /** D538: whether a fresh look differs enough from the last one shown to tell the clients (not every heartbeat). */
 export function resourcesMoved(a: DeviceResources | undefined, b: DeviceResources): boolean {
   if (!a) return true;
   const step = Math.max(512 * 2 ** 20, b.memTotal * 0.05);
-  return Math.abs(a.memFree - b.memFree) >= step || (a.oom?.length ?? 0) !== (b.oom?.length ?? 0) || a.memTotal !== b.memTotal || Math.abs((a.diskFree ?? 0) - (b.diskFree ?? 0)) >= 2 * 2 ** 30;
+  return Math.abs(a.memFree - b.memFree) >= step || (a.oom?.length ?? 0) !== (b.oom?.length ?? 0) || a.memTotal !== b.memTotal || loadFull(a) !== loadFull(b) || Math.abs((a.diskFree ?? 0) - (b.diskFree ?? 0)) >= 2 * 2 ** 30;
 }
 
 /** A plain resources object from the wire (a worker's ping), or undefined (anything else dropped). */
@@ -179,6 +185,7 @@ export function parseResources(raw: unknown): DeviceResources | undefined {
     memFree: Math.min(memFree, memTotal),
     cores: Math.round(cores),
     ...opt("load", num(r.load)),
+    ...opt("load5", num(r.load5)),
     ...opt("swapTotal", num(r.swapTotal)),
     ...opt("diskFree", num(r.diskFree)),
     ...opt("diskTotal", num(r.diskTotal)),

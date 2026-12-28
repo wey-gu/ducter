@@ -23,6 +23,7 @@ import type { CheckResult } from "@ducter/protocol/src/checks-run.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { CoreRegistry } from "./registry.ts";
 import { langOfText } from "./lang.ts";
+import { quietFor } from "./next-step.ts";
 import { words } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
 import { prSaid } from "@ducter/protocol/src/pr-state.ts";
@@ -39,6 +40,8 @@ const HELD_LOOK_MS = 60_000;
 /** D1214: another task's report about a PR reaches its owner this soon, in the middle of a turn too, and not more often than the gap. */
 const OTHER_SOON_MS = 5_000;
 const OTHER_GAP_MS = 4 * 60_000;
+/** D1214: answers in a row about one pull request, nothing pushed: a finding, its answer, the answer to that. */
+const HOPS_MAX = 3;
 const OUTPUT_MAX = 512 * 1024;
 const SEEN_IDS = 300;
 const GONE = new Set(["dropped", "superseded"]);
@@ -414,7 +417,11 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     try {
       const was = new Set(before.ids ?? []);
       const stands = seen.state === "open" ? standingText(taskId, seen.standing, new Set((seen.ids ?? []).filter((id) => !was.has(id)))) : "";
+      if (facts.some((f) => f.kind !== "other")) talks.delete(pr); // a review, a check: what is said now is about that
+      const kept = takeQuiet(taskId, pr);
+      if (kept.length) lines = [...lines, ...kept];
       await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner");
+      if (facts.some((f) => f.kind === "other")) talks.get(pr)?.told.add(taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);
       return false;
@@ -435,6 +442,38 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   const inTurn = (taskId: string) => {
     const c = tasks.get(taskId);
     return !!c && c.residency === "hot" && (c.attention === "working" || c.attention === "queued");
+  };
+
+  /**
+   * D1214: what tasks on one pull request say of it goes straight to the others: a finding, the answer to it,
+   * "fixed". With nothing pushed that could go on for ever, so the answers in a row are counted: hops, one for
+   * each time another task that had been told speaks. From the fourth on a line wakes nobody; it is kept for the
+   * next real news, and the partner looks once. A push, a review or a comment, or someone's words start it again; so
+   * do some hours, each time twice as many. A task that was told nothing of it always gets through.
+   */
+  interface Talk { hops: number; by: string; told: Set<string>; since: number; times: number; over: boolean; head?: string }
+  const talks = new Map<string, Talk>();
+  const quiet = new Map<string, Map<string, string[]>>(); // taskId -> pr -> lines that wake nobody by themselves
+  const takeQuiet = (taskId: string, pr: string): string[] => {
+    const lines = quiet.get(taskId)?.get(pr) ?? [];
+    quiet.get(taskId)?.delete(pr);
+    return lines;
+  };
+  /** Whether this line is one answer too many. */
+  const tooMany = (pr: string, by: string, head: string | undefined): boolean => {
+    const now = clock.now();
+    let t = talks.get(pr);
+    if (!t || now - t.since >= quietFor(t.times)) talks.set(pr, (t = { hops: 1, by, told: new Set(), since: now, times: t?.over ? t.times + 1 : 0, over: false, ...(head ? { head } : {}) }));
+    else if (t.by !== by) {
+      if (t.told.has(by)) t.hops++;
+      t.by = by;
+    }
+    return t.hops > HOPS_MAX && t.told.has(by);
+  };
+  /** Something real happened: they may talk again, and what was kept goes out. */
+  const talkAgain = (pr: string) => {
+    if (!talks.delete(pr)) return;
+    for (const taskId of quiet.keys()) putBack(taskId, pr, takeQuiet(taskId, pr));
   };
 
   const awaitingDecision = (taskId: string) => {
@@ -472,14 +511,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   const soon = new Set<string>();
   function tellSoon(taskId: string, pr: string) {
     const key = `${taskId}|${pr}`;
+    // Only for a turn under way, which it may change; one at rest hears it with the next look, as before.
     // Said a moment ago: the next look takes it along.
-    if (soon.has(key) || clock.now() - (toldAt.get(taskId) ?? 0) < OTHER_GAP_MS) return;
+    if (!inTurn(taskId) || soon.has(key) || clock.now() - (toldAt.get(taskId) ?? 0) < OTHER_GAP_MS) return;
     soon.add(key);
     clock.setTimeout(() => {
       soon.delete(key);
       const c = tasks.get(taskId);
       const seen = owns.get(taskId)?.get(pr);
-      if (stopped || !c || GONE.has(c.attention) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
+      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
       void tellNow(taskId, pr, seen);
     }, OTHER_SOON_MS);
   }
@@ -510,6 +550,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           }
           if (stopped) return;
           if (m.get(pr)?.letGo) continue; // D602: let go while it was being read
+          const head = talks.get(pr)?.head;
+          if (head && got.next.head && got.next.head !== head) talkAgain(pr);
           const now = [...(got.conflict ? [got.conflict.line] : []), ...(pending.get(taskId)?.get(pr) ?? [])];
           const lines = [...got.lines, ...now];
           if (!seen.head && !lines.length) {
@@ -571,6 +613,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (b.seen.letGo && m?.has(b.pr)) m.set(b.pr, b.seen);
       return;
     }
+    if (e.kind === "task_event") {
+      // Someone's words came into it: it speaks for more than what it was told.
+      const b = e.body as Bodies["task_event"];
+      if (talks.size && b.role === "user" && (b.from === "user" || b.conversation)) for (const pr of owns.get(b.taskId)?.keys() ?? []) talkAgain(pr);
+      return;
+    }
     if (e.kind === "handoff") {
       noteHandoff(e.body as HandoffBody);
       return;
@@ -602,16 +650,25 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const r = e.body as Bodies["report"];
     const named = new Set((r.evidence ?? []).map((x) => prIdentity(x.ref)).filter((x): x is string => !!x));
     if (!named.size) return;
-    for (const [taskId, m] of owns) {
-      if (taskId === r.taskId) continue;
-      for (const pr of named) {
-        if (!m.has(pr)) continue;
+    for (const pr of named) {
+      const others = [...owns].filter(([id, m]) => id !== r.taskId && m.has(pr));
+      if (!others.length) continue;
+      const kept = tooMany(pr, r.taskId, others.map(([, m]) => m.get(pr)!.head).find((x) => !!x));
+      for (const [taskId, m] of others) {
         const w = wordsOf(taskId);
         const line = fill(w.other, { title: one(tasks.get(r.taskId)?.title ?? r.taskId, 60), id: r.taskId, text: one(r.summary, 400) });
-        const p = pending.get(taskId) ?? new Map<string, string[]>();
+        const all = kept ? quiet : pending;
+        const p = all.get(taskId) ?? new Map<string, string[]>();
         p.set(pr, [...(p.get(pr) ?? []), line].slice(-5));
-        pending.set(taskId, p);
-        tellSoon(taskId, pr);
+        all.set(taskId, p);
+        const t = talks.get(pr)!;
+        const c = tasks.get(taskId);
+        const seen = m.get(pr)!;
+        if (!kept) tellSoon(taskId, pr);
+        else if (!t.over && c && !GONE.has(c.attention) && !seen.letGo && (!seen.state || seen.state === "open")) {
+          t.over = true;
+          log.append({ ...(c.persona ? { persona: c.persona } : {}), stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen, stuck: { from: r.taskId, text: one(r.summary, 400) } } });
+        }
       }
     }
   };
@@ -645,6 +702,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       m.set(pr, seen);
       owns.set(taskId, m);
       pending.get(taskId)?.delete(pr);
+      quiet.get(taskId)?.delete(pr);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen } });
     }
   }

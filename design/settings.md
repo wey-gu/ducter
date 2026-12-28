@@ -2114,6 +2114,8 @@ trust view in `-more-trust`).
   Every task goes to {agent} for now.** or **每个任务我挑最合适、额度最够的那个。/ For each task I pick
   the best fit with the most limit left.**), the row itself the act: tapping the row opens the
   card in place (the model, the effort, the other agents; the per-agent rows with their switches).
+  An agent's switch here is every computer's; a computer's own is in its card, and the row says where
+  when the agent works on some only (D1218).
   The week's usage tray stays under the thinks card (D754). **更多 / More**: the rows for a home
   with AI agents of its own, one `OpenRow` / `openRow` each, opening in place — **做事的规则 /
   Task rules** (the person's rules, the built-in defaults, the way to add one), **新任务默认 /

@@ -767,6 +767,7 @@ const OWN: Record<string, Case> = {
 const WIRE: Record<string, string> = {
   shownAhead: "shown with a limit",
   scratchTidyAfter: "scratchTidy with a longer wait",
+  copyBrief: "copyFacts without its size (tidy.test.ts)",
   browserReady: "a browser's own handle (browser.test.ts)",
   browserClose: "a browser's own handle (browser.test.ts)",
   ability: "the home's is devices.ts (devices.test.ts)",

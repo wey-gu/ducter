@@ -134,11 +134,12 @@ export function whichPhone(needs: { phone?: boolean | "mine" | "ducter" } | unde
  *  - moved: the first pick (other) couldn't be reached before it started;
  *  - you: the user named this computer (or a rule did: ruleId, text);
  *  - room (D538): heavy work, and the other computer (other) hasn't the memory free for it now;
+ *  - busy (D1216): heavy work, and the other computer (other) has every core taken now;
  *  - home: nothing set them apart; Ducter lives here (one hop fewer).
  */
 export interface WhereWhy {
   device: string;
-  kind: "always_on" | "signed_in" | "only_here" | "awake" | "changes_here" | "agent_here" | "no_signin" | "moved" | "you" | "room" | "disk" | "home";
+  kind: "always_on" | "signed_in" | "only_here" | "awake" | "changes_here" | "agent_here" | "no_signin" | "moved" | "you" | "room" | "busy" | "disk" | "home";
   other?: string;
   site?: string;
   thing?: "chrome" | "browser" | "app" | "agent" | "phone";

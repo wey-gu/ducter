@@ -76,6 +76,15 @@ const FACTS = "kind <> 'task_event'";
 const FACTS_INDEX = `CREATE INDEX events_facts ON events(kind, seq, ts, persona, stream, origin, body, supersedes) WHERE ${FACTS}`;
 
 /**
+ * D1214: the words said to a task. Every reading of where its work stands asks for them, and a task's stream holds
+ * tens of thousands of steps (28,000 of them: 190 ms a read, below 1 ms from here).
+ */
+export const WORDS_TEXTS = ['"role":"user"', '"notHere"'] as const;
+const WORDS = `kind = 'task_event' AND (${WORDS_TEXTS.map((x) => `instr(body, '${x}') > 0`).join(" OR ")})`;
+const WORDS_INDEX = `CREATE INDEX events_words ON events(stream, seq) WHERE ${WORDS}`;
+const wordsTexts: ReadonlySet<string> = new Set(WORDS_TEXTS);
+
+/**
  * D1205: reads what a start reads, so the file's pages are in the machine's memory when the next process opens it. Run
  * by the update's helper while the old Ducter still serves, so its time is nobody's wait. Read only, in short steps
  * (none holds back the Log's own writing), and over after `ms`. Whatever goes wrong, the start only reads for itself.
@@ -177,6 +186,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
 
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
+  const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
 
   const insert = db.prepare(
     "INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -277,7 +287,9 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
       const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
       if (facts) where.push(FACTS);
-      const from = marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events";
+      const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
+      if (said) where.push(WORDS);
+      const from = said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events";
       const cond = where.length ? `WHERE ${where.join(" AND ")}` : "";
       // With a start point read forward; otherwise return the latest `limit` events, oldest first.
       const sql =

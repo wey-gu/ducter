@@ -128,7 +128,7 @@
   finishes. The head says the end, `第 N 轮` and `跑了 …`; a no-end Keep says 没有说什么时候结束.
   **It never asks whether to end** (D1141). A round is told to report done only when the whole of it is
   done, so a done report is read as that, once, by the one reading of D1214 (`self-repair.md`): what was asked,
-  the last three reports, its pull requests and what the task itself still waits for. No step left is *over*. *Over:* its rounds end, the task is done, its
+  the last three reports, its pull requests and what the task itself still waits for. A plain *over* from it ends the work; an empty list of steps never does. *Over:* its rounds end, the task is done, its
   result was already relayed. *More:* the next round comes as before. *Standing* (asked for with no
   end): it goes on, and is not read again until its words change. No answer is *more*. A wake or
   someone's words since the report, or a question of its own still open, leave it going. Rounds with
@@ -172,7 +172,8 @@
   newer word of theirs settles it.
 - **D1115, it goes on until nothing can move.** The clock restarts work that stopped; it never says when to
   stop. When a round of such work (`end.work`) reports done, the reading of D1214 says from its last reports whether
-  a step is its own now. Then the next round starts at once in the same task. Otherwise the clock starts it, as it does
+  a step is its own now. Reports that say the same with nothing new between them, and the person's words on how much a round does or when,
+  leave it to the clock; so does their Stop. Then the next round starts at once in the same task. Otherwise the clock starts it, as it does
   after a question that holds everything, a round under 2 minutes, or on a rhythm counted from a round's end.
 - **D1117, a question about one item stops only that item.** Such work may ask with `blocking: false`: the card
   waits for the person, the rounds go on with the rest and are told what still waits. `blocking: true` holds the rounds.

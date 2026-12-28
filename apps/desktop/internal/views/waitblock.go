@@ -17,7 +17,7 @@ import (
 
 // waitStands: the head says what this task waits for (taskHeadline), so nothing under it does.
 func (a *App) waitStands(task *store.Task) bool {
-	return a.S.WaiterFor(task.ID) != nil && task.Attention() == protocol.Blocked && task.Browsing() == ""
+	return a.S.WaiterFor(task.ID) != nil && (task.Attention() == protocol.Blocked || task.OwnRun() != "") && task.Browsing() == ""
 }
 
 // waitSays is the wait's facts, each its own: when it looks again, how often, when it last looked and
@@ -87,7 +87,7 @@ func (a *App) waitBlock(c *ui.Context, task *store.Task, m *taskMemo) {
 		})
 		return
 	}
-	if task.Attention() != protocol.Blocked {
+	if task.Attention() != protocol.Blocked && task.OwnRun() == "" {
 		return
 	}
 	c.After(30 * time.Second) // its minutes move only as time does

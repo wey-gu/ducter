@@ -52,7 +52,8 @@ export function fakeCore(clock: FakeClock, dataDir: string) {
             (!o.stream || e.stream === o.stream) &&
             (!o.kinds || o.kinds.includes(e.kind)) &&
             (o.fromSeq === undefined || e.seq >= o.fromSeq) &&
-            (o.beforeSeq === undefined || e.seq < o.beforeSeq),
+            (o.beforeSeq === undefined || e.seq < o.beforeSeq) &&
+            (!o.has?.length || o.has.some((k) => JSON.stringify(e.body).includes(JSON.stringify(k)))),
         );
         if (o.limit !== undefined) r = o.beforeSeq !== undefined ? r.slice(-o.limit) : r.slice(0, o.limit);
         return r;

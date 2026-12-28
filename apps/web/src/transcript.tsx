@@ -37,7 +37,7 @@ import { CopyButton } from "./copy-button.tsx";
 import { cantClause, cantLine } from "./cant.tsx";
 import { MediaBlock } from "./media.tsx";
 import { DocLine } from "./doc-line.tsx";
-import { attention, effortOf, endable, finished, harnessOf, leftStopped, modelOf, placeOf, title, yourTurn, type Task } from "./store.ts";
+import { attention, effortOf, endable, finished, harnessOf, leftStopped, modelOf, ownRun, placeOf, title, yourTurn, type Task } from "./store.ts";
 import { openAgentTask } from "./agent-view.tsx";
 import { computerName, manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
@@ -177,7 +177,7 @@ export function TimerPie({ frac }: { frac: number }) {
 
 // ---------- the blocks ----------
 
-const working = (task: Task) => ["working", "queued"].includes(attention(task));
+const working = (task: Task) => ["working", "queued"].includes(attention(task)) && !ownRun(task); // D1214: at work, with no turn to show or pause
 // D320: the page is every turn of the task's session index, each built from its own held events
 // and kept while they are the same (TurnCache), so a page landing or a live event builds only its
 // own turns; a turn with nothing held is a placeholder of the index's height. A frame that

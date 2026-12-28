@@ -2921,17 +2921,17 @@ type DecidePatch struct {
 }
 
 type SettingsPatch struct {
-	Name            *string                `json:"name,omitempty"`
-	Language        string                 `json:"language,omitempty"`
-	Memory          *bool                  `json:"memory,omitempty"`
-	Notify          *bool                  `json:"notify,omitempty"`
-	Quiet           *QuietHours            `json:"-"`
-	ClearQuiet      bool                   `json:"-"`
-	DefaultAfterMin int                    `json:"defaultAfterMin,omitempty"`
-	Brain           *Brain                 `json:"brain,omitempty"`
-	TaskAccounts    map[string]TaskAccount `json:"taskAccounts,omitempty"`
-	AutoUpdate      *bool                  `json:"autoUpdate,omitempty"`
-	Proactive       string                 `json:"proactive,omitempty"`
+	Name            *string                     `json:"name,omitempty"`
+	Language        string                      `json:"language,omitempty"`
+	Memory          *bool                       `json:"memory,omitempty"`
+	Notify          *bool                       `json:"notify,omitempty"`
+	Quiet           *QuietHours                 `json:"-"`
+	ClearQuiet      bool                        `json:"-"`
+	DefaultAfterMin int                         `json:"defaultAfterMin,omitempty"`
+	Brain           *Brain                      `json:"brain,omitempty"`
+	TaskAccounts    map[string]TaskAccountPatch `json:"taskAccounts,omitempty"`
+	AutoUpdate      *bool                       `json:"autoUpdate,omitempty"`
+	Proactive       string                      `json:"proactive,omitempty"`
 	// ProactiveBudget: the month's tokens per source (0 = no limit); nil = unchanged (D729).
 	ProactiveBudget *int64 `json:"proactiveBudget,omitempty"`
 	Peers           *Peers `json:"peers,omitempty"`

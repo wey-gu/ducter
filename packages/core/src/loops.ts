@@ -147,6 +147,8 @@ export interface Loops {
   /** D854: its Auto's check said no round at this wake: rest on the next one, quietly. */
   skipped(taskId: string): void;
   /** D854: a wake someone asked for (a round now, a retry of one that couldn't start): no check before it. */
+  /** The person pressed Run now for it (asked once). */
+  pressed(waiterId: string): boolean;
   forced(waiterId: string): boolean;
   /** D982: the same, without using it up (a wake someone asked for is never held). */
   isForced(waiterId: string): boolean;
@@ -203,6 +205,8 @@ export function createLoops(o: {
   roundOf?: (taskId: string) => boolean;
   /** D1164: the person asked for a round, or for its rounds again. */
   asked?: (taskId: string) => void;
+  /** D1214: the person stopped it and has said nothing since: a round that comes finds it so, which is no failure. */
+  stoppedByThem?: (taskId: string) => boolean;
 }): Loops {
   const { log, tasks, waiters } = o;
   const clock = o.clock ?? realClock;
@@ -211,6 +215,7 @@ export function createLoops(o: {
   const moveOf = new Map<string, string>(); // D429: decisionId -> the awake computer its Go moves the task to
   const toldAs = new Map<string, OngoingHealth["state"]>(); // D481: what each open card said (late or failing)
   const firedSeen = new Set<string>(); // tasks whose own wait fired at least once (rounds)
+  const pressed = new Set<string>(); // D1214: waits armed by the person's own Run now: it ends a Stop's hold
   const forcedWakes = new Set<string>(); // D854: waits armed for a round someone asked for
   let stopped = false;
   // The keeper's own arms (a lost round, a retry, Run now, a new rhythm): not the task's pace.
@@ -510,7 +515,7 @@ export function createLoops(o: {
       s.selfRan = now;
       // A journal line only: a mend of class round hands a long round to the partner (lookLong), not this.
       console.warn(`[loops] ${s.b.taskId}: a round due at ${hm(s.lastFire ?? now)} hadn't started; started it now`);
-      runNow(s.b.taskId);
+      runNow(s.b.taskId, true);
       return;
     }
     if (s.selfRan && now - s.selfRan < graceOf(s.b.everyMs)) return; // D999: its own try gets the grace to start
@@ -575,7 +580,8 @@ export function createLoops(o: {
     settleTold();
   }
 
-  function runNow(taskId: string): boolean {
+  /** own: Ducter's own try (D999), not the person's tap. */
+  function runNow(taskId: string, own = false): boolean {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return false;
     const c = tasks.get(taskId);
@@ -589,7 +595,8 @@ export function createLoops(o: {
     // The round now is its own timer, due at once; the next one follows from it.
     const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task" });
     forcedWakes.add(w.waiterId);
-    for (const v of before) waiters.cancel(v.waiterId, { by: "user", replacedBy: w.waiterId });
+    if (!own) pressed.add(w.waiterId);
+    for (const v of before) waiters.cancel(v.waiterId, { by: own ? "system" : "user", replacedBy: w.waiterId });
     return true;
   }
 
@@ -819,7 +826,7 @@ export function createLoops(o: {
       return true;
     },
     end: (taskId, by) => end(taskId, by),
-    runNow,
+    runNow: (taskId) => runNow(taskId),
     move,
     woke(taskId) {
       const s = loops.get(taskId);
@@ -828,6 +835,11 @@ export function createLoops(o: {
     wakeFailed(taskId, error) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "on") return;
+      if (o.stoppedByThem?.(taskId)) {
+        rest(taskId, s.b.reason);
+        if (!ownWaits(taskId).length) armNext(s);
+        return;
+      }
       const c = tasks.get(taskId);
       const on = c?.place.device && c.place.device !== "local" ? c.place.device : "local";
       const dev = on !== "local" ? o.workers?.()?.link(on) : undefined;
@@ -852,6 +864,7 @@ export function createLoops(o: {
       if (!ownWaits(taskId).length) armNext(s);
     },
     forced: (waiterId) => forcedWakes.delete(waiterId),
+    pressed: (waiterId) => pressed.delete(waiterId),
     isForced: (waiterId) => forcedWakes.has(waiterId),
     sweep,
     stop() {

@@ -409,3 +409,62 @@ test("D1111: news for a task that couldn't be brought back rests a while, then g
   expect(sent.length).toBe(1);
   expect(sent[0]!.text).toContain("One more thing.");
 });
+
+// D1214: two tasks that look after one PR, each reporting whatever it is told: they must not keep each other awake.
+test("answers go straight back and forth; the fourth in a row with nothing pushed wakes nobody, and the partner has it once", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  const says = (taskId: string, summary: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  const answered = new Set<unknown>();
+  const answer = () => {
+    for (const m of sent) {
+      if (answered.has(m)) continue;
+      answered.add(m);
+      tasks.setState(m.taskId, "working", "hot");
+      says(m.taskId, `${m.taskId} looked again`);
+      tasks.setState(m.taskId, "blocked", "warm");
+    }
+  };
+  says("checker", "Two assertions look at the wrong page.");
+  for (let i = 0; i < 60; i++) {
+    clock.advance(60_000);
+    await flush();
+    answer();
+    if (i % 5 === 4) await work.owned.sweep(), answer();
+  }
+  expect(sent.map((x) => x.taskId)).toEqual(["maker", "checker", "maker"]);
+  const handed = () => log.read({ kinds: ["owned_news"], limit: 500 }).map((e) => e.body as Bodies["owned_news"]).filter((b) => b.stuck);
+  expect(handed()).toMatchObject([{ taskId: "checker", pr: "acme/app#42", stuck: { from: "maker", text: "maker looked again" } }]);
+  // A push: what was kept goes straight to the checker, and they may talk again.
+  gh.head = "f".repeat(40);
+  for (const id of ["maker", "checker"]) checkpoint(log, id, { gitRef: gh.head }); // no news by itself: only what was kept
+  await work.owned.sweep();
+  await work.owned.sweep();
+  expect(sent.at(-1)!.taskId).toBe("checker");
+  expect(sent.at(-1)!.text).toContain("maker looked again");
+  const n = sent.length;
+  answer();
+  await work.owned.sweep();
+  expect(sent.slice(n).find((x) => x.taskId === "maker")!.text).toContain("checker looked again");
+  expect(handed()).toHaveLength(1);
+});
+
+test("with nothing pushed for days, two tasks may start again only after longer and longer", async () => {
+  const { exec, gh } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  const says = (taskId: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary: "Looked again.", questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  for (const id of ["maker", "checker"]) tasks.setState(id, "blocked", "warm");
+  // Both look every half hour by themselves, for three days.
+  for (let i = 0; i < 144; i++) {
+    says(i % 2 ? "maker" : "checker");
+    clock.advance(30 * 60_000);
+    await flush();
+    await work.owned.sweep();
+  }
+  expect(sent.length).toBeLessThanOrEqual(20);
+  expect(log.read({ kinds: ["owned_news"], limit: 900 }).filter((e) => (e.body as Bodies["owned_news"]).stuck).length).toBeLessThanOrEqual(5);
+});

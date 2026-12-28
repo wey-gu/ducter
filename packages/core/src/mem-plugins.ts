@@ -51,6 +51,8 @@ export interface MemPluginsDeps {
   tasks: TaskRegistry;
   persona: { id: string };
   runner: () => Runner | undefined;
+  /** D1218: whether Use it for tasks is on for this agent on this computer ("local" the home); absent: it is. */
+  tasksOn?: (device: string, harness: string) => boolean;
   /** Memory on (Settings › 记得什么 and the run). */
   on: () => boolean;
   /** The conversation's language (D292): the task's reports, the card's words through the fallback chain. */
@@ -488,7 +490,7 @@ export function createMemPlugins(d: MemPluginsDeps): MemPlugins {
 
   async function openSetup(dev: { id: string; name: string; home: boolean; harnesses: { harness: string; installed: boolean; loggedIn: boolean }[] }, harness: string, host: string, tried?: { tool: string; said?: string }, what: MemSetupKind = { kind: "install" }): Promise<{ ok: true; taskId: string } | { ok: false; reason: MemPluginReason }> {
     // The agent itself does it when it is signed in there; else any agent signed in there can.
-    const signed = dev.harnesses.filter((h) => h.installed && h.loggedIn);
+    const signed = dev.harnesses.filter((h) => h.installed && h.loggedIn && (d.tasksOn?.(dev.home ? "local" : dev.id, h.harness) ?? true));
     const body = signed.find((h) => h.harness === harness) ?? signed[0];
     const runner = d.runner();
     if (!body || !runner) return { ok: false, reason: "no_agent" };

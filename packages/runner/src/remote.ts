@@ -402,7 +402,7 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     archive: (place, o) =>
       ask<ActionResult & { removed: boolean; bytes?: number; gone?: boolean }>("archive", { place, ...(o?.unstarted ? { unstarted: true } : {}) }, 60_000).catch((err) => (isOldOp(err) ? { ...old(), removed: false } : Promise.reject(err))),
     // D514, D1140: an older worker can't tell, so its copies stay.
-    copyFacts: (place, brief) => look("copyFacts", { place, ...(brief ? { brief } : {}) }, brief ? 15_000 : 60_000),
+    copyFacts: (place, brief) => (brief ? look("copyBrief", { place }, 15_000) : look("copyFacts", { place }, 60_000)),
     copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
     scratchSizes: (min) => look("scratchSizes", { min }, 20 * 60_000),
     copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),

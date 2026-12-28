@@ -380,7 +380,7 @@ func (a *App) taskHeadline(c *ui.Context, task *store.Task) {
 	switch {
 	case task.Browsing() != "":
 		line = a.L.T(task.BrowsingKey(), task.Browsing())
-	case task.Attention() == protocol.Blocked && !task.Lent() && !task.LeftStopped():
+	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !task.LeftStopped():
 		// D261: what it waits for, always: its waiter, its reason, what it
 		// last reported, or that it stopped without saying.
 		line = a.storyOf(task).words
@@ -746,7 +746,7 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 	// this turn; an agent that can't steer holds it either way and says so.
 	// Stop sits by Send, one family of clay buttons. Held words are chips over
 	// the composer.
-	working := task.Attention() == protocol.Working
+	working := task.Attention() == protocol.Working && task.OwnRun() == ""
 	agent := task.Harness()
 	agentWord := harnessName(agent)
 	if task.Card != nil && task.Card.HarnessName != "" {

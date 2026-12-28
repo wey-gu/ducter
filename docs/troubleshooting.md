@@ -13,7 +13,8 @@ ducter doctor
 ```
 
 It looks at everything Ducter depends on: git, Claude Code and Codex (installed, and signed
-in), Nowledge Mem, the browser helper (cua-driver), the port Ducter uses, and its data folder.
+in), Nowledge Mem, the browser helper (cua-driver), the port Ducter uses, and its data folder. On a
+Linux server it also checks the [clock](install.md#keep-the-clock-right).
 Anything missing comes with the one command that fixes it. Items marked optional can wait.
 
 The Mac app runs the same check-up by itself when it starts, and shows only what blocks.

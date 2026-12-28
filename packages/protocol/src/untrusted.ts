@@ -2,7 +2,8 @@
 // with where that content came from. Code sets it, from facts the Log and the partner's turn
 // already hold (a forwarded or shared message, someone else's words in a chat thread, another
 // agent's message, a page or an account read in that turn); never the model's judgment alone
-// (principle 21: this is an invariant, not a meaning). The mark is sticky: a retitle, a switch of
+// (principle 21: this is an invariant, not a meaning). Work the person's own task hands to their helper
+// is theirs and brings only the mark that task has (D1217). The mark is sticky: a retitle, a switch of
 // agent or a restart keeps it, and nothing clears it.
 //
 // What it changes: such a task can't push its branch or open or merge a PR by itself. Its own

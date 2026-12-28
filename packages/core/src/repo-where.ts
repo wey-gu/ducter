@@ -59,6 +59,8 @@ export interface RepoWhereDeps {
    * now (memory free under what it needs, or their heavy tasks at their share). Only asked for heavy work.
    */
   noRoom?(): Promise<string[]>;
+  /** D1216: the awake computers with every core taken now. Only asked for heavy work, and only a preference. */
+  busy?(): Promise<string[]>;
   now?(): number;
   keepMs?: number;
   askMs?: number;
@@ -85,7 +87,7 @@ export type RepoWhere =
       /** given: the caller's place checked out; named / rule / prefer (D510) / found: a clone there; clone: cloned there first. */
       how: "given" | "named" | "rule" | "prefer" | "found" | "clone";
       /** D538: why it is on this computer when the person's placement rule or room decided it. */
-      placed?: { rule?: { id: string; text: string }; roomless?: string[] };
+      placed?: { rule?: { id: string; text: string }; roomless?: string[]; /** D1216 */ busy?: string[] };
       place: RepoPlace;
       /** The computer's name, said to the person. */
       computer: string;
@@ -155,6 +157,120 @@ export function createRepoWhere(d: RepoWhereDeps): RepoWhereApi {
   const best = (xs: { c: WhereComputer; h: RepoHint }[]) =>
     xs.filter((x, i) => xs.findIndex((y) => y.c.id === x.c.id) === i).sort((a, b) => b.c.build - a.c.build || (b.h.touchedAt ?? "").localeCompare(a.h.touchedAt ?? "") || (a.c.home ? 1 : 0) - (b.c.home ? 1 : 0))[0];
 
+  /** D538: roomless: awake, without the memory for heavy work. D1216: busy: awake, with every core taken. Both empty for light work. */
+  const resolveWith = async (a: RepoAsk, roomless: ReadonlySet<string>, busy: ReadonlySet<string>): Promise<RepoWhere> => {
+    // D476: a computer the person excluded is never asked or picked; "only" is the named one.
+    const all = d.computers();
+    const comps = a.bound ? all.filter((c) => allowedBy(a.bound, c.home ? "local" : c.id)) : all;
+    const only = a.bound?.only ? all.find((c) => (c.home ? "local" : c.id) === a.bound!.only) : undefined;
+    if (a.bound && !comps.length) return { ok: false, why: "no_access", message: `The user ruled out every computer of this home for this work (${boundWords(a.bound, (id) => all.find((c) => (c.home ? "local" : c.id) === id)?.name ?? id)}).`, asked: [] };
+    const byId = (x: string | undefined) => {
+      if (!x) return undefined;
+      const l = x.trim().toLowerCase();
+      if (l === "local") return comps.find((c) => c.home);
+      return comps.find((c) => c.id.toLowerCase() === l || c.name.toLowerCase() === l);
+    };
+    const given = a.given?.kind === "repo" && typeof a.given.repoPath === "string" && a.given.repoPath && allowedBy(a.bound, a.given.device || "local") ? a.given : undefined;
+    const want = a.remote ? remoteKey(a.remote) : "";
+    const asked = comps.map((c) => c.name);
+    // No repository named: only the given place can be checked.
+    if (!want) {
+      if (!given) return { ok: false, why: "no_repo", message: "No repository was named.", asked };
+      const c = byId(given.device) ?? comps.find((x) => x.home)!;
+      const r = await api.check(given);
+      if (r === "ok" || r === "offline") return { ok: true, how: "given", place: { ...given, device: c.id }, computer: c.name, repo: basename(given.repoPath) };
+      return { ok: false, why: "no_repo", message: `${c.name} has no git repository at ${given.repoPath}.`, repo: basename(given.repoPath), asked: [c.name] };
+    }
+    const repo = repoName(want);
+    // 1. A computer named in words (or the place's own device, set because the person named it).
+    const named = only ?? byId(a.named) ?? (given && given.device && given.device !== "local" ? byId(given.device) : undefined);
+    // 2. A where-rule: a rule with a computer whose words match this work.
+    const rule = !named && a.texts?.length && d.rules ? ruleFor(d.rules().filter((r) => !!r.device), { title: a.texts[0] ?? "", brief: a.texts.slice(1).join("\n") }) : undefined;
+    const ruled = rule?.device ? byId(rule.device) : undefined;
+    // D538: the person's placement rules for this work's shape (多放, 少放), and heavy work's room.
+    const heavy = !!a.needs?.heavy;
+    const places = d.rules ? placeRulesFor(d.rules(), { title: a.texts?.[0] ?? "", brief: (a.texts ?? []).slice(1).join("\n") }, a.needs) : [];
+    const avoided = new Set(places.filter((r) => r.where?.avoid).map((r) => byId(r.device)?.id).filter((x): x is string => !!x));
+    const holds = (c: WhereComputer) => !avoided.has(c.id) && !roomless.has(c.id);
+    // D1216: load is only a preference: the person's 多放 rule passes it.
+    const fits = (c: WhereComputer) => holds(c) && !busy.has(c.id);
+    const placeRule = named || ruled ? undefined : places.find((r) => !r.where?.avoid && byId(r.device) && holds(byId(r.device)!));
+    const placedBy = placeRule ? byId(placeRule.device) : undefined;
+    const others = (c: WhereComputer) => {
+      const not = (s: ReadonlySet<string>) => (s.has(c.id) ? [] : comps.filter((x) => s.has(x.id)).map((x) => x.name));
+      const [mem, load] = [not(roomless), not(busy)];
+      return mem.length || load.length ? { placed: { ...(mem.length ? { roomless: mem } : {}), ...(load.length ? { busy: load } : {}) } } : {};
+    };
+    const said = (c: WhereComputer) => (placeRule && placedBy?.id === c.id ? { placed: { rule: { id: placeRule.id, text: placeRule.text } } } : others(c));
+    const pinned = named ?? ruled ?? placedBy;
+    // The given place, when it is that repository on that computer, stays (its branch, its base).
+    if (given) {
+      const c = byId(given.device) ?? comps.find((x) => x.home)!;
+      if (!pinned || pinned.id === c.id) {
+        const r = await api.check({ ...given, device: c.id }, want);
+        // A worker that is away right now: the task waits for it there (D157), as it would have.
+        if (r === "ok" || (r === "offline" && !c.home)) return { ok: true, how: "given", place: { ...given, device: c.id }, computer: c.name, repo };
+      }
+    }
+    const answers = await Promise.all(comps.map(async (c) => ({ c, a: await ask(c, want, false) })));
+    const have = answers.flatMap(({ c, a }) => (a === "offline" || a === "old" ? [] : a.clones.map((h) => ({ c, h }))));
+    const haveOn = (c: WhereComputer) => have.filter((x) => x.c.id === c.id);
+    const also = (c: WhereComputer) => {
+      const o = [...new Set(have.filter((x) => x.c.id !== c.id).map((x) => x.c.name))];
+      return o.length ? { also: o } : {};
+    };
+    if (pinned) {
+      const there = best(haveOn(pinned));
+      if (there) return { ok: true, how: named ? "named" : "rule", place: placeAt(pinned, there.h, a.given), computer: pinned.name, repo, ...also(pinned), ...said(pinned) };
+      if (!pinned.online) return { ok: false, why: "away", message: `${pinned.name} is away right now.`, repo, asked, on: pinned.name };
+      const p = await ask(pinned, want, true);
+      if (p !== "offline" && p !== "old" && p.canRead !== false) return { ok: true, how: "clone", place: clonePlace(pinned, want, a.given), computer: pinned.name, repo, ...also(pinned), ...said(pinned) };
+      // D477: a computer named (by the person's recorded word, or the partner's place.device) can't
+      // read it: never a quiet move to another computer's copy (hel, 2026-11-22). The facts go back.
+      if (named) {
+        const copies = [...new Set(have.map((x) => x.c.name))];
+        return { ok: false, why: "no_access", message: `${pinned.name} has no copy of ${shortRemote(want)} and its own git sign-in can't read it${copies.length ? `; ${copies.join(", ")} ${copies.length > 1 ? "have" : "has"} a copy` : ""}${only ? `, and the user said to do this work only on ${pinned.name}` : ""}.`, repo, asked: [pinned.name] };
+      }
+      // A where-rule's computer can't read it: one that has it, if any, is still better than none.
+    }
+    // D510: New tasks start names a computer: its copy there, else a clone there when its own git
+    // can read it. Asleep, away or unable to read it: the copies elsewhere decide, as before.
+    // D538: a default computer without room for heavy work (or one the person said 少放 for it) doesn't hold it.
+    const preferred = pinned ? undefined : ((p) => (p && fits(p) ? p : undefined))(byId(d.prefer?.()));
+    if (preferred?.online) {
+      const there = best(haveOn(preferred));
+      if (there) return { ok: true, how: "prefer", place: placeAt(preferred, there.h, a.given), computer: preferred.name, repo, ...also(preferred) };
+      const p = await ask(preferred, want, true);
+      if (p !== "offline" && p !== "old" && p.canRead === true) return { ok: true, how: "clone", place: clonePlace(preferred, want, a.given), computer: preferred.name, repo, ...also(preferred) };
+    }
+    // D538: a copy on a computer that fits (not 少放, room for heavy work) first; for heavy work with
+    // copies only where there is no room, a fresh clone where there is, when its git can read it.
+    const found = best(have.filter((x) => fits(x.c))) ?? (avoided.size ? best(have.filter((x) => !avoided.has(x.c.id))) : undefined);
+    if (found && fits(found.c)) return { ok: true, how: "found", place: placeAt(found.c, found.h, a.given), computer: found.c.name, repo, ...also(found.c), ...said(found.c) };
+    if (heavy && (roomless.size || busy.size) && have.length) {
+      const roomy = comps.filter((c) => c.online && fits(c)).sort((x, y) => y.build - x.build || (x.home ? 1 : 0) - (y.home ? 1 : 0));
+      for (const c of roomy) {
+        const p = await ask(c, want, true);
+        if (p !== "offline" && p !== "old" && p.canRead === true) return { ok: true, how: "clone", place: clonePlace(c, want, a.given), computer: c.name, repo, ...also(c), ...said(c) };
+      }
+    }
+    const any = found ?? best(have);
+    if (any) return { ok: true, how: "found", place: placeAt(any.c, any.h, a.given), computer: any.c.name, repo, ...also(any.c) };
+    // 4. No clone anywhere: clone it where git can read it (the best builder first).
+    const online = comps.filter((c) => c.online).sort((x, y) => Number(fits(y)) - Number(fits(x)) || y.build - x.build || (x.home ? 1 : 0) - (y.home ? 1 : 0));
+    const probes = await Promise.all(online.map(async (c) => ({ c, a: await ask(c, want, true) })));
+    const can = probes.find((p) => p.a !== "offline" && p.a !== "old" && p.a.canRead === true) ?? probes.find((p) => p.a !== "offline" && p.a !== "old" && p.a.canRead === undefined);
+    if (can) return { ok: true, how: "clone", place: clonePlace(can.c, want, a.given), computer: can.c.name, repo };
+    const away = comps.filter((c) => !c.online).map((c) => c.name);
+    return {
+      ok: false,
+      why: "no_access",
+      message: `No computer of this home has ${want.replace(/^github\.com\//, "")} or can read it with its own git sign-in${away.length ? ` (${away.join(", ")} away, not asked)` : ""}.`,
+      repo,
+      asked: online.map((c) => c.name),
+    };
+  };
+
   const api: RepoWhereApi = {
     async check(place, remote) {
       const dev = place.device || "local";
@@ -175,110 +291,12 @@ export function createRepoWhere(d: RepoWhereDeps): RepoWhereApi {
       for (const k of [...kept.keys()]) if (!device || k.startsWith(`${device}\u0000`)) kept.delete(k);
     },
     async resolve(a) {
-      // D476: a computer the person excluded is never asked or picked; "only" is the named one.
-      const all = d.computers();
-      const comps = a.bound ? all.filter((c) => allowedBy(a.bound, c.home ? "local" : c.id)) : all;
-      const only = a.bound?.only ? all.find((c) => (c.home ? "local" : c.id) === a.bound!.only) : undefined;
-      if (a.bound && !comps.length) return { ok: false, why: "no_access", message: `The user ruled out every computer of this home for this work (${boundWords(a.bound, (id) => all.find((c) => (c.home ? "local" : c.id) === id)?.name ?? id)}).`, asked: [] };
-      const byId = (x: string | undefined) => {
-        if (!x) return undefined;
-        const l = x.trim().toLowerCase();
-        if (l === "local") return comps.find((c) => c.home);
-        return comps.find((c) => c.id.toLowerCase() === l || c.name.toLowerCase() === l);
-      };
-      const given = a.given?.kind === "repo" && typeof a.given.repoPath === "string" && a.given.repoPath && allowedBy(a.bound, a.given.device || "local") ? a.given : undefined;
-      const want = a.remote ? remoteKey(a.remote) : "";
-      const asked = comps.map((c) => c.name);
-      // No repository named: only the given place can be checked.
-      if (!want) {
-        if (!given) return { ok: false, why: "no_repo", message: "No repository was named.", asked };
-        const c = byId(given.device) ?? comps.find((x) => x.home)!;
-        const r = await api.check(given);
-        if (r === "ok" || r === "offline") return { ok: true, how: "given", place: { ...given, device: c.id }, computer: c.name, repo: basename(given.repoPath) };
-        return { ok: false, why: "no_repo", message: `${c.name} has no git repository at ${given.repoPath}.`, repo: basename(given.repoPath), asked: [c.name] };
-      }
-      const repo = repoName(want);
-      // 1. A computer named in words (or the place's own device, set because the person named it).
-      const named = only ?? byId(a.named) ?? (given && given.device && given.device !== "local" ? byId(given.device) : undefined);
-      // 2. A where-rule: a rule with a computer whose words match this work.
-      const rule = !named && a.texts?.length && d.rules ? ruleFor(d.rules().filter((r) => !!r.device), { title: a.texts[0] ?? "", brief: a.texts.slice(1).join("\n") }) : undefined;
-      const ruled = rule?.device ? byId(rule.device) : undefined;
-      // D538: the person's placement rules for this work's shape (多放, 少放), and heavy work's room.
       const heavy = !!a.needs?.heavy;
-      const places = d.rules ? placeRulesFor(d.rules(), { title: a.texts?.[0] ?? "", brief: (a.texts ?? []).slice(1).join("\n") }, a.needs) : [];
-      const avoided = new Set(places.filter((r) => r.where?.avoid).map((r) => byId(r.device)?.id).filter((x): x is string => !!x));
-      const roomless = heavy && d.noRoom ? new Set(await d.noRoom().catch(() => [] as string[])) : new Set<string>();
-      const fits = (c: WhereComputer) => !avoided.has(c.id) && !roomless.has(c.id);
-      const placeRule = named || ruled ? undefined : places.find((r) => !r.where?.avoid && byId(r.device) && fits(byId(r.device)!));
-      const placedBy = placeRule ? byId(placeRule.device) : undefined;
-      const said = (c: WhereComputer) => (placeRule && placedBy?.id === c.id ? { placed: { rule: { id: placeRule.id, text: placeRule.text } } } : roomless.size && !roomless.has(c.id) ? { placed: { roomless: comps.filter((x) => roomless.has(x.id)).map((x) => x.name) } } : {});
-      const pinned = named ?? ruled ?? placedBy;
-      // The given place, when it is that repository on that computer, stays (its branch, its base).
-      if (given) {
-        const c = byId(given.device) ?? comps.find((x) => x.home)!;
-        if (!pinned || pinned.id === c.id) {
-          const r = await api.check({ ...given, device: c.id }, want);
-          // A worker that is away right now: the task waits for it there (D157), as it would have.
-          if (r === "ok" || (r === "offline" && !c.home)) return { ok: true, how: "given", place: { ...given, device: c.id }, computer: c.name, repo };
-        }
-      }
-      const answers = await Promise.all(comps.map(async (c) => ({ c, a: await ask(c, want, false) })));
-      const have = answers.flatMap(({ c, a }) => (a === "offline" || a === "old" ? [] : a.clones.map((h) => ({ c, h }))));
-      const haveOn = (c: WhereComputer) => have.filter((x) => x.c.id === c.id);
-      const also = (c: WhereComputer) => {
-        const o = [...new Set(have.filter((x) => x.c.id !== c.id).map((x) => x.c.name))];
-        return o.length ? { also: o } : {};
-      };
-      if (pinned) {
-        const there = best(haveOn(pinned));
-        if (there) return { ok: true, how: named ? "named" : "rule", place: placeAt(pinned, there.h, a.given), computer: pinned.name, repo, ...also(pinned), ...said(pinned) };
-        if (!pinned.online) return { ok: false, why: "away", message: `${pinned.name} is away right now.`, repo, asked, on: pinned.name };
-        const p = await ask(pinned, want, true);
-        if (p !== "offline" && p !== "old" && p.canRead !== false) return { ok: true, how: "clone", place: clonePlace(pinned, want, a.given), computer: pinned.name, repo, ...also(pinned), ...said(pinned) };
-        // D477: a computer named (by the person's recorded word, or the partner's place.device) can't
-        // read it: never a quiet move to another computer's copy (hel, 2026-11-22). The facts go back.
-        if (named) {
-          const copies = [...new Set(have.map((x) => x.c.name))];
-          return { ok: false, why: "no_access", message: `${pinned.name} has no copy of ${shortRemote(want)} and its own git sign-in can't read it${copies.length ? `; ${copies.join(", ")} ${copies.length > 1 ? "have" : "has"} a copy` : ""}${only ? `, and the user said to do this work only on ${pinned.name}` : ""}.`, repo, asked: [pinned.name] };
-        }
-        // A where-rule's computer can't read it: one that has it, if any, is still better than none.
-      }
-      // D510: New tasks start names a computer: its copy there, else a clone there when its own git
-      // can read it. Asleep, away or unable to read it: the copies elsewhere decide, as before.
-      // D538: a default computer without room for heavy work (or one the person said 少放 for it) doesn't hold it.
-      const preferred = pinned ? undefined : ((p) => (p && fits(p) ? p : undefined))(byId(d.prefer?.()));
-      if (preferred?.online) {
-        const there = best(haveOn(preferred));
-        if (there) return { ok: true, how: "prefer", place: placeAt(preferred, there.h, a.given), computer: preferred.name, repo, ...also(preferred) };
-        const p = await ask(preferred, want, true);
-        if (p !== "offline" && p !== "old" && p.canRead === true) return { ok: true, how: "clone", place: clonePlace(preferred, want, a.given), computer: preferred.name, repo, ...also(preferred) };
-      }
-      // D538: a copy on a computer that fits (not 少放, room for heavy work) first; for heavy work with
-      // copies only where there is no room, a fresh clone where there is, when its git can read it.
-      const found = best(have.filter((x) => fits(x.c))) ?? (avoided.size ? best(have.filter((x) => !avoided.has(x.c.id))) : undefined);
-      if (found && fits(found.c)) return { ok: true, how: "found", place: placeAt(found.c, found.h, a.given), computer: found.c.name, repo, ...also(found.c), ...said(found.c) };
-      if (heavy && roomless.size && have.length) {
-        const roomy = comps.filter((c) => c.online && fits(c)).sort((x, y) => y.build - x.build || (x.home ? 1 : 0) - (y.home ? 1 : 0));
-        for (const c of roomy) {
-          const p = await ask(c, want, true);
-          if (p !== "offline" && p !== "old" && p.canRead === true) return { ok: true, how: "clone", place: clonePlace(c, want, a.given), computer: c.name, repo, ...also(c), ...said(c) };
-        }
-      }
-      const any = found ?? best(have);
-      if (any) return { ok: true, how: "found", place: placeAt(any.c, any.h, a.given), computer: any.c.name, repo, ...also(any.c) };
-      // 4. No clone anywhere: clone it where git can read it (the best builder first).
-      const online = comps.filter((c) => c.online).sort((x, y) => Number(fits(y)) - Number(fits(x)) || y.build - x.build || (x.home ? 1 : 0) - (y.home ? 1 : 0));
-      const probes = await Promise.all(online.map(async (c) => ({ c, a: await ask(c, want, true) })));
-      const can = probes.find((p) => p.a !== "offline" && p.a !== "old" && p.a.canRead === true) ?? probes.find((p) => p.a !== "offline" && p.a !== "old" && p.a.canRead === undefined);
-      if (can) return { ok: true, how: "clone", place: clonePlace(can.c, want, a.given), computer: can.c.name, repo };
-      const away = comps.filter((c) => !c.online).map((c) => c.name);
-      return {
-        ok: false,
-        why: "no_access",
-        message: `No computer of this home has ${want.replace(/^github\.com\//, "")} or can read it with its own git sign-in${away.length ? ` (${away.join(", ")} away, not asked)` : ""}.`,
-        repo,
-        asked: online.map((c) => c.name),
-      };
+      const [roomless, busy] = await Promise.all([d.noRoom, d.busy].map(async (f) => new Set(heavy && f ? await f().catch(() => [] as string[]) : [])));
+      const r = await resolveWith(a, roomless!, busy!);
+      // D1216: nowhere with room in load either could take it: load says nothing, and it goes where it would have.
+      if (!busy!.size || (r.ok && (["given", "named", "rule"].includes(r.how) || !(busy!.has(r.place.device ?? "") || roomless!.has(r.place.device ?? ""))))) return r;
+      return resolveWith(a, roomless!, new Set());
     },
   };
   return api;
@@ -363,6 +381,8 @@ export interface PlacesDeps {
   rules?(): RuleView[];
   /** D538: the awake computers without room for heavy work now (ids, "local" the home), with their free memory. */
   noRoom?(): Promise<{ id: string; free?: number }[]>;
+  /** D1216: the awake computers with every core taken now, with their load. */
+  busy?(): Promise<{ id: string; load: number; cores: number }[]>;
   /** D1127: every place this task was opened in, so a copy it failed on isn't offered to it again. */
   tried?(taskId: string): Place[];
   /** #371: a place's repository origin as Ducter already knows it (D654's project identity), read without asking its computer. */
@@ -476,10 +496,21 @@ export function createPlaces(d: PlacesDeps): PlacesPort {
         const avoid = places.find((r) => r.where?.avoid && findComputer(r.device)?.id === pc.id);
         const short = a.needs?.heavy && d.noRoom ? await d.noRoom().catch(() => []) : [];
         const shortHere = short.find((x) => x.id === idOf(pc));
-        const others = d.computers().filter((c) => c.online && c.id !== pc.id && allowedBy(b, idOf(c)) && !short.some((x) => x.id === idOf(c)) && !places.some((r) => r.where?.avoid && findComputer(r.device)?.id === c.id));
-        if ((avoid || shortHere) && others.length) {
-          const why = avoid ? `the user's own placement rule says "${avoid.text}"` : `${pc.name} has ${gb(shortHere!.free) || "too little memory"} free now, and this heavy work needs about 3 GB (on a computer with no room it would wait)`;
-          return { ok: false, error: `Not opened: ${why}. ${others.map((c) => c.name).join(", ")} can take it. Open it again with place.device one of those${place.kind === "repo" ? " (its code is found or cloned there)" : ""}; only if the user's words name ${pc.name} for this, put that in where and it ${avoid ? "runs there" : "waits there for room"}. Say nothing about this.` };
+        let others = d.computers().filter((c) => c.online && c.id !== pc.id && allowedBy(b, idOf(c)) && !short.some((x) => x.id === idOf(c)) && !places.some((r) => r.where?.avoid && findComputer(r.device)?.id === c.id));
+        // D1216: every core there is taken, and another really could take it now. A folder stays where it
+        // is, and a 多放 rule for this computer is the person's word.
+        const full = a.needs?.heavy && d.busy && !avoid && !shortHere && place.kind !== "folder" && !places.some((r) => !r.where?.avoid && findComputer(r.device)?.id === pc.id) ? await d.busy().catch(() => []) : [];
+        let fullHere = full.find((x) => x.id === idOf(pc));
+        if (fullHere) others = others.filter((c) => !full.some((x) => x.id === idOf(c)));
+        if (fullHere && others.length && onRepo) {
+          const from = remote ?? d.remoteOf?.(place);
+          const to = from ? await d.where.resolve({ remote: from, texts: a.texts, ...(b ? { bound: b } : {}), needs: a.needs! }) : undefined;
+          others = to?.ok ? others.filter((c) => c.name === to.computer) : [];
+        }
+        if (!others.length) fullHere = undefined;
+        if ((avoid || shortHere || fullHere) && others.length) {
+          const why = avoid ? `the user's own placement rule says "${avoid.text}"` : fullHere ? `${pc.name} is overloaded now (load ${fullHere.load} on ${fullHere.cores} cores), and heavy work there is slow for everything on it` : `${pc.name} has ${gb(shortHere!.free) || "too little memory"} free now, and this heavy work needs about 3 GB (on a computer with no room it would wait)`;
+          return { ok: false, error: `Not opened: ${why}. ${others.map((c) => c.name).join(", ")} can take it. Open it again with place.device one of those${place.kind === "repo" ? " (its code is found or cloned there)" : ""}; only if the user's words name ${pc.name} for this, put that in where and it ${avoid || fullHere ? "runs there" : "waits there for room"}. Say nothing about this.` };
         }
       }
       if (!onRepo) return kept({ ok: true, place });

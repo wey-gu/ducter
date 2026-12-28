@@ -796,6 +796,19 @@ export interface BodyChooser {
    * now (its memory free and its heavy tasks under its share). A task waiting for room asks this.
    */
   room?(device: string): Promise<boolean>;
+  /**
+   * D1216: the task's computer while far more runs there than its cores can take, and the person's
+   * others with room for heavy work now that may take this task's; undefined: it isn't, or not known.
+   */
+  load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
+}
+
+/** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
+export interface ComputerLoad {
+  name: string;
+  load: number;
+  cores: number;
+  free: { name: string; load: number; cores: number }[];
 }
 
 /** D157: who does a new task, on which computer, and why. */
@@ -1454,7 +1467,7 @@ export interface Runner {
   // answer (#363): the person's answer to the task's own question, carried by Ducter (a Go, a
   // reply on the card): never given up, whatever refuses it. logged: the seq of an answer logged
   // before D1155 and not delivered (a restart's re-send).
-  send(taskId: string, text: string, mode?: "steer" | "queue", from?: "user" | "partner" | "ducter", clientId?: string, media?: MediaRef[], opts?: { conversation?: boolean | "once"; answer?: boolean; logged?: number; keep?: boolean }): Promise<{ delivered: Delivery }>;
+  send(taskId: string, text: string, mode?: "steer" | "queue", from?: "user" | "partner" | "ducter", clientId?: string, media?: MediaRef[], opts?: { conversation?: boolean | "once"; answer?: boolean; logged?: number; keep?: boolean; /** The person pressed for this very turn (Run now): it ends a Stop's hold, as their words do. */ asked?: boolean }): Promise<{ delivered: Delivery }>;
   // D325: the person's held words (TaskCard.held): change one, take it back, or say it now.
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;

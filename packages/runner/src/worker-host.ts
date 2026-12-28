@@ -166,7 +166,8 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     changes: (a) => here.changes(a.place),
     archive: (a) => here.archive(a.place, { unstarted: a.unstarted === true }),
     // D514: read-only facts about a copy here, for the home's tidy (the removal itself is archive, checked again here).
-    copyFacts: (a) => here.copyFacts(a.place, a.brief === true),
+    copyFacts: (a) => here.copyFacts(a.place),
+    copyBrief: (a) => here.copyFacts(a.place, true), // D1214: the same without the folder's size, by a name of its own: an older worker would measure it
     // D1000: the rebuildable folders in one task's scratch here (Cargo's target, node_modules); the home decided it is past its horizon.
     scratchTidy: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined),
     scratchTidyAfter: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined), // D1112: the same, with a wait an older worker would not have kept

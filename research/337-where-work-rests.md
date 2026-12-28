@@ -45,19 +45,20 @@ One shape under all four: each watcher knows its own kind of waiting, and none s
 ## 3. The reading, replayed
 
 About 65 real stops, labelled by hand by one reader (an AI, who also wrote the prompt: a bias), stops where resting was right
-included. Two runs of the final prompt gave the same totals:
+included. The final prompt, one run (2026-12-28, after the review in §5):
 
 | | Before | After |
 |---|---|---|
-| The person's step, noticed at that stop | 0 of 10 | 8 of 10 |
+| The person's step, noticed at that stop | 0 of 10 | 9 of 10 |
 | A finished piece not out, noticed | 0 of 3 | 3 of 3 |
 | Held back because the person said so, left alone | n/a | 1 of 1 |
 | The person asked where resting was right | 0 of 38 | 1 of 38 |
 
-- Both misses are readings of one task whose later reports no longer said that the review had passed; the stops beside them were caught.
-- 4 to 5 of the 38 got a step of their own that wasn't needed. It is acted on only when nothing wakes the task soon.
-- Against the two readings it replaces, on 69 real cases: 52 the same. Most of the rest are better (the old one went on where every step was
-  another's); a few are worse (a last "confirm it arrived", an old brief read as still open).
+- The miss is a reading of a task whose later reports no longer said that the review had passed; the stops beside it were caught.
+- One answer couldn't be read; it would be asked again.
+- 6 of the 38 got a step of their own that wasn't needed. It costs a turn; after two with nothing moved it stops (§6).
+- Against the two readings it replaces, with their brakes put back, on the same 69 real cases: 55 the same. "Goes on now", 33 cases: 30 the
+  same, the 3 others no longer go on. "Is this the end", 36 cases: 25 the same, 7 go on where the old one ended, 4 end where it went on.
 
 ## 4. A whole day
 
@@ -72,6 +73,54 @@ Under D1214's rules that day would have brought, at most (INFERRED: the readings
 - 7 looks by the partner.
 
 Not each of the 16 is a new card: some had asked already, and the message says so.
+
+## 5. After an independent review
+
+A reviewer attacked the first version with tests of their own. All twelve findings held in the main, two only in part: after a Stop the
+runner already kept the message from the agent (it still waited there, and the partner was still told to push), and a timer held on an old reading
+fired late, not never. VERIFIED with fakes, a fake clock and the replay:
+
+| | Before | After |
+|---|---|---|
+| Two tasks answering each other about one pull request, messages in the same made-up run | main 14, first version 25 | 3, then one look by the partner |
+| Hourly rounds that move nothing, two days (a second review) | 24 messages, 12 looks by the partner | 8 and 2 |
+| Made-up cases of the brakes, six tries each: goes on only with something new, how much and when by the person's words, an asked stop of its wake-ups, more when it can't tell | n/a | 47 of 48 |
+| The person's step asked again when a pull request goes clean, conflicting, clean | up to 5 times | once a head |
+
+The first wording of "the last reports say the same" worked in 1 of 4 tries; saying the brake before the rest made it 6 of 6. The same record
+with its pull request behind, conflicting or in checks is read as somebody else's step in most cases, so the reading does flip; what
+holds it is that the step is remembered by its head.
+
+**Time on a large Log** (made up: 700,000 events, tasks of 28,000 and 25,000; on a Mac). One reading's facts took 190 to 198 ms for the words
+alone, on the main thread. Now about 20 ms, and 17 to 20 ms to compare them; the first read of 280 words of the person's took 74 ms once. The
+index is made once, in about 2.1 s.
+
+## 6. Work put off to its own timer
+
+2026-12-28, a stop the author caught themselves: a task reported what it still had to find out, set a ten-minute timer with that very work
+as the reason, and rested. They asked six minutes later whether it had stopped; it went on within 17 seconds. The reading said "its own" six
+times of six, and the rule then in place kept quiet, because a timer within ten minutes held the step, and one task was read once in ten
+minutes. That task's 23 rests in 2 h 32 min add up to 63 minutes: 30 while a program of its own ran (13 rests), 29 with nothing but its own
+timer (7 rests), 4 on others' pull requests.
+
+Each rest read three times with the changed question, and the rules played over it (INFERRED: what follows a message isn't replayed):
+
+| | Rules before | Now |
+|---|---|---|
+| Rests read | at most one in ten minutes | 16 of 23 (4 under 30 seconds, 1 with a question open, 2 with no new report) |
+| Messages | the person's steps only | 6 to 9 |
+| Minutes that would have been worked | 0 | 20 to 22 of 63 |
+| The stop the author caught | silent | "find why" said 3 of 3, after about 36 seconds |
+
+- About 8 of those minutes are sure. 12 are two rests where the reading said to push a piece the task was holding for more tests: one
+  extra turn each at worst, since the message says to go by how things stand.
+- Of 48 readings, 4 named a wrong step (one already done, two asks too early, one no longer needed), and 6 were that push.
+- The 30 minutes beside its own programs stay rests, mostly: the reading saw its steps as waiting for that result.
+- Cost: 16 readings, about $0.02, and 6 to 9 turns.
+- The labelled stops of §3 with the changed question, one run: the person's step 8 of 10 (one of the two misses was there before and stays
+  in every run, the other came back in 3 of 3 more), pieces to send 3 of 3, asked where resting was right 2 of 38, a needless own step 7 of 38.
+- `wait_for`'s own answer told a task to end its turn as soon as a timer was set. It now says a timer is only an alarm, and to do first what
+  can be done now. Its effect is not measured.
 
 ## Implications for Ducter
 

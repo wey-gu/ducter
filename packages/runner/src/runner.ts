@@ -1,11 +1,11 @@
 import { createHomeSessions, HOME, type OpenHolders } from "./home-sessions.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
+import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, tasksOn, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { inputTokens, stillInstructed, stillTold, type Told } from "./told.ts";
-import { ADOPTED, carriedOn, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
+import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
@@ -414,6 +414,12 @@ interface TaskRt {
    * of it. Counted from the events, so a worker's session counts the same.
    */
   bg?: Map<string, { what?: string; seen: number }>;
+  /** D1216: when each of the agent's own tool calls under way began, by call id. */
+  calls?: Map<string, number>;
+  /** D1216: one of its commands took long, or what it was told of its computer is gone: how busy that is, looked at with its next step. */
+  loadLook?: boolean;
+  /** D1216: the computer it was told is overloaded, while no look since found otherwise. */
+  loadSaid?: string;
   /** D266: a turn ended without a report while background work ran: the nudge waits for it. */
   bgOwed?: boolean;
   /** D515: background jobs that ended since the last turn, what the wake turn says. */
@@ -665,6 +671,8 @@ const WHERE_WORDS = {
 const FINISHED: Attention[] = ["done_claimed", "done", "failed", "dropped"];
 /** D585: where a card goes back to after the person's own turn in the task ends with no report. */
 const BACK_AFTER_ASKED = new Set<Attention>(["done", "done_claimed", "failed", "blocked", "needs_you"]);
+/** D1216: a command that took this long makes how busy its computer is worth a look. */
+const SLOW_STEP_MS = 2 * 60_000;
 /** D515: how long an agent that takes no turn of its own after background work ends is left before the wake (its events settle). */
 const BG_WAKE_NOW_MS = 1500;
 
@@ -1193,7 +1201,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!b?.id) return;
     const wasLive = bgLive(t);
     if (b.act === "started") (t.bg ??= new Map()).set(b.id, { ...(b.what ? { what: b.what } : {}), seen: now().getTime() });
-    else if (t.bg?.delete(b.id)) {
+    else if (t.bg?.has(b.id)) {
+      if (now().getTime() - t.bg.get(b.id)!.seen >= SLOW_STEP_MS) t.loadLook = true; // D1216
+      t.bg.delete(b.id);
       // D515: what ended, for the wake turn (its output's tail, the harness's summary or output file).
       const end: BackgroundEnd = { act: b.act === "failed" ? "failed" : b.act === "stopped" ? "stopped" : "ended", ...(b.what ? { what: b.what } : {}) };
       if (typeof b.exitCode === "number") end.exitCode = b.exitCode;
@@ -2413,8 +2423,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       throw new Error("Ducter is stopping");
     }
     openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, steps: session.openSteps });
-    if (!spec.resumeSessionId) (t.context = undefined), (t.saveAsked = false); // a fresh context
+    if (!spec.resumeSessionId) (t.context = undefined), (t.saveAsked = false), loadForgotten(t); // a fresh context
     lostJobs(t);
+    t.calls?.clear();
     t.bg?.clear(); // D266: a new process runs none of the old one's background work
     if (session.linkKey && keptOn(t)) links?.put({ taskId: t.id, device: keptOn(t)!, key: session.linkKey, n: 0, state: turnOf(t) });
     takeBack(t); // a new process: what the last one hadn't read is said to this one
@@ -3333,7 +3344,30 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return { brief, ...(last ? { progress: (last.body as Bodies["checkpoint"]).text } : {}) };
   }
 
+  /**
+   * D1216: a command of this task's took long. If its computer is overloaded, the task hears it once,
+   * with who is free, where it reads next. Said again only after it was better, or once the session
+   * lost it (a compaction, a new session). A slow command alone, or a busy computer alone, says nothing.
+   */
+  async function lookAtLoad(t: TaskRt) {
+    const s = t.session;
+    t.loadLook = false;
+    const here = t.ops.device?.id ?? "local";
+    const l = await core.bodies?.load?.(t.id, here).catch(() => undefined);
+    if (!l) return void (t.loadSaid = undefined);
+    if (t.loadSaid === here || t.dropped) return;
+    if (t.session !== s || !isBusy(t)) return void (t.loadLook = true); // the turn ended meanwhile: with its next step
+    t.loadSaid = here;
+    sayBeforeNextInput(t, overloadedNote(l));
+  }
+
+  /** D1216: what it was told is in a context it no longer has. */
+  const loadForgotten = (t: TaskRt) => {
+    if (t.loadSaid) (t.loadSaid = undefined), (t.loadLook = true);
+  };
+
   function onCompacted(t: TaskRt) {
+    loadForgotten(t);
     t.compactions++;
     t.saveAsked = false;
     t.context = undefined; // unknown until the harness's next call
@@ -3393,6 +3427,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (ev.tool) t.wordsThisTurn = undefined;
     if (ev.tool && own) sayPiece(t);
     const early = (ev.raw as { kind?: string } | undefined)?.kind;
+    const callId = (ev.raw as { callId?: string } | undefined)?.callId;
+    // D1216: Ducter's own tools and other servers' may wait on a person; only the agent's own steps count.
+    if (early === "tool_call_started" && own && callId && !ev.tool?.name.startsWith("mcp__")) (t.calls ??= new Map()).set(callId, now().getTime());
+    if (early === "tool_call_ended" && own && callId) {
+      const since = t.calls?.get(callId);
+      t.calls?.delete(callId);
+      if (since !== undefined && now().getTime() - since >= SLOW_STEP_MS) t.loadLook = true;
+      if (t.loadLook && isBusy(t)) void lookAtLoad(t);
+    }
     if (early === "tool_call_started" || early === "tool_call_title" || early === "tool_call_head") return; // the ended event logs the call
     if (early === "background") return onBackground(t, ev);
     // D325: the agent took words in (its own echo): a steer of the person's was read.
@@ -4632,11 +4675,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const ranked = !!pick && ["default", "limit", "unavailable", "kind"].includes(pick.why.kind);
     // D85: the partner's choice; else the first account the user lets tasks use (Settings
     // taskAccounts; a missing entry is enabled), in first-wave order.
-    const accounts = core.settings?.get().taskAccounts ?? {};
-    const enabled = (x: HarnessId) => accounts[x]?.enabled !== false;
+    // D1218: and on the computer this one goes to.
+    const accounts = core.settings?.get().taskAccounts;
+    const at = deviceOf(byId(input.place)) ?? "local";
+    const enabled = (x: HarnessId) => tasksOn(accounts, x, undefined, at);
     const h = (input.harness ?? opts.defaultHarness ?? HARNESSES.find(enabled) ?? "claude-code") as HarnessId;
     if (!HARNESSES.includes(h) && !acpAgentOn(h, deviceOf(input.place))) throw new Error(`unknown harness ${input.harness}`);
-    if (input.harness && !enabled(h)) throw new Error(`the user switched ${harnessName(h)} off for tasks; leave harness out or ask them`);
+    if (input.harness && !enabled(h)) throw new Error(`the user switched ${harnessName(h)} off for tasks${accounts?.[h]?.on ? " on that computer" : ""}; leave harness out or ask them`);
     const title = input.title.trim() || "Untitled task";
     const named = await naming;
     input = { ...input, place: byId(withBranch(input.place, named?.branch)) };

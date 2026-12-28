@@ -149,7 +149,7 @@ For people who already run several agents at once, here is what makes them hold 
   when an agent's session ends or a window closes.
 - **The partner reads and decides; tasks do.** Each task is the agent's own session, with its own
   sign-in, skills and settings, in its own copy of the project on a `ducter/…` branch. Your
-  checkout changes only when you choose **Merge into main**.
+  checkout changes only when you choose **Merge into main** or told the task to put its result there.
 - **Small windows on purpose.** Sessions stay well under their model's limit. A long conversation
   stays coherent through digests and recall, so the partner is still sharp next month.
 - **Budgets are tests.** Prompt and tool sizes fail the build when they grow, and a change to the

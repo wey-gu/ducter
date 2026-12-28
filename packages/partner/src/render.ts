@@ -949,6 +949,8 @@ export interface MendFacts {
   ranMs?: number;
   toolCalls?: number;
   lastWords?: string;
+  /** D1206: the error its turns failed on. */
+  error?: string;
 }
 
 /** D1164: the second stop in a row: the fact, since when, and that more of the same words haven't helped. */
@@ -964,6 +966,7 @@ const factsLine = (f: MendFacts | undefined) => {
     f.agent ? `its agent: ${f.agent}${f.computer ? ` on ${f.computer}` : ""}` : "",
     f.ranMs !== undefined ? `it ran ${f.ranMs < 120_000 ? `${Math.round(f.ranMs / 1000)} s` : `${Math.round(f.ranMs / 60_000)} min`}` : "",
     f.toolCalls !== undefined ? `${f.toolCalls} tool call${f.toolCalls === 1 ? "" : "s"}` : "",
+    f.error ? `its turns failed on: "${clip(f.error, 200)}"` : "",
     f.lastWords ? `its last words: "${clip(f.lastWords, 200)}"` : "",
   ].filter(Boolean);
   return `${parts.length ? ` Facts: ${parts.join("; ")}.` : ""}${f.where ? ` The user said this work runs ${f.where}; Ducter holds every task for it to that.` : ""}`;
@@ -1012,6 +1015,13 @@ export function renderMend(m: Bodies["mend"], title: string | undefined, cant?: 
  */
 function renderCarryOn(m: Bodies["mend"], name: string, cant: CantStart, where: string, facts?: MendFacts): string {
   const agent = cant.harness ? harnessName(cant.harness) : "its agent";
+  // D1206: nobody was waiting on an answer: its agent gave out in the middle of its own work.
+  if (cant.midway)
+    return (
+      `[task ${m.taskId} ${name} broke off in the middle of its work${where}: ${MEND_WHY[m.why ?? "other"] ?? MEND_WHY.other}.${cant.detail ? ` Its agent said: "${clip(cant.detail, 160)}".` : ""}]${factsLine(facts)} The user hasn't been told. ` +
+      `If another agent there, or another computer the user allows, can carry it on (the facts and [devices]), task_switch this same task there now (never task_open: its progress lives in it), then task_send it one line to carry on, never redoing what it already sent or posted. Ducter carries it on by itself if ${agent} is signed in first. ` +
+      `${m.again ? "It has come back to you before: say so if they already know. " : ""}Then tell the user in one short line in their language: ${agent}${where} needs them to sign in again (Settings, Your devices), and what became of this work. Every other task and Auto on ${agent} there stops the same way until they do. No error text.`
+    );
   const itSaid = cant.detail ? ` Its agent said: "${clip(cant.detail, 160)}".` : "";
   // D804: the runner already waited longer and tried a new session of the same agent and model.
   const slow = m.why === "slow" ? ` Ducter already waited longer for it, then tried a new session of the same agent and model from its brief and saved progress; neither opened.` : "";

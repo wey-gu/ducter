@@ -197,7 +197,8 @@ done. Everything I finish comes back to you like this, with how I checked it."*
 A finished result reads like a message from a colleague: what it did, in a few lines. Under it
 you see at most one small row:
 
-- **Merge into main**, when the task changed code. Merging is always your call.
+- **Merge into main**, when the task changed code. Merging is always your call. Say up front that the result should
+  end up in your folder, and the task puts it there without this step.
 - **Details**, which opens right there: how it checked (such as *412 tests pass*), how many files
   changed (on the Mac, click it to see the changes; the phone just names them), the task itself,
   **Open draft PR**, and anything your partner noted to remember.

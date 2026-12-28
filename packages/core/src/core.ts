@@ -246,6 +246,7 @@ import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/
 import { createAgentLimits } from "./agent-limits.ts";
 import { retireOnOpen } from "./replaces.ts";
 import { createLimitWaits } from "./limits.ts";
+import { createSignedBack } from "./signed-back.ts";
 import { createStalls, type Stalls } from "./stalls.ts";
 import { workerProfile } from "./browser/remote.ts";
 import { createExit } from "./browser/exit.ts";
@@ -4465,6 +4466,32 @@ export function startCore(opts: CoreOptions = {}): Core {
   agents.onChange(() => devicesView?.changed());
   // D440: a home that couldn't think and now can (a key, a sign-in): what the person said meanwhile is answered.
   devicesView.onChange(() => brainHold.seen());
+  // D1206: an agent signed out in the middle of its work: who is signed in is read again at once (it reads
+  // signed out everywhere, and nothing new starts on it), and what stopped goes on once it is back.
+  const signedBack = createSignedBack({
+    tasks: () =>
+      tasks
+        .list()
+        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out")
+        .map((card) => ({ card, at: Date.parse(log.read({ stream: `task:${card.taskId}`, kinds: ["task_state"], limit: 1 }).at(-1)?.ts ?? "") || 0 })),
+    deviceKey: canonicalDevice,
+    goOn: async (c) => {
+      if (!runner?.reopen) throw new Error("no runner yet");
+      await runner.reopen(c.taskId);
+    },
+    rounds: () => work.routines.signedBack(),
+    now: () => clock.now(),
+  });
+  const readSignIns = async () => {
+    const f = await devicesView?.frame();
+    if (f) await signedBack.read(f.devices.filter((d) => d.state === "awake").flatMap((d) => d.harnesses.filter((h) => h.installed && !h.slot).map((h) => ({ device: d.home ? "local" : d.id, harness: h.harness, loggedIn: h.loggedIn }))));
+  };
+  devicesView.onChange(() => void readSignIns().catch(() => {}));
+  log.subscribe((e) => {
+    if (e.kind !== "task_state") return;
+    const c = (e.body as Bodies["task_state"]).cant;
+    if (c?.why === "signed_out") void agentSetupOp?.(c.device ?? "local", { action: "look" }).then(readSignIns).catch(() => {});
+  });
   // D169: Nowledge Mem in the user's own agents, per device. Checked at start, each day, when a
   // computer comes online, and after a sign-in or an agent update (both refresh the devices).
   const mp = opts.memPlugins ?? {};

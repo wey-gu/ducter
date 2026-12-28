@@ -24,6 +24,7 @@ import type { UpdateHow, UpdatePhase, UpdateReason } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 import { REPO, type Fetch } from "./release.ts";
 import { downloadFile } from "./download.ts";
+import { readAhead } from "./log.ts";
 import { spawnNow } from "@ducter/protocol/src/which.ts";
 
 export const UNIT = "ducter.service";
@@ -648,6 +649,12 @@ export async function finish(sys: UpdateSys, p: FinishPlan, healthMs = HEALTH_WA
     }
   };
   const at = () => new Date(sys.now()).toISOString();
+  // D1205: the old Ducter serves while the next start's reading is done for it.
+  if (p.role === "home") {
+    const from = sys.now();
+    const r = readAhead(join(p.dataDir, "ducter.db"));
+    if (r.steps) say(`read the Log ahead of the start in ${Math.round((sys.now() - from) / 100) / 10} s${r.all ? "" : " (not all of it)"}`);
+  }
   const t0 = sys.now();
   const err = await restart();
   const first: HealthWait = err ? { ok: false } : await waitHealthy(sys, p, p.to, t0, healthMs, (s) => say(`waiting for ${p.to} to answer (${s} s)`));

@@ -149,7 +149,7 @@ async function run(home: number, w: number, h: number, mode: "slow" | "offline",
   const port = net.port;
   const profile = mkdtempSync(join(tmpdir(), "ipad-resume-cdp-"));
   const dport = 9200 + Math.floor(Math.random() * 600);
-  const chrome = spawn(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--no-first-run", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${dport}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--no-first-run", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${dport}`, "about:blank"], { stdio: "ignore" });
   for (let i = 0; i < 80; i++) {
     try {
       if ((await fetch(`http://127.0.0.1:${dport}/json/version`)).ok) break;

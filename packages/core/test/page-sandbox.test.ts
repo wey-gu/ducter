@@ -101,7 +101,7 @@ describe("a hostile page in the file viewer's frame", () => {
 
   test.skipIf(!CHROME_BIN)("in headless Chrome every attempt fails and only a clicked link asks to go outside", async () => {
     const prof = mkdtempSync(join(tmpdir(), "ducter-page-cdp-"));
-    const proc = spawn(CHROME_BIN!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
+    const proc = spawn(CHROME_BIN!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0", `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
     try {
       let wsUrl = "";
       for (let i = 0; i < 300 && !wsUrl; i++) {

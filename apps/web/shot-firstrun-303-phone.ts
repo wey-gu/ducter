@@ -42,7 +42,7 @@ try {
     for (const dark of [false, true]) {
       const profile = mkdtempSync(join(tmpdir(), "firstrun303-cdp-"));
       const cdp = 9600 + Math.floor(Math.random() * 300);
-      const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${cdp}`, "about:blank"], { stdio: "ignore" });
+      const chrome = spawn(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${cdp}`, "about:blank"], { stdio: "ignore" });
       let ws: WebSocket | undefined;
       try {
         let list: { webSocketDebuggerUrl: string }[] = [];

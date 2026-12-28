@@ -38,8 +38,9 @@ type MoveHands struct {
 	// Return points the window at this Mac's own Ducter again, in place. It may take seconds, so it runs
 	// off the main thread.
 	Return func() Backend
-	// Address is this Mac's address as a computer at `to` ("" when unknown) would reach it.
-	Address func(to string) string
+	// Address is where this Mac's own Ducter listens. Only this Mac can open it: the door finds the one
+	// the old computer can, and listens there for the move alone.
+	Address string
 	// NewHere: no Ducter was ever on this Mac. Away: its folder is one that may not run now. StandIn:
 	// what answers on its port is no home, only the one that says where it stands.
 	NewHere, Away, StandIn func() bool
@@ -75,7 +76,7 @@ type moveState struct {
 	allOpen bool
 	// what is typed
 	address, code string
-	goAt          time.Time // Start pressed, until the door says something of it
+	going         bool // Start pressed, until the door has answered
 	stopping      bool
 	// moments, on this window's clock
 	last      string // the last page's own state, to see it change
@@ -125,7 +126,14 @@ func (a *App) movedFromHere() bool {
 		return false
 	}
 	st := moveAt(a.Move.Here)
-	return st.Known && (st.View.Leave() == "gone" || st.View.Arriving != nil && a.mv.backAsked)
+	if !st.Known {
+		return false
+	}
+	switch st.View.Arrive() {
+	case "waiting", "connected", "receiving", "checking", "received", "starting":
+		return true // it is on its way back
+	}
+	return st.View.Leave() == "gone"
 }
 
 // Moving: a move is writing files on this Mac: no update may swap them meanwhile.
@@ -281,7 +289,6 @@ func (a *App) MoveTick() {
 	if at != m.last {
 		was := m.last
 		m.last, m.since = at, a.Now()
-		m.stopping, m.goAt = false, time.Time{}
 		switch at {
 		case "finishing":
 			m.waitTo = a.Now().Add(moveWait)
@@ -310,11 +317,8 @@ func (a *App) MoveTick() {
 			m.yes, m.refused, m.forgot = false, false, false
 		}
 	}
-	if st.View.Broke != nil {
-		m.goAt, m.stopping = time.Time{}, false
-	}
-	if !m.goAt.IsZero() && a.Now().Sub(m.goAt) > moveFollow {
-		m.goAt = time.Time{}
+	if !st.Sending {
+		m.going, m.stopping = false, false // it has answered
 	}
 	if !m.settling.IsZero() && (a.Status == client.Connected || a.Now().Sub(m.settling) > moveBack) {
 		m.settling = time.Time{}
@@ -329,7 +333,7 @@ func (a *App) MoveTick() {
 			home.Do(move.Verb{Do: "fresh"})
 		case m.chose == "bring" && !m.told:
 			m.told = true
-			home.Do(move.Verb{Do: "wait", Address: a.moveAddress("")})
+			home.Do(move.Verb{Do: "wait", Address: a.moveAddress()})
 		}
 	}
 	if at == "waiting" && m.chose == "bring" {
@@ -416,16 +420,12 @@ func (a *App) moveComeBack(st move.State) {
 	}
 }
 
-// moveAddress is where another computer finds this Ducter: this Mac's own address, or the one the
-// window itself uses.
-func (a *App) moveAddress(to string) string {
-	if a.Backend == nil && a.URL != "" && !isLocalURL(a.URL) && to == "" {
+// moveAddress is what the window opens this Ducter by, as `wait` asks for it.
+func (a *App) moveAddress() string {
+	if a.Backend == nil && a.URL != "" {
 		return remote.BaseOf(a.URL)
 	}
-	if a.Move.Address != nil {
-		return a.Move.Address(to)
-	}
-	return ""
+	return a.Move.Address
 }
 
 func (a *App) moveDo(v move.Verb) {
@@ -492,11 +492,11 @@ func (a *App) moveCan() bool {
 // startMove is 开始搬 / Start the move.
 func (a *App) startMove() {
 	m := &a.mv
-	if !m.goAt.IsZero() || strings.TrimSpace(m.address) == "" || strings.TrimSpace(m.code) == "" {
+	if m.going || strings.TrimSpace(m.address) == "" || strings.TrimSpace(m.code) == "" {
 		return
 	}
 	m.address, m.code = tidyAddress(m.address), tidyCode(m.code)
-	m.goAt = a.Now()
+	m.going = true
 	a.moveDo(move.Verb{Do: "go", Address: m.address, Code: m.code})
 }
 
@@ -537,7 +537,7 @@ func (a *App) chooseBring() {
 		a.launch()
 		return
 	}
-	a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress("")})
+	a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress()})
 }
 
 func (a *App) chooseAgain() {

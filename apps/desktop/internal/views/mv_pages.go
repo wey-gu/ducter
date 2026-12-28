@@ -6,7 +6,6 @@ package views
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -17,6 +16,13 @@ import (
 
 // moveCardW is the width of the one card and of the sentences above it.
 const moveCardW = 520
+
+// moveFace is the figure's box, and moveTall the height the fullest page takes: every page stands where
+// that one would, so nothing moves from one to the next.
+const (
+	moveFace = 148
+	moveTall = 600
+)
 
 // movePageIs is what the frame shows for one state.
 type movePageIs struct {
@@ -97,8 +103,9 @@ func (a *App) moveView(c *ui.Context, pg string) {
 	p := a.movePageOf(c, pg, st)
 	_, h := c.Size()
 	ui.Scroll(c.Key("move-scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c.Key("move-frame")).AlignItems(ui.Center).Gap(t.S4).Padding(max(t.S5, (h-ChromeH)*0.14), t.S6, t.S7, t.S6).Children(func() {
-			a.avatar(c, p.face, 96)
+		ui.Column(c.Key("move-frame")).AlignItems(ui.Center).Gap(t.S4).Padding(max(t.S4, (h-ChromeH-moveTall)/2), t.S6, t.S6, t.S6).Children(func() {
+			// The figure has air drawn round it: its place is taken in, so it stands on its title.
+			ui.Box(c.Key("move-face")).Margin(-moveFace*0.12, 0, -moveFace*0.2, 0).Children(func() { a.avatar(c, p.face, moveFace) })
 			ui.Column(c.Key("move-words")).Width(moveCardW).MaxWidthPercent(100).AlignItems(ui.Center).Gap(t.S2).Children(func() {
 				a.heading(c, p.title, t.XXL).TextAlign(ui.Center).Role(ui.RoleStatus)
 				// Two lines are kept for the sentence, so the card under it stands still when it is one.
@@ -191,7 +198,7 @@ func (a *App) moveField(c *ui.Context, key, label string, v *string, hint, wrong
 }
 
 func (a *App) moveWrong(c *ui.Context, text string) {
-	if text == "" {
+	if strings.TrimSpace(text) == "" {
 		return
 	}
 	t := a.T
@@ -206,6 +213,8 @@ func (a *App) moveWhy(b *move.Broke) string {
 	switch {
 	case b == nil:
 		return ""
+	case b.Why == "no_space" && b.Here:
+		return a.mvT("mv.why.no_space.here", moveSize(b.Need), moveSize(b.Free))
 	case b.Why == "no_space":
 		return a.mvT("mv.why.no_space", moveSize(b.Need), moveSize(b.Free))
 	case moveWhys[b.Why]:
@@ -244,11 +253,10 @@ func (a *App) moveOldPage(c *ui.Context, pg string, st move.State) movePageIs {
 		return movePageIs{key: pg, face: theme.NeedsYou, title: title, leads: []string{a.L.T("mv.tasks.lead")}, body: func() {
 			a.moveCard(c, "tasks", false, func() {
 				for i, name := range l.Running {
-					agent, tile := "", func() {}
+					agent := ""
+					var tile func()
 					if task := a.moveTask(name); task != nil {
 						agent, tile = harnessName(task.Harness()), a.agentTile(c, task.Harness(), false)
-					} else {
-						tile = nil
 					}
 					a.tileRowBare(c, fmt.Sprint("run:", i), tile, name, agent, nil)
 				}
@@ -429,6 +437,9 @@ func (a *App) moveHeld(c *ui.Context, st move.State, here string) movePageIs {
 			title, lead = a.L.T("mv.held.damaged"), a.mvT("mv.held.damaged.lead", here)
 		case "no_space":
 			title, lead = a.L.T("mv.held.no_space"), a.mvT("mv.held.no_space.lead", moveSize(b.Need), moveSize(b.Free), here)
+			if b.Here {
+				title, lead = a.L.T("mv.held.no_space.here"), a.mvT("mv.held.no_space.here.lead", moveSize(b.Need), moveSize(b.Free), here)
+			}
 		case "wrong_code", "expired":
 			wrong = a.moveWhy(b)
 		case "unreachable", "not_home_network", "older", "other_runs":
@@ -446,7 +457,7 @@ func (a *App) moveHeld(c *ui.Context, st move.State, here string) movePageIs {
 		})
 		a.moveUnsent(c, st)
 		a.moveActs(c, func() {
-			if !m.goAt.IsZero() {
+			if m.going {
 				a.busyButton(c, a.L.T("mv.addr.asking"), "", t.ControlMD, t.Bg)
 			} else if a.buttonForState(c, a.L.T("mv.held.again"), "", btnPrimary, t.ControlMD, t.Bg, strings.TrimSpace(m.code) == "" || strings.TrimSpace(m.address) == "") {
 				a.startMove()
@@ -464,7 +475,6 @@ func (a *App) moveHeld(c *ui.Context, st move.State, here string) movePageIs {
 // moveUnsent says a press nobody heard.
 func (a *App) moveUnsent(c *ui.Context, st move.State) {
 	if st.Unsent {
-		a.mv.goAt, a.mv.stopping = time.Time{}, false
 		a.moveWrong(c, a.L.T("mv.unsent"))
 	}
 }
@@ -550,7 +560,7 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 		a.moveActs(c, func() {
 			label, kind := a.L.T("mv.new.arrived.later"), btnText
 			if len(redo) == 0 {
-				label, kind = a.L.T("mv.gone.talk"), btnPrimary
+				label, kind = a.L.T("mv.new.talk"), btnPrimary
 			}
 			if a.button(c, label, kind, t.ControlMD, t.Bg) {
 				a.Route = RouteConversation
@@ -624,6 +634,18 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 	switch pg {
 	case "new.wait":
 		p := movePageIs{key: "wait", face: theme.Waiting, title: a.L.T("mv.new.wait"), leads: []string{a.L.T("mv.new.wait.lead")}, back: again}
+		// What has to be known first stands where the way there did: the card under it never moves.
+		switch {
+		case r.At != "waiting":
+		case isLocalURL(r.Address + "/"):
+			p.leads = []string{a.L.T("mv.new.nonet")}
+		case b.Why == "wrong_code":
+			p.leads = []string{a.L.T("mv.new.wrong")}
+		case b.Why == "expired":
+			p.leads = []string{a.L.T("mv.new.expired")}
+		case moveWhys[b.Why]:
+			p.leads = []string{a.L.T("mv.why." + b.Why)}
+		}
 		p.body = func() {
 			if r.At != "waiting" || r.Code == "" {
 				// Its card's place, until the Ducter that waits has a code.
@@ -631,16 +653,6 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 					ui.Column(c).MinHeight(160).Justify(ui.Center).Children(func() { a.moveWait(c, a.L.T("mv.new.wait.ready")) })
 				})
 				return
-			}
-			switch b.Why {
-			case "wrong_code", "expired", "not_home_network", "unreachable", "other_runs":
-				k := map[string]string{"wrong_code": "mv.new.wrong", "expired": "mv.new.expired"}[b.Why]
-				if k == "" {
-					k = "mv.why." + b.Why
-				}
-				a.notice(c, "mv-wrong", noticeInfo, nil, func() {
-					uiText(c, keepClauses(a.L.T(k))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft)
-				}, nil)
 			}
 			a.moveCarry(c, r)
 			ui.Column(c.Key("others")).AlignItems(ui.Center).Children(func() {
@@ -665,14 +677,16 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		case "damaged":
 			title, lead = a.L.T("mv.new.bad"), a.L.T("mv.new.bad.lead")
 		case "older":
-			title, lead = a.L.T("mv.new.older"), a.mvT("mv.new.older.lead", b.Version)
+			title, lead = a.L.T("mv.new.older"), a.L.T("mv.new.older.lead")
+		case "not_home_network":
+			title, lead = a.L.T("mv.new.network"), a.L.T("mv.new.network.lead")
 		case "failed":
 			title, lead = a.L.T("mv.new.failed"), a.L.T("mv.new.failed.lead")
 		}
 		return movePageIs{key: "broke", face: theme.NeedsYou, title: title, leads: []string{lead}, back: again, body: func() { a.moveCarry(c, r) }}
 	case "new.connected":
 		return movePageIs{key: "in", face: theme.Working, busy: true, title: a.L.T("mv.new.connected"), leads: []string{a.L.T("mv.new.connected.lead")},
-			body: func() { a.moveWait(c, a.L.T("mv.moving.lead")) }}
+			body: func() { a.moveWait(c, a.L.T("mv.close")) }}
 	case "new.receiving", "new.checking":
 		title, line, f := a.L.T("mv.new.receiving"), a.L.T("mv.new.receiving.line", moveSize(r.Got), moveSize(r.Size)), 0.0
 		if r.Size > 0 {
@@ -681,7 +695,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		if pg == "new.checking" {
 			title, line, f = a.L.T("mv.new.checking"), a.L.T("mv.new.checking.line"), 1
 		}
-		return movePageIs{key: "in", face: theme.Working, busy: true, title: title, leads: []string{a.L.T("mv.moving.lead")}, body: func() {
+		return movePageIs{key: "in", face: theme.Working, busy: true, title: title, leads: []string{a.L.T("mv.close")}, body: func() {
 			a.moveCard(c, "bytes", true, func() {
 				if pg == "new.checking" {
 					a.moveWait(c, line)
@@ -735,7 +749,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 	}
 	bring := func() {
 		m.yes, m.file, m.copying = false, false, ""
-		a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress("")})
+		a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress()})
 	}
 	if pg == "new.runs" {
 		return movePageIs{key: "runs", face: theme.NeedsYou, title: a.mvT("mv.new.runs", from), leads: []string{a.L.T("mv.new.runs.lead")}, body: func() {
@@ -809,7 +823,7 @@ func (a *App) moveCopy(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 		a.moveActs(c, func() {
 			if a.button(c, a.L.T("mv.new.copy.move"), btnText, t.ControlSM, t.Bg) {
 				m.file = false
-				a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress("")})
+				a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress()})
 			}
 		})
 		a.group(c, "copies", a.L.T("mv.new.copy.group"), "", func() {

@@ -229,7 +229,7 @@ func main() {
 			}
 			return host.MovePlan()
 		}
-		h.Address = func(to string) string { return move.AddressFor(to, local.Port()) }
+		h.Address = move.Local(local.Port())
 		h.NewHere = func() bool { return move.NewHere(hints.DataDir()) }
 		h.Away = func() bool { return move.Away(hints.DataDir()) }
 		h.StandIn = func() bool { return local.StandIn(local.Port(), 800*time.Millisecond) }

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -37,6 +38,7 @@ func TestMoveShots(t *testing.T) {
 			h.tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
 			moveScenes[n](h.app, d, now)
 			for range 4 {
+				h.tt.Advance(400 * time.Millisecond)
 				h.tt.Frame()
 			}
 			tone := "light"

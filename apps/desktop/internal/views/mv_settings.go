@@ -88,7 +88,7 @@ func (a *App) moveNote(c *ui.Context, paras [][2]string) {
 	t := a.T
 	ui.Row(c.Key("letter")).Gap(t.S4).Padding(t.S5).AlignItems(ui.Start).Radius(t.RadiusLG).Background(t.Surface).
 		Shadow(0, t.Raised.Y, t.Raised.Blur, 0, t.Raised.Color).Children(func() {
-		a.avatar(c, theme.Idle, 56)
+		a.avatar(c, theme.Idle, 76)
 		ui.Column(c.Key("words")).Grow(1).Basis(0).MinWidth(0).Gap(t.S3).Padding(t.S1+2, 0, 0, 0).Children(func() {
 			for i, p := range paras {
 				space := " "
@@ -264,7 +264,8 @@ func (a *App) moveStops(c *ui.Context, p *move.Plan) {
 	a.group(c, "stops", a.L.T("mv.stops.group"), "", func() {
 		for _, s := range p.Stops {
 			task := a.S.Task(strings.TrimPrefix(s.ID, "terminal:"))
-			agent, tile := "", func() {}
+			agent := ""
+			var tile func()
 			if task != nil {
 				agent, tile = harnessName(task.Harness()), a.agentTile(c, task.Harness(), false)
 			}
@@ -292,7 +293,7 @@ func (a *App) moveWhere(c *ui.Context) {
 	st := moveAt(a.moveHome())
 	b := st.View.Broke
 	codeWrong, addrWrong, other := "", "", ""
-	if b != nil && m.goAt.IsZero() {
+	if b != nil && !m.going {
 		switch why := a.moveWhy(b) + a.sentenceGap() + a.L.T("mv.unchanged"); b.Why {
 		case "wrong_code", "expired":
 			codeWrong = why
@@ -306,7 +307,7 @@ func (a *App) moveWhere(c *ui.Context) {
 			other = why
 		}
 	}
-	a.group(c, "where-new", a.L.T("mv.addr.group"), "", func() {
+	a.group(c, "where-new", "", "", func() {
 		step := func(n int, words string, body func()) {
 			a.rowBlock(c, fmt.Sprint("step", n), func() {
 				ui.Row(c).Gap(t.S3).AlignItems(ui.Start).Children(func() {
@@ -339,7 +340,7 @@ func (a *App) moveWhere(c *ui.Context) {
 		})
 	})
 	a.moveGo(c, a.L.T("mv.addr.quiet"), func() {
-		if !m.goAt.IsZero() {
+		if m.going {
 			a.busyButton(c, a.L.T("mv.addr.asking"), "", t.ControlMD, t.Bg)
 		} else if a.buttonForState(c, a.L.T("mv.addr.go"), "", btnPrimary, t.ControlMD, t.Bg, strings.TrimSpace(m.address) == "" || strings.TrimSpace(m.code) == "") {
 			a.startMove()
@@ -352,7 +353,7 @@ func mark(why string) string {
 	if why == "" {
 		return ""
 	}
-	return " "
+	return " " // moveWrong draws nothing for it
 }
 
 func (a *App) sentenceGap() string {
@@ -381,7 +382,7 @@ func (a *App) moveBackPage(c *ui.Context) {
 		}
 		if a.button(c, a.L.T("mv.back.go"), btnPrimary, t.ControlMD, t.Bg) {
 			m.backAsked, m.backSent, m.backAt = true, false, a.Now()
-			a.Move.Here.Do(move.Verb{Do: "wait", Address: a.moveAddress(a.URL)})
+			a.Move.Here.Do(move.Verb{Do: "wait", Address: a.Move.Address})
 		}
 	})
 }

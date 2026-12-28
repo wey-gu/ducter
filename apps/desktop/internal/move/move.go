@@ -12,9 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,6 +69,8 @@ type Leaving struct {
 
 // Broke is what ended the last try.
 type Broke struct {
+	// Here: the room is missing on the computer asked, not on the other (no_space).
+	Here    bool     `json:"here"`
 	Why     string   `json:"why"`
 	Need    int64    `json:"need"`
 	Free    int64    `json:"free"`
@@ -172,7 +172,7 @@ type Client struct {
 
 // New is a client of the door Target names; Run asks it.
 func New(target func() (string, string), changed func()) *Client {
-	return &Client{Target: target, Changed: changed, HTTP: &http.Client{Timeout: 8 * time.Second}, wake: make(chan struct{}, 1), nowFunc: time.Now}
+	return &Client{Target: target, Changed: changed, HTTP: &http.Client{}, wake: make(chan struct{}, 1), nowFunc: time.Now}
 }
 
 // State is what is known now.
@@ -328,6 +328,13 @@ func ask(ctx context.Context, hc *http.Client, base, token string, verb *Verb) (
 	if base == "" {
 		return out, errNoDoor
 	}
+	// A verb is answered once it has done its first step: a send, once the new computer has.
+	wait := 8 * time.Second
+	if verb != nil {
+		wait = 70 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
 	method, body := "GET", io.Reader(nil)
 	if verb != nil {
 		b, _ := json.Marshal(verb)
@@ -396,22 +403,6 @@ const PassFile = "move-app.json"
 func ReadPass(dataDir string, out any) bool {
 	b, err := os.ReadFile(filepath.Join(dataDir, PassFile))
 	return err == nil && json.Unmarshal(b, out) == nil
-}
-
-// AddressFor is this computer's address as `to` (a base, or "") would reach it: the card that leads
-// there. Nothing is sent: a datagram socket only picks its card.
-func AddressFor(to string, port int) string {
-	host := "192.0.2.1:9" // a documentation address: the card that leads out
-	if u, err := url.Parse(to); err == nil && u.Hostname() != "" {
-		host = net.JoinHostPort(u.Hostname(), "9")
-	}
-	if c, err := net.Dial("udp", host); err == nil {
-		defer c.Close()
-		if a, ok := c.LocalAddr().(*net.UDPAddr); ok && !a.IP.IsLoopback() && !a.IP.IsUnspecified() {
-			return "http://" + net.JoinHostPort(a.IP.String(), fmt.Sprint(port))
-		}
-	}
-	return ""
 }
 
 // ---------- the plan ----------

@@ -21,6 +21,7 @@ type fakeDoor struct {
 func (d *fakeDoor) State() move.State { return d.st }
 func (d *fakeDoor) Do(v move.Verb) {
 	d.said = append(d.said, v)
+	d.st.Sending = true
 	if d.reply != nil {
 		d.reply(v)
 	}
@@ -47,7 +48,7 @@ func moveApp(t *testing.T, lang i18n.Lang) (*harness, *fakeDoor, *time.Time) {
 	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
 	h.app.Now = func() time.Time { return now }
 	d := &fakeDoor{}
-	h.app.Move = MoveHands{Here: d, Address: func(string) string { return "http://192.168.1.31:7777" }}
+	h.app.Move = MoveHands{Here: d, Address: "http://127.0.0.1:7777"}
 	h.app.S.Welcomed = true
 	h.app.Status = client.Connected
 	d.leave(move.Leaving{At: "idle"}, nil)
@@ -262,7 +263,7 @@ func TestMoveArrivingPages(t *testing.T) {
 		t.Errorf("said %q", d.verbs())
 	}
 	d.arrive(move.Arriving{At: "starting"}, nil)
-	h.says("Waking up…")
+	h.says("Starting here")
 	d.arrive(move.Arriving{At: "choose", Copies: []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}}, nil)
 	a.mv.file = true
 	h.says("Start from a backup file", "studio-mini-1227.ducter", "812 MB")

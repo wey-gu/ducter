@@ -33,7 +33,7 @@ test("untrustedOfTurn: the person's own words carry nothing; outside content nam
   // The person's own agent they let start work without asking (D170 X2, a helper): its words don't count; a page it read still does.
   expect(untrustedOfTurn({ triggers: [ev("bridge_msg", "system", { direction: "in" })] }, { trustedAgent: true })).toBeUndefined();
   // Their Go to another agent's request: the brief carries that agent's words.
-  expect(untrustedOfTurn({ triggers: [ev("decision_resolved", "user", { decisionId: "d", option: "go", by: "user" })] }, { forAgent: true })).toEqual({ from: ["agent"] });
+  expect(untrustedOfTurn({ triggers: [ev("decision_resolved", "user", { decisionId: "d", option: "go", by: "user" })] }, { original: { direction: "in" } as never })).toEqual({ from: ["agent"] });
   // Another partner passing on the person's own message is still their words.
   expect(untrustedOfTurn({ triggers: [ev("user_msg", "user", { text: "x", passed: { from: "p2" } })] })).toBeUndefined();
   expect(untrustedOfTurn(null)).toBeUndefined();
@@ -45,6 +45,29 @@ test("untrustedOfTurn: the person's own words carry nothing; outside content nam
   expect(untrustedOfTurn({ triggers: [tick, ev("bridge_msg", "system", { direction: "in", helper: "pr-babysitter" })] })).toEqual({ from: ["agent"] });
   expect(untrustedOfTurn({ triggers: [tick, ev("bridge_msg", "system", { direction: "in", mine: true })] })).toEqual({ from: ["agent"] });
   expect(untrustedOfTurn({ triggers: [ev("bridge_msg", "system", { direction: "in", mine: true, helper: "pr-babysitter" })], outside: new Set(["web"]) })).toEqual({ from: ["web"] });
+});
+
+// D1217: hel, four days to 2026-12-28: 45 tasks opened for work the person's own tasks handed to their helper, all
+// marked "agent" because the call named the message (forMessage), so a checker could never write to the maker.
+test("D1217: own work handed to a helper is theirs even when the call names it; it carries on what its giver carries", () => {
+  const user = ev("user_msg", "user", { text: "继续" });
+  const own = { direction: "in", mine: true, helper: "h1", local: true, fromTask: "maker" };
+  const free = () => undefined;
+  const known = (m: { from: ("web" | "agent")[] } | undefined) => ({ markOf: (id: string) => (id === "maker" ? { known: true, mark: m } : { known: false }) });
+  // Named in a turn something else woke, on the person's Go, and as the one trigger: no mark.
+  expect(untrustedOfTurn({ triggers: [user] }, { original: own as never, ...known(free()) })).toBeUndefined();
+  expect(untrustedOfTurn({ triggers: [ev("bridge_msg", "system", own)] }, { original: own as never, trustedAgent: true, ...known(undefined) })).toBeUndefined();
+  // Handed by the person, or by an agent of theirs elsewhere: no giver to ask about.
+  expect(untrustedOfTurn({ triggers: [user] }, { original: { ...own, fromTask: undefined } as never })).toBeUndefined();
+  // A hand-off never washes a mark off: what the giver carries comes along, trusted or not.
+  expect(untrustedOfTurn({ triggers: [user] }, { original: own as never, ...known({ from: ["web"] }) })).toEqual({ from: ["web"] });
+  expect(untrustedOfTurn({ triggers: [ev("bridge_msg", "system", own)] }, { original: own as never, trustedAgent: true, ...known({ from: ["agent"] }) })).toEqual({ from: ["agent"] });
+  // A giver Ducter doesn't know, a teammate's agent, and a message to the partner itself still count.
+  expect(untrustedOfTurn({ triggers: [user] }, { original: { ...own, fromTask: "gone" } as never, ...known(undefined) })).toEqual({ from: ["agent"] });
+  expect(untrustedOfTurn({ triggers: [user] }, { original: { ...own, mine: undefined } as never, ...known(undefined) })).toEqual({ from: ["agent"] });
+  expect(untrustedOfTurn({ triggers: [user] }, { original: { direction: "in", mine: true } as never })).toEqual({ from: ["agent"] });
+  // What this turn read outside counts as before.
+  expect(untrustedOfTurn({ triggers: [user], outside: new Set(["account"]) }, { original: own as never, ...known(undefined) })).toEqual({ from: ["account"] });
 });
 
 async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession) => Promise<void>) {

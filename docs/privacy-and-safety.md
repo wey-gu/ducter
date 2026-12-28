@@ -26,7 +26,8 @@ exactly what it will and won't do. This page lists it.
   email, a web page, a forwarded message, other people's messages in a chat, another agent's
   message) doesn't: its card says **This one came from…, so it asks before anything goes out.**,
   and the branch or pull request goes out only when you tap Go. Your standing "go ahead"
-  doesn't cover it.
+  doesn't cover it. Work your own tasks hand to each other counts as yours, unless the task that hands
+  it on started from one of those.
 - **It never works in your own checkout.** Each coding task works in its own copy of the project,
   on its own branch (`ducter/…`). Your checkout changes only when you choose **Merge into main**, or when you told the
   task that its result should end up in your folder.

@@ -1,7 +1,7 @@
 # Work gets there
 
 How work handed to Ducter reaches what the person asked for without the person pushing it. (D1215, draft; §3.1 is D1214,
-being built; the rest is not built.) Extends `one-work.md` (who does the work) and `self-repair.md` (what breaks).
+being built; §3.4 is D1217, built; the rest is not built.) Extends `one-work.md` (who does the work) and `self-repair.md` (what breaks).
 
 ## 1. Who, and what they feel
 
@@ -45,8 +45,8 @@ asked of the person once.** Anything else is a fault of Ducter's, found by Ducte
    and held, is it on the wrong computer, is it going round, or is it simply long? It says so to the task; it doesn't take over.
    Time only starts the look. The model judges (principle 21). The same look isn't repeated until something is new.
 4. **Making and checking are one piece of work.** The checker's findings go straight to the maker, at once, and "fixed" goes straight
-   back. The checker stays independent in what it reads and decides. The maker stays the only one who writes. *Needs the
-   author's yes: it narrows D780 to words that come from outside.*
+   back. The checker stays independent in what it reads and decides. The maker stays the only one who writes. *Agreed
+   2026-12-28; built (D1217): work passed between the person's own tasks is theirs, mail, pages and strangers' words aren't.*
 5. **Heavy work runs where there is room, in memory and in load.** A task sees how busy its computer is and which of the person's
    others are free. Editing may stay where the files are while tests run elsewhere on the pushed commit. A long command goes to the
    background early, so words are heard in seconds and a drop in the link stops nothing.
@@ -78,7 +78,7 @@ The last row guards the others: a Ducter that asks about everything never stalls
 
 ## 6. Order
 
-1 → 2 and 3 (one read, used at a stop and in the middle) → 5 → 4 (when agreed) → 6. Each ships alone and removes what it replaces:
+4 (built) → 1 → 2 and 3 (one read, used at a stop and in the middle) → 5 → 6. Each ships alone and removes what it replaces:
 timer rounds that only look again, and the separate stall watchers.
 
 ## 7. What was weighed

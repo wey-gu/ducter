@@ -106,6 +106,7 @@ describe("D598: a hand-off on this home", () => {
     expect(fr.opened).toHaveLength(1);
     expect(fr.opened[0]!.brief).toContain(`交给「${NAME}」的`);
     expect(fr.opened[0]!.brief).toContain("任务 m2uifpyn");
+    expect(fr.opened[0]!.untrusted).toBeUndefined(); // D1217: the person's own work, passed on
     expect(fr.opened[0]!.brief).toContain("/lgtm on Prow/Tide repos");
     // The claim: into the dev task, never through Mem.
     expect(fr.sent.find((x) => x.taskId === "m2uifpyn")?.text).toContain(`answered your hand-off`);
@@ -120,6 +121,23 @@ describe("D598: a hand-off on this home", () => {
     expect(fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local && (e.body as Bodies["bridge_msg"]).direction === "in" && !(e.body as Bodies["bridge_msg"]).inReplyTo)).toHaveLength(1);
     // The helper's claim and outcome are local replies too (research/244 §5.2: no markers).
     expect(fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local && (e.body as Bodies["bridge_msg"]).direction === "out")).toHaveLength(2);
+  }, 20_000);
+
+  test("D1217: in a turn the person's words woke too, own work passed on has no mark; a marked maker's work keeps it", async () => {
+    for (const mark of [undefined, { from: ["web" as const] }]) {
+      const { fc, fr, partner, agentMessage } = await setup(async (input, s) => {
+        const m = input.match(/message (local-[\w-]+)/);
+        if (m && !fr.opened.length) await fc.callTool("task_open", { title: "接手 mem#11393", brief: "Review it.", forMessage: m[1] });
+        s.end();
+      });
+      if (mark) fc.cards.set("m2uifpyn", { ...fc.cards.get("m2uifpyn")!, untrusted: mark });
+      await agentMessage({ to: "PR Babysitter", text: ASK });
+      partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "进展如何" } }));
+      await partner.idle();
+      await settle();
+      expect(fr.opened).toHaveLength(1);
+      expect(fr.opened[0]!.untrusted).toEqual(mark as never);
+    }
   }, 20_000);
 
   test("no task takes it: the facts say so, and after ten minutes the person hears it once, with the offer", async () => {

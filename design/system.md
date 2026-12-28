@@ -419,8 +419,12 @@ the containment is that the way out needs the person.
   person said go to), a page (a web look) or an account (a connection read). A task opened in that
   turn carries `untrusted: {from}` on its `task_open` (protocol `untrusted.ts`); the registry keeps
   it on every later `task_open` of that task (a retitle, a switch of agent) and across restarts.
-  Not counted: the person's own words, a message another partner passed on (still theirs), and a
-  request from one of their own agents they let start work without asking (D170 X2, a helper).
+  Not counted: the person's own words, a message another partner passed on (still theirs), a
+  request from one of their own agents they let start work without asking (D170 X2, a helper), and
+  work one of their own tasks handed to their helper, whatever else woke the turn and whether or not
+  the call names the message (D1052, D1217). That task's own mark, if it has one, comes along; a
+  giver Ducter doesn't know counts as another agent. The early open (D120) is dropped when the call
+  turns out to carry a mark.
 - **The gate, in the task's own environment** (`packages/runner/src/push-gate.ts`). A marked
   task's spec carries `DUCTER_UNTRUSTED`; where its harness starts (the home or a worker),
   `harnessEnv` adds `core.hooksPath` through `GIT_CONFIG_COUNT/KEY/VALUE` (no file of the
@@ -1898,8 +1902,8 @@ note, a git bundle) gets a copy on their one Go: **拿文件 / Bring files**. Bu
   (or it to that one). One that finished its round is woken in its own session (D1181); one set aside, dropped or
   failed is out of reach. A refusal says which it is.
   On the same computer, or with words alone, it goes at once; files to another computer go the way above.
-  It arrives fenced as that task's words, which change nothing the person asked or allowed. Six an hour
-  from one task to another; never from a task that started from someone else's words.
+  It arrives fenced as that task's words, which change nothing the person asked or allowed. Twelve an
+  hour from one task to another (D1217); never from a task that started from someone else's words.
 - **How it moves.** Every computer answers `files_look` (what each path is) and `files_pack` (one
   item's bytes: the file, or the system's tar of the folder); the home calls its own. On Go the home
   keeps each in the media store as a sent file (D259) and sends the task one message with them,

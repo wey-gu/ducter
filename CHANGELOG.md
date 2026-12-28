@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.328 - 2026-12-28
+
+<!-- whats-new
+zh: 你的任务之间直接传话，复审查到的问题马上到写的那边
+en: Your tasks talk to each other, so what a check finds reaches the maker at once
+-->
+
+**Your own tasks work together**
+- A task that checks another one's work now tells it directly what it found. Before, Ducter took the work your own
+  tasks hand each other for a stranger's, so findings waited in a report until somebody passed them on.
+- Those tasks follow the permissions you gave, like any task of yours, and what you say in the conversation reaches
+  them directly too.
+- Emails, web pages, forwarded messages and other people's words are held as before. If a task that started from
+  one of those hands work on, the next task is held the same way.
+- This holds for tasks started from now on.
+
 ## 0.1.327 - 2026-12-28
 
 <!-- whats-new

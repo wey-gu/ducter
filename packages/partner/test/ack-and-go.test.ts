@@ -12,7 +12,7 @@ import { FakeClock, fakeCore, fakeRunner, type Script } from "./fakes.ts";
 const T = "mcp__ducter__task_open";
 const FS = { home: "/Users/w", isDir: (p: string) => p.startsWith("/Users/w/dev/foo"), isRepo: (p: string) => p === "/Users/w/dev/foo" };
 
-function setup(script: Script) {
+function setup(script: Script, opts: Partial<Parameters<typeof createPartner>[2] & object> = {}) {
   const clock = new FakeClock();
   const fc = fakeCore(clock, mkdtempSync(join(tmpdir(), "ducter-ack-go-")));
   const acts: (PartnerActivity | null)[] = [];
@@ -32,7 +32,7 @@ function setup(script: Script) {
     fc.cards.set(card.taskId, card);
     return card;
   };
-  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, onError: () => {}, fs: FS, memory: undefined });
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, onError: () => {}, fs: FS, memory: undefined, ...opts });
   const user = (text: string) => partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }));
   return { fc, fr, partner, user, early, acts };
 }
@@ -218,4 +218,24 @@ test("a follow-up that is asked back opens nothing early; the second call opens 
   const running = fc.events.filter((e) => e.kind === "job_status" && (e.body as { state?: string }).state === "running");
   expect(running).toHaveLength(1);
   expect((running[0]!.body as { taskId: string }).taskId).toBe("t1");
+});
+
+// D1217: only the call says whose request it is, and a task started from the head had no mark (D780).
+test("a call that names another agent's message drops the early task: the one it opens carries the mark", async () => {
+  const { fc, fr, partner, user, early } = setup(async (_i, s) => {
+    s.say("I'll take it.");
+    s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
+    s.emit({ role: "tool", tool: { name: T, input: { title: "t", place: { kind: "none" } } }, raw: { kind: "tool_call_head", callId: "c1" } });
+    await Bun.sleep(5);
+    await fc.callTool("task_open", { title: "t", place: { kind: "none" }, brief: "b", forMessage: "bm-9" });
+    s.end();
+  }, { bridge: { inbox: async () => [], read: async () => ({ ok: true }), reply: async () => ({ ok: true, messageId: "r1" }) } as never, bridgeIntervalMs: 0, bridgeRecoverMs: 0 });
+  fc.core.log.append({ stream: "channel", origin: "system", kind: "bridge_msg", body: { direction: "in", messageId: "bm-9", text: "Please fix the build.", agent: "mate-codex", from: "mate" } } as never);
+  user("yes, do what they ask");
+  await partner.idle();
+  await Bun.sleep(5);
+  expect(early).toHaveLength(1);
+  expect(early[0]!.rejected).toBeDefined();
+  expect(fr.opened).toHaveLength(1);
+  expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
 });

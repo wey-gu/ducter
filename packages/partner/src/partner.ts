@@ -727,27 +727,34 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
  * words), another agent's message (a Bridge trigger, or the agent's request the person said go to),
  * and what the turn read from outside (a page, an account). Facts the Log and the turn already
  * hold, never words. `trustedAgent`: the request came from one of the person's own agents they let
- * start work without asking (D170 X2, a helper): that agent's words are not counted.
+ * start work without asking (D170 X2, a helper): that agent's words are not counted. `original`: the
+ * agent message the call names as the request it takes.
  */
-export function untrustedOfTurn(t: Pick<TurnState, "triggers" | "outside"> | null, o: { trustedAgent?: boolean; forAgent?: boolean } = {}): TaskUntrusted | undefined {
+export function untrustedOfTurn(
+  t: Pick<TurnState, "triggers" | "outside"> | null,
+  o: { trustedAgent?: boolean; original?: Bodies["bridge_msg"]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
+): TaskUntrusted | undefined {
   if (!t) return undefined;
   const from = new Set<UntrustedFrom>(t.outside ?? []);
+  const letter = (b: Bodies["bridge_msg"]) => {
+    // D1052: work one of the person's own agents handed to one of their helpers is their own (making
+    // the helper was the go, D494), whatever else woke the same turn; a teammate's agent, or a message
+    // to the partner itself, still counts. D1217: the same when the call names it, and it brings what
+    // the task that handed it carries, so passing work on never washes a mark off.
+    if (b.mine && b.helper && b.direction === "in") {
+      const giver = b.fromTask ? (o.markOf?.(b.fromTask) ?? { known: false }) : { known: true };
+      for (const k of giver.known ? (giver.mark?.from ?? []) : (["agent"] as const)) from.add(k);
+    } else if (!o.trustedAgent) from.add("agent");
+  };
   for (const e of t.triggers) {
     if (e.kind === "user_msg") {
       const b = e.body as Bodies["user_msg"];
       if (b.forwarded) from.add("forwarded");
       if (b.shared) from.add("shared");
       if (b.thread) from.add("chat");
-    } else if (e.kind === "bridge_msg") {
-      // D1052: work one of the person's own agents handed to one of their helpers is their own
-      // (making the helper was the go, D494), whatever else woke the same turn; a teammate's agent,
-      // or a message to the partner itself, still counts.
-      const b = e.body as Bodies["bridge_msg"];
-      if (!(b.mine && b.helper && b.direction === "in")) from.add("agent");
-    }
+    } else if (e.kind === "bridge_msg") letter(e.body as Bodies["bridge_msg"]);
   }
-  if (o.forAgent) from.add("agent");
-  if (o.trustedAgent) from.delete("agent");
+  if (o.original) letter(o.original);
   return untrustedOf({ from: [...from] });
 }
 
@@ -3784,6 +3791,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (forOriginal && bridge) await deliver({ ...peerOf(forOriginal), text: claimText(forOriginal.text, card.title || args.title), inReplyTo: forOriginal.messageId, taskId: card.taskId }, "reply");
         if (forOriginal && bridge && !trustedFor) offerTrust(forOriginal); // X2: after the second Go
       };
+      // D780: by code, from what this turn took in and whose request the call names (D1217).
+      const mark = untrustedOfTurn(t, {
+        trustedAgent: !!trustedFor,
+        ...(forOriginal ? { original: forOriginal } : {}),
+        markOf: (id) => ((c) => ({ known: !!c, ...(c?.untrusted ? { mark: c.untrusted } : {}) }))(core.tasks.get(id)),
+      });
       const early0 = t?.early.find((e) => !e.used);
       // D360: opened from the title before the group was known, but its turn hasn't come: dropped, held below.
       if (early0 && groupName && groups?.wouldHold(core.persona.id, groupName, place)) {
@@ -3801,7 +3814,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // The needs too: they pick the computer and the agent, and say which tools the session
         // lists from its start (a phone task opened from a head written before its needs had no
         // phone tools for its whole life: "当前任务没有任何 phone 工具").
-        if (card && !effort && samePlace(place, early.place) && (args.harness ?? "") === (early.who.harness ?? "") && (args.model ?? "") === (early.who.model ?? "") && JSON.stringify(parseNeeds(raw.needs) ?? null) === JSON.stringify(early.who.needs ?? null) && (isWorkKind(raw.kind) ? raw.kind : undefined) === early.who.workKind) {
+        if (card && !mark && !effort && samePlace(place, early.place) && (args.harness ?? "") === (early.who.harness ?? "") && (args.model ?? "") === (early.who.model ?? "") && JSON.stringify(parseNeeds(raw.needs) ?? null) === JSON.stringify(early.who.needs ?? null) && (isWorkKind(raw.kind) ? raw.kind : undefined) === early.who.workKind) {
           t.failedOpens?.delete(jobId);
           t.lastOpenFailed = false;
           // #304: a task gets its line only when the call confirms this is the task that opened.
@@ -3818,7 +3831,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           await claimFor(card);
           return { ok: true, taskId: card.taskId, title: card.title, place: card.place, attention: card.attention, ...(placedOn ? { where: placedOn } : {}), ...replacedFact(), ...notFound, note: kindNote(card.taskId, note) };
         }
-        early.brief.reject(new Error("the call names another place, agent or needs")); // dropped; opened below instead
+        early.brief.reject(new Error("the call names another place, agent or needs, or someone else's request")); // dropped; opened below instead
       } else if (t) {
         const isolated = !askWords.length && (!groupName || mine);
         let ack = reclaimFailedOpen(t, args.title, false) ?? claimAck(t);
@@ -3860,7 +3873,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(replaces ? { replaces } : {}),
           ...(handed.length ? { media: handed } : {}),
           // D780: by code, from what this turn took in: the task's own pushes and PRs ask.
-          ...((u) => (u ? { untrusted: u } : {}))(untrustedOfTurn(t, { trustedAgent: !!trustedFor, forAgent: !!forOriginal })),
+          ...(mark ? { untrusted: mark } : {}),
           // D939 (research/304 row 16): an Auto's item never works in the person's own copy: the
           // runner turns a repository place into a fresh clone in the task's scratch folder.
           ...(autoOf ? { forAuto: autoOf } : {}),

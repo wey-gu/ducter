@@ -52,7 +52,7 @@ holds all of them, every reason included); the Mac's come from the same.
 | Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
 | Stopping, asked in the row under its title | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
 | Seven days without one, said once by the partner | 已经 7 天没备份成了：{why}。 | I haven't managed a backup for 7 days: {why}. |
-| {why} | 连不上 {place} · 找不到 {place} · 那块硬盘没接上 · {place} 不认这把钥匙了 · {place} 这个存储桶不在了 · {place} 满了 · 这台电脑的时间不对，{place} 不收 · 这台电脑不让我进 {place} · {place} 里现在是另一个 Ducter 的备份 · {place} 里有更新版本的 Ducter 做的备份，要先更新 · 往 {place} 放东西时出了错 | I can't reach {place} · I can't find {place} · the disk isn't plugged in · {place} no longer takes the key · the bucket {place} isn't there any more · {place} is full · this computer's clock is wrong, so {place} refuses it · this computer doesn't let me into {place} · {place} now holds another Ducter's backups · {place} has backups made by a newer Ducter, so this one has to be updated first · something went wrong while putting it in {place} |
+| {why} | 连不上 {place} · 找不到 {place} · 那块硬盘没接上 · {place} 不认这把钥匙了 · {place} 这个存储桶不在了 · {place} 满了 · 这台电脑的时间不对，{place} 不收 · 这台电脑不让我进 {place} · {place} 里现在是另一个 Ducter 的备份 · {place} 里有更新版本的 Ducter 做的备份，要先更新 · 这台电脑的硬盘满了 · 备份时出了错 | I can't reach {place} · I can't find {place} · the disk isn't plugged in · {place} no longer takes the key · the bucket {place} isn't there any more · {place} is full · this computer's clock is wrong, so {place} refuses it · this computer doesn't let me into {place} · {place} now holds another Ducter's backups · {place} has backups made by a newer Ducter, so this one has to be updated first · this computer's disk is full · something went wrong while making it |
 | Another Ducter's | 这里放的是另一个 Ducter 的备份。换个地方，它的不会动。 | These are another Ducter's backups. Choose another place; I won't touch them. |
 | Where something is forgotten, with backups on | 备份里的今晚也会去掉。网盘自己还会把删掉的文件留一阵。 | Tonight it leaves the backups too. A cloud drive keeps deleted files for a while longer. |
 
@@ -101,7 +101,7 @@ Ducter's it is `Ducter Backup 2`, and on the way back the passphrase finds its o
 - **Names are keyed hashes and contents are sealed together with their names** (HMAC-SHA256, AES-256-GCM, zstd before). A piece that was
   changed, or given in place of another, doesn't open.
 - **A night:** list what is there, send what is missing, write the backup last. Killed or cut off anywhere, the next try
-  finds the pieces and goes on. No multipart, no lock, nothing remembered here that matters.
+  finds the pieces and goes on. No multipart, and no lock in the place.
 - **The folder is the same store**, written to a temporary name and renamed. A store never shows a piece that isn't whole: a rule for every store to come.
 
 **Where it runs.** A process of its own (as a move is), only while this folder is the home (`moveStand`). Short reads of 200 rows,
@@ -109,25 +109,38 @@ none that holds the Log back; a quarter of the time working, the rest asleep; at
 next quiet hour the computer is awake. Measured: Ducter's longest pause stayed under 10 ms, against 1.6 s for a copy inside it (VERIFIED,
 1 GB, made up).
 
-**Two writers.** No lease and no lock. A backup holds its last entry's number and hash; if that entry isn't in this Log, the backups
-aren't its past, and it writes nothing and says so. A moved Ducter goes on by itself, since its Log holds the last backup. The old
-one's stand-in isn't a home and never writes. One started from an older backup says which one it goes on from. Two that race write two names: nothing is
-overwritten, and no store's special feature is needed.
+**The place is the truth.** What is kept here of a place (its lists, when each piece was read back) is a shortcut that can go at any time, and never
+a reason to delete. A list kept here counts only while the place gives the same size and time for it, and only one that opened is kept. The place's own listing
+can be late: names known from here are asked for one by one, and a new backup looks for a free name before it takes one, so nothing is written over.
 
-**Keeping.** The newest of each of 7 days, 4 weeks and 6 months. Each costs only what changed. Clearing reads every list first, deletes old
-lists, then pieces none names, and only pieces over 7 days old. If one list can't be read, it deletes nothing.
+**"Backed up" means it could come back.** A list holds each piece's sealed size; one that is missing or another size is sent again the same night. Every night some
+of what is there is read back, what was read longest ago first and the Log's stretches before files, so that **everything is read within 25 days** (the page says a month). A bad piece
+is made again from here when the same bytes still exist. If not, it is looked at on three different days before it counts as lost: then its file is taken out of the lists
+that name it, or a backup that can't come back without it goes, and either is said. A file here that can't be read is left out, noted in the list and said; it stops nothing.
+
+**Two writers.** No lease and no lock. A backup holds its last entry's number and hash. Ducter goes on from the newest one whose last entry is in its own Log, so after a power cut
+or with an older copy of its home its own backups stay its own, and the newer ones stay beside. Only a backup that **another writer made since this Ducter began there**, and that isn't
+its past, means that two are at it: then it writes nothing and says so, on choosing the folder too. A moved Ducter goes on by itself. Two that race write two names: nothing is overwritten,
+and no store's special feature is needed.
+
+**Keeping.** The newest of each of 7 days, 4 weeks and 6 months. Each costs only what changed. Only names of our exact form are ours; anything else in the folder is neither counted, read nor deleted, and
+links aren't followed. Clearing deletes old lists, then pieces none names that are over 7 days old. While a list can't be read it deletes nothing; seen so on three days, that list goes. After a restore
+from an older backup the newest one of the way not taken stays 28 days, for a change of mind.
 
 **Forgetting.** What the person has Ducter forget (`forgetIn`) must leave the backups too. The row's number is noted in the same step;
-the next night sends its stretch again, writes the kept lists anew with it, and deletes the old piece. Until
-that night the backups still have it, and a drive keeps deleted files for weeks after (Dropbox up to 30 days, 坚果云 its old versions 1 to 3 months). With backups on, the
-place that offers forgetting says both.
+the next night sends its stretch again, writes the kept lists anew with it, and deletes the old piece; the night after goes through it once more, for what a late listing hid. Until
+that night the backups still have it. Something damaged there can hold it up for up to three more nights with a backup; longer than that, it is said. A bucket's own lock keeps it until the lock ends. **A place that isn't used any more
+keeps what it had.** A drive keeps deleted files for weeks after (Dropbox up to 30 days, 坚果云 its old versions 1 to 3 months). With backups on, the
+place that offers forgetting says the first and the last.
 
 ### Keys
 
 - **The backup's own key** is random and stays on the home, readable by its user only. The passphrase only opens the copy of it in
   `key.json`. So nightly backups never ask for it, and **a person who lost it makes a new one while Ducter still runs**, with nothing sent again.
   With the computer gone and the passphrase gone, nobody can open it. That is said plainly, once.
-- A new passphrase doesn't lock out someone who has the old one *and* an old `key.json`. After a real leak: a new place, a new key.
+- **What a new passphrase does:** the old one opens nothing with the `key.json` that is there now. Someone who has the old one *and* an older copy of `key.json` (their own, or a drive's or bucket's version
+  history) can open everything there, later backups too, as long as they can read the place. After a real leak: a new place, a new key. So the words are "no longer in use", never "locked out".
+- The key is synced to this disk before anything in the place is locked with it.
 - **The bucket's key** lives in `keys.env` like every key (D102): not shown again, never given to a task or a model, never in a log.
 - **What the store's owner learns:** when backups happen, how many pieces and how large. Not names, kinds, words, or whether a file they know is in it.
 - **Someone who takes over the home** has its keys and can delete backups. What helps is the store's own: on R2 a bucket lock on `p/` and
@@ -140,8 +153,8 @@ place that offers forgetting says both.
 on Windows what OneDrive and Dropbox say themselves, and Google Drive's letter; on Linux Dropbox's own file. Then disks and NAS that are mounted now. In a container,
 whatever was mounted beside `/data`. Two accounts of one drive show whose they are.
 
-- **The app may take the content out of this computer** ("optimise storage"). A night needs only names: each list is kept here once it was seen, and a piece is never read again. Restoring needs the
-  content; the store asks the drive for a stand-in's (`.icloud`) and waits two minutes for each.
+- **The app may take the content out of this computer** ("optimise storage"). A night needs names, the lists kept here, and the few pieces it reads back: about a 25th of the whole, which the drive then
+  fetches. Restoring needs all of the content; the store asks the drive for a stand-in's (`.icloud`) and waits two minutes for each.
 - **The Mac asks its own question** before a program may use those folders, disks and NAS (INFERRED for the exact cases). It is asked only when the person has pressed the place, by Ducter's own
   process, and shown on the screen of the Mac Ducter runs on. After 4 s of waiting the page says to look there; after 3 minutes it says the Mac doesn't let Ducter in.
 - **Signing in to a drive** (research/336, decided by the author): after phase 1 comes **WebDAV** with a small client of our own (坚果云 / Nutstore, Nextcloud, Koofr,
@@ -163,13 +176,19 @@ work with it and not with ours.
 | What | What happens |
 |---|---|
 | Killed, asleep, the line drops | Pieces sent stay; tried again in the same night, then the next. No half backup can be seen |
-| The store is slow or says wait | Each request ends after 2 minutes; growing waits; then the next night |
+| The store is slow or says wait | A request ends when nothing has moved for a minute, with more time for a large piece on the way up; growing waits; then the next night |
+| The job says nothing any more | Stopped after 20 minutes without a word while the computer was awake (sleep doesn't count), and that is a failure like any other |
+| It dies without a word, or this disk is full | A failure all the same, kept in memory too: on the page, waited after, said after 7 days |
 | The key is refused, the place is full, the disk isn't there | Tried each night; the partner says it once after 7 days |
 | Settings change while it reads | The new one is in the next backup. Chat cursors can be some seconds apart from the Log, as in a bundle today |
-| A piece is damaged or missing there | Noticed on the way back, never let in; an earlier backup is offered. A missing one is sent again the next night |
-| Damaged there, and nobody looks | Phase 2: each night a few old pieces are read back, all of them in a season |
+| A piece is damaged or missing there | Missing or of another size: sent again the next night. The same size and wrong inside: found within 25 days, and made again from here |
+| It is no longer here either | After three days: a file is taken out of the backups that had it; a backup that can't come back without it goes. Both are said (`flaws`) |
+| Bringing back, and a file is bad | Everything else comes back, and what didn't is said. A bad stretch of the Log is never let in; an earlier backup is offered |
+| The newest one can't be read | The page offers the next one and says that a newer one exists |
+| A file here can't be read | Left out, or as it last was; on the page at once, said by the partner after 7 days. A folder that can't be opened the same |
 | The store offers an old backup as the newest | The date is on the screen |
-| Two Ducters on one place | The second writes nothing and says so |
+| Two Ducters on one place | The second writes nothing and says so; choosing that folder says it too |
+| Two taps, or the command line and the page at once, on the way back | One lock beside the new home; the second is told that one is on its way |
 | This disk is full | Nothing large is written here |
 | A newer Ducter made it | The list has a version; an older one asks for an update and opens nothing |
 | The clock is wrong | Backups are ordered by number; clearing counts by their dates, and never takes the newest |
@@ -182,6 +201,7 @@ work with it and not with ours.
 | Folder and bucket | `backup-store.ts` |
 | Places by name | `backup-places.ts` |
 | A night, setting up, the passphrase | `backup-home.ts`; files `backup.json`, `backup.key`, `backup-status.json` (they move along), `backup-work/` (it doesn't) |
+| Whole made-up lives at random | `packages/core/test/backup-life.ts`, `scripts/backup-lives.sh` |
 | Bringing back | `backup-back.ts`, ending as a bundle does (`finishReceived`, `move-bundle.ts`) |
 | Its own process | `backup-job.ts`: `ducter backup job`, what to do on stdin with its secrets, how it goes on stdout. It ends when the Ducter that started it does |
 | The door and the nights | `backup-door.ts` (`/backup`), `move-door.ts` (`/move`: looking, found) |
@@ -197,18 +217,25 @@ Decided while building:
 - **Another place keeps the passphrase**; so does stopping and starting again in the same place. A person should have one to look after.
 - **Forgetting reads the old piece, not our Log.** So backups of a branch that was given up lose the row too.
 - **A day keeps its last backup only.** Ten presses of Back up now are one.
-- **A list that can't be read** stops the clearing for 7 days, then is dropped itself; or one bad file would keep everything forever.
+- **Changes to the key or the place are said once by the partner**, so nobody else can make them unseen: "Your backups have a new passphrase…", "Your backups go to {place} now…". Never with the passphrase.
+- **`beside` always begins a folder of its own.** The same bucket with a new key is a change of key.
 - **What to sign in to again** is asked once a week, not each night: starting every agent's program took 20 s, the rest of an empty night under half a second.
 - **The bucket's key and the passphrase** go to the process by stdin, so they are in no argument, no environment and no log. No Auto's script gets a `DUCTER_` key, whatever its file names.
 
-Measured (VERIFIED, 2026-12-28, made up, on an M-series Mac: 251,000 entries, 284 MB of them, the Log's file 1.5 GB, 52 MB of files; to a folder): the first 146 MB in 21 s at a quarter of the
-time; a night with nothing new 7 KB in 0.4 s; 1,000 new entries 0.6 MB; Ducter's own answers meanwhile 0.3 ms in the middle and 21 ms at worst, no worse than without; back in 106 s, nearly all of it search.
+Measured (VERIFIED, 2026-12-28, made up, on an M-series Mac: 250,000 entries and 28 MB of files; to a folder): the first 122 MB in 8 s at a quarter of the time; a night with nothing new sends 7 KB and reads 5 MB
+back in 0.1 s; 1,000 new entries 0.6 MB; one forgotten entry 2.6 MB in 0.9 s; after 37 days off, everything read back at once, 123 MB in 1.4 s; back in 102 s, nearly all of it search. Reading back costs a bucket about 150 MB and some 250 requests a month for such a
+home. Before the reading back, on 251,000 entries and 52 MB of files, Ducter's own answers during a first backup took 0.3 ms in the middle and 21 ms at worst, no worse than without; not measured again, as it runs in the same process apart.
 
-**Proof** (`packages/cli/test/backup-switch.test.ts`): a real process killed before each thing it asks of the place, while setting up, in a first night, in a night that forgets and clears, with a new passphrase and in a
-restore. After each kill every backup that is offered comes back whole, and the next try finishes. Also a running Ducter killed in its night, a disk pulled out, two Ducters setting up in one place at once,
-and a lost one started elsewhere from the command line.
+**Proof.** Two kinds, beside the ordinary tests.
+- `packages/cli/test/backup-switch.test.ts`: a real process killed before each thing it asks of the place, while setting up, in a first night, in a night that forgets and clears, with a new passphrase and in a
+  restore. After each kill every backup that is offered comes back whole, and the next try finishes. Also a running Ducter killed in its night, a disk pulled out, two Ducters setting up in one place at once,
+  and a lost one started elsewhere from the command line.
+- **Whole lives, at random from a seed** (`backup-life.ts`): sixty nights and more of words said and forgotten, files, new passphrases, places changed, moves, restores, a second Ducter, power cuts, older copies of the home, and a
+  place that is killed, cut short, late, full, or changes what it holds. After every night five things must hold: every backup offered is that night's, minus what was forgotten; what can't come back is known in 30 days; nothing of anybody else's and no good
+  backup is deleted; forgotten words are gone or it is said; every job ends in an outcome. A failure prints its seed and the fewest steps that repeat it. The engine it was first run on had been reviewed twice, and it still found six
+  ways to go wrong (each now a test of its own). Eight known bugs put back in, one at a time, are each found within a minute.
 
-**Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real home.
+**Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real sleep, a real home.
 
 ## One system, not two
 
@@ -221,7 +248,7 @@ and a lost one started elsewhere from the command line.
 1. **The engine and both stores, nightly**, the row and its page (Mac, web, phone), the passphrase, from a backup on the arrival page, the one word
    after 7 days, `ducter backup` (now, status) for a server. Forgetting reaches the backups. Clearing is on. Proof: two real processes killed at every step, as D1210;
    Windows and Linux; then the author's own R2 bucket and one real restore, before anyone is told to rely on it.
-2. **Read back a few old pieces each night.** The passphrase kept in the phone's own keychain or 1Password. The partner's offer.
+2. The passphrase kept in the phone's own keychain or 1Password. The partner's offer.
 3. **WebDAV**, by our own client; then Dropbox when somebody asks.
 4. **On request:** unsaved work in working copies.
 

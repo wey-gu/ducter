@@ -20,7 +20,10 @@ line.
 - [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
   Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
 - [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
-- [ ] **Read back a few old pieces each night**, and the partner's one offer to turn backups on (`backup.md` phase 2).
+- [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
+- [ ] **Two names that are one on a Mac** (`A.txt` and `a.txt`, or two ways to write é) from a Linux home: the second one stops a restore there. Trigger: a real move or restore from Linux to a Mac that says "damaged". Then: bring the second under another name, and say it.
+- [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
+- [ ] **A folder a *move* can't open** is passed over without a word (a backup says it, D1212). Trigger: the next change to `carried`.
 - [ ] **OpenDAL**: only when `backup.md` "The store" says so.
 - [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
 

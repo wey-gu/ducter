@@ -18,7 +18,8 @@ first one takes a while. After that a night is usually a few megabytes.
 Open Settings › **Your devices** › **Backup** and choose where backups should go:
 
 - **A cloud drive whose app is on this computer**, by its name: iCloud Drive, Google Drive, Dropbox, OneDrive, Box, Nutstore
-  or Synology Drive. Press it, and that is all. Its own app sends the files on.
+  or Synology Drive. Press it, and that is all. "Last night" then means that the backup is in the drive's folder on this
+  computer. The drive's own app sends it up from there, so keep that app running and signed in.
 - **A disk or a NAS** that is connected, by its name.
 - **Another folder.** One on this computer's own disk works too, but if you lose the computer you lose both. Ducter says so.
 - **Your own cloud storage**: a bucket at Cloudflare R2, or another that works like S3. See [Your own bucket](#your-own-bucket).
@@ -42,23 +43,32 @@ Your AI agents' sign-ins stay out too: you sign in to them again on the new comp
 
 Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself.
 
+Every night it also reads back a little of what is there, so that everything has been read again within a month. What went
+bad is sent again from this computer. If it isn't here any more either, Ducter tells you what is missing.
+
 ## When a night doesn't work
 
 A laptop that was asleep or a disk in a drawer is nothing to hear about. Ducter tries again, and goes on where it stopped. After seven days without a backup your
 partner tells you once, and says why. The Backup row says the same until it works again.
 
+A file Ducter can't read on this computer doesn't stop the rest. `ducter backup` names it, and if it goes on for a week your partner does too.
+
 ## Lost the passphrase?
 
-While Ducter still runs, choose **New passphrase**. It opens every backup there is, and the old one stops working. Nothing is
+While Ducter still runs, choose **New passphrase**. It opens every backup there is, and the old one no longer opens what is there. Nothing is
 sent again. If both the computer and the passphrase are gone, the backup can't be opened.
 
-If somebody may have both the old passphrase and a copy of the folder, a new passphrase doesn't shut them out. Stop backing up, delete the folder, and
-start in a new place.
+A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the file `key.json`: their own copy, or
+one from the drive's or bucket's version history. With both, and a way into the folder, they can open every backup in it, also later ones.
+If that may have happened, stop backing up, delete the folder, and start in a new place.
+
+Whenever the passphrase or the place is changed, your partner says so once in the conversation. If it wasn't you, you know.
 
 ## Bring it back
 
 On the new computer, open Ducter and choose **The old computer is gone, I have a backup**. Choose the place, type the passphrase, and take the
-latest one or an earlier one. Every piece is checked before anything changes on that computer.
+latest one or an earlier one. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
+read, or a file couldn't be brought back, Ducter says so.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
 chats, every Auto runs twice, and the two drift apart.
@@ -77,6 +87,7 @@ an AI model.
 
 If you want backups to survive somebody taking over the computer Ducter runs on, lock objects in the bucket for 90 days in your provider's
 own settings. Leave out `key.json`, so a new passphrase still works. Ducter then clears old backups later, when the lock allows it.
+What you have Ducter forget stays in the locked ones until then too.
 
 ## Google Drive or OneDrive on a server
 
@@ -87,7 +98,8 @@ Ducter doesn't sign in to these itself. Their terms for other companies' program
 
 ## When you have something forgotten
 
-What you have Ducter forget leaves the backups too, the next night. Until then the older ones still hold it, locked.
+What you have Ducter forget leaves the backups too, the next night. Until then the older ones still hold it, locked. If something there
+is damaged it can take a few nights more; if it takes longer, Ducter tells you. A place you no longer back up to keeps what it had.
 Cloud drives also keep deleted files for a while, often 30 days and sometimes longer. Empty the drive's own trash if that matters.
 
 ## From a terminal

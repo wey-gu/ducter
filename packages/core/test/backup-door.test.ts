@@ -2,7 +2,7 @@
 // sentence after seven days. The work itself is a stand-in here; the real one is backup-home.test.ts, and with
 // real processes packages/cli/test/backup-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
@@ -283,10 +283,18 @@ test("another Ducter's place, then beside it without saying the place again; the
   expect((await move({ do: "look", place: { folder: join(root, "nowhere") }, passphrase: words })).broke).toMatchObject({ why: "not_there", place: { name: "nowhere" } });
   const found = (await move({ do: "look", place: disk(), passphrase: words })).arriving;
   if (found?.at !== "found") throw new Error(JSON.stringify(found));
+  // One that turns out damaged on the way is still marked so when the page is opened again.
+  const at = found.place.at;
+  const pieces = readdirSync(join(at, "p")).map((p) => [join(at, "p", p), readFileSync(join(at, "p", p))] as const);
+  for (const [p, bytes] of pieces) writeFileSync(p, Buffer.alloc(bytes.length));
+  await move({ do: "bring", id: found.backups[0]!.id });
+  await until(async () => (await move()).broke?.why === "damaged");
+  expect((await move()).arriving).toMatchObject({ at: "found", backups: [{ id: found.backups[0]!.id, damaged: true }] });
+  for (const [p, bytes] of pieces) writeFileSync(p, bytes);
   fresh.j.hold(true);
   await move({ do: "bring", id: found.backups[0]!.id });
   await move({ do: "bring", id: found.backups[0]!.id });
-  expect(fresh.j.names()).toEqual(["look", "look", "bring"]);
+  expect(fresh.j.names()).toEqual(["look", "look", "bring", "bring"]);
   fresh.j.all.at(-1)!.go();
   await until(async () => (await move()).arriving?.at === "received");
 });
@@ -304,6 +312,8 @@ test("a computer that slept isn't stuck; a night that says nothing for twenty mi
       for (let i = 0; i < n; i++) (more += each), x.clock.advance(60_000);
     };
     minutes(5, 60_000);
+    // It is on the page from its first moment, before it can say how much there is.
+    expect(await (await d.handle(new Request("http://127.0.0.1/backup", { headers: { host: "127.0.0.1" } }), "127.0.0.1"))!.json()).toMatchObject({ backup: { going: { done: 0, size: 0 } } });
     minutes(1, 9 * HOUR); // the lid was closed
     minutes(10, 60_000);
     expect(kills).toBe(0);

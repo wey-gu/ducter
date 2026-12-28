@@ -478,7 +478,7 @@ test("what is to be forgotten leaves also where a piece is bad, and what a night
   for (const seq of [2, 60]) log.forgetIn!(seq, { text: "" } as never);
   log.close();
   expect((await nightOf(data, 2)).ok).toBe(true);
-  expect(readStatus(data).forgot).toEqual({ n: 2, seq: 60 });
+  expect(readStatus(data).forgotOnce).toEqual({ n: 2, seq: 60 }); // and once more the next night, for what a late listing hid
   const key = keyFrom(readMaster(data)!);
   const store = openWhere({ root: root() }, undefined);
   const { readPiece } = await import("../src/backup-pieces.ts");

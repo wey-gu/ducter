@@ -9,7 +9,7 @@ import type { BackupPlace, BackupWhy, PlacePick, Some } from "@ducter/protocol/s
 import { type BackupConfig, BACKUP_FILE, BACKUP_STATUS, type BackupStatus, type EngineOpts, newWriter, openWhere, placeId, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { type Backup, DamagedError, type FilePart, KEY_FILE, keyFrom, lineOf, logRows, numberOf, openMaster, ours, readBackup, readPiece, Shelf, whole, withoutOf } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
-import { indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
+import { FORGOTTEN, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
 import { type BundleReadInput, finishReceived, FORBIDDEN_IN_BUNDLE, freeBytes, isSafeRel, logFacts, RECEIVE_HEADROOM } from "./move-bundle.ts";
 import { comingLock, comingOf, isNewHome, moveStand, sweepComing, writeDurable } from "./move-state.ts";
 
@@ -170,7 +170,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
     const over = Math.max(...(await store.list("m/")).filter((x) => ours(x.name)).map((x) => numberOf(x.name)), numberOf(o.id));
     writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where }, writer: newWriter(), began: { [placeId(o.at.where)]: over }, lock: Buffer.from(lock).toString("base64"), written: true } satisfies BackupConfig);
-    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id } } satisfies BackupStatus);
+    writeDurable(join(staging, BACKUP_STATUS), { last: { at: b.at, sent: 0, name: o.id }, same: o.id } satisfies BackupStatus);
 
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, left, redo } = b.about;
@@ -214,6 +214,12 @@ async function makeLog(path: string, tables: string, b: Backup, rows: () => Retu
       db.exec("DETACH s");
     });
     checking();
+    const forgot = b.log.parts.flatMap((p) => p.forgot ?? []);
+    if (forgot.length)
+      disk(() => {
+        db.exec(FORGOTTEN);
+        for (const s of forgot) db.query("INSERT INTO forgotten (seq) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM forgotten WHERE seq = ?)").run(s, s);
+      });
     const last = db.query("SELECT seq, ts, origin, kind FROM events ORDER BY seq DESC LIMIT 1").get() as { seq: number; ts: string; origin: string; kind: string } | null;
     if ((last?.seq ?? 0) !== b.log.events || (last && lineOf(last.seq, last.ts, last.origin, last.kind) !== b.log.last)) throw new DamagedError("the end");
     disk(() => indexEvents(db));

@@ -19,6 +19,8 @@ export interface SqliteLog extends LogStore {
   close(): void;
 }
 
+/** Which events' words were forgotten, in turn: the backups forget them too (D1212). */
+export const FORGOTTEN = "CREATE TABLE IF NOT EXISTS forgotten (n INTEGER PRIMARY KEY AUTOINCREMENT, seq INTEGER NOT NULL)";
 export const SCHEMA_VERSION = 2;
 const CANDIDATES = 50; // per ranked list, before fusion
 
@@ -392,7 +394,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       db.transaction(() => {
         db.prepare("UPDATE events SET body = ? WHERE seq = ?").run(JSON.stringify(body), seq);
         // D1212: the backups forget it too, the next time one is made (backup-home.ts).
-        db.exec("CREATE TABLE IF NOT EXISTS forgotten (n INTEGER PRIMARY KEY AUTOINCREMENT, seq INTEGER NOT NULL)");
+        db.exec(FORGOTTEN);
         db.prepare("INSERT INTO forgotten (seq) VALUES (?)").run(seq);
         db.prepare("DELETE FROM events_fts WHERE rowid = ?").run(seq);
         db.prepare("DELETE FROM events_bg WHERE rowid = ?").run(seq);

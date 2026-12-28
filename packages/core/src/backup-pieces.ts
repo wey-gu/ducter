@@ -124,6 +124,8 @@ export interface LogPart {
   size: number;
   /** Full: never sent again. The last one grows until it is. */
   full?: boolean;
+  /** Entries whose words left it after it was made: its own Log didn't know yet. Whoever comes back from it goes on forgetting them. */
+  forgot?: number[];
 }
 export interface FilePart {
   path: string;
@@ -449,15 +451,17 @@ export async function anotherAt(newestFirst: string[], open: (name: string) => B
 /**
  * One backup. Killed anywhere, the next one finds the pieces already there. It goes on from the newest one that is
  * this Log's own past: after a power cut or an older copy of this folder that isn't the newest there, and the newer
- * ones stay. Only one of another writer since `over` means that two are at it (anotherAt). `last`: the last name written here, should the place's listing be late.
+ * ones stay. Only one of another writer since `over` means that two are at it (anotherAt). `last`: the last name written here, should the place's listing be late. `same`: the one whose
+ * stretches this Log is known to agree with; going on from any other, each is made from the Log again and only its
+ * name compared, as what was forgotten in one of them needn't be in the other.
  */
-export async function writeBackup(o: Work & { writer: string; over?: number; last?: string }): Promise<BackupResult> {
+export async function writeBackup(o: Work & { writer: string; over?: number; last?: string; same?: string }): Promise<BackupResult> {
   const { shelf, source, seen } = o;
   const { key } = shelf;
   const most = o.pieceBytes ?? PIECE_BYTES;
   const other = await anotherAt(shelf.lists.map((x) => x.name), (name) => shelf.lists.find((x) => x.name === name)!.b, o, source.log.line);
   if (other) return { ok: false, error: "another", backup: other };
-  const before = shelf.lists.find((x) => isPast(x.b, source.log))?.b;
+  const { b: before, name: from } = shelf.lists.find((x) => isPast(x.b, source.log)) ?? {};
 
   const good = (name: string) => shelf.fits(name) && !seen.bad[name];
   let sent = 0;
@@ -506,7 +510,7 @@ export async function writeBackup(o: Work & { writer: string; over?: number; las
   for (const p of before?.log.parts ?? []) {
     if (!p.full) break;
     // Ends stay where they were, so one changed row costs one piece.
-    parts.push(good(p.piece) && !changed.some((s) => s >= p.from && s <= p.to) ? p : await cut(p.from, p.to));
+    parts.push(from === o.same && good(p.piece) && !changed.some((s) => s >= p.from && s <= p.to) ? p : await cut(p.from, p.to));
     did((p.to - p.from + 1) * logShare);
   }
   for (let from = (parts.at(-1)?.to ?? 0) + 1; from <= head; from = parts.at(-1)!.to + 1) {
@@ -691,10 +695,11 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
   const bodies = new Map<number, LogRow>();
   for (const s of o.seqs) for (const r of source.log.rows(s, 1)) if (r[0] === s) bodies.set(s, r);
   if (!bodies.size) return true;
+  for (const e of [...shelf.damaged]) await shelf.mendList(e.name);
   let all = !shelf.damaged.length;
   const same = (is: LogRow, was: LogRow | undefined) => was?.[0] === is[0] && was[1] === is[1] && was[5] === is[5];
   const linesIn = (b: Uint8Array) => Buffer.from(b).toString("utf8").split("\n").map((l) => JSON.parse(l) as LogRow);
-  const anew = new Map<string, { piece: string; sealed: number } | undefined>();
+  const anew = new Map<string, { piece: string; sealed: number; forgot: number[] } | undefined>();
   for (const { name, b } of [...shelf.lists]) {
     let touched = false;
     for (const p of b.log.parts) {
@@ -710,26 +715,28 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
           if (!(e instanceof DamagedError)) throw e;
           if (isPast(b, source.log)) rows = linesOf(source.log.rows, p.from, p.to, Infinity).lines.map((l) => JSON.parse(l) as LogRow);
         }
-        for (const s of rows ? mine : []) if (same(bodies.get(s)!, rows![s - p.from])) rows![s - p.from] = bodies.get(s)!;
+        const out = rows ? mine.filter((s) => same(bodies.get(s)!, rows[s - p.from])) : [];
+        for (const s of out) rows![s - p.from] = bodies.get(s)!;
         if (rows) {
           const plain = Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n"));
           const piece = pieceName(shelf.key, plain);
           const bytes = seal(shelf.key, piece, plain);
           if (shelf.known(piece, () => bytes.length) === undefined) await shelf.put(piece, bytes);
-          anew.set(as, { piece, sealed: shelf.pieces.get(piece)!.size ?? bytes.length });
+          anew.set(as, { piece, sealed: shelf.pieces.get(piece)!.size ?? bytes.length, forgot: out });
         } else anew.set(as, undefined);
         await o.rest?.();
       }
       const now = anew.get(as);
       if (!now) all = false; // it goes with its list, once that is sure (clear)
-      else if (now.piece !== p.piece) Object.assign(p, now), (touched = true);
+      else if (now.piece !== p.piece) Object.assign(p, now, { forgot: [...new Set([...(p.forgot ?? []), ...now.forgot])] }), (touched = true);
     }
     if (touched) await shelf.putList(name, b), await o.rest?.();
   }
   if (shelf.damaged.length) return false; // what it names isn't known
   const used = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
   const old = new Set([...anew.keys()].map((as) => as.split("-")[2]!));
-  for (const name of [...shelf.pieces.keys()]) {
+  // The old ones by their names too: the place's listing can be late.
+  for (const name of new Set([...shelf.pieces.keys(), ...old])) {
     if (used.has(name)) continue;
     // What a night that was cut off left can hold it too.
     let has = old.has(name);

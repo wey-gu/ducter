@@ -56,8 +56,12 @@ export interface BackupStatus {
   /** `days`: each with a try that failed. `tries`: how many in a row. */
   trouble?: { why: BackupWhy; since: string; days: string[]; tries: number };
   tried?: string;
+  /** The backup whose Log is this one's: the last made here, or the one this Ducter came back from. */
+  same?: string;
   /** Up to where what was forgotten here has left the backups too (log.ts forgetIn), and that row's own number: another there means this Log isn't as far any more. */
   forgot?: { n: number; seq: number };
+  /** The same, gone through once: what a late listing hid then is found by the next night, which goes through it again. */
+  forgotOnce?: { n: number; seq: number };
   /** What the last one had to leave out or found. `lost` and `gone` are of the place, `kept` since when something forgotten is still there. */
   flaws?: Pick<Flaws, "skipped" | "lost"> & { since?: string; gone?: { at: string; found: string }[]; kept?: string };
 }
@@ -348,16 +352,17 @@ export function aboutHome(dataDir: string, redo: BundleItem[]): About {
 }
 
 /** What was forgotten here since the backups last heard of it, and up to where that is. */
-function forgotten(dataDir: string, after: BackupStatus["forgot"]): { seqs: number[]; mark: NonNullable<BackupStatus["forgot"]> } {
+function forgotten(dataDir: string, after: BackupStatus["forgot"]): { seqs: number[]; mark: NonNullable<BackupStatus["forgot"]>; same: (m: NonNullable<BackupStatus["forgot"]>) => boolean } {
   const none = { n: 0, seq: 0 };
   const db = new Database(join(dataDir, "ducter.db"), constants.SQLITE_OPEN_READWRITE);
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = 1");
-    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forgotten'").get()) return { seqs: [], mark: none };
+    if (!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'forgotten'").get()) return { seqs: [], mark: none, same: () => false };
     // After a power cut or with an older copy of this folder the numbers begin again before that mark: then all of them.
-    const same = after?.n && (db.query("SELECT seq FROM forgotten WHERE n = ?").get(after.n) as { seq: number } | null)?.seq === after.seq;
     const rows = db.query("SELECT n, seq FROM forgotten ORDER BY n").all() as { n: number; seq: number }[];
-    return { seqs: [...new Set(rows.filter((r) => !same || r.n > after!.n).map((r) => r.seq))], mark: rows.at(-1) ?? none };
+    const same = (m: { n: number; seq: number }) => rows.some((r) => r.n === m.n && r.seq === m.seq);
+    const from = after && same(after) ? after.n : 0;
+    return { seqs: [...new Set(rows.filter((r) => r.n > from).map((r) => r.seq))], mark: rows.at(-1) ?? none, same };
   } finally {
     db.close();
   }
@@ -423,7 +428,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
       await leaveNote(place);
     }
 
-    const { seqs, mark } = forgotten(dataDir, status.forgot);
+    const { seqs, mark, same } = forgotten(dataDir, status.forgot);
     source = sourceOf(dataDir, work, aboutHome(dataDir, await redoOf(work, o, now)), seqs);
     const sleep = pace(o.share ?? 0.25);
     const rest = async () => {
@@ -434,11 +439,11 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const seen = { ...newSeen(), ...read<Seen>(work, readFile) };
     const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused");
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
-    const r = await writeBackup({ ...w, writer: c.writer, over: c.began?.[placeId(where)] ?? 0, ...(status.last ? { last: status.last.name } : {}) });
+    const r = await writeBackup({ ...w, writer: c.writer, over: c.began?.[placeId(where)] ?? 0, ...(status.last ? { last: status.last.name } : {}), ...(status.same ? { same: status.same } : {}) });
     if (!r.ok) throw new PlaceError("another", r.backup.at);
     const last = { at: r.backup.at, sent: r.sent, name: r.name };
     const at = last.at;
-    const is: BackupStatus = { last, tried: at, ...(status.forgot ? { forgot: status.forgot } : {}), flaws: { ...status.flaws } };
+    const is: BackupStatus = { last, same: r.name, tried: at, ...(status.forgot ? { forgot: status.forgot } : {}), ...(status.forgotOnce ? { forgotOnce: status.forgotOnce } : {}), flaws: { ...status.flaws } };
     const flaws = is.flaws!;
     delete flaws.skipped;
     if (r.backup.skipped) (flaws.skipped = someOf(r.backup.skipped)), (flaws.since ??= at);
@@ -452,7 +457,10 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
         async () => {
           if (seqs.length) (flaws.kept ??= at);
           if (seqs.length && !(await forgetRows({ ...w, seqs, later }))) return;
-          is.forgot = mark;
+          const once = status.forgotOnce;
+          is.forgot = once && same(once) ? once : is.forgot;
+          is.forgotOnce = mark;
+          if (!seqs.length || (once?.n === mark.n && once.seq === mark.seq)) (is.forgot = mark), delete is.forgotOnce;
           delete flaws.kept;
         },
       ],
@@ -685,7 +693,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     if (!at.key) writeBucketKey(dataDir, undefined);
     const had = readStatus(dataDir);
     const forgot = stays ? had.forgot : mine || !existsSync(join(dataDir, "ducter.db")) ? undefined : forgotten(dataDir, undefined).mark;
-    writeStatus(dataDir, { ...(newest ? { last: { at: new Date(newest.at).toISOString(), sent: 0, name: newest.name } } : {}), ...(forgot ? { forgot } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) });
+    writeStatus(dataDir, { ...(newest ? { last: { at: new Date(newest.at).toISOString(), sent: 0, name: newest.name } } : {}), ...(forgot ? { forgot } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}), ...(stays && had.same ? { same: had.same } : {}) });
     if (was?.on && !stays) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "place", place: place.name, was: was.on.place.name } });
     return { ok: true, place, ...(passphrase ? { passphrase } : {}) };
   } catch (e) {

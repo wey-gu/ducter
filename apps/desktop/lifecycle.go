@@ -39,6 +39,8 @@ type lifecycle struct {
 	// asks answers an update asked from elsewhere (D187: the phone's 更新
 	// on this Mac's card), through the data folder this app's Ducter shares.
 	asks *update.Asks
+	// moving: a move is writing this Mac's files (D1211). No helper is swapped or restarted under it.
+	moving func() bool
 }
 
 // changed is the updater's OnChange: the menu line, and app.json for the
@@ -68,6 +70,11 @@ func newUpdater(bundle local.Bundle, bid string, host *local.Host, prompt string
 	}
 	if host != nil && host.Agent != nil {
 		cfg.AgentLabel, cfg.AgentPlist = host.Agent.Label, host.Agent.PlistPath()
+	} else if host == nil && bid != "" {
+		// D1211: the window is elsewhere, and this Mac's own agent may still run (what stands in for a
+		// Ducter that moved away): it gets the new helper too. The swap restarts it only if it is there.
+		l := local.AgentLabel(bid)
+		cfg.AgentLabel, cfg.AgentPlist = l, filepath.Join(local.LaunchAgentsDir(), l+".plist")
 	}
 	// D167: this Mac's worker (D155) runs the bundled helper too, also when
 	// the app talks to a Ducter elsewhere (no host): restart it after a swap.
@@ -144,6 +151,10 @@ func (lc *lifecycle) showStatus(st update.Status) {
 // and opens the new version (not mygo's Relaunch, which would open the old
 // bundle before the swap). Main thread (a click).
 func (lc *lifecycle) restartToUpdate() {
+	if lc.moving != nil && lc.moving() {
+		log.Printf("ducter: restart to update: not while a move is writing; the update waits")
+		return
+	}
 	if lc.restarting.Swap(true) {
 		log.Printf("ducter: restart to update: already on its way")
 		return
@@ -256,6 +267,10 @@ func (lc *lifecycle) quit() {
 	}
 	if lc.asks != nil {
 		lc.asks.Gone() // closed reads as closed at once, not 45 s later (D187)
+	}
+	if lc.moving != nil && lc.moving() {
+		log.Printf("ducter: the update waits for the move (D1211)")
+		return
 	}
 	if started, err := lc.upd.Quit(false); err != nil {
 		log.Printf("ducter: update not installed: %v", err)

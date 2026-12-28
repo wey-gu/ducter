@@ -76,6 +76,8 @@ func (a *App) link() linkState {
 	switch {
 	case a.Unauthorized:
 		return linkGone
+	case a.moveAway():
+		return linkUp // D1211: it is moving, and its own page says how far
 	case a.downAt.IsZero() || a.Status == client.Connected:
 		return linkUp
 	case !a.restartAt.IsZero() && a.Now().Sub(a.restartAt) < client.BackSoonFor:
@@ -103,6 +105,9 @@ func (a *App) linkRemote() bool {
 
 // linkWords is the header's line while the link is down ("" while up).
 func (a *App) linkWords() string {
+	if a.moveAway() {
+		return a.L.T("mv.float")
+	}
 	switch a.link() {
 	case linkBack:
 		return a.L.T("conn.reconnecting", a.linkHome())
@@ -163,6 +168,9 @@ func (a *App) linkLostBody(c *ui.Context, on ui.Color) {
 			if a.conn.address == "" {
 				a.conn.address = remote.BaseOf(a.URL)
 			}
+		}
+		if a.movedFromHere() && a.button(c, a.L.T("mv.dead.row"), btnText, t.ControlSM, on) {
+			a.mv.dead = true
 		}
 		if a.RetryNow != nil && a.button(c, a.L.T("firstrun.retry"), btnSecondary, t.ControlSM, on) {
 			a.RetryNow()

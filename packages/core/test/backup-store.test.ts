@@ -126,7 +126,7 @@ test("every refusal says why", async () => {
   expect(await why(bucketStore(at(f, { endpoint: "http://127.0.0.1:9" }), KEY, quick).get("key.json"))).toBe("unreachable");
   // A sign-in page in the way (a hotel's network) is no empty bucket.
   const page = Bun.serve({ port: 0, fetch: () => new Response("<html>Welcome</html>") });
-  expect(await why(bucketStore(at(f, { endpoint: `http://127.0.0.1:${page.port}` }), KEY, quick).list("m/"))).toBe("failed");
+  expect(await why(bucketStore(at(f, { endpoint: `http://127.0.0.1:${page.port}` }), KEY, quick).list("m/"))).toBe("unreachable");
   page.stop(true);
 });
 
@@ -207,4 +207,38 @@ test("a slow line isn't a silent one: what keeps arriving is waited for, and eac
   expect(await why(s.get("p/1"))).toBe("unreachable");
   expect(alive).toBe(3);
   await slow.stop(true);
+});
+
+test("a list that isn't whole, or doesn't go on, is never taken for a shorter one, and always ends", async () => {
+  const f = fake({ page: 3 });
+  const s = bucketStore(at(f), KEY, quick);
+  for (let i = 0; i < 7; i++) await s.put(`m/${i}`, Buffer.from("x"));
+  const lies: Record<string, (own: string) => string> = {
+    empty: () => "",
+    "cut short": (own) => own.slice(0, own.length - 30),
+    "more, and not where": (own) => own.replace(/<NextContinuationToken>.*<\/NextContinuationToken>/, ""),
+    "the same page for ever": (own) => own.replace(/<IsTruncated>.*?<\/IsTruncated>/, "<IsTruncated>true</IsTruncated>").replace(/<NextContinuationToken>.*?<\/NextContinuationToken>/, "").replace("<Contents>", "<NextContinuationToken>again</NextContinuationToken><Contents>"),
+  };
+  for (const [what, lie] of Object.entries(lies)) {
+    f.lie = async (_m, _k, url, own) => (url.searchParams.has("list-type") ? new Response(lie(await own.text())) : own);
+    expect([what, await why(s.list("m/"))]).toEqual([what, "unreachable"]);
+  }
+  let n = 0;
+  f.lie = (_m, _k, url, own) => (url.searchParams.has("list-type") ? new Response(`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>${n++}</NextContinuationToken></ListBucketResult>`) : own);
+  expect([await why(s.list("m/")), n < 50]).toEqual(["unreachable", true]);
+  f.lie = undefined;
+  expect((await s.list("m/")).length).toBe(7);
+});
+
+test("the folders in a bucket, many pages of them, also from a store that doesn't know what a folder is", async () => {
+  const f = fake({ page: 2 });
+  const s = bucketStore(at(f, { prefix: "" }), KEY, quick);
+  for (const n of ["ducter-backup-10/p/1", "ducter-backup-2/key.json", "ducter-backup-2/m/1", "ducter-backup-2/m/2", "ducter-backup.txt", "ducter-backups/x", "else/1"]) await s.put(n, Buffer.from("x"));
+  const all = ["ducter-backup-10/", "ducter-backup-2/", "ducter-backups/"];
+  expect((await s.folders("ducter-backup")).sort()).toEqual(all);
+  const plain = bucketStore(at(f, { prefix: "" }), KEY, { ...quick, fetch: (r) => fetch(r) });
+  expect((await plain.folders("ducter-backup")).sort()).toEqual(all);
+  f.lie = (_m, _k, url) =>
+    url.searchParams.has("delimiter") ? new Response(`<ListBucketResult><IsTruncated>false</IsTruncated>${[...f.all.keys()].filter((k) => k.startsWith("ducter-backup")).map((k) => `<Contents><Key>${k}</Key></Contents>`).join("")}</ListBucketResult>`) : undefined;
+  expect((await s.folders("ducter-backup")).sort()).toEqual(all);
 });

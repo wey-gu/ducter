@@ -217,7 +217,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       return c.phase === "receiving" ? { at: "receiving", got: c.got, size: c.size, ...copy } : { at: "checking", ...copy };
     }
     const r = readReceived(dataDir);
-    if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }), ...(r.without ? { without: r.without } : {}) };
+    if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }), ...(r.without ? { without: r.without } : {}), ...(r.missing ? { missing: r.missing } : {}) };
     if (moveStand(dataDir) !== "home" || sending(dataDir)) return undefined;
     const a = readArrived(dataDir);
     if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true }) };

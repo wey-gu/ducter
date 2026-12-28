@@ -85,13 +85,19 @@ export interface Some {
   n: number;
   some: string[];
 }
+/** A stretch of the Log's entries that couldn't be brought back, and between which moments (ISO) it was. `from` absent: from the beginning. */
+export interface Missing {
+  entries: number;
+  from?: string;
+  to: string;
+}
 /** What isn't as it should be although backups go on. None of it stops one, and none is ever left unsaid. */
 export interface Flaws {
   /** Files (or whole folders, with a "/" at the end) Ducter can't read here: a backup has them as they last were, or not at all. */
   skipped?: Some;
   /** Files that went bad in the place and are no longer here either: the older backups are without them. */
   lost?: Some;
-  /** ISO, each an earlier backup that went bad there for good. */
+  /** ISO, each an earlier backup that isn't there any more, or in which something went bad for good so that it can't come back whole. */
   gone?: string[];
   /** What didn't come back right at the last look, and is looked at again every night: a drive may only be on its way still.
    *  No loss yet. Either it is well again, or after three days it is in `lost` or `gone`. `backups`: ISO, the earlier ones it would cost. */

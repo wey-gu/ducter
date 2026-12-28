@@ -8,7 +8,7 @@
 // started from here. Keys and passphrases come typed, or as lines on stdin: never as an argument.
 import { existsSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
-import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
+import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type Missing, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import type { BackupDay, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { offersOf, pickOf } from "@ducter/core/src/backup-door.ts";
 import { type EngineOpts, confirmLock, flawsOf, handOver, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
@@ -113,11 +113,12 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     const passphrase = await line(t("backup.passphrase.ask"), true);
     if (!passphrase) return fail("passphrase", t("backup.passphrase.none"));
     const name = nameOf(pick, rest);
+    const lacks = (b: BackupDay) => [b.without && t("backup.restore.lacks.files", { n: String(b.without) }), b.missing && t("backup.restore.lacks.entries", { n: String(b.missing) })].map((x) => (x ? `  ${x}` : "")).join("");
     const chosen = async (all: BackupDay[], from: string): Promise<BackupDay | undefined> => {
       if (c.at) return all.find((b) => local(b.at).startsWith(c.at!)); // the day as it was here, which is how each is shown
       if (!tty || c.json || all.length < 2) return all[0];
       print(t("backup.restore.found", { computer: from }));
-      all.forEach((b, i) => print(`  ${i + 1}  ${local(b.at)}  ${human(b.bytes)}`));
+      all.forEach((b, i) => print(`  ${i + 1}  ${local(b.at)}  ${human(b.bytes)}${lacks(b)}`));
       const n = await line(t("backup.restore.which"), false);
       return n ? all[Number(n) - 1] : all[0];
     };
@@ -134,9 +135,10 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       return all[0];
     };
     const newer = (unread: string | undefined) => unread && !c.json && print(t("backup.restore.unread", { time: local(unread) }));
-    const ended = async (asOf: string, from: string, without?: Some): Promise<number | "running"> => {
+    const ended = async (asOf: string, from: string, without?: Some, missing?: Missing[]): Promise<number | "running"> => {
       progress(undefined, true);
-      print(c.json ? JSON.stringify({ ok: true, dataDir, at: asOf, from, ...(without ? { without } : {}) }) : t("backup.restore.done", { computer: from, time: local(asOf) }));
+      print(c.json ? JSON.stringify({ ok: true, dataDir, at: asOf, from, ...(without ? { without } : {}), ...(missing ? { missing } : {}) }) : t("backup.restore.done", { computer: from, time: local(asOf) }));
+      if (!c.json) for (const m of missing ?? []) print(t(m.from ? "backup.restore.missing" : "backup.restore.missingFirst", { n: String(m.entries), place: name, from: m.from ? local(m.from) : "", to: local(m.to) }));
       if (without && !c.json) print(t("backup.restore.without", { n: String(without.n), names: namesOf(without) }));
       if (c.otherGone) return c.start();
       if (!c.json) print(t("backup.restore.next"));
@@ -151,7 +153,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const day = await chosen(one.backups, one.from);
       if (!day) return fail("no_such_day", t("backup.restore.noDay", { days: one.backups.map((b) => local(b.at)).join("\n  ") }));
       const b = await startJob(dataDir, { do: "bring", at: one.at, passphrase, id: day.id }, (s) => progress(s)).end;
-      if (b?.ok) return ended(b.at, one.from, b.without);
+      if (b?.ok) return ended(b.at, one.from, b.without, b.missing);
       progress(undefined, true);
       if (b?.why === "no_space") return fail("no_space", t("backup.restore.noSpace", { size: human(b.need ?? 0), free: human(b.free ?? 0) }));
       if (b?.why === "busy") return fail("busy", t("backup.restore.busy"));
@@ -180,7 +182,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     const day = await chosen(one.backups, one.from);
     if (!day) return fail("no_such_day", t("backup.restore.noDay", { days: one.backups.map((b) => local(b.at)).join("\n  ") }));
     v = await wait(await askDoor(c.port, { do: "bring", id: day.id }), ["receiving", "checking"]);
-    return v?.arriving?.at === "received" ? ended(day.at, one.from, v.arriving.without) : said(v);
+    return v?.arriving?.at === "received" ? ended(day.at, one.from, v.arriving.without, v.arriving.missing) : said(v);
   }
 
   // ---------- there ----------

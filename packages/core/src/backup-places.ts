@@ -175,7 +175,8 @@ export function describe(path: string, dataDir: string, known: Found[]): Omit<Ba
   if (under) return { kind: under.kind, name: under.name, ...(under.app ? { app: under.app } : {}), ...(under.account ? { account: under.account } : {}) };
   let here = false;
   try {
-    here = statSync(path).dev === statSync(dataDir).dev;
+    // Beside the data, or on the system's own disk: a mount point with nothing mounted, and in a container its own layer.
+    here = [dataDir, "/"].some((x) => statSync(x).dev === statSync(path).dev);
   } catch {}
   return { kind: "folder", name: basename(path) || path, ...(here ? { here } : {}) };
 }

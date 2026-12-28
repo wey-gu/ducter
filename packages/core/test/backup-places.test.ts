@@ -80,3 +80,8 @@ test("a folder chosen by its path is said as what it is in; one on this computer
   expect(describe(join(home, "Library/CloudStorage/Dropbox/Work"), join(home, ".ducter"), known)).toEqual({ kind: "drive", name: "Dropbox", app: "dropbox" });
   expect(describe(join(home, "Documents/Backups"), join(home, ".ducter"), known)).toEqual({ kind: "folder", name: "Backups", here: true });
 });
+
+test("a folder on the system's own disk is on this computer, also when the data has a disk of its own: a mount point with nothing mounted", () => {
+  // On a Mac "/" and a person's folders are two disks, as a container's own layer and its /data are.
+  expect(describe("/", mkdtempSync(join(tmpdir(), "ducter-data-")), [])).toMatchObject({ kind: "folder", here: true });
+});

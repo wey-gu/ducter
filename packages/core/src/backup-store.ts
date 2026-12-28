@@ -224,10 +224,15 @@ export interface BucketOpts {
   waitMs?: number;
   /** Before each try: it goes on. */
   alive?: () => void;
+  /** Test seam: what answers. */
+  fetch?: (req: Request) => Promise<Response>;
 }
+/** Pages of a list that bring nothing new before the store is taken for one that doesn't answer. */
+const EMPTY_PAGES = 20;
 /** Bytes in a millisecond on the slowest line that still counts as one. */
 const SLOWEST = 16;
-export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): PieceStore {
+/** `folders`: the names one level below a prefix, each with its "/". */
+export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): PieceStore & { folders(prefix: string): Promise<string[]> } {
   const base = new URL(b.endpoint);
   async function ask(method: "GET" | "PUT" | "DELETE", name: string | undefined, body?: Uint8Array, query: Record<string, string> = {}): Promise<Uint8Array | undefined> {
     const path = name === undefined ? "" : (b.prefix + name).split("/").map(enc).join("/");
@@ -243,7 +248,7 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
       const wait = (ms: number) => (clearTimeout(timer), (timer = setTimeout(() => quiet.abort(), ms)));
       try {
         wait((o.timeoutMs ?? 60_000) + (body?.length ?? 0) / SLOWEST);
-        const r = await fetch(url, {
+        const r = await (o.fetch ? (u: URL, i: RequestInit) => o.fetch!(new Request(u.href, i)) : fetch)(url, {
           method,
           ...(body ? { body: body as Uint8Array<ArrayBuffer> } : {}),
           redirect: "manual",
@@ -268,6 +273,20 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
       await Bun.sleep((0.5 + Math.random() / 2) * Math.min(o.waitMs ?? 30_000, 250 * 2 ** n));
     }
   }
+  /** Every page of a list, whole or not at all: one that was cut on its way must never pass for a shorter one. */
+  async function pages(prefix: string, query: Record<string, string>, take: (xml: string) => number): Promise<void> {
+    const been = new Set<string>();
+    for (let next = "", idle = 0; ; ) {
+      const xml = Buffer.from((await ask("GET", undefined, undefined, { "list-type": "2", prefix: b.prefix + prefix, ...query, ...(next ? { "continuation-token": next } : {}) }))!).toString("utf8");
+      // A sign-in page in the way, nothing at all, or half of it.
+      if (!/<ListBucketResult[\s>/]/.test(xml) || !/<\/ListBucketResult>\s*$/.test(xml)) throw new StoreError("unreachable", "not a bucket's list, or not all of it");
+      idle = take(xml) ? 0 : idle + 1;
+      if (tag(xml, "IsTruncated")?.trim() !== "true") return;
+      been.add(next);
+      next = tag(xml, "NextContinuationToken") ?? "";
+      if (!next || been.has(next) || idle >= EMPTY_PAGES) throw new StoreError("unreachable", "a list that doesn't go on");
+    }
+  }
   return {
     async put(name, bytes) {
       if ((await ask("PUT", name, bytes)) === undefined) throw new StoreError("no_bucket", "404");
@@ -277,17 +296,29 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
       await ask("DELETE", name);
     },
     async list(prefix) {
-      const out: Entry[] = [];
-      for (let next = ""; ; ) {
-        const xml = Buffer.from((await ask("GET", undefined, undefined, { "list-type": "2", prefix: b.prefix + prefix, ...(next ? { "continuation-token": next } : {}) }))!).toString("utf8");
-        if (!xml.includes("<ListBucketResult")) throw new StoreError("failed", "not a bucket's list"); // a sign-in page in the way
+      const out = new Map<string, Entry>();
+      await pages(prefix, {}, (xml) => {
+        const had = out.size;
         for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
           const k = tag(m[1]!, "Key");
-          if (k?.startsWith(b.prefix)) out.push({ name: k.slice(b.prefix.length), at: Date.parse(tag(m[1]!, "LastModified") ?? "") || 0, ...((n) => (n ? { size: Number(n) } : {}))(tag(m[1]!, "Size")) });
+          if (k?.startsWith(b.prefix)) out.set(k, { name: k.slice(b.prefix.length), at: Date.parse(tag(m[1]!, "LastModified") ?? "") || 0, ...((n) => (n ? { size: Number(n) } : {}))(tag(m[1]!, "Size")) });
         }
-        next = tag(xml, "IsTruncated") === "true" ? (tag(xml, "NextContinuationToken") ?? "") : "";
-        if (!next) return out;
-      }
+        return out.size - had;
+      });
+      return [...out.values()];
+    },
+    async folders(prefix) {
+      const out = new Set<string>();
+      const add = (name: string | undefined) => name?.startsWith(b.prefix + prefix) && name.indexOf("/", b.prefix.length) >= 0 && out.add(name.slice(b.prefix.length, name.indexOf("/", b.prefix.length) + 1));
+      await pages(prefix, { delimiter: "/" }, (xml) => {
+        const [had, all] = [out.size, [...xml.matchAll(/<CommonPrefixes>([\s\S]*?)<\/CommonPrefixes>/g)]];
+        for (const m of all) add(tag(m[1]!, "Prefix"));
+        // A store that doesn't know "/" names everything in them instead.
+        const each = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)];
+        for (const m of each) add(tag(m[1]!, "Key"));
+        return out.size - had + each.length;
+      });
+      return [...out];
     },
   };
 }

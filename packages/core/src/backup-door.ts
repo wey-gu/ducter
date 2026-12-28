@@ -54,6 +54,9 @@ const WORDS = {
     place: "备份改放到 {place} 了，{was} 里的还留着。不是你改的话，告诉我。",
     skipped: "备份里一直少 {n} 样东西，因为我在这台电脑上读不了：{names}。",
     saved: "存好的登录和卡",
+    away: "我备份的文件里，有 {n} 个已经不在这台电脑上了：{names}。不是有意删的话，之前的备份里还有。",
+    waits: "备份的口令换出来一周了，还没有人说已经抄好。没抄的话，到设置的“备份”里换一个新的：没有口令，谁也打不开备份。",
+    waitsNext: "{place} 已经能放备份了，但要有人说新口令抄好了，备份才会去那里。在设置的“备份”里。",
     kept: "有让我忘掉的内容还留在 {place} 的旧备份里，我在那里删不掉。",
   },
   en: {
@@ -77,6 +80,9 @@ const WORDS = {
     place: "Your backups go to {place} now. What's in {was} stays there. If that wasn't you, tell me.",
     skipped: "My backups keep missing {n} things, because I can't read them on this computer: {names}.",
     saved: "saved sign-ins and cards",
+    away: "{n} of the files I back up are no longer on this computer: {names}. If you didn't mean to delete them, the backups from before still have them.",
+    waits: "Your backups' passphrase was made a week ago, and nobody has said that it is written down. If it isn't, make a new one in Settings, under Backup. Without a passphrase nobody can open them.",
+    waitsNext: "{place} is ready for your backups, but nothing goes there until somebody says that its passphrase is written down. That is in Settings, under Backup.",
     kept: "Something you had me forget is still in older backups in {place}. I can't delete it there.",
   },
 };
@@ -91,11 +97,15 @@ export function toldWords(t: NonNullable<BackupSaid["tell"]>, lang: LangTag): st
   const w = words(WORDS, lang);
   return t.what === "passphrase" ? w.passphrase : fill(w.place, { place: t.place, was: t.was });
 }
-export function skippedWords(s: Some, lang: LangTag): string {
+const someWords = (line: "skipped" | "away", s: Some, lang: LangTag): string => {
   const w = words(WORDS, lang);
   const names = [...new Set(s.some.map((p) => (p.startsWith("saved/") ? w.saved : p)))].slice(0, 3);
-  return fill(w.skipped, { n: String(s.n), names: names.join(lang.startsWith("zh") ? "、" : ", ") + (s.n > names.length ? "…" : "") });
-}
+  return fill(w[line], { n: String(s.n), names: names.join(lang.startsWith("zh") ? "、" : ", ") + (s.n > names.length ? "…" : "") });
+};
+export const skippedWords = (s: Some, lang: LangTag): string => someWords("skipped", s, lang);
+export const awayWords = (s: Some, lang: LangTag): string => someWords("away", s, lang);
+/** `next`: a new place that waits for it. */
+export const waitsWords = (next: BackupPlace | undefined, lang: LangTag): string => ((w) => (next ? fill(w.waitsNext, { place: next.name }) : w.waits))(words(WORDS, lang));
 export const keptWords = (place: BackupPlace, lang: LangTag): string => fill(words(WORDS, lang).kept, { place: place.name });
 
 export interface BackupDoorInput {
@@ -374,16 +384,26 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const t = s.trouble;
     const f = s.flaws;
     const { tell } = said;
+    const next = readNext(dataDir);
+    const c = readConfig(dataDir);
+    // Counted from when it was first seen to wait; a clock that was ahead then begins again.
+    const id = next ? next.lock : c && !c.written ? (c.fresh ?? "first") : undefined;
+    if (said.waits?.id !== id || (said.waits && Date.parse(said.waits.since) > clock.now())) return writeSaid(dataDir, { ...said, waits: id ? { id, since: new Date(clock.now()).toISOString() } : undefined });
+    const w = said.waits;
     const now: [BackupSaid, (lang: LangTag) => string] | undefined = tell
       ? [{ ...said, tell: undefined }, (lang) => toldWords(tell, lang)]
       : t && t.days.length >= TOO_LONG && said.trouble !== t.since
         ? // Never at the first failure: a disk in a drawer is life.
           [{ ...said, trouble: t.since }, (lang) => troubleWords(t.why, place, Math.max(TOO_LONG, Math.floor((clock.now() - Date.parse(s.last?.at ?? t.since)) / (24 * HOUR))), lang)]
-        : f?.skipped && long(f.since) && said.skipped !== f.since
-          ? [{ ...said, skipped: f.since! }, (lang) => skippedWords(f.skipped!, lang)]
-          : f?.kept && long(f.kept) && said.kept !== f.kept
-            ? [{ ...said, kept: f.kept }, (lang) => keptWords(place, lang)]
-            : undefined;
+        : f?.away && said.away !== f.away.at
+          ? [{ ...said, away: f.away.at }, (lang) => awayWords(f.away!, lang)]
+          : w && !w.said && long(w.since)
+            ? [{ ...said, waits: { ...w, said: true } }, (lang) => waitsWords(next?.place, lang)]
+            : f?.skipped && long(f.since) && said.skipped !== f.since
+              ? [{ ...said, skipped: f.since! }, (lang) => skippedWords(f.skipped!, lang)]
+              : f?.kept && long(f.kept) && said.kept !== f.kept
+                ? [{ ...said, kept: f.kept }, (lang) => keptWords(place, lang)]
+                : undefined;
     if (!now || !o.say(now[1])) return;
     unsaved = now[0];
     save();
@@ -412,6 +432,9 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         const s = status();
         if (!running && !checking && clock.now() >= notBefore && backupDue(s, clock.now(), o.quiet() ?? { ...NIGHT, tz: o.zone() })) make();
         speak(s, c.on.place);
+      } else {
+        const next = readNext(dataDir);
+        if (next) speak({}, next.place);
       }
     } catch (e) {
       console.warn("[backup]", (e as Error).message);

@@ -2,7 +2,7 @@
 // running Ducter and on the stand-in that takes its port while it may not run (move-away.ts), so a page
 // keeps one code path through every stop and start. GET says where this folder stands; POST is one verb.
 // Both are for a paired device or this computer itself, never a stranger, never another site's page.
-import type { BackupPlace, BackupWhy, PlaceOffer, PlacePick, Some } from "./backup.ts";
+import type { BackupPlace, BackupWhy, PlaceOffer, PlacePick, Missing, Some } from "./backup.ts";
 
 export const MOVE_PATH = "/move";
 
@@ -26,6 +26,8 @@ export interface BackupDay {
   bytes: number;
   /** Files that aren't in it: unreadable where it was made, or bad in the place. The rest comes back whole. */
   without?: number;
+  /** Entries of the Log that can't be read there now. The rest comes back, with these left out. */
+  missing?: number;
   /** Tried here, and a piece of it was missing or wrong: still listed, never offered again by itself. */
   damaged?: true;
 }
@@ -59,7 +61,7 @@ export type Arriving =
   /** `copy`: from a backup file made at `asOf`, here and in the next ones. */
   | { at: "checking"; copy?: boolean; asOf?: string }
   /** All here and checked. `copy`: from a backup file, so only the person can say the other one is gone. */
-  | { at: "received"; from: string; asOf: string; entries: number; copy?: boolean; /** Files that couldn't be brought back. */ without?: Some }
+  | { at: "received"; from: string; asOf: string; entries: number; copy?: boolean; /** Files that couldn't be brought back. */ without?: Some; /** From a backup: stretches of the conversation and the tasks' records that couldn't, the first first. */ missing?: Missing[] }
   /** It starts as the moved Ducter: the port is quiet for a moment. */
   | { at: "starting" }
   /** The moved Ducter runs here. Until the person closes it. */

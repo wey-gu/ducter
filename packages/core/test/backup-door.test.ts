@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
 import type { MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { addDevice, newPlace } from "../src/auth.ts";
-import { backupDue, createBackupDoor, keptWords, skippedWords, toldWords, troubleWords } from "../src/backup-door.ts";
+import { awayWords, backupDue, createBackupDoor, keptWords, skippedWords, toldWords, troubleWords, waitsWords } from "../src/backup-door.ts";
 import { dropNewLock, newLock, readConfig, readSaid, readStatus, writeConfig, writeSaid, writeStatus } from "../src/backup-home.ts";
 import { doJob, type Job, type StartJob, type Step } from "../src/backup-job.ts";
 import { FakeClock } from "../src/clock.ts";
@@ -291,6 +291,9 @@ test("those sentences in Chinese", () => {
   expect(toldWords({ what: "passphrase" }, "zh")).toBe("备份换了新口令，之前的已经不用了。不是你换的话，告诉我。");
   expect(toldWords({ what: "place", place: "Dropbox", was: "bk" }, "zh")).toBe("备份改放到 Dropbox 了，bk 里的还留着。不是你改的话，告诉我。");
   expect(skippedWords({ n: 4, some: ["a", "b", "c", "d"] }, "zh")).toBe("备份里一直少 4 样东西，因为我在这台电脑上读不了：a、b、c…。");
+  expect(awayWords({ n: 12, some: ["media/a.jpg", "media/b.jpg"] }, "zh")).toBe("我备份的文件里，有 12 个已经不在这台电脑上了：media/a.jpg、media/b.jpg…。不是有意删的话，之前的备份里还有。");
+  expect(waitsWords(undefined, "zh")).toBe("备份的口令换出来一周了，还没有人说已经抄好。没抄的话，到设置的“备份”里换一个新的：没有口令，谁也打不开备份。");
+  expect(waitsWords({ kind: "disk", name: "移动硬盘", at: "x" }, "zh")).toBe("移动硬盘 已经能放备份了，但要有人说新口令抄好了，备份才会去那里。在设置的“备份”里。");
   expect(keptWords({ kind: "bucket", name: "bk", at: "x" }, "zh")).toBe("有让我忘掉的内容还留在 bk 的旧备份里，我在那里删不掉。");
 });
 
@@ -316,7 +319,9 @@ test("another Ducter's place, then beside it without saying the place again; the
   const fresh = core("fresh", { talked: false });
   const move = async (v?: MoveVerb) => (await fresh.ask<MoveView>("/move", v)).body;
   expect((await move({ do: "look", place: { folder: join(root, "nowhere") }, passphrase: words })).broke).toMatchObject({ why: "not_there", place: { name: "nowhere" } });
-  const found = (await move({ do: "look", place: disk(), passphrase: words })).arriving;
+  await move({ do: "look", place: disk(), passphrase: words });
+  await until(async () => (await move()).arriving?.at !== "looking");
+  const found = (await move()).arriving;
   if (found?.at !== "found") throw new Error(JSON.stringify(found));
   // One that turns out damaged on the way is still marked so when the page is opened again.
   const at = found.place.at;
@@ -403,4 +408,26 @@ test("a passphrase that waits can be confirmed after a restart or from another d
   expect(await third.door({ do: "written" })).toMatchObject({ backup: { at: "passphrase" }, broke: { why: "failed" } });
   expect((await third.door({ do: "new_passphrase" })).backup).toMatchObject({ passphrase: expect.any(String) });
   expect((await third.door({ do: "written" })).backup.at).toBe("on");
+});
+
+test("a passphrase nobody says is written down is asked for once, after a week; so is a new one after that; most files gone is said at once", async () => {
+  const x = alone(() => {
+    writeStatus(x.dataDir, { last: { at: new Date(x.clock.now()).toISOString(), sent: 1, name: "m/1" }, ...(readStatus(x.dataDir).flaws ? { flaws: readStatus(x.dataDir).flaws! } : {}) });
+    return { ok: true };
+  });
+  const c = readConfig(x.dataDir)!;
+  writeConfig(x.dataDir, { ...c, written: false, fresh: "one" });
+  await x.days(6);
+  expect(x.lines).toEqual([]);
+  await x.days(20);
+  expect(x.lines).toEqual([waitsWords(undefined, "en")]);
+  writeConfig(x.dataDir, { ...c, written: true });
+  writeStatus(x.dataDir, { ...readStatus(x.dataDir), flaws: { away: { n: 12, some: ["media/a.jpg"], at: "2026-12-27T03:00:00.000Z" } } });
+  await x.days(1);
+  expect(x.lines.slice(1)).toEqual([awayWords({ n: 12, some: ["media/a.jpg"] }, "en")]);
+  // Backups are off, and a new place waits.
+  writeConfig(x.dataDir, { ...c, on: undefined });
+  writeFileSync(join(x.dataDir, "backup-next.json"), JSON.stringify({ place: { kind: "disk", name: "New Disk", at: "/y" }, where: { root: "/y" }, began: { n: 0, at: 0 }, master: "", lock: "two" }));
+  await x.days(9);
+  expect(x.lines.slice(2)).toEqual([waitsWords({ kind: "disk", name: "New Disk", at: "/y" }, "en")]);
 });

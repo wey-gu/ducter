@@ -9,10 +9,11 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { constants, Database } from "bun:sqlite";
 import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
 import type { MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
-import type { Some } from "@ducter/protocol/src/backup.ts";
+import type { Missing, Some } from "@ducter/protocol/src/backup.ts";
 import { kindOfUrl, normalizeBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
 import { addDevice, carryDevice, forgetDevices, newPlace, openDeviceAuth } from "./auth.ts";
 import { readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
+import { anewWriter } from "./backup-writer.ts";
 import { addWay, readWays, removeWay } from "./reach-book.ts";
 
 /** home: may run. held: stopped, being sent. gone: let go. */
@@ -72,6 +73,8 @@ export interface MoveReceived {
   listen?: { host: string; port: number };
   /** From a backup: files that couldn't be brought back. */
   without?: Some;
+  /** From a backup: stretches of the Log that couldn't be. */
+  missing?: Missing[];
   /** The person has seen that it arrived. */
   closed?: string;
 }
@@ -380,7 +383,7 @@ export function takeOver(dataDir: string): boolean {
   return true;
 }
 /** received → arrived: from here on that folder is the home. Everything before the rename may be done twice. */
-export function arrive(dataDir: string): boolean {
+export function arrive(dataDir: string, now = Date.now()): boolean {
   const r = readReceived(dataDir);
   if (!r) return false;
   settleMove(dataDir); // one 0.1.324 left in place
@@ -393,6 +396,9 @@ export function arrive(dataDir: string): boolean {
   if (r.asked && existsSync(join(dataDir, "devices.db"))) carryDevice(dataDir, dir, r.asked.device);
   const after = readAfter(dataDir);
   if (after) forgetDevices(dir, [after.worker.id, ...(after.app ? [after.app.id] : [])]);
+  // It writes its backups under a name of its own from here on (backup-writer.ts).
+  const backups = read<Parameters<typeof anewWriter>[0]>(dir, "backup.json");
+  if (backups) writeDurable(join(dir, "backup.json"), anewWriter(backups, now));
   // A key typed here to sign an agent in meanwhile.
   if (moveStand(dataDir) === "home") {
     const has = readKeys(dir);

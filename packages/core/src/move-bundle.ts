@@ -45,7 +45,7 @@ import {
   type Stats,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, posix, resolve, sep } from "node:path";
 import { type FileHandle, open } from "node:fs/promises";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -56,7 +56,7 @@ import { thisComputer } from "./this-computer.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, isTransient, MOVE_FILES, MOVE_RECEIVED, moveStand, NOT_CARRIED, readAfter, syncDir, sweepComing, writeDurable, type MoveReceived } from "./move-state.ts";
 import { HARNESS_IDS, harnessName } from "@ducter/protocol";
 import type { MoveRedo } from "@ducter/protocol/src/arrive.ts";
-import type { Some } from "@ducter/protocol/src/backup.ts";
+import type { Missing, Some } from "@ducter/protocol/src/backup.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
 
 export const MAGIC = Buffer.from("DUCTERMOVE1\n", "utf8");
@@ -394,6 +394,8 @@ const isGone = (e: unknown) => ["ENOENT", "ENOTDIR"].includes((e as { code?: str
 export const noSuchName = (e: unknown) => ["EEXIST", "ENOTDIR", "EISDIR", "EINVAL", "EILSEQ", "ENAMETOOLONG"].includes((e as { code?: string }).code ?? "");
 export const someOf = (all: string[]): Some => ({ n: all.length, some: all.slice(0, 5) });
 const SIDES = ["-wal", "-shm", "-journal"];
+/** A name whose bytes aren't text (from an old archive, on Linux): what stands for it here opens nothing, so it is there and can't be read. */
+export const isGarbled = (name: string) => name.includes("\uFFFD");
 /** A database somebody has open: its newest rows are in a file beside it. */
 const inUse = (abs: string) => abs.endsWith(".db") && (lstatSync(`${abs}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0 && isSqlite(abs);
 
@@ -417,7 +419,7 @@ function* walk(root: string, rel: string, unread?: Unread): Generator<{ path: st
     try {
       st = lstatSync(abs);
     } catch (e) {
-      if (!isGone(e)) unread?.(path);
+      if (!isGone(e) || isGarbled(name)) unread?.(path);
       continue;
     }
     if (st.isDirectory()) {
@@ -430,6 +432,7 @@ function* walk(root: string, rel: string, unread?: Unread): Generator<{ path: st
 function topOf(dataDir: string, name: string, unread?: Unread): Stats | undefined {
   const abs = join(dataDir, name);
   const st = lstatSync(abs, { throwIfNoEntry: false });
+  if (!st && isGarbled(name)) unread?.(name);
   if (!st?.isSymbolicLink()) return st;
   try {
     const to = realpathSync(abs);
@@ -531,10 +534,10 @@ function collect(dataDir: string, o: CarriedOpts & { stopped?: boolean }, work: 
   return { files, snapshots };
 }
 
-export function isSafeRel(p: string): boolean {
-  if (!p || p.startsWith("/") || (process.platform === "win32" && p.includes("\\")) || p.includes("\0")) return false;
+export function isSafeRel(p: string, platform: string = process.platform): boolean {
+  if (!p || p.startsWith("/") || (platform === "win32" && p.includes("\\")) || p.includes("\0")) return false;
   const parts = p.split("/");
-  return parts.every((x) => x && x !== "." && x !== "..") && resolve("/", p).slice(1) === p;
+  return parts.every((x) => x && x !== "." && x !== "..") && posix.resolve("/", p).slice(1) === p;
 }
 
 /**
@@ -902,6 +905,7 @@ export function finishReceived(o: {
   saved: string[];
   /** Files that couldn't come along. From a backup, a sign-in that can't be locked here joins them: the one it is of is gone, and nothing is ever kept open. A move stops instead, and can be done again. */
   without?: string[];
+  missing?: Missing[];
   backup?: true;
   taken(): boolean;
   move?: BundleReadInput["move"];
@@ -955,7 +959,7 @@ export function finishReceived(o: {
   // One that was let in is somebody's Ducter already, also before its first start.
   if (o.taken() || incomingStand(target) === "arrived") return { ok: false, error: "not_empty" };
   // Received, and nobody's home until it is let in (move-state.ts).
-  writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: about.from.computer, partner: about.from.partner }, at: about.createdAt, log: about.log, redo: redoOf(about.redo), ...(without.length ? { without: someOf(without) } : {}), ...o.move } satisfies MoveReceived);
+  writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: { computer: about.from.computer, partner: about.from.partner }, at: about.createdAt, log: about.log, redo: redoOf(about.redo), ...(without.length ? { without: someOf(without) } : {}), ...(o.missing?.length ? { missing: o.missing } : {}), ...o.move } satisfies MoveReceived);
   const incoming = incomingOf(target);
   rmSync(incoming, { recursive: true, force: true });
   renameSync(staging, incoming);

@@ -42,7 +42,10 @@ function home(events: number) {
 const back = async (m: ReturnType<typeof memory>, name: string) => {
   const b = await readBackup(m.store, key, name);
   const rows: LogRow[] = [];
-  for await (const r of logRows(m.store, key, b)) rows.push(...r);
+  for await (const r of logRows(m.store, key, b)) {
+    if (!r.rows) throw new Error("missing");
+    rows.push(...r.rows);
+  }
   const files = new Map<string, Buffer>();
   for (const f of b.files) files.set(f.path, Buffer.concat(await Promise.all(f.pieces.map((p) => readPiece(m.store, key, p)))));
   return { rows, files };
@@ -323,4 +326,10 @@ test("seven days, four weeks, six months", () => {
   expect(stay.size).toBeGreaterThanOrEqual(13);
   expect(stay.size).toBeLessThanOrEqual(17);
   expect(kept([{ name: "only", at: 5 }]).has("only")).toBe(true);
+  // A clock that was a year ahead for ten days takes no day from the true ones; nor does one that is behind now lose them.
+  const odd = [...all, ...Array.from({ length: 10 }, (_, i) => ({ name: `ahead${i}`, at: (765 + i) * DAY }))];
+  const both = kept(odd, undefined, 399 * DAY);
+  for (const x of stay) expect(both.has(x)).toBe(true);
+  expect([...both].filter((x) => x.startsWith("ahead")).length).toBeLessThan(10);
+  expect([...kept(all, undefined, 0)].sort()).toEqual([...stay, "0"].sort());
 });

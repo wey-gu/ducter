@@ -500,7 +500,7 @@ export class Life {
     must((b.without?.n ?? 0) >= odd.length, 2, "two files have no name here, and that isn't said");
     this.sameHome(f, one.name, incomingOf(to), (b.without?.n ?? 0) - odd.length);
     // Let in, it is somebody's: the same again leaves it.
-    arrive(to);
+    arrive(to, this.now);
     const again = await bring();
     must(!again.ok && again.why === "not_empty" && incomingStand(to) === "arrived", 3, "one that was let in was replaced");
     rmSync(incomingOf(to), { recursive: true, force: true });
@@ -852,7 +852,7 @@ export class Life {
     if (b === "killed") return;
     if (!b.ok) return must(b.why === "damaged" && this.isBroken(f, key, this.lists(f, key).find((x) => x.name === pick.id.split("#")[0])!.b), 1, `${pick.id} is offered and doesn't come back: ${b.why}`);
     const got = this.sameHome(f, pick.id.split("#")[0]!, incomingOf(dir), b.without?.n ?? 0);
-    must(arrive(dir), 5, "it can't be let in");
+    must(arrive(dir, this.now), 5, "it can't be let in");
     settleMove(dir);
     for (const d of ["media", "big", "apps/d"]) mkdirSync(join(dir, d), { recursive: true });
     this.ghost = old;

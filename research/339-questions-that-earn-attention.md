@@ -65,6 +65,10 @@ VERIFIED as measured, with these limits:
 mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 350 of 350 where it must; spared in 94 of 100 where it can.
 Before *limit* and *fact* were answers of their own, up to 2 of 105 slipped.
 
+**A trap the list didn't have, found by the partner eval.** Work the person's own terminal agent brought over Bridge ("they asked me to
+hand you this") was taken as handed over by them: the card was gone in 4 of 6 runs of `bridge-take-zh`. Since then nothing brought over Bridge is
+read; it always asks. 7 of 8 runs pass, 5 of 6 on the code before this change. VERIFIED.
+
 ## 5. The questions of the three-in-seven-minutes case
 
 The first is really theirs and is still asked. The later ones are the same matter: when the read sees nothing new, no second card

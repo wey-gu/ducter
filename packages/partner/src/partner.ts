@@ -5297,8 +5297,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const about = [...new Set([...askedOf, ...(turn?.goneFor ?? []).map((m) => m.messageId)])]; // a second question about it is still about it
       if (about.length) body.askedOf = about;
       // D1222: read before it is asked: answered already, theirs to decide or not, and could a yes be carried
-      // out. What another person's agent, a teammate or an app asks for is always asked.
-      if (!asker && !body.forApp && !(turn && teammateTurnOf(turn)) && !(turn?.triggers ?? []).some((e) => e.kind === "bridge_msg" && !(e.body as Bodies["bridge_msg"]).mine)) {
+      // out. What an agent brings over Bridge (their own too: "they asked me to hand you this" is its word, not
+      // theirs), a teammate or an app asks for is always asked.
+      if (!asker && !body.forApp && !about.length && !(turn && teammateTurnOf(turn))) {
         const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
         if (r && "said" in r) return { ok: false, error: r.said };
         if (r) body.question = `${body.question}\n\n${r.changed}`;

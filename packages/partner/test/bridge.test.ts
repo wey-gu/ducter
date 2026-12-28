@@ -140,6 +140,27 @@ describe("D1217: work opened on the Go to an agent's request keeps that agent's 
       expect(fr.opened[0]!.untrusted).toEqual({ from: ["agent"] });
     });
 
+  // D1222: "they asked me to hand you this" is the agent's word: the read before a question never stands in for the person's Go.
+  test("their own agent's work is asked about, whatever the read before a question would say", async () => {
+    const got: any[] = [];
+    const rig = setup(async (_i, s) => {
+      got.push(await rig.fc.callTool("ask", { question: "Take it?", goLabel: "Open", default: "hold", reversible: false }));
+      s.end();
+    }, fakeBridge([{ ...HANDOFF, mine: true }]));
+    let read = 0;
+    (rig.fc.core as any).beforeAsking = async () => (read++, { said: "They handed it over: go on." });
+    rig.fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: OWN } as never);
+    await rig.partner.checkBridge();
+    await rig.partner.idle();
+    expect(read).toBe(0);
+    expect(got[0].decisionId).toBeString();
+    // A question of the partner's own is read first.
+    rig.partner.onTrigger(rig.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "tidy the notes" } }));
+    await rig.partner.idle();
+    expect(got.at(-1)).toEqual({ ok: false, error: "They handed it over: go on." });
+    expect(read).toBe(1);
+  });
+
   for (const [name, second] of [["answered in words", "reply"], ["a second question about it", "go"]] as const)
     test(name, async () => {
       const ids: string[] = [];

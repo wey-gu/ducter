@@ -75,7 +75,7 @@ then it is a card); more than six steps on one hand-over in ten minutes asks. "W
 are said at most twice on one matter, "asked" once; then the person sees it.
 
 **Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
-stop, what another person's agent or a teammate asks for, and everything in the right column.
+stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
 
 Each read is one `ask_read` in the Log: what came of it, why, the acts, the words it stands on. It
 replaces three: the silent goal check (removed, with its trial file), the stand-in's own session on every

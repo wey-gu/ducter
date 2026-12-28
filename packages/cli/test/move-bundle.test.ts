@@ -220,12 +220,12 @@ describe("ducter move --bundle and --receive", () => {
     expect(r.out).toContain("Received 小鸭 from Wey's MacBook Pro");
     expect(r.out).toContain("every one checked");
     expect(r.out).toContain("locked again with this computer's own key");
-    expect(r.out).toContain("The move is not switched over");
+    expect(r.out).toContain("ducter move --other-is-gone");
     expect(r.out).toContain("Nothing to pair again");
     expect(r.out).toContain("Sign in to Claude Code, Codex, Antigravity and Kimi Code CLI");
     expect((r.out.match(/their sign-ins are their own/g) ?? []).length).toBe(1);
     expect(r.out).toContain("Sign in to Nowledge Mem here");
-    expect(r.out).toContain("use the Ducter on Wey's MacBook Pro");
+    expect(r.out).toContain("only if the Ducter on Wey's MacBook Pro is gone");
     expect(r.out).not.toContain("30 days");
     expect(r.out).not.toContain("moving back");
 
@@ -360,7 +360,7 @@ describe("ducter move --bundle and --receive", () => {
     expect(r.out).toContain("登录 Nowledge Mem");
     expect(r.out).toContain("不用重新连");
     expect(r.out).toContain("还没");
-    expect(r.out).toContain("切换");
+    expect(r.out).toContain("ducter move --other-is-gone");
     expect(r.out).not.toContain("30 天");
     expect(r.out).not.toContain("搬回来");
   });

@@ -196,6 +196,7 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
+import { cantRun, hold, MOVE_FROZEN } from "./move-state.ts";
 import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
@@ -668,6 +669,8 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
+  /** D-PENDING: how this process stops when it is sent to another computer (main.ts). */
+  onStill(fn: () => void): void;
   stop(): Promise<void>;
   /** D309: 伙伴们 / Partners. */
   partners: Partners;
@@ -858,9 +861,10 @@ export function repoOfClone(clone: string): { owner: string; repo: string } | un
 
 export function startCore(opts: CoreOptions = {}): Core {
   const dataDir = opts.dataDir ?? defaultDataDir();
-  // D621: a received home is not switched over. Starting it would put a second Ducter on the
-  // same chat apps, routines and Bridge mailbox; the cut-over slice is what clears this marker.
-  if (existsSync(join(dataDir, "move-receiving.json"))) throw new Error("this Ducter was received from another computer and has not been switched over yet: keep using the old computer until the switch-over step");
+  // D621, D-PENDING: never two homes. A folder that was received, is being sent or has let go would be a
+  // second Ducter on the same chat apps, routines and Bridge mailbox (design/move.md §5a).
+  const why = cantRun(dataDir);
+  if (why) throw new Error(why);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   // An existing dir from an older install (0755/0775) is tightened too, when it is ours.
@@ -884,6 +888,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D627: the work's own clock, which a move freezes without touching a running turn's timers.
   const workClock = new HeldClock(clock);
   let frozen = false;
+  let stillFn: (() => void) | undefined; // D-PENDING: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock });
@@ -3677,7 +3682,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         keeps.hold();
         channels.pause();
         try {
-          writeFileSync(join(dataDir, "move-frozen.json"), JSON.stringify({ v: 1, at: new Date(clock.now()).toISOString() }, null, 2) + "\n", { mode: 0o600 });
+          writeFileSync(join(dataDir, MOVE_FROZEN), JSON.stringify({ v: 1, at: new Date(clock.now()).toISOString() }, null, 2) + "\n", { mode: 0o600 });
         } catch {
           /* the freeze holds in memory even if the marker can't be written */
         }
@@ -3692,7 +3697,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         keeps.release();
         void channels.resume().catch((e) => console.warn("[move] chat apps didn't start again:", (e as Error).message));
         try {
-          rmSync(join(dataDir, "move-frozen.json"), { force: true });
+          rmSync(join(dataDir, MOVE_FROZEN), { force: true });
         } catch {
           /* nothing left to remove */
         }
@@ -3701,6 +3706,13 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     status: () => ({ frozen, running: runningTasks() }),
     frozen: () => frozen,
+    still() {
+      if (!frozen) throw new Error("not frozen for a move");
+      if (!stillFn) throw new Error("this Ducter can't stop itself for a move");
+      hold(dataDir, process.pid);
+      setTimeout(stillFn, 50); // the answer goes out first
+      return { frozen, running: runningTasks() };
+    },
   };
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
   api.talkLang = langNow;
@@ -5297,7 +5309,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   void anywhere.resume().catch((e) => console.warn("[anywhere]", e));
   // D276: the chat apps connected before (their sockets and long polls) start once the home listens.
   // D627: a home frozen for a move stays frozen across a restart; --unfreeze is still the way back.
-  if (existsSync(join(dataDir, "move-frozen.json"))) {
+  if (existsSync(join(dataDir, MOVE_FROZEN))) {
     move.freeze();
     console.log("[ducter] frozen for a move; run: ducter move --unfreeze");
   } else {
@@ -5506,6 +5518,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();
+    },
+    onStill(fn) {
+      stillFn = fn;
     },
     /** D1057: every client hears the home is stopping on purpose, before it stops. */
     goingAway() {

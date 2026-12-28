@@ -54,6 +54,8 @@ export interface Args {
   receive?: string; // move --receive <file>: import a bundle into an empty data folder
   listen?: boolean; // move --receive --listen: wait once for the old home (D627)
   unfreeze?: boolean; // move --unfreeze: lift a frozen home (D627)
+  otherIsGone?: boolean; // move --other-is-gone: the other computer's Ducter is gone or will never run (D-PENDING)
+  at?: string; // move --at <address>: where devices reach the new one (D-PENDING)
   stream?: string | true; // plugin check <dir> --stream [<folder>]: run the reader against its fixture or a folder
   passphraseStdin?: boolean; // move --bundle/--receive: read the passphrase from stdin, never an argument
   note?: string; // take --note <file> (D809): the conversation's own hand-over
@@ -296,6 +298,15 @@ export function parseArgs(argv: string[]): ParseResult {
       case "--unfreeze":
         args.unfreeze = true;
         continue;
+      case "--other-is-gone":
+        args.otherIsGone = true;
+        continue;
+      case "--at": {
+        const v = value();
+        if (v === undefined || !v.trim()) return { ok: false, error: { key: "err.missingValue", vars: { flag: a } } };
+        args.at = v.trim();
+        continue;
+      }
       case "--agents":
         args.agents = true;
         continue;

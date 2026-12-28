@@ -11,7 +11,11 @@
 // shortcut (a paired computer skips the code over its authenticated worker socket) is not in this
 // slice: a worker's socket is a later connection, and the code path works for every computer.
 // Resumable chunks are not here either: one request carries the bundle; a drop leaves the old home
-// frozen, and `--unfreeze` is the way back.
+// held, and `--unfreeze` is the way back.
+//
+// D-PENDING: the bundle goes straight from file to file (a home's Log is gigabytes), what goes with it
+// sealed in a header, and the new home's answer is signed with the channel's key: the old one lets go on
+// that word. What follows (letting go, the release) is move-state.ts and move-away.ts.
 import {
   createCipheriv,
   createDecipheriv,
@@ -22,12 +26,16 @@ import {
   hkdfSync,
   randomBytes,
   randomInt,
+  timingSafeEqual,
   type KeyObject,
 } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdtempSync, openSync, rmSync, writeSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MoveState } from "@ducter/protocol";
+import type { MoveReceived } from "@ducter/core/src/move-state.ts";
+import type { ReachWay } from "@ducter/protocol/src/reach.ts";
+import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 import type { BundleReadResult } from "./move-bundle.ts";
 import { connect } from "./client.ts";
 
@@ -50,6 +58,9 @@ const publicFromRaw = (raw: Buffer): KeyObject => createPublicKey({ key: Buffer.
 
 const codeKey = (code: string) => createHmac("sha256", normalizeMoveCode(code));
 const proof = (code: string, data: string) => codeKey(code).update(data).digest();
+/** How long a sender that proved the code may take to finish its tasks and pack. */
+const WAIT_MS = 2 * 60 * 60_000;
+const clientProof = (code: string, h: { clientPub: Buffer; serverPub: Buffer; clientNonce: string; serverNonce: string }) => proof(code, `client|${h.clientPub.toString("hex")}|${h.serverPub.toString("hex")}|${h.clientNonce}|${h.serverNonce}`);
 const sendAad = (clientNonce: string, serverNonce: string) => Buffer.from(`ducter-move-send-v1|${clientNonce}|${serverNonce}`);
 const sharedKey = (shared: Buffer, code: string, clientNonce: string, serverNonce: string) =>
   Buffer.from(hkdfSync("sha256", shared, Buffer.from(normalizeMoveCode(code)), Buffer.from(`ducter-move-v1|${clientNonce}|${serverNonce}`), 32));
@@ -58,6 +69,8 @@ export interface MoveHost {
   freeze(): Promise<MoveState>;
   status(): Promise<MoveState>;
   unfreeze(): Promise<MoveState>;
+  /** D-PENDING: it writes that it is held and stops. */
+  still(): Promise<MoveState>;
   close(): void;
 }
 
@@ -65,18 +78,18 @@ export interface MoveHost {
 export async function localMoveHost(port: number): Promise<MoveHost | undefined> {
   const conn = await connect(port, { timeoutMs: 3_000 });
   if (!conn) return undefined;
-  const call = async (t: "move_freeze" | "move_status" | "move_unfreeze"): Promise<MoveState> => {
+  const call = async (t: "move_freeze" | "move_status" | "move_unfreeze" | "move_still"): Promise<MoveState> => {
     conn.send({ t });
     const r = (await conn.next((f) => f.t === `${t}_result`, 10_000)) as { move?: MoveState; error?: string } | undefined;
     if (!r?.move) throw new Error(r?.error ?? "no answer");
     return r.move;
   };
-  return { freeze: () => call("move_freeze"), status: () => call("move_status"), unfreeze: () => call("move_unfreeze"), close: () => conn.close() };
+  return { freeze: () => call("move_freeze"), status: () => call("move_status"), unfreeze: () => call("move_unfreeze"), still: () => call("move_still"), close: () => conn.close() };
 }
 
-export type MoveSendError = "wrong_code" | "connection" | "refused" | "bad_address" | "timeout" | "stopped" | "write";
+export type MoveSendError = "wrong_code" | "connection" | "refused" | "bad_address" | "timeout" | "stopped" | "write" | "older";
 
-export type MoveSendResult = { ok: true; files: number; events: number; relocked: number } | { ok: false; error: MoveSendError; detail?: string };
+export type MoveSendResult = { ok: true; files: number; events: number; relocked: number; ways: ReachWay[] } | { ok: false; error: MoveSendError; detail?: string };
 
 export type MoveListenResult =
   | { ok: true; receive: BundleReadResult }
@@ -95,12 +108,15 @@ export interface MoveListenInput {
   host?: string;
   port?: number;
   timeoutMs?: number;
+  version: string;
+  /** Where devices will reach this Ducter once it runs, told to the old one. */
+  ways?: ReachWay[];
   /** The file slice's own verify-and-import; it must be the same call `--receive <file>` makes. */
-  onBundle(file: string, passphrase: string): Promise<BundleReadResult>;
+  onBundle(file: string, passphrase: string, move: Pick<MoveReceived, "id" | "release" | "listen">): Promise<BundleReadResult>;
 }
 
 /** The first address another computer on the LAN can reach; localhost when there is none. */
-function addressFor(host: string, port: number): string {
+export function addressFor(host: string, port: number): string {
   if (host !== "0.0.0.0" && host !== "::" && host !== "") return `http://${host}:${port}`;
   try {
     const nets = networkInterfaces() as Record<string, { address: string; family: string | number; internal: boolean }[] | undefined>;
@@ -111,7 +127,7 @@ function addressFor(host: string, port: number): string {
   return `http://127.0.0.1:${port}`;
 }
 
-function normalizeBase(address: string): string | undefined {
+export function normalizeBase(address: string): string | undefined {
   let s = address.trim();
   if (!s) return undefined;
   if (!/^[a-z]+:\/\//i.test(s)) s = (/^(127\.|localhost|\[::1\])/i.test(s) ? "http://" : "https://") + s;
@@ -125,6 +141,23 @@ function normalizeBase(address: string): string | undefined {
     return undefined;
   }
 }
+
+/** What rides with the bundle, sealed: the only thing here that is secret by itself. */
+const seal = (key: Buffer, aad: Buffer, meta: unknown): string => {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", key, iv);
+  c.setAAD(aad);
+  return b64(Buffer.concat([iv, c.update(JSON.stringify(meta), "utf8"), c.final(), c.getAuthTag()]));
+};
+const unseal = (key: Buffer, aad: Buffer, text: string): unknown => {
+  const raw = unb64(text);
+  const d = createDecipheriv("aes-256-gcm", key, raw.subarray(0, 12));
+  d.setAAD(aad);
+  d.setAuthTag(raw.subarray(raw.length - 16));
+  return JSON.parse(Buffer.concat([d.update(raw.subarray(12, raw.length - 16)), d.final()]).toString("utf8"));
+};
+const signed = (key: Buffer, said: string) => createHmac("sha256", key).update(`answer|${said}`).digest();
+const sameBytes = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -146,8 +179,12 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
     if (finished) return;
     finished = true;
     if (ttl) clearTimeout(ttl);
-    settle(r);
-    setTimeout(() => server?.stop(true), afterResponse ? 50 : 0);
+    // Done once the answer is out and the port is free: the stand-in listens there next.
+    setTimeout(async () => {
+      if (afterResponse) await Promise.race([server?.stop(), Bun.sleep(2000)]);
+      await server?.stop(true);
+      settle(r);
+    }, afterResponse ? 50 : 0);
   };
   const forget = () => {
     hello = undefined;
@@ -156,7 +193,8 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
   server = Bun.serve({
     hostname: i.host ?? "0.0.0.0",
     port: i.port ?? 0,
-    async fetch(req) {
+    maxRequestBodySize: Number.MAX_SAFE_INTEGER,
+    async fetch(req, srv) {
       const url = new URL(req.url);
       if (url.pathname === "/move/cancel") {
         forget();
@@ -179,21 +217,20 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
         const serverNonce = b64(randomBytes(24));
         hello = { clientPub, clientNonce: body.nonce, serverPriv: pair.privateKey, serverPub, serverNonce };
         const p = proof(code, `server|${clientPub.toString("hex")}|${serverPub.toString("hex")}|${body.nonce}|${serverNonce}`);
-        return json({ v: 1, serverPub: b64(serverPub), nonce: serverNonce, proof: b64(p) });
+        return json({ v: 1, serverPub: b64(serverPub), nonce: serverNonce, proof: b64(p), version: i.version });
+      }
+      // The old one has proved the code and now lets its tasks finish: wait for it longer than for a stranger.
+      if (url.pathname === "/move/wait") {
+        if (finished || !hello || !sameBytes(unb64(req.headers.get("x-ducter-code") ?? ""), clientProof(code, hello))) return json({ ok: false, error: "wrong_code" }, 403);
+        if (ttl) clearTimeout(ttl);
+        ttl = setTimeout(() => finish({ ok: false, error: "timeout" }), WAIT_MS);
+        return json({ ok: true });
       }
       if (url.pathname === "/move/send") {
         if (finished) return json({ ok: false, error: "used" }, 409);
         if (!hello) return json({ ok: false, error: "bad_request" }, 400);
         const h = hello;
-        const got = req.headers.get("x-ducter-code") ?? "";
-        const want = proof(code, `client|${h.clientPub.toString("hex")}|${h.serverPub.toString("hex")}|${h.clientNonce}|${h.serverNonce}`);
-        let same = false;
-        try {
-          const b = unb64(got);
-          same = b.length === want.length && Buffer.compare(b, want) === 0;
-        } catch {
-          same = false;
-        }
+        const same = sameBytes(unb64(req.headers.get("x-ducter-code") ?? ""), clientProof(code, h));
         if (!same) {
           forget();
           finish({ ok: false, error: "wrong_code" }, true);
@@ -202,65 +239,35 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
         // The code did its job: the sender is the right one. The import gets its own window.
         if (ttl) clearTimeout(ttl);
         ttl = setTimeout(() => finish({ ok: false, error: "timeout" }), 15 * 60_000);
-        let raw: Buffer;
+        srv.timeout(req, 0); // checking gigabytes says nothing for a while
+        let key: Buffer;
+        let meta: { v?: unknown; passphrase?: unknown; id?: unknown; release?: unknown };
         try {
-          raw = Buffer.from(await req.arrayBuffer());
-        } catch {
-          return json({ ok: false, error: "bad_request" }, 400);
-        }
-        if (raw.length < 12 + 16) {
-          forget();
-          finish({ ok: false, error: "bad_request" }, true);
-          return json({ ok: false, error: "bad_request" }, 400);
-        }
-        const iv = raw.subarray(0, 12);
-        const tag = raw.subarray(raw.length - 16);
-        const ct = raw.subarray(12, raw.length - 16);
-        let plain: Buffer;
-        try {
-          const shared = diffieHellman({ privateKey: h.serverPriv, publicKey: publicFromRaw(h.clientPub) });
-          const key = sharedKey(shared, code, h.clientNonce, h.serverNonce);
-          const d = createDecipheriv("aes-256-gcm", key, iv);
-          d.setAAD(sendAad(h.clientNonce, h.serverNonce));
-          d.setAuthTag(tag);
-          plain = Buffer.concat([d.update(ct), d.final()]);
+          key = sharedKey(diffieHellman({ privateKey: h.serverPriv, publicKey: publicFromRaw(h.clientPub) }), code, h.clientNonce, h.serverNonce);
+          meta = unseal(key, sendAad(h.clientNonce, h.serverNonce), req.headers.get("x-ducter-move") ?? "") as typeof meta;
         } catch {
           forget();
           finish({ ok: false, error: "refused" }, true);
           return json({ ok: false, error: "refused" }, 400);
         }
-        if (plain.length < 4) {
+        const { passphrase, id, release } = meta;
+        if (meta.v !== 2 || typeof passphrase !== "string" || passphrase.length < 8 || typeof id !== "string" || typeof release !== "string") {
           forget();
           finish({ ok: false, error: "bad_request" }, true);
           return json({ ok: false, error: "bad_request" }, 400);
         }
-        const mlen = plain.readUInt32BE(0);
-        if (mlen < 2 || mlen > 64 * 1024 || plain.length < 4 + mlen) {
-          forget();
-          finish({ ok: false, error: "bad_request" }, true);
-          return json({ ok: false, error: "bad_request" }, 400);
-        }
-        let meta: { v?: unknown; passphrase?: unknown };
-        try {
-          meta = JSON.parse(plain.subarray(4, 4 + mlen).toString("utf8")) as typeof meta;
-        } catch {
-          forget();
-          finish({ ok: false, error: "bad_request" }, true);
-          return json({ ok: false, error: "bad_request" }, 400);
-        }
-        if (meta?.v !== 1 || typeof meta.passphrase !== "string" || meta.passphrase.length < 8) {
-          forget();
-          finish({ ok: false, error: "bad_request" }, true);
-          return json({ ok: false, error: "bad_request" }, 400);
-        }
-        const bundle = plain.subarray(4 + mlen);
         const dir = mkdtempSync(join(tmpdir(), "ducter-move-receive-"));
         chmodSync(dir, 0o700);
         const file = join(dir, "move.ducter");
         let received: BundleReadResult;
         try {
-          writeFileSync(file, bundle, { mode: 0o600 });
-          received = await i.onBundle(file, meta.passphrase);
+          const fd = openSync(file, "wx", 0o600);
+          try {
+            for await (const chunk of req.body ?? []) for (let at = 0; at < chunk.length; ) at += writeSync(fd, chunk, at);
+          } finally {
+            closeSync(fd);
+          }
+          received = await i.onBundle(file, passphrase, { id, release, listen: { host: i.host ?? "0.0.0.0", port: srv.port! } });
         } catch (e) {
           forget();
           finish({ ok: false, error: "write", detail: (e as Error).message }, true);
@@ -270,7 +277,8 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
         }
         forget();
         finish({ ok: true, receive: received }, true);
-        return json(received.ok ? { ok: true, files: received.files, events: received.events, relocked: received.relocked } : { ok: false, error: received.error });
+        const said = JSON.stringify(received.ok ? { ok: true, id, files: received.files, events: received.events, relocked: received.relocked, ways: i.ways ?? [] } : { ok: false, id, error: received.error });
+        return json({ said, sig: b64(signed(key, said)) });
       }
       return json({ ok: false, error: "not_found" }, 404);
     },
@@ -290,8 +298,16 @@ export function listenOnce(i: MoveListenInput): MoveListenHandle {
   };
 }
 
-/** Send one bundle to a listening new home. The bundle's passphrase rides only inside the channel. */
-export async function sendMove(address: string, code: string, bundleFile: string, passphrase: string, opts: { readFile?: (p: string) => Promise<Uint8Array> } = {}): Promise<MoveSendResult> {
+export interface MoveChannel {
+  base: string;
+  /** Lets the old one's tasks finish first: the new one waits longer. */
+  wait(): Promise<void>;
+  /** The bundle, and what the new home will know the release by. */
+  send(file: string, meta: { passphrase: string; id: string; release: string }): Promise<MoveSendResult>;
+}
+
+/** Both sides prove the code, before anything changes on either. */
+export async function openMove(address: string, code: string, version: string): Promise<MoveChannel | Extract<MoveSendResult, { ok: false }>> {
   const base = normalizeBase(address);
   if (!base) return { ok: false, error: "bad_address" };
   if (normalizeMoveCode(code).length !== 8) return { ok: false, error: "wrong_code" };
@@ -306,37 +322,45 @@ export async function sendMove(address: string, code: string, bundleFile: string
       signal: AbortSignal.timeout(15_000),
     });
     if (!hr.ok) return { ok: false, error: "connection", detail: `hello ${hr.status}` };
-    const h = (await hr.json()) as { v?: unknown; serverPub?: unknown; nonce?: unknown; proof?: unknown };
+    const h = (await hr.json()) as { v?: unknown; serverPub?: unknown; nonce?: unknown; proof?: unknown; version?: unknown };
     if (h?.v !== 1 || typeof h.serverPub !== "string" || typeof h.nonce !== "string" || typeof h.proof !== "string") return { ok: false, error: "refused" };
     const serverPub = unb64(h.serverPub);
     if (serverPub.length !== 32) return { ok: false, error: "refused" };
-    const want = proof(code, `server|${clientPub.toString("hex")}|${serverPub.toString("hex")}|${clientNonce}|${h.nonce}`);
-    const got = unb64(h.proof);
-    if (got.length !== want.length || Buffer.compare(got, want) !== 0) {
+    const serverNonce = h.nonce;
+    if (!sameBytes(unb64(h.proof), proof(code, `server|${clientPub.toString("hex")}|${serverPub.toString("hex")}|${clientNonce}|${serverNonce}`))) {
       // The new home didn't prove the code: stop its one listener, so nothing waits on.
       await fetch(`${base}/move/cancel`, { method: "POST", signal: AbortSignal.timeout(5_000) }).catch(() => undefined);
       return { ok: false, error: "wrong_code" };
     }
-    const shared = diffieHellman({ privateKey: pair.privateKey, publicKey: publicFromRaw(serverPub) });
-    const key = sharedKey(shared, code, clientNonce, h.nonce);
-    const bundle = opts.readFile ? Buffer.from(await opts.readFile(bundleFile)) : Buffer.from(await Bun.file(bundleFile).arrayBuffer());
-    const meta = Buffer.from(JSON.stringify({ v: 1, passphrase }));
-    const len = Buffer.alloc(4);
-    len.writeUInt32BE(meta.length, 0);
-    const iv = randomBytes(12);
-    const c = createCipheriv("aes-256-gcm", key, iv);
-    c.setAAD(sendAad(clientNonce, h.nonce));
-    const body = Buffer.concat([iv, c.update(Buffer.concat([len, meta, bundle])), c.final(), c.getAuthTag()]);
-    const p = proof(code, `client|${clientPub.toString("hex")}|${serverPub.toString("hex")}|${clientNonce}|${h.nonce}`);
-    const sr = await fetch(`${base}/move/send`, {
-      method: "POST",
-      headers: { "content-type": "application/octet-stream", "x-ducter-code": b64(p) },
-      body,
-      signal: AbortSignal.timeout(15 * 60_000),
-    });
-    const answer = (await sr.json().catch(() => ({}))) as { ok?: unknown; files?: unknown; events?: unknown; relocked?: unknown; error?: unknown };
-    if (!sr.ok || answer.ok !== true) return { ok: false, error: sr.status === 403 ? "wrong_code" : "refused", detail: typeof answer.error === "string" ? answer.error : `send ${sr.status}` };
-    return { ok: true, files: Number(answer.files) || 0, events: Number(answer.events) || 0, relocked: Number(answer.relocked) || 0 };
+    // An older Ducter can't read what a newer one wrote.
+    if (typeof h.version !== "string" || (isVersion(h.version) && isVersion(version) && compareVersions(h.version, version) < 0)) return { ok: false, error: "older", detail: String(h.version ?? "?") };
+    const key = sharedKey(diffieHellman({ privateKey: pair.privateKey, publicKey: publicFromRaw(serverPub) }), code, clientNonce, serverNonce);
+    const mine = b64(clientProof(code, { clientPub, serverPub, clientNonce, serverNonce }));
+    return {
+      base,
+      async wait() {
+        await fetch(`${base}/move/wait`, { method: "POST", headers: { "x-ducter-code": mine }, signal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+      },
+      async send(file, meta) {
+        try {
+          const sr = await fetch(`${base}/move/send`, {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream", "x-ducter-code": mine, "x-ducter-move": seal(key, sendAad(clientNonce, serverNonce), { v: 2, ...meta }) },
+            body: Bun.file(file),
+            signal: AbortSignal.timeout(WAIT_MS),
+            timeout: false, // Bun's own 5 minutes without a byte: the check of a large Log takes longer
+          } as RequestInit);
+          const a = (await sr.json().catch(() => ({}))) as { said?: unknown; sig?: unknown; error?: unknown };
+          if (!sr.ok) return { ok: false, error: sr.status === 403 ? "wrong_code" : "refused", detail: typeof a.error === "string" ? a.error : `send ${sr.status}` };
+          if (typeof a.said !== "string" || typeof a.sig !== "string" || !sameBytes(unb64(a.sig), signed(key, a.said))) return { ok: false, error: "refused", detail: "its answer isn't its own" };
+          const said = JSON.parse(a.said) as { ok: boolean; id: string; error?: string; files: number; events: number; relocked: number; ways: ReachWay[] };
+          if (!said.ok || said.id !== meta.id) return { ok: false, error: "refused", detail: said.error ?? "another move" };
+          return { ok: true, files: said.files, events: said.events, relocked: said.relocked, ways: said.ways };
+        } catch (e) {
+          return { ok: false, error: "connection", detail: (e as Error).message };
+        }
+      },
+    };
   } catch (e) {
     return { ok: false, error: "connection", detail: (e as Error).message };
   }

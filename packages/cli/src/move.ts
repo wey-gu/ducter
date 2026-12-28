@@ -12,16 +12,23 @@
 //   stays   what stays on this computer (it can keep doing tasks for the new home);
 //   risks   what to know before going.
 // D621 adds the local half: `--bundle <file>` writes one encrypted archive of what goes, and
-// `--receive <file>` checks it into a fresh data folder and says what is still to be redone. No
-// freeze, network transfer, handover, cut-over or rollback yet: design/move.md §5.
+// `--receive <file>` checks it into a fresh data folder and says what is still to be redone.
+// D-PENDING: the switch-over and the way back (design/move.md §5a). Who may run is decided only by
+// packages/core/src/move-state.ts; this file asks, sends and says.
 import { Database } from "bun:sqlite";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { homeIdentity } from "@ducter/core/src/home-key.ts";
+import { arrive, giveRelease, heldBy, letGo, MOVE_RECEIVED, moveStand, newRelease, pidAlive, readOut, readReceived, releaseHash, saveOut, sendLock, takeBack, takeOver, takeRelease, wayTo, writeDurable } from "@ducter/core/src/move-state.ts";
+import { readWays } from "@ducter/core/src/reach-book.ts";
 import { sameComputer } from "@ducter/protocol/src/computer-name.ts";
 import { HARNESS_KEYS, isHarnessId } from "@ducter/protocol/src/harnesses.ts";
 import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
+import { normalizeBase as wayBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
+import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { MsgKey, T } from "./i18n.ts";
 import {
   homeHasWork,
@@ -33,7 +40,7 @@ import {
   type BundleReadResult,
   type BundleWriteResult,
 } from "./move-bundle.ts";
-import { listenOnce, localMoveHost, newMoveCode, sendMove, type MoveHost, type MoveListenResult, type MoveSendResult } from "./move-send.ts";
+import { listenOnce, localMoveHost, newMoveCode, normalizeBase, openMove, addressFor, type MoveHost, type MoveListenResult, type MoveSendResult } from "./move-send.ts";
 import { sizeOf } from "./uninstall.ts";
 
 export type OsKind = "darwin" | "linux" | "other";
@@ -504,6 +511,8 @@ export interface MoveCtx {
   listenTimeoutMs?: number;
   /** How long a send waits for running turns before asking (default 10 minutes). */
   waitMs?: number;
+  /** How long a send itself offers the release before saying it for typing (default 15 s). */
+  offerMs?: number;
   host?: MoveHost;
   ask?: (prompt: string) => Promise<string>;
   to?: string;
@@ -516,6 +525,18 @@ export interface MoveCtx {
   now?: number;
   probe?: () => Promise<{ agents?: { name: string; harness?: string; signedIn: boolean }[]; github?: boolean }>;
   print?: (s: string) => void;
+  /** D-PENDING: the person says the other one is gone, or will never run again. */
+  otherGone?: boolean;
+  yes?: boolean;
+  /** Where devices reach the new one. */
+  at?: string;
+  version?: string;
+  /** `ducter up` in this process, once this folder may run (or waits to). Absent: it is said instead. */
+  up?: () => Promise<number | "running">;
+  /** Ends the agents' sessions a killed home left running (hold.ts). */
+  stopSessions?: () => Promise<void>;
+  /** A test seam: called at each step of the switch-over. */
+  step?: (at: "still" | "packed" | "sent" | "gone") => unknown;
 }
 
 /** Refused while a task is in the person's terminal, naming each. */
@@ -624,16 +645,16 @@ export function formatReceiveResult(r: Extract<BundleReadResult, { ok: true }>, 
     out.push(...itemLines(m.stays, t));
   }
   out.push("", t("move.section.risks"));
-  out.push(`  ${t("move.receive.devices")}`);
+  if (via === "file") out.push(`  ${t("move.receive.devices")}`);
   out.push(`  ${t("move.receive.mem")}`);
   out.push(...noteLines(m.notes.filter((n) => n.id === "caches" || n.id === "kept-keys" || n.id === "task-keys" || n.id === "grants"), t));
   out.push("");
-  out.push(t("move.receive.next", { computer: m.from.computer }));
-  out.push(t(via === "listen" ? "move.receive.afterSend" : "move.receive.delete"));
+  if (via === "listen") out.push(t("move.receive.afterSend", { computer: m.from.computer }));
+  else out.push(t("move.receive.next", { computer: m.from.computer }), t("move.receive.delete"));
   return out.join("\n");
 }
 
-export function formatSentResult(p: MovePlan, sent: Extract<MoveSendResult, { ok: true }>, address: string, t: T): string {
+export function formatSentResult(p: MovePlan, sent: Extract<MoveSendResult, { ok: true }>, address: string, t: T, o: { taken: boolean; code: string; away: boolean }): string {
   const out: string[] = [];
   out.push(t("move.send.head", { name: p.from.partner, computer: p.from.computer, address }));
   out.push(`  ${t("move.send.checked", counts(t, sent.files, sent.events))}`);
@@ -646,8 +667,10 @@ export function formatSentResult(p: MovePlan, sent: Extract<MoveSendResult, { ok
     out.push("", t("move.receive.section.stays", { computer: p.from.computer }));
     out.push(...itemLines(p.stays.map(bundleItem), t));
   }
-  out.push("", t("move.send.frozen"));
-  out.push(t("move.send.next"));
+  out.push("", ...(o.taken ? [t("move.gone.taken")] : [t("move.gone.untaken"), `  ducter move --code ${o.code}`]));
+  out.push(sent.ways.length ? t("move.gone.devices", { address: sent.ways[0]!.url }) : t("move.gone.noAddress"));
+  if (!o.away) out.push(t("move.gone.up"));
+  out.push(t("move.gone.back"));
   return out.join("\n");
 }
 
@@ -678,6 +701,8 @@ function sendError(r: Extract<MoveSendResult, { ok: false }>, t: T): string {
       return t("move.send.badAddress");
     case "refused":
       return t("move.send.refused", { detail: r.detail ?? "" });
+    case "older":
+      return t("move.send.older", { version: r.detail ?? "?" });
     default:
       return t("move.send.failed", { detail: r.detail ?? r.error });
   }
@@ -699,102 +724,258 @@ async function answerYes(c: MoveCtx, prompt: string): Promise<boolean> {
   return /^(y|yes|是|好|发|send)/i.test(answer.trim());
 }
 
-async function cmdSend(c: MoveCtx, address: string): Promise<number> {
-  const print = c.print ?? ((s: string) => console.log(s));
-  if (!c.code) {
-    print(c.json ? JSON.stringify({ ok: false, error: "no_code" }) : c.t("move.send.noCode"));
-    return 1;
-  }
-  const host = c.host ?? (await localMoveHost(c.port ?? 7777));
-  if (!host) {
-    print(c.json ? JSON.stringify({ ok: false, error: "no_core" }) : c.t("move.send.noCore"));
-    return 1;
-  }
-  let dir: string | undefined;
-  try {
-    let state: Awaited<ReturnType<MoveHost["freeze"]>>;
+/** The stand-in on this folder's port, if one runs (move-away.ts). */
+async function awayAt(c: MoveCtx): Promise<string | undefined> {
+  const ports = new Set([readReceived(c.dataDir)?.listen?.port, c.port].filter((p): p is number => Boolean(p)));
+  for (const p of ports) {
     try {
-      state = await host.freeze();
-    } catch {
-      print(c.t("move.send.noCore"));
-      return 1;
+      const h = (await (await fetch(`http://127.0.0.1:${p}/health`, { signal: AbortSignal.timeout(1500) })).json()) as { away?: string };
+      if (h.away) return h.away;
+    } catch {}
+  }
+}
+const proves = (dataDir: string): ((url: string) => Promise<boolean>) => {
+  try {
+    return proveHome(homeIdentity(dataDir).fp);
+  } catch {
+    return async () => false;
+  }
+};
+const say = (c: MoveCtx) => c.print ?? ((s: string) => console.log(s));
+/** One result, in words or as JSON. */
+function said(c: MoveCtx, ok: boolean, error: string, words: string[]): number {
+  say(c)(c.json ? JSON.stringify(ok ? { ok, state: moveStand(c.dataDir) } : { ok, error, state: moveStand(c.dataDir) }) : words.join("\n"));
+  return ok ? 0 : 1;
+}
+/** This folder may run (or waits to): a stand-in here sees it by itself, else this command becomes it. */
+async function goOn(c: MoveCtx, running: boolean): Promise<number | "running"> {
+  if (running) return 0;
+  if (c.up && !c.json) return c.up();
+  if (!c.json) say(c)(c.t("move.runUp"));
+  return 0;
+}
+
+/** Where this folder stands, and every way on from there. */
+function standWords(c: MoveCtx): string[] {
+  const { t } = c;
+  const stand = moveStand(c.dataDir);
+  if (stand === "held") return [t("move.held"), t("move.held.ways")];
+  if (stand === "received") {
+    const r = readReceived(c.dataDir);
+    const computer = r?.from?.computer ?? "?";
+    return r?.release ? [t("move.received", { computer }), t("move.received.ways", { computer })] : [t("move.received.file", { computer }), t("move.received.file.ways", { computer })];
+  }
+  if (stand !== "gone") return [];
+  const o = readOut(c.dataDir);
+  return [
+    t("move.gone", { address: o?.ways[0]?.url ?? o?.address ?? "?" }),
+    ...(o && !o.taken ? [t("move.gone.untaken"), `  ducter move --code ${o.code}`] : []),
+    ...(o && !o.ways.length ? [t("move.gone.noAddress")] : []),
+    t("move.gone.back"),
+  ];
+}
+export const standText = (t: T, dataDir: string): string => standWords({ t, dataDir } as MoveCtx).join("\n");
+
+async function cmdSend(c: MoveCtx, address: string): Promise<number> {
+  const print = say(c);
+  const { t, dataDir } = c;
+  if (!c.code) return said(c, false, "no_code", [t("move.send.noCode")]);
+  const stand0 = moveStand(dataDir);
+  if (stand0 === "gone" || stand0 === "received") return said(c, false, stand0, standWords(c));
+  const unlock = sendLock(dataDir);
+  if (!unlock) return said(c, false, "sending", [t("move.send.already")]);
+  let host: MoveHost | undefined;
+  let dir: string | undefined;
+  /** What went wrong, and what is true now. */
+  const fail = (error: string, words: string): number => {
+    const st = moveStand(dataDir);
+    return said(c, false, error, [words, ...(st === "held" ? standWords(c) : frozen ? [t("move.send.frozen")] : [t("move.send.unchanged")])]);
+  };
+  let frozen = false;
+  try {
+    if (stand0 === "home") {
+      host = c.host ?? (await localMoveHost(c.port ?? 7777));
+      if (!host) return said(c, false, "no_core", [t("move.send.noCore")]);
     }
-    if (state.lent?.length) return stopped(c, lentStops(state.lent));
-    const until = Date.now() + (c.waitMs ?? 10 * 60_000);
-    while (state.running.length && Date.now() < until) {
-      await Bun.sleep(250);
+    // Both sides prove the code before anything changes here.
+    const to = await openMove(address, c.code, c.version ?? DUCTER_VERSION);
+    if ("ok" in to) return fail(to.error, sendError(to, t));
+    await to.wait();
+    if (host) {
+      let state: Awaited<ReturnType<MoveHost["freeze"]>>;
       try {
-        state = await host.status();
-      } catch (e) {
-        print(c.t("move.send.connection", { detail: (e as Error).message }));
-        return 1;
+        state = await host.freeze();
+      } catch {
+        return said(c, false, "no_core", [t("move.send.noCore")]);
       }
-    }
-    if (state.running.length) {
-      if (!c.ask && !process.stdin.isTTY) {
-        print(c.t("move.send.stillRunning", { n: state.running.length }));
-        return 1;
+      if (state.lent?.length) return stopped(c, lentStops(state.lent));
+      frozen = true;
+      const until = Date.now() + (c.waitMs ?? 10 * 60_000);
+      while (state.running.length && Date.now() < until) {
+        await Bun.sleep(250);
+        try {
+          state = await host.status();
+        } catch (e) {
+          return fail("no_core", t("move.send.failed", { detail: (e as Error).message }));
+        }
       }
-      if (!(await answerYes(c, c.t("move.send.ask", { n: state.running.length })))) {
-        print(c.t("move.send.cancelled"));
-        return 1;
+      if (state.running.length) {
+        if (!c.ask && !process.stdin.isTTY) return fail("running", t("move.send.stillRunning", { n: state.running.length }));
+        if (!(await answerYes(c, t("move.send.ask", { n: state.running.length })))) return fail("cancelled", t("move.send.cancelled"));
       }
     }
     const facts = (await c.probe?.().catch(() => ({}))) ?? {};
-    const p = planMove({ dataDir: c.dataDir, t: c.t, computer: c.computer, platform: c.platform, ...facts, ...(c.now ? { now: c.now } : {}) });
-    if (!p.ok) {
-      print(c.t("move.bundle.write", { file: "", detail: "no home" }));
-      return 1;
-    }
+    const plan = () => planMove({ dataDir, t, computer: c.computer, platform: c.platform, ...facts, ...(c.now ? { now: c.now } : {}) });
+    let p = plan();
+    if (!p.ok) return fail("no_home", t("move.noHome", { dir: dataDir }));
     if (p.stops.length) {
-      await host.unfreeze().catch(() => undefined); // they are taken back here first
+      await host?.unfreeze().catch(() => undefined); // they are taken back here first
       return stopped(c, p.stops);
     }
+    if (host) {
+      // From here its folder says it is nobody's home, and it stops: what is packed is all there is.
+      if (!c.json) print(t("move.send.stopping"));
+      try {
+        await host.still();
+      } catch (e) {
+        if (moveStand(dataDir) !== "held") return fail("still", t("move.send.failed", { detail: (e as Error).message }));
+      }
+      if (moveStand(dataDir) !== "held") {
+        await host.unfreeze().catch(() => undefined);
+        return said(c, false, "other_folder", [t("move.send.otherFolder", { dir: dataDir })]);
+      }
+    }
+    for (const until = Date.now() + 40_000; pidAlive(heldBy(dataDir)) && !(await awayAt(c)); ) {
+      if (Date.now() > until) return fail("still", t("move.send.notStopped"));
+      await Bun.sleep(100);
+    }
+    await c.stopSessions?.();
+    await c.step?.("still");
+    p = plan();
+    if (!p.ok) return fail("no_home", t("move.noHome", { dir: dataDir }));
+    if (!c.json) print(t("move.send.sending"));
     dir = mkdtempSync(join(tmpdir(), "ducter-move-send-"));
     const file = join(dir, "move.ducter");
     const passphrase = randomBytes(32).toString("hex");
     const w = await writeBundle({
-      dataDir: c.dataDir,
+      dataDir,
       out: file,
       passphrase,
       from: { computer: p.from.computer, os: p.from.os, partner: p.from.partner },
       goes: p.goes.map(bundleItem),
       redo: p.redo.map(bundleItem),
       stays: p.stays.map(bundleItem),
-      notes: bundleNotes(c.dataDir),
+      notes: bundleNotes(dataDir),
       includeBrowser: p.goes.some((g) => g.id === "browser"),
       platform: c.platform,
       env: c.env ?? process.env,
       ...(c.now ? { now: c.now } : {}),
     });
-    if (!w.ok) {
-      print(c.json ? JSON.stringify({ ok: false, error: w.error }) : c.t("move.send.bundleFailed", { detail: bundleError(w, c.t, file) }));
-      return 1;
-    }
-    const sent = await sendMove(address, c.code, file, passphrase);
-    if (!sent.ok) {
-      print(c.json ? JSON.stringify({ ok: false, error: sent.error, detail: sent.detail }) : sendError(sent, c.t));
-      return 1;
-    }
-    if (c.json) print(JSON.stringify({ ok: true, address, files: sent.files, events: sent.events, relocked: sent.relocked, from: p.from, redo: p.redo, stays: p.stays }, null, 2));
-    else print(formatSentResult(p, sent, address, c.t));
+    if (!w.ok) return fail(w.error, t("move.send.bundleFailed", { detail: bundleError(w, t, file) }));
+    await c.step?.("packed");
+    const id = randomUUID();
+    const code = newRelease();
+    const sent = await to.send(file, { passphrase, id, release: releaseHash(code) });
+    if (!sent.ok) return fail(sent.error, sendError(sent, t));
+    if (sent.events !== w.events) return fail("refused", t("move.send.refused", { detail: `${sent.events} / ${w.events}` }));
+    await c.step?.("sent");
+    // Written before letting go: from then on it is the only way in for the new one.
+    const at = c.at ? normalizeBase(c.at) : undefined;
+    const ways: ReachWay[] = [...(at ? [wayTo(at)] : []), ...sent.ways.filter((x) => !at || wayBase(x.url) !== at)];
+    saveOut(dataDir, { v: 1, id, code, address: to.base, ways, events: w.events, at: new Date().toISOString() });
+    if (!letGo(dataDir)) return said(c, false, "taken_back", [t("move.send.takenBack")]);
+    await c.step?.("gone");
+    let taken = false;
+    for (const until = Date.now() + (c.offerMs ?? 15_000); !(taken = await giveRelease(dataDir, proves(dataDir))) && Date.now() < until; ) await Bun.sleep(500);
+    const away = Boolean(await awayAt(c));
+    if (c.json) print(JSON.stringify({ ok: true, address, taken, ...(taken ? {} : { code }), ways, files: sent.files, events: sent.events, relocked: sent.relocked, from: p.from, redo: p.redo, stays: p.stays }, null, 2));
+    else print(formatSentResult(p, { ...sent, ways }, address, t, { taken, code, away }));
     return 0;
   } finally {
-    host.close();
+    host?.close();
     if (dir) rmSync(dir, { recursive: true, force: true });
+    unlock();
   }
 }
 
-async function cmdListen(c: MoveCtx): Promise<number> {
+/** The one yes nobody can check for the person: the other computer is gone, or will never run it again. */
+async function cmdOtherGone(c: MoveCtx): Promise<number | "running"> {
+  const { t, dataDir } = c;
+  const stand = moveStand(dataDir);
+  if (stand === "home") return said(c, false, "home", [t("move.otherGone.home")]);
+  if (stand === "held") return said(c, false, "held", standWords(c));
+  const unlock = sendLock(dataDir); // nobody is giving out the release meanwhile
+  if (!unlock) return said(c, false, "sending", [t("move.send.already")]);
+  try {
+    const o = stand === "gone" ? readOut(dataDir) : undefined;
+    const r = stand === "received" ? readReceived(dataDir) : undefined;
+    const urls = [...new Set(stand === "gone" ? [...(o?.ways ?? []).map((w) => w.url), ...readWays(dataDir, { env: {} }).map((w) => w.url)] : readWays(dataDir, { env: {} }).map((w) => w.url))];
+    const proof = proves(dataDir);
+    const up = (await Promise.all(urls.map(async (u) => ((await proof(u)) ? u : undefined)))).find(Boolean) ?? (o && !o.taken && (await awayIs(o.address)) === "received" ? o.address : undefined) ?? (r ? (await Promise.all(urls.map(async (u) => ((await awayIs(u)) === "held" ? u : undefined)))).find(Boolean) : undefined);
+    if (up) return said(c, false, "other_runs", [t("move.otherGone.runs", { address: up })]);
+    const say_ = stand === "gone" ? [t("move.otherGone.back", { at: o ? new Date(o.at).toLocaleString() : "?" })] : [t("move.otherGone.start", { computer: r?.from.computer ?? "?" })];
+    say_.push(t("move.otherGone.if"));
+    if (!c.yes) {
+      if (!c.json) say(c)(say_.join("\n"));
+      if (!(await answerYes(c, t("move.otherGone.ask")))) return said(c, false, "not_confirmed", [t("move.otherGone.no")]);
+    }
+    const running = Boolean(await awayAt(c));
+    if (r && c.at) {
+      const at = normalizeBase(c.at);
+      if (!at) return said(c, false, "bad_address", [t("move.at.bad")]);
+      writeDurable(join(dataDir, MOVE_RECEIVED), { ...r, ways: [wayTo(at)] });
+    }
+    if (!(stand === "gone" ? takeOver(dataDir) : arrive(dataDir))) return said(c, false, "changed", standWords(c));
+    said(c, true, "", [t(stand === "gone" ? "move.otherGone.took" : "move.arrived")]);
+    unlock();
+    return await goOn(c, running);
+  } finally {
+    unlock();
+  }
+}
+/** A stand-in there: one received could still be let in, one held could still be taken back. Neither is gone. */
+async function awayIs(address: string): Promise<string | undefined> {
+  try {
+    return ((await (await fetch(`${address}/health`, { signal: AbortSignal.timeout(4000) })).json()) as { away?: string }).away;
+  } catch {}
+}
+
+/** The release typed by hand on the new computer. */
+async function cmdLetIn(c: MoveCtx): Promise<number | "running"> {
+  if (moveStand(c.dataDir) !== "received") return said(c, false, "not_received", [c.t("move.code.notHere")]);
+  const running = Boolean(await awayAt(c));
+  const got = takeRelease(c.dataDir, c.code!);
+  if (got !== "ok") return said(c, false, "wrong_code", [c.t(got === "none" ? "move.code.none" : "move.code.wrong")]);
+  said(c, true, "", [c.t("move.arrived")]);
+  return goOn(c, running);
+}
+
+/** The old one is told where the new one is reached, so its devices are. */
+async function cmdAt(c: MoveCtx): Promise<number> {
+  const o = readOut(c.dataDir);
+  if (moveStand(c.dataDir) !== "gone" || !o) return said(c, false, "not_gone", [c.t("move.at.notGone")]);
+  const at = normalizeBase(c.at!);
+  if (!at || !(await proves(c.dataDir)(at))) return said(c, false, "not_it", [c.t("move.at.notIt", { address: c.at! })]);
+  saveOut(c.dataDir, { ...o, ways: [wayTo(at), ...o.ways.filter((w) => wayBase(w.url) !== at).map(({ kind, url }) => ({ kind, url }))], taken: o.taken ?? new Date().toISOString() });
+  return said(c, true, "", [c.t("move.at.done", { address: at }), ...((await awayAt(c)) ? [] : [c.t("move.gone.up")])]);
+}
+
+async function cmdListen(c: MoveCtx): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
   if (c.receive) {
     print(c.t("move.listen.both"));
     return 2;
   }
-  if (homeHasWork(c.dataDir)) {
+  // One that let go takes the whole of it back here; one that was received and never ran is replaced.
+  const stand = moveStand(c.dataDir);
+  if (stand === "held" || (stand === "home" && homeHasWork(c.dataDir))) {
     print(c.json ? JSON.stringify({ ok: false, error: "not_empty", dataDir: c.dataDir }) : c.t("move.receive.notEmpty", { dir: c.dataDir }));
     return 1;
   }
+  if (stand === "received" && (await awayAt(c)) === "received") return said(c, false, "waiting", standWords(c));
+  const at = c.at ? normalizeBase(c.at) : undefined;
+  if (c.at && !at) return said(c, false, "bad_address", [c.t("move.at.bad")]);
+  const lan = c.bindHost && !/^(127\.|localhost$|::1$)/.test(c.bindHost) ? addressFor(c.bindHost, c.port ?? 7777) : undefined;
   const bindPort = c.bindPort ?? 0;
   if (bindPort === 7777) {
     print(c.t("move.listen.port7777"));
@@ -809,7 +990,9 @@ async function cmdListen(c: MoveCtx): Promise<number> {
       port: bindPort,
       ...(c.bindHost ? { host: c.bindHost } : {}),
       timeoutMs,
-      onBundle: (file, passphrase) => readBundle({ file, dataDir: c.dataDir, passphrase, platform: c.platform, env: c.env ?? process.env }),
+      version: c.version ?? DUCTER_VERSION,
+      ways: at ? [wayTo(at)] : lan ? [wayTo(lan)] : [],
+      onBundle: (file, passphrase, move) => readBundle({ file, dataDir: c.dataDir, passphrase, over: ["received", "gone"], move: { ...move, ...(at || lan ? { ways: [wayTo((at ?? lan)!)] } : {}) }, platform: c.platform, env: c.env ?? process.env }),
     });
   } catch (e) {
     print(c.t("move.listen.startFailed", { detail: (e as Error).message }));
@@ -826,14 +1009,22 @@ async function cmdListen(c: MoveCtx): Promise<number> {
   }
   if (r.receive.ok) {
     print(c.json ? JSON.stringify({ ok: true, dataDir: c.dataDir, files: r.receive.files, events: r.receive.events, relocked: r.receive.relocked, manifest: r.receive.manifest }, null, 2) : formatReceiveResult(r.receive, c.t, c.dataDir, "listen"));
-    return 0;
+    return goOn(c, Boolean(await awayAt(c)));
   }
   print(c.json ? JSON.stringify({ ok: false, error: r.receive.error }) : receiveError(r.receive, c.t, "", c.dataDir));
   return 1;
 }
 
-async function cmdUnfreeze(c: MoveCtx): Promise<number> {
+async function cmdUnfreeze(c: MoveCtx): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
+  const stand = moveStand(c.dataDir);
+  if (stand === "gone" || stand === "received") return said(c, false, stand, standWords(c));
+  if (stand === "held") {
+    const running = Boolean(await awayAt(c)) || pidAlive(heldBy(c.dataDir)); // still stopping: it sees this when it has
+    if (!takeBack(c.dataDir)) return said(c, false, "changed", standWords(c));
+    said(c, true, "", [c.t("move.unfreeze.done")]);
+    return goOn(c, running);
+  }
   const host = c.host ?? (await localMoveHost(c.port ?? 7777));
   if (!host) {
     print(c.json ? JSON.stringify({ ok: false, error: "no_core" }) : c.t("move.unfreeze.noCore"));
@@ -974,9 +1165,9 @@ async function cmdBundle(c: MoveCtx, file: string): Promise<number> {
   return 0;
 }
 
-async function cmdReceive(c: MoveCtx, file: string): Promise<number> {
+async function cmdReceive(c: MoveCtx, file: string): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
-  if (homeHasWork(c.dataDir)) {
+  if (homeHasWork(c.dataDir) && moveStand(c.dataDir) !== "received") {
     print(c.json ? JSON.stringify({ ok: false, error: "not_empty", dataDir: c.dataDir }) : c.t("move.receive.notEmpty", { dir: c.dataDir }));
     return 1;
   }
@@ -996,10 +1187,10 @@ async function cmdReceive(c: MoveCtx, file: string): Promise<number> {
   }
   if (c.json) print(JSON.stringify({ ok: true, dataDir: c.dataDir, files: r.files, events: r.events, relocked: r.relocked, manifest: r.manifest }, null, 2));
   else print(formatReceiveResult(r, c.t, c.dataDir));
-  return 0;
+  return c.otherGone ? cmdOtherGone(c) : 0;
 }
 
-export async function cmdMove(c: MoveCtx): Promise<number> {
+export async function cmdMove(c: MoveCtx): Promise<number | "running"> {
   const print = c.print ?? ((s: string) => console.log(s));
   if (c.unfreeze) return cmdUnfreeze(c);
   if (c.listen) return cmdListen(c);
@@ -1010,6 +1201,13 @@ export async function cmdMove(c: MoveCtx): Promise<number> {
   if (c.bundle) return cmdBundle(c, c.bundle);
   if (c.receive) return cmdReceive(c, c.receive);
   if (!c.plan && c.to && /^(https?|wss?):\/\//i.test(c.to)) return cmdSend(c, c.to);
+  if (!c.plan && c.otherGone) return cmdOtherGone(c);
+  if (!c.plan && c.code && !c.to) return cmdLetIn(c);
+  if (!c.plan && c.at) return cmdAt(c);
+  if (!c.plan && !c.to && moveStand(c.dataDir) !== "home") {
+    print(c.json ? JSON.stringify({ ok: true, state: moveStand(c.dataDir) }) : standWords(c).join("\n"));
+    return 0;
+  }
   if (!c.plan) {
     print(c.t("move.usage"));
     return 2;

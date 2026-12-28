@@ -359,8 +359,8 @@ Tailscale network):
 
 ### Already using Ducter on your Mac, and want it on a server
 
-Start the server as a fresh Ducter: your conversation and tasks on the Mac stay on the Mac (moving
-them over is on the roadmap).
+To take your conversation, partners and tasks with you, [move it](move.md). To start the server as a
+fresh Ducter and leave what's on the Mac on the Mac:
 
 1. Set up the server as above: install, `ducter tailscale` or `ducter domain`, sign in an AI agent.
 2. On the Mac, open **Settings** and choose **Connect to a Ducter on another computer**. Paste

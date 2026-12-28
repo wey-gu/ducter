@@ -35,7 +35,8 @@ import { cmdReach } from "./reach-cmd.ts";
 import { cmdWorker, pickWay } from "./worker.ts";
 import { cmdUpdate } from "./update.ts";
 import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./uninstall.ts";
-import { cmdMove } from "./move.ts";
+import { moveStand } from "@ducter/core/src/move-state.ts";
+import { cmdMove, standText } from "./move.ts";
 import { cmdImport, isExportPath } from "./import.ts";
 import { cmdPlugin } from "./plugin-cmd.ts";
 import { cmdPartner } from "./partner-kit-cmd.ts";
@@ -496,11 +497,39 @@ async function cmdOpen(ctx: Ctx): Promise<number> {
   return 0;
 }
 
+/** design/move.md §5a: on the home's port while this folder may not run. "home": now it may. */
+async function standIn(ctx: Ctx): Promise<number | "home"> {
+  const { t, dataDir } = ctx;
+  const { standAway } = await import("@ducter/core/src/move-away.ts");
+  let away: ReturnType<typeof standAway>;
+  try {
+    away = standAway({ dataDir, host: process.env.DUCTER_HOST || "127.0.0.1", port: ctx.port, version: pkg.version, entered: () => console.log(standText(t, dataDir)) });
+  } catch (e) {
+    console.log(`${standText(t, dataDir)}\n${t("move.portTaken", { detail: (e as Error).message })}`);
+    return 1;
+  }
+  // A home that was killed left its agents' sessions running, and this folder may not work any more.
+  if (moveStand(dataDir) !== "received") void stopHolders(dataDir).catch(() => {});
+  const stop = () => away.stop();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  const home = await away.done;
+  process.off("SIGINT", stop);
+  process.off("SIGTERM", stop);
+  if (!home) process.exit(0);
+  return "home";
+}
+
 async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   const { t, style } = ctx;
   // Started by Ducter.app: stop when the app goes away (quit, crash), like any child of it.
   const parent = parentPid(process.env);
   if (parent) watchParent(parent, () => process.kill(process.pid, "SIGTERM"));
+  // D-PENDING: a folder being sent, let go of, or received and not let in yet is nobody's home.
+  if (moveStand(ctx.dataDir) !== "home") {
+    const stood = await standIn(ctx);
+    if (stood !== "home") return stood;
+  }
   const state = await ctx.host.port(ctx.port);
   if (state === "ducter") {
     const snap = await fetchSnapshot(ctx.port);
@@ -558,7 +587,22 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   // Ctrl-C is the person stopping Ducter: its sessions stop with it (D1103). An update or a service restart is a SIGTERM.
   if (holders) process.on("SIGINT", () => void stopHolders(ctx.dataDir));
   const runner = own && process.env.DUCTER_SCRIPTED_MODEL === "1" ? scriptedRunnerModule(own) : own;
-  const booted = await coreMain.main({ runner, partner: partnerMod });
+  const booted = await coreMain.main({
+    runner,
+    partner: partnerMod,
+    stopSessions: () => stopHolders(ctx.dataDir),
+    // Sent to another computer (D-PENDING): the same process (a service or a container keeps it) starts
+    // over as the one that says where it went, with nothing of the home left in it.
+    stoodDown: () => {
+      try {
+        const self = selfCommand(ctx.host.compiled);
+        (process as unknown as { execve(file: string, argv: string[], env: NodeJS.ProcessEnv): void }).execve(self[0]!, [...self, "up", "--headless", "--no-desktop"], process.env);
+      } catch (e) {
+        console.error("[ducter]", (e as Error).message);
+      }
+      process.exit(1); // no such thing on this system: its service starts it again
+    },
+  });
   const { core } = booted;
 
   let desktop: Launched | undefined;
@@ -795,6 +839,11 @@ export async function run(argv: string[]): Promise<number | "running"> {
       port,
       ...(args.port != null ? { bindPort: args.port } : {}),
       ...(args.host ? { bindHost: args.host } : {}),
+      ...(args.otherIsGone ? { otherGone: true } : {}),
+      ...(args.yes ? { yes: true } : {}),
+      ...(args.at ? { at: args.at } : {}),
+      stopSessions: () => stopHolders(dataDir),
+      up: () => cmdUp({ ...ctx, args: { ...ctx.args, headless: true, desktop: false } }),
       computer: thisComputer(),
       platform: process.platform,
       env: process.env,

@@ -31311,6 +31311,8 @@ html.kb body { touch-action: none; }
 .bkp-bad.long b { color: var(--failed-ink); }
 /* What isn't as it should be: a loss in the title's own weight, a file that can't be read as a quiet line. */
 .bkp-flaw.quiet b { font-weight: 500; color: var(--ink-soft); }
+/* Its words are what is seen: the room to press under them is the row's own air. */
+.bkp-which:last-child { margin-bottom: calc(-1 * var(--s2)); }
 .bkp-names { list-style: none; margin: 0 0 var(--s1); padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); overflow-wrap: anywhere; user-select: text; }
 /* The passphrase is read off the screen: it keeps one whole line, and Copy goes under it when both do not fit. */
 @container (max-width: 300px) { .bkp-pass .otc { flex-direction: column; align-items: stretch; gap: var(--s3); } }

@@ -62,6 +62,9 @@ func TestBackupShots(t *testing.T) {
 		case "760":
 			w = 760
 		}
+		if where == "setshort" { // the list of settings in a short window
+			tall = 520
+		}
 		h.tt.SetScale(2)
 		h.tt.SetSize(w, tall)
 		h.tt.SetDark(p[2] == "dark")

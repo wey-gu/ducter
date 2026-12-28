@@ -152,12 +152,20 @@ async function moved(from: Side, to: Side) {
   await talk(to, `still here ${++n}`);
 }
 
+const hasWords = (s: Side) => {
+  try {
+    return events(s).some((e) => e.includes("the blue door"));
+  } catch {
+    return true; // can't be read this moment: counted, never passed over
+  }
+};
 /** Never two: looked at all the time, whatever a test does. */
 async function watch() {
   while (watching) {
     const a = await isHome("old").catch(() => false);
     const b = a && (await isHome("new").catch(() => false));
-    if (b && (await isHome("old").catch(() => false))) both.push(new Date().toISOString());
+    // One that begins fresh is a home of its own, with nothing in it: only one that has the other's words is the same Ducter twice.
+    if (b && hasWords("new") && (await isHome("old").catch(() => false))) both.push(new Date().toISOString());
     await Bun.sleep(15);
   }
 }

@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import type { BackupDay, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { offersOf, pickOf } from "@ducter/core/src/backup-door.ts";
-import { type EngineOpts, confirmLock, flawsOf, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, confirmLock, flawsOf, handOver, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
 import { jobStarter, serveJob, type StartJob } from "@ducter/core/src/backup-job.ts";
 import type { PlacesInput } from "@ducter/core/src/backup-places.ts";
 import { incomingStand, isNewHome, moveStand } from "@ducter/core/src/move-state.ts";
@@ -99,7 +99,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     }
   };
   /** A person says they have it; a program has it once it was handed over. Anything else leaves it unconfirmed, and the one before goes on opening everything. */
-  const has = async (given: boolean): Promise<boolean> => given && (!tty || c.json || (await line(t("backup.passphrase.written"), false).then((x) => x !== undefined, () => false)));
+  const has = async (given: boolean): Promise<boolean> => given && (handOver(dataDir), true) && (!tty || c.json || (await line(t("backup.passphrase.written"), false).then((x) => x !== undefined, () => false)));
 
   // ---------- back ----------
 

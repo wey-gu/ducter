@@ -54,6 +54,8 @@ export interface BackupConfig {
   written: boolean;
   /** Until then: which of the locks is the new one's, by its salt. */
   fresh?: string;
+  /** Until then: that passphrase was handed to somebody. One that a kill kept from everybody can't have been written down. */
+  handed?: true;
   /** Keys made for a new place, by their id, that this Ducter never took: what they lie in is nobody's. */
   undone?: string[];
   /** Until then: the person has one from before, and it goes on opening everything. */
@@ -134,6 +136,7 @@ export interface NextPlace {
   key?: BucketKey;
   /** This Ducter made it, empty. */
   made?: true;
+  handed?: true;
   /** Written down: it is the one from here on, whatever cuts the change off. */
   ready?: true;
 }
@@ -325,7 +328,7 @@ export function confirmLock(dataDir: string): boolean {
   }
   const c = readConfig(dataDir);
   if (!c || c.written) return false;
-  const { fresh, before, ...rest } = c;
+  const { fresh, before, handed: _, ...rest } = c;
   const master = readMaster(dataDir);
   const mine = mineIn(c).filter((l) => l.salt === fresh);
   writeConfig(dataDir, { ...rest, ...(master && mine.length ? { lock: lockFile(master, mine).toString("base64") } : {}), written: true });
@@ -333,6 +336,15 @@ export function confirmLock(dataDir: string): boolean {
   if (before && readStatus(dataDir).last) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "passphrase" } });
   return Boolean(before);
 }
+/** The passphrase that waits is on somebody's screen now. */
+export function handOver(dataDir: string): void {
+  const next = readNext(dataDir);
+  const c = readConfig(dataDir);
+  if (next) writeDurable(join(dataDir, BACKUP_NEXT), { ...next, handed: true } satisfies NextPlace);
+  else if (c && !c.written) writeConfig(dataDir, { ...c, handed: true });
+}
+/** Can somebody have written down the one that waits? */
+export const wasHanded = (dataDir: string): boolean => Boolean((readNext(dataDir) ?? readConfig(dataDir))?.handed);
 /** A new passphrase nobody was shown: the one before is the one, as if nothing had been asked. */
 export function dropNewLock(dataDir: string): void {
   if (readNext(dataDir)) return; // nothing goes there yet, whatever its passphrase is
@@ -340,7 +352,7 @@ export function dropNewLock(dataDir: string): void {
   const master = readMaster(dataDir);
   if (!c || !master || c.written || !c.before) return;
   const lock = lockFile(master, sureIn(c)).toString("base64");
-  const { fresh: _, before: __, ...rest } = c;
+  const { fresh: _, before: __, handed: ___, ...rest } = c;
   writeConfig(dataDir, { ...rest, lock, written: true });
 }
 
@@ -953,7 +965,7 @@ export async function newLock(dataDir: string, o: EngineOpts = {}): Promise<{ ok
       const { file } = lockMaster(key, passphrase);
       await putProven(openWhere(next.where, next.key, o), file, key, passphrase);
       if (!readNext(dataDir)) throw new Error("not any more");
-      writeDurable(join(dataDir, BACKUP_NEXT), { ...next, lock: file.toString("base64") } satisfies NextPlace);
+      writeDurable(join(dataDir, BACKUP_NEXT), { ...next, handed: undefined, lock: file.toString("base64") } satisfies NextPlace);
       return { ok: true, passphrase };
     }
     const on = readConfig(dataDir)?.on;
@@ -968,7 +980,7 @@ export async function newLock(dataDir: string, o: EngineOpts = {}): Promise<{ ok
       const never = c.written ? undefined : c.fresh;
       const passphrase = newPassphrase();
       const made = lockMaster(master, passphrase, joinLocks(mineIn(c), locksIn(master, there)).filter((l) => l.salt !== never));
-      const next: BackupConfig = { ...c, lock: made.file.toString("base64"), written: false, fresh: made.lock.salt, ...(c.written || c.before ? { before: true as const } : {}) };
+      const next: BackupConfig = { ...c, lock: made.file.toString("base64"), written: false, handed: undefined, fresh: made.lock.salt, ...(c.written || c.before ? { before: true as const } : {}) };
       writeConfig(dataDir, next);
       try {
         await putKeys(store, there, made.file);

@@ -138,6 +138,8 @@ export async function bringBack(o: BringInput): Promise<Brought> {
   }
   if (!unlock) return { ok: false, why: "busy" };
   let done = false;
+  /** Cleared since it was offered: a night can be at it meanwhile, on a computer that still runs. */
+  let cleared: () => Promise<boolean> = async () => false;
   try {
     const store = openWhere(o.at.where, o.at.key, o);
     const keys = await keysThere(store);
@@ -146,6 +148,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const key = keyFrom(master);
     // All the lists: one can say what another's stretch became since.
     const id = o.id.split("#")[0]!;
+    cleared = async () => !(await store.get(id));
     const shelf = new Shelf(store, key, o.now);
     await shelf.look([id]);
     const b = shelf.lists.find((x) => x.name === id)?.b;
@@ -225,7 +228,12 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     if (e instanceof DiskError) return { ok: false, why: e.full ? "no_space" : "failed" };
     if (taken()) return { ok: false, why: "not_empty" };
     // A place that said no is not a damaged backup; anything else that doesn't fit is.
-    return { ok: false, why: e instanceof StoreError ? whyOf(e) : whyOf(e) === "newer" ? "newer" : "damaged" };
+    if (e instanceof StoreError || whyOf(e) === "newer") return { ok: false, why: whyOf(e) };
+    try {
+      return { ok: false, why: (await cleared()) ? "failed" : "damaged" };
+    } catch (x) {
+      return { ok: false, why: whyOf(x) };
+    }
   } finally {
     if (!done) rmSync(staging, { recursive: true, force: true });
     unlock();

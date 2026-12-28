@@ -375,6 +375,8 @@ test("a running Ducter backs itself up, is killed in the middle and goes on; los
   // And its nights go on in the same place, with the same passphrase.
   await until("it runs", async () => (await door("new")).backup.at === "on");
   expect((await run("new", ["now"])).code).toBe(0);
+  // It said so once the backup was safe; what it still clears could be a day this offers.
+  await until("the night has cleared too", () => jobs().length === 0);
   disk.folder = join(dir, "disk");
   expect(await whole(passphrase, data("new"))).toBeGreaterThanOrEqual(was.length);
   settleMove(data("old"));

@@ -141,7 +141,7 @@ export type BackupVerb =
   | { do: "use"; beside: true; place?: undefined }
   /** Not that place after all (while `checking`, or at a `passphrase` that is `fresh`). */
   | { do: "cancel" }
-  /** "I've written it down." Only from the device it was shown to. */
+  /** "I've written it down." Any device can say it; not while nobody was ever handed the one that waits (`broke`: `failed`). */
   | { do: "written" }
   /** Another passphrase: the one before opens nothing new. Nothing is sent again. */
   | { do: "new_passphrase" }

@@ -250,7 +250,7 @@ Decided while building:
 - **When.** In quiet hours, or 1:00 to 6:00 when the person has none; 36 hours without one and it is any hour. The first starts as soon as the place is set. A try that failed waits 30
   minutes, then twice as long each time, up to 6 hours. A move stops it, and it goes on after.
 - **Seven days** are days with a try that failed, so a computer that was off for a month doesn't complain. Said once for each time it stops working, in a quiet moment.
-- **The passphrase is shown only to the device that asked.** Another one, or Ducter started over before "I've written it down", sees that one is waiting and can have a new one made. Only that device can say that it is written down.
+- **The passphrase is shown only to the device that asked.** Another one, or Ducter started over before "I've written it down", sees that one is waiting and can have a new one made. Any device can then say that it is written down, but not of a passphrase that a kill kept from everybody.
 - **Another place keeps the passphrase**, unless a new one is asked for (Keys); so does stopping and starting again in the same place. A person should have one to look after.
 - **Forgetting reads the old piece, not our Log.** So backups of a branch that was given up lose the row too.
 - **A day keeps its last backup only.** Ten presses of Back up now are one.

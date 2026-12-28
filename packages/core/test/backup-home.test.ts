@@ -1007,3 +1007,28 @@ test("a new key at the same place, in a bucket, or where another Ducter is; and 
     b.stop();
   }
 });
+
+test("one that is cleared after it was offered isn't called damaged: a night goes on clearing once its backup is safe", async () => {
+  const data = home();
+  const pick = folder();
+  const pass = await passphrase(data, pick);
+  await runBackup(data, { ...fast, now: runs });
+  const first = readStatus(data).last!.name;
+  say(data, "more");
+  let there: Looked | undefined;
+  let safe = "";
+  const again = await runBackup(data, {
+    ...fast,
+    now: () => runs() + 60_000,
+    step: async (what) => {
+      if (there || !what.startsWith("del m/")) return;
+      safe = readStatus(data).last!.name;
+      there = await lookBack(join(dir, "x"), pick, pass, fast);
+    },
+  });
+  expect(again).toMatchObject({ ok: true, name: safe });
+  if (!there?.ok) throw new Error("not offered");
+  expect(there.backups.map((b) => b.id)).toEqual([safe, first]);
+  expect(await bringBack({ ...fast, dataDir: join(dir, "old"), at: there.at, passphrase: pass, id: first })).toEqual({ ok: false, why: "failed" });
+  expect(await bringBack({ ...fast, dataDir: join(dir, "new"), at: there.at, passphrase: pass, id: safe })).toMatchObject({ ok: true });
+});

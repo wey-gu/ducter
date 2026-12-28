@@ -6,7 +6,7 @@ import { fill, type LangTag, words } from "@ducter/protocol";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
-import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, dropNext, flawsOf, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
+import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, handOver, wasHanded, dropNext, flawsOf, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { type Found, findPlaces, offerOf, type PlacesInput } from "./backup-places.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -172,6 +172,14 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   }
   let running: Making | undefined;
   let shown: { passphrase: string; who: string; anew: boolean } | undefined;
+  /** Who was shown one that isn't it any more, and hasn't looked since. */
+  const stale = new Set<string>();
+  function show(passphrase: string, who: string, anew: boolean): void {
+    if (shown && shown.who !== who) stale.add(shown.who);
+    stale.delete(who);
+    shown = { passphrase, who, anew };
+    handOver(dataDir);
+  }
   let broke: BackupView["broke"];
   let stopped = false;
   /** The place that was just refused as another Ducter's: `beside` means that one. */
@@ -250,7 +258,8 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       checking = undefined;
       if (r && !r.ok && r.why === "another") pending = { pick, fresh };
       if (!r?.ok) broke = { why: r?.why ?? "failed", place: mine.place, ...(r?.last ? { last: r.last } : {}) };
-      else shown = r.passphrase ? { passphrase: r.passphrase, who, anew: false } : on ? shown : undefined;
+      else if (r.passphrase) show(r.passphrase, who, false);
+      else if (!on) shown = undefined;
       make();
     });
     await Promise.race([ended, Bun.sleep(1500)]); // most answer at once, and that is this answer
@@ -286,8 +295,13 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         make();
         break;
       case "written": {
-        // Whoever had an older one on their screen can't say it of a newer one.
-        if (shown?.who !== who) break;
+        // Another device can say it, and this one after a restart. Not of one that nobody ever got, nor who still has an older one on their screen.
+        const waits = readNext(dataDir)?.place ?? readConfig(dataDir)?.on?.place;
+        if (stale.delete(who)) break;
+        if (!wasHanded(dataDir)) {
+          if (waits && !readConfig(dataDir)?.written) broke = { why: "failed", place: waits };
+          break;
+        }
         const change = Boolean(readNext(dataDir));
         if (change) rest(); // a night to the old place would say its end of the new one
         // The one before opens nothing any more from here on; if the place isn't there now, the next night takes it out.
@@ -312,7 +326,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
         let r = await Promise.race([job.end, Bun.sleep(o.giveUpMs ?? 50_000).then(() => job.kill())]);
         if (!r) r = await Promise.race([job.end, Bun.sleep(1000).then(() => undefined)]);
         if (!r?.ok) dropNewLock(dataDir);
-        if (r?.ok) shown = { passphrase: r.passphrase, who, anew };
+        if (r?.ok) show(r.passphrase, who, anew);
         else broke = { why: r?.why ?? "unreachable", place };
         break;
       }
@@ -337,6 +351,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const device = local ? undefined : o.gate()?.deviceOf(req);
     if (local ? !sameOriginWs(req) : device?.kind !== "client") return json({ error: local ? "forbidden" : "unauthorized" }, local ? 403 : 401);
     const who = device?.id ?? "local";
+    if (req.method === "GET") stale.delete(who);
     if (req.method === "GET") return json(await view(who));
     const v = req.method === "POST" ? ((await jsonWithin(req, 16_384)) as BackupVerb | undefined) : undefined;
     if (!v || typeof v !== "object" || typeof v.do !== "string") return json({ error: "bad_request" }, 400);

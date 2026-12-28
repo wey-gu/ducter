@@ -369,11 +369,16 @@ test("a new place with a new key on the page: backups go on to the old one until
   const use = { do: "use", place: { folder: join(root, "disk2") }, fresh: true } as const;
   const b = (await door(use)).backup;
   expect(b).toMatchObject({ at: "passphrase", fresh: true, place: { name: "disk2" }, was: { name: "disk" }, passphrase: expect.any(String) });
-  // Another device doesn't have it, so it can't say it either.
+  // Another device doesn't have it, and sees that one waits.
   const phone = newPlace();
   addDevice(join(root, "home"), phone, { name: "phone", kind: "client", platform: "ios", computer: "phone" });
   const from = { "x-forwarded-for": "192.168.1.9", authorization: `Bearer ${phone.token}` };
-  expect((await ask<BackupView>("/backup", { do: "written" }, from)).body.backup).toEqual({ at: "passphrase", fresh: true, place: (b as { place: object }).place, was: (b as { was: object }).was } as never);
+  const onPhone = async (v?: BackupVerb) => (await ask<BackupView>("/backup", v, from)).body;
+  expect(await onPhone()).toEqual({ backup: { at: "passphrase", fresh: true, place: (b as { place: object }).place, was: (b as { was: object }).was } } as never);
+  // It has a newer one made. What the first screen still shows isn't that one, so its button counts only once it has looked.
+  const newer = (await onPhone({ do: "new_passphrase" })).backup as { passphrase: string };
+  expect((await door({ do: "written" })).backup).toMatchObject({ at: "passphrase", fresh: true });
+  expect(newer.passphrase).not.toBe((b as { passphrase: string }).passphrase);
   expect((await door({ do: "cancel" })).backup).toMatchObject({ at: "on", place: { name: "disk" } });
   await door(use);
   await until(() => !existsSync(join(root, "home", "backup.lock"))); // these jobs aren't really stopped by a kill
@@ -382,4 +387,20 @@ test("a new place with a new key on the page: backups go on to the old one until
   j.all.at(-1)!.go();
   await until(async () => (await door()).backup.at === "on");
   expect(readStatus(join(root, "home")).last!.name).toMatch(/^m\/00000001-/);
+});
+
+test("a passphrase that waits can be confirmed after a restart or from another device; one that a kill kept from everybody can't", async () => {
+  const first = core();
+  await first.door({ do: "use", place: disk() });
+  await first.c.stop();
+  const again = core();
+  expect((await again.door()).backup).not.toHaveProperty("passphrase");
+  expect((await again.door({ do: "written" })).backup.at).not.toBe("passphrase");
+  await until(async () => (await again.door()).backup.at === "on");
+  await again.c.stop();
+  expect((await newLock(join(root, "home"), { places })).ok).toBe(true); // and killed before it said so
+  const third = core();
+  expect(await third.door({ do: "written" })).toMatchObject({ backup: { at: "passphrase" }, broke: { why: "failed" } });
+  expect((await third.door({ do: "new_passphrase" })).backup).toMatchObject({ passphrase: expect.any(String) });
+  expect((await third.door({ do: "written" })).backup.at).toBe("on");
 });

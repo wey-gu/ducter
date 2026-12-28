@@ -85,3 +85,16 @@ test("a light task never waits for room", async () => {
   expect(fake.specs).toHaveLength(1);
   await runner.dispose();
 });
+
+test("D1218: with no pick to go by, the runner's own first agent is one that is on for tasks on that computer", async () => {
+  const link = { id: "dev_mac", name: "MacBook", online: () => false, onOnline: () => () => {} };
+  (core as any).workers = { link: (d: string) => (d === "MacBook" || d === "dev_mac" ? link : undefined), list: () => [] };
+  (core as any).settings = { get: () => ({ taskAccounts: { "claude-code": { enabled: true, on: { dev_mac: false } } } }) };
+  let n = 0;
+  const runner = createRunner(core, { harness: new FakePort(), newId: () => `tsk1000${++n}`, roomLookMs: 20 });
+  // By its name or its id, the MacBook leaves Claude Code out; here it is the first, as before.
+  expect(await runner.openTask({ persona: "p1", title: "a", brief: "b", place: { kind: "none", device: "MacBook" } })).toMatchObject({ harness: "codex" });
+  expect(await runner.openTask({ persona: "p1", title: "b", brief: "b" })).toMatchObject({ harness: "claude-code" });
+  await expect(runner.openTask({ persona: "p1", title: "c", brief: "b", harness: "claude-code", place: { kind: "none", device: "dev_mac" } })).rejects.toThrow(/switched Claude Code off for tasks on that computer/);
+  await runner.dispose();
+});

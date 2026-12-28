@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.329 - 2026-12-28
+
+<!-- whats-new
+zh: 每台电脑单独决定哪个 AI 做事，重活会避开正忙的电脑
+en: Choose which AI works on each computer, and heavy work avoids a busy one
+-->
+
+**Each computer has its own switch**
+- In Your devices, "Use it for tasks" on a computer's card is now about that AI agent on that computer. An agent can
+  work on your server and stay off your laptop. What it is already doing there goes on.
+- The switch in Settings, Partner still means every computer, and says where an agent doesn't work. An agent you had
+  turned off stays off everywhere.
+
+**Heavy work goes where there is room**
+- Builds and tests pass over a computer whose cores are all busy when another one you allow is free. A computer you
+  named, or a rule of yours, still decides.
+- In Claude Code tasks, a command that runs longer than a minute goes on in the background, so the task hears what
+  you say while it runs.
+
+**Results, once and right**
+- A file given with its line number (`notes.md:21`) is no longer called missing.
+- A result Ducter sent back for more work no longer shows its pictures and files early, and each shows once.
+
 ## 0.1.328 - 2026-12-28
 
 <!-- whats-new

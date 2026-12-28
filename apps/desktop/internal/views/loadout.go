@@ -210,17 +210,117 @@ func moreAccounts(h protocol.DeviceHarness) bool {
 	return (h.Harness == "claude-code" || h.Harness == "codex") && h.Billing != "usage"
 }
 
-// taskReady: signed in and switched on for tasks.
-func (a *App) taskReady(h protocol.DeviceHarness) bool {
-	if !h.Installed || !h.LoggedIn {
-		return false
+// tasksDevice is the id Use it for tasks knows a computer by ("local" the home).
+func tasksDevice(d *protocol.DeviceView) string {
+	if d.Home {
+		return "local"
 	}
+	return d.ID
+}
+
+// tasksPerComputer (D1218) is whether the home keeps Use it for tasks per computer; an older one
+// has one switch for all of them, and this app then shows and sends just that.
+func (a *App) tasksPerComputer() bool {
+	return !a.homeSaid || slices.Contains(a.homeCan, "tasks_per_computer")
+}
+
+func (a *App) taskAccounts() map[string]protocol.TaskAccount {
+	if a.S.Settings == nil {
+		return nil
+	}
+	return a.S.Settings.TaskAccounts
+}
+
+// setTaskAccount shows an account's change at once; the home's settings frame has the last word.
+func (a *App) setTaskAccount(key string, ta protocol.TaskAccount, patch protocol.TaskAccountPatch) {
 	if st := a.S.Settings; st != nil {
-		if ta, ok := st.TaskAccounts[accountKey(h)]; ok && !ta.Enabled {
-			return false
+		next := maps.Clone(st.TaskAccounts)
+		if next == nil {
+			next = map[string]protocol.TaskAccount{}
+		}
+		next[key] = ta
+		st.TaskAccounts = next
+	}
+	a.SetSettings(protocol.SettingsPatch{TaskAccounts: map[string]protocol.TaskAccountPatch{key: patch}})
+}
+
+// tasksHere is a computer's own switch for an agent there (D1218, #972): on this computer only,
+// which it names when there is another one. With one computer it is the whole switch, as before.
+func (a *App) tasksHere(c *ui.Context, dv *protocol.DeviceView, h protocol.DeviceHarness) {
+	at, accounts := tasksDevice(dv), a.taskAccounts()
+	on := protocol.TasksOn(accounts, h.Harness, 0, at)
+	label, help := a.L.T("loadout.acct.tasks"), ""
+	per := a.tasksPerComputer()
+	if per && a.manyComputers() {
+		label = a.L.T("loadout.acct.tasks.here", a.deviceNameIn(dv))
+		if !on {
+			key := "loadout.acct.tasks.here.none"
+			for _, x := range dv.Harnesses {
+				if x.Harness != h.Harness && x.Installed && x.LoggedIn && protocol.TasksOn(accounts, x.Harness, 0, at) {
+					key = "loadout.acct.tasks.here.off"
+				}
+			}
+			help = a.L.T(key)
 		}
 	}
-	return true
+	v, ch := a.switchRow(c, "tasks:"+dv.ID+":"+h.Harness, label, help, on)
+	if !ch {
+		return
+	}
+	prev, ok := accounts[h.Harness]
+	if !per {
+		a.setTaskAccount(h.Harness, protocol.TaskAccount{Enabled: v, Web: prev.Web}, protocol.TaskAccountPatch{Enabled: &v})
+		return
+	}
+	here := maps.Clone(prev.On)
+	if here == nil {
+		here = map[string]bool{}
+	}
+	here[at] = v
+	a.setTaskAccount(h.Harness, protocol.TaskAccount{Enabled: !ok || prev.Enabled, Web: prev.Web, On: here}, protocol.TaskAccountPatch{On: map[string]bool{at: v}})
+}
+
+// tasksRow (D1218) is where an agent may do tasks, for its row in the partner's list: on, on at
+// least one computer it is ready on; line, when that is only some of them, which (the shorter way
+// to say it); many, that it is ready on more than one.
+func (a *App) tasksRow(h protocol.DeviceHarness) (on bool, line string, many bool) {
+	accounts := a.taskAccounts()
+	if h.Slot > 1 {
+		// An extra account is on the home only, with its own switch.
+		ta, ok := accounts[accountKey(h)]
+		return !ok || ta.Can("local"), "", false
+	}
+	var yes, no []string
+	for i := range a.S.Devices {
+		d := &a.S.Devices[i]
+		if d.Kind == "phone" || !slices.ContainsFunc(d.Harnesses, func(x protocol.DeviceHarness) bool {
+			return x.Harness == h.Harness && x.Installed && x.LoggedIn
+		}) {
+			continue
+		}
+		if protocol.TasksOn(accounts, h.Harness, 0, tasksDevice(d)) {
+			yes = append(yes, a.deviceNameIn(d))
+		} else {
+			no = append(no, a.deviceNameIn(d))
+		}
+	}
+	if len(yes)+len(no) == 0 {
+		return protocol.TasksOn(accounts, h.Harness, 0, "local"), "", false
+	}
+	names := func(xs []string) string {
+		if len(xs) < 2 {
+			return strings.Join(xs, "")
+		}
+		return strings.Join(xs[:len(xs)-1], a.L.T("said.tasks.web.sep")) + a.L.T("card.via.and") + xs[len(xs)-1]
+	}
+	switch {
+	case len(yes) == 0 || len(no) == 0:
+	case len(no) < len(yes):
+		line = a.L.T("loadout.acct.tasks.not", names(no))
+	default:
+		line = a.L.T("loadout.acct.tasks.only", names(yes))
+	}
+	return len(yes) > 0, line, len(yes)+len(no) > 1
 }
 
 // homeAccounts (D820, where.md §21) is the agents' other accounts on the home, each a row of
@@ -802,25 +902,21 @@ func (a *App) tasksGroup(c *ui.Context) {
 				// until the person turns on its Work on web pages too (D868).
 				lines = append(lines, a.L.T("switch.cant.webpages"))
 			}
+			// D1218: on for some of its computers only: which, quietly. The switch here is every computer's.
+			on, where, many := a.tasksRow(*h)
+			if where != "" {
+				lines = append(lines, where)
+			}
 			var control func()
 			if len(ready) > 1 {
-				on := a.taskReady(*h)
 				control = func() {
 					v := on
 					if a.switchControl(c, "tasks:"+key, a.L.T("loadout.acct.tasks")+", "+named, &v) {
-						var before map[string]protocol.TaskAccount
-						if a.S.Settings != nil {
-							before = maps.Clone(a.S.Settings.TaskAccounts)
-						}
-						if a.S.Settings != nil {
-							if a.S.Settings.TaskAccounts == nil {
-								a.S.Settings.TaskAccounts = map[string]protocol.TaskAccount{}
-							}
-							prev := a.S.Settings.TaskAccounts[key]
-							a.S.Settings.TaskAccounts[key] = protocol.TaskAccount{Enabled: v, Web: prev.Web}
-						}
-						a.SetSettings(protocol.SettingsPatch{TaskAccounts: map[string]protocol.TaskAccount{key: {Enabled: v}}})
+						before := a.taskAccounts()
+						a.setTaskAccount(key, protocol.TaskAccount{Enabled: v, Web: before[key].Web}, protocol.TaskAccountPatch{Enabled: &v, Everywhere: true})
 						switch {
+						case v && many:
+							a.say("tasks", a.L.T("said.tasks.on.all", named))
 						case v:
 							a.say("tasks", a.L.T("said.tasks.on", named))
 						case h.Slot > 0:
@@ -885,7 +981,7 @@ func webAgents(devices []protocol.DeviceView, accounts map[string]protocol.TaskA
 			if !h.Installed || !h.LoggedIn || (h.NoWebTasks && !accounts[h.Harness].WebAllowed()) || (h.Trouble != nil && h.Trouble.Kind == "root") {
 				continue
 			}
-			if ta, ok := accounts[h.Harness]; onlyOn && ok && !ta.Enabled {
+			if onlyOn && !protocol.TasksOn(accounts, h.Harness, 0, tasksDevice(&d)) {
 				continue
 			}
 			if !slices.Contains(out, h.Harness) {

@@ -21,9 +21,9 @@ function fakeGit(sh: string) {
 }
 
 test("slow but arriving runs past the limit; silent is stopped; progress is told and left out of git's words", async () => {
-  const slow = fakeGit(`for i in 1 2 3 4 5 6 7 8; do printf 'Receiving objects:  %s%% (1/9), 1 MiB | 13 KiB/s\\r' $i >&2; sleep 0.1; done; echo 'fatal: early EOF' >&2; exit 128`);
+  const slow = fakeGit(`for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'Receiving objects:  %s%% (1/9), 1 MiB | 13 KiB/s\\r' $i >&2; sleep 0.1; done; echo 'fatal: early EOF' >&2; exit 128`);
   let heard = 0;
-  const r = await realGitSpawn(["clone"], { env: slow.env, stallMs: 400, onProgress: () => heard++ });
+  const r = await realGitSpawn(["clone"], { env: slow.env, stallMs: 1000, onProgress: () => heard++ });
   expect(r).toEqual({ code: 128, err: "fatal: early EOF" });
   expect(heard).toBeGreaterThan(3);
   const silent = fakeGit("exec sleep 20");

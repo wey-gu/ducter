@@ -344,8 +344,9 @@ choice is one tap; nothing extra when a sentence will do.
 - **From a task, two more (D1010):** `sections` (built, D1075), a short verdict over at most 6
   folds that open on the device only: the task's `report_to_main` gives `sections` (label, badge,
   line, body ≤ 600) with its `summary` as the verdict (≤ 200), checked as a block (wrong ones go
-  back once with why, then are left out); the block rides `turn.madeUi` under the partner's words
-  about the report, its folds in the field `sections` (never `items`, a checklist's text, which an
+  back once with why, then are left out); the block goes under the partner's words
+  about the report, once per task while it is unchanged; a report the partner sends back without a word
+  shows nothing yet, and what it held comes with the next one (D1219); its folds are in the field `sections` (never `items`, a checklist's text, which an
   older Mac would fail to read); the partner's own reply can't draw one. Drawn with the shared fold
   (`Fold` `stack` / `stackFold`). And `form` (built, D1077): a task's question gives `form`, at
   most 5 fields (`one` of 2–6 options, `many`, `switch`, `text` ≤ 140; label ≤ 60, option ≤ 40),

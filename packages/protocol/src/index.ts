@@ -4,6 +4,9 @@
 
 export * from "./harnesses.ts";
 export * from "./fuzzy.ts";
+// D1218: 用它做事 / Use it for tasks, for all computers and where one differs.
+export * from "./task-accounts.ts";
+import type { TaskAccount, TaskAccountPatch } from "./task-accounts.ts";
 export * from "./mentions.ts";
 import type { FirstMeet } from "./first-meet.ts";
 export * from "./api-keys.ts";
@@ -2951,7 +2954,7 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).
@@ -3721,7 +3724,9 @@ export interface DeviceResources {
   memTotal: number;
   memFree: number;
   cores: number;
+  /** The 1-minute load; load5 the 5-minute one (D1216; absent from a worker before it, and on Windows). */
   load?: number;
+  load5?: number;
   swapTotal?: number;
   diskFree?: number;
   diskTotal?: number;
@@ -4381,23 +4386,12 @@ export interface BrainHeld {
   free?: import("./free-budget.ts").FreeProvider;
 }
 
-export interface TaskAccount {
-  enabled: boolean;
-  /**
-   * Explicit opt-in for harnesses marked `noWebTasks` (D416/D241): allow this agent to take
-   * browser/web tasks even though OAR cannot exclude the user's own config/MCP/skills for the
-   * session (or cannot deny individual tools). Off (absent) by default so D241's isolation
-   * boundary stays intact unless the user deliberately opts in.
-   */
-  web?: boolean;
-}
-
 export type SettingsPatch = Omit<Partial<Settings>, "languages" | "memTalkOffer" | "taskAccounts" | "decide"> & {
   /** D969, D1158: who makes the quick calls, and a pasted key each ("" clears it). `backend` wins over
    *  the older `jev`; a typed one needs its key, kept or in the same patch. Keys are written to
    *  their own 0600 files on the home, never into settings.json, the Log or a frame. */
   decide?: { jev?: boolean; key?: string; backend?: DecideBackendKind; geminiKey?: string };
-  taskAccounts?: Partial<Record<HarnessId, Partial<TaskAccount>>>;
+  taskAccounts?: Partial<Record<HarnessId, TaskAccountPatch>>;
   /** D750: the person's languages as they chose them; [] goes back to inferring them. */
   languages?: LangTag[];
   /** D822: 不用了 / No thanks on memTalk's one offer: it is never offered again. */

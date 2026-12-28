@@ -12,7 +12,7 @@ import { updatingWords } from "./agent-progress.ts";
 import type { DeviceHarness, DeviceUpdate, DeviceVia, DeviceView, ExitView, ReachWay } from "@ducter/protocol";
 import { inApp } from "./native.ts";
 import { AppUpdateRow, androidAppVersion } from "./app-update.tsx";
-import { clientShape, computerKey, computerName, moreAccounts, TRY_LIVE } from "@ducter/protocol";
+import { clientShape, computerKey, computerName, moreAccounts, tasksDevice, tasksOn, TRY_LIVE, type TaskAccounts } from "@ducter/protocol";
 import { changelogUrl } from "@ducter/protocol/src/version.ts";
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { Fragment, type ComponentChildren } from "preact";
@@ -601,7 +601,12 @@ function CoinDetail({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
   const behindNow = agentBehind(h);
   const retry = u?.phase === "failed" && !!h.available;
   const answer = A.agentAnswer?.device === dv.id && A.agentAnswer.harness === h.harness ? A.agentAnswer.reason : undefined;
-  const ready = A.settings?.taskAccounts?.[h.harness as keyof NonNullable<typeof A.settings.taskAccounts>]?.enabled ?? true;
+  // D1218 (#972): this agent on this computer; with one computer, the whole switch as before.
+  const accounts = A.settings?.taskAccounts as TaskAccounts | undefined;
+  const at = tasksDevice(dv);
+  const on = tasksOn(accounts, h.harness, undefined, at);
+  const many = (A.devices ?? []).filter((d) => d.kind !== "phone").length > 1;
+  const left = dv.harnesses.some((x) => x.harness !== h.harness && x.installed && x.loggedIn && tasksOn(accounts, x.harness, undefined, at));
   return (
     <>
       <div class="dh">
@@ -635,7 +640,14 @@ function CoinDetail({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
           {(behindNow || retry) && dv.state === "awake" && <Btn kind="primary" size="sm" label={t(retry ? "agentv.retry" : "agentv.button")} about={name} onClick={() => A.updateAgent(dv.id, h.harness)} />}
         </div>
       )}
-      {A.settings && <Toggle label={t("loadout.acct.tasks")} checked={ready} onChange={(v) => A.setSettings({ taskAccounts: { [h.harness]: { enabled: v } } })} />}
+      {A.settings && (
+        <Toggle
+          label={many ? t("loadout.acct.tasks.here", dv.name) : t("loadout.acct.tasks")}
+          help={many && !on ? t(left ? "loadout.acct.tasks.here.off" : "loadout.acct.tasks.here.none") : undefined}
+          checked={on}
+          onChange={(v) => A.setSettings({ taskAccounts: { [h.harness]: { on: { [at]: v } } } })}
+        />
+      )}
       {/* D868 (#469): an agent that can't keep the person's setup out of web pages takes
           them only after its own switch, with what that lets it see said under it (D777's line moves here). */}
       {A.settings && h.noWebTasks && <Toggle label={t("loadout.acct.web")} help={t("loadout.acct.web.help")} checked={webOptIn(h.harness)} onChange={(v) => A.setSettings({ taskAccounts: { [h.harness]: { web: v } } })} />}

@@ -24,7 +24,7 @@ func iaApp(t *testing.T, lang i18n.Lang) (*App, *[]any) {
 	app := New(store.New(), theme.Pebble(), i18n.New(lang))
 	var sent []any
 	app.Send = func(f any) error { sent = append(sent, f); return nil }
-	app.Receive(protocol.ServerFrame{T: "welcome", Can: []string{"terminal", "line_quotes"}, Persona: "default", PersonaName: "Ducter", HeadSeq: 0})
+	app.Receive(protocol.ServerFrame{T: "welcome", Can: []string{"terminal", "line_quotes", "tasks_per_computer"}, Persona: "default", PersonaName: "Ducter", HeadSeq: 0})
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &protocol.OnHand{}})
 	return app, &sent
 }

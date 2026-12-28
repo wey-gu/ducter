@@ -19,6 +19,8 @@ export interface NoAgent {
   why: { agent: string; block?: CandidateBlock; devices?: string[] }[];
   /** The signed-in agents that only their Use it for tasks switch keeps from it. */
   off: string[];
+  /** D1218: the computers those switches are off on, when that is only some of them (absent: every computer). */
+  offOn?: string[];
 }
 
 /** Where the switch is, kept on one line (word joiners inside the Chinese words, no-break spaces around ›). */
@@ -53,10 +55,13 @@ const TABLE: { en: Words; zh: Words } = {
     installed: "还没装 AI agent。",
     signedIn: "还没有登录的 AI agent。",
     pinSignedIn: "{device} 上还没有登录的 AI agent。",
-    offWeb: `{list} 可以做网页上的事，在 ${ZH_PATH} 里把${ZH_SWITCH}打开就行。`,
-    offAny: `{list} 能接，在 ${ZH_PATH} 里把${ZH_SWITCH}打开就行。`,
-    aloneWeb: `{list} 可以做网页上的事，但${ZH_SWITCH}关着；在 ${ZH_PATH} 里打开就行。`,
-    aloneAny: `{list} 能接，但${ZH_SWITCH}关着；在 ${ZH_PATH} 里打开就行。`,
+    offWeb: `{list} {there}可以做网页上的事，在 {path} 里把${ZH_SWITCH}打开就行。`,
+    offAny: `{list} {there}能接，在 {path} 里把${ZH_SWITCH}打开就行。`,
+    aloneWeb: `{list} 可以做网页上的事，但{there}${ZH_SWITCH}关着；在 {path} 里打开就行。`,
+    aloneAny: `{list} 能接，但{there}${ZH_SWITCH}关着；在 {path} 里打开就行。`,
+    there: "在 {devices} 上",
+    path: ZH_PATH,
+    devices: ZH_DEVICES,
     why: {
       not_installed: "没装在那台设备上",
       signed_out: "还没登录",
@@ -94,10 +99,13 @@ const TABLE: { en: Words; zh: Words } = {
     installed: "no AI agent is installed yet.",
     signedIn: "no AI agent is signed in yet.",
     pinSignedIn: "{device} can't take this task: no AI agent is signed in there yet.",
-    offWeb: `{list} can work on web pages: turn Use it for tasks back on for {or} in ${EN_PATH}.`,
-    offAny: `{list} could take it: turn Use it for tasks back on for {or} in ${EN_PATH}.`,
-    aloneWeb: `Use it for tasks is off for {list}, which can work on web pages; turn it back on in ${EN_PATH}.`,
-    aloneAny: `Use it for tasks is off for {list}, which could take it; turn it back on in ${EN_PATH}.`,
+    offWeb: `{list} can work on web pages{there}: turn Use it for tasks back on for {or} in {path}.`,
+    offAny: `{list} could take it{there}: turn Use it for tasks back on for {or} in {path}.`,
+    aloneWeb: `Use it for tasks is off{there} for {list}, which can work on web pages; turn it back on in {path}.`,
+    aloneAny: `Use it for tasks is off{there} for {list}, which could take it; turn it back on in {path}.`,
+    there: " on {devices}",
+    path: EN_PATH,
+    devices: EN_DEVICES,
     why: {
       not_installed: "it isn't installed on that device",
       signed_out: "it isn't signed in",
@@ -141,6 +149,9 @@ interface Words {
   offAny: string;
   aloneWeb: string;
   aloneAny: string;
+  there: string;
+  path: string;
+  devices: string;
   why: Why;
 }
 
@@ -150,7 +161,14 @@ export function refusalLine(lang: LangTag | undefined, r: NoAgent, title?: strin
   const what = title ? fill(w.quoted, { title }) : w.what;
   const head = r.pin ? fill(w.pinHead, { device: r.pin, what }) : fill(w.head, { what });
   if (r.empty) return r.pin && r.empty === "signed_in" ? fill(w.pinSignedIn, { device: r.pin }) : fill(w.colon, { head, rest: r.empty === "installed" ? w.installed : w.signedIn });
-  const names = { list: list(r.off, w.sep, w.and), or: list(r.off, w.sep, w.or) };
+  // D1218: off on some computers only: said with them, and the switch is in their card.
+  const at = r.offOn ?? [];
+  const names = {
+    list: list(r.off, w.sep, w.and),
+    or: list(r.off, w.sep, w.or),
+    there: at.length ? fill(w.there, { devices: list(at, w.sep, w.and) }) : "",
+    path: at.length ? `${w.devices}${at.length === 1 ? `\u00a0›\u00a0${at[0]}` : ""}` : w.path,
+  };
   if (!r.why.length) return fill(w.colon, { head, rest: fill(r.web ? w.aloneWeb : w.aloneAny, names) });
   // A full-width bracket needs no space after it (Codex（Workstation）还没登录).
   const items = r.why.map((x) => fill(w.item, { agent: x.devices?.length ? fill(w.on, { agent: x.agent, devices: x.devices.join(w.sep) }) : x.agent, why: w.why[x.block ?? "other"] }).replace("） ", "）")).join(w.items);

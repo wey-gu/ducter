@@ -142,7 +142,10 @@ describe("ducter move --receive --listen and --to", () => {
     expect(l.door.view().arriving).toEqual({ at: "starting" });
     expect(existsSync(join(oldDir, "move-progress.json")) || existsSync(`${oldDir}.outgoing`)).toBe(false);
     expect(eventsOf(incomingOf(target))).toEqual(eventsOf(oldDir));
-    expect(readLog(incomingOf(target))).toEqual(readLog(oldDir));
+    // The same tasks; what worked here is on this computer for the new one (D1211).
+    const [there, was] = [readLog(incomingOf(target))!, readLog(oldDir)!];
+    expect(there.open.map((o) => o.taskId)).toEqual(was.open.map((o) => o.taskId));
+    expect(there.open.find((o) => o.taskId === "t1")!.place).toMatchObject({ kind: "none", device: expect.any(String), dir: join(oldDir, "scratch/t1") });
     for (const f of ["persona.json", "settings.json", "keys.env", "mcp.secret", "home-key.pem", "media/a.png", "apps/a1/app.json"]) {
       expect(readFileSync(join(incomingOf(target), f))).toEqual(readFileSync(join(oldDir, f)));
     }
@@ -233,6 +236,22 @@ describe("ducter move --receive --listen and --to", () => {
     expect(isFrozen()).toBe(false);
   });
 
+  test("asked for from the app, it goes on by itself when the wait is over; from a script it stops there", async () => {
+    const busy = () => {
+      const f = fakeHost();
+      const running = async () => ({ frozen: f.isFrozen(), running: [{ taskId: "t1", title: "Fix the CI" }] });
+      return { ...f, host: { ...f.host, freeze: async () => (await f.host.freeze(), running()), status: running } as MoveHost };
+    };
+    const target = join(home, "app", ".ducter");
+    const l = await waiting(target);
+    const go = (host: MoveHost, env: object) => cmdMove({ ...baseCtx(oldDir), env: { ...baseCtx(oldDir).env, ...env }, to: l.address, code: l.code, host, waitMs: 1, print: () => {} } as never);
+    const script = busy();
+    expect(await go(script.host, {})).toBe(1);
+    expect([script.isFrozen(), moveStand(oldDir)]).toEqual([false, "home"]);
+    expect(await go(busy().host, { DUCTER_MOVE_DOOR: "1" })).toBe(0);
+    expect(moveStand(oldDir)).toBe("gone");
+  });
+
   test("taken back while it is being sent: it stays here, and what was sent can't start", async () => {
     const target = join(home, "raced", ".ducter");
     const l = await waiting(target);
@@ -258,7 +277,7 @@ describe("ducter move --receive --listen and --to", () => {
     };
     const [, address, code] = await said(/--to (\S+) --code (\S+)/);
     expect(await cmdMove({ ...baseCtx(oldDir), to: address!, code: code!, host: fakeHost().host, probe: async () => ({ github: true }), print: () => {} })).toBe(0);
-    await said(/as soon as Old Mac has let go/);
+    await said(/This is your Ducter now/);
     expect(lines.join("\n")).toContain("Received 小鸭");
     expect((await fetch(`${n.address}/move/release`, { method: "POST", body: JSON.stringify({ id: readOut(oldDir)!.id, code: readOut(oldDir)!.code }) })).status).toBe(200);
     expect(await p).toBe(0);

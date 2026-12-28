@@ -28,29 +28,32 @@ export type Arriving =
   | { at: "waiting"; address: string; code: string; until: string }
   /** The old one proved the code and is bringing its work to a stopping point. */
   | { at: "connected" }
-  | { at: "receiving"; got: number; size: number }
-  | { at: "checking" }
+  | { at: "receiving"; got: number; size: number; copy?: boolean; asOf?: string }
+  /** `copy`: from a backup file made at `asOf`, here and in the next ones. */
+  | { at: "checking"; copy?: boolean; asOf?: string }
   /** All here and checked. `copy`: from a backup file, so only the person can say the other one is gone. */
   | { at: "received"; from: string; asOf: string; entries: number; copy?: boolean }
   /** It starts as the moved Ducter: the port is quiet for a moment. */
   | { at: "starting" }
   /** The moved Ducter runs here. Until the person closes it. */
-  | { at: "arrived"; from: string; entries: number; redo: MoveRedo[] };
+  | { at: "arrived"; from: string; entries: number; /** The first is the agent the partner thinks with, when it is one of them. */ redo: MoveRedo[]; copy?: boolean; asOf: string };
 
 /** The old computer. */
 export type Leaving =
   | { at: "idle" }
+  /** Ten minutes at most: then it goes on by itself, as `go_now` does. */
   | { at: "finishing"; running: string[] }
   | { at: "packing" }
   | { at: "sending"; sent: number; size: number }
   | { at: "checking" }
-  /** Stopped, and not let go: send it again, or stay. */
-  | { at: "held" }
+  /** Stopped, and not let go: send it again, or stay. `address`: where it was being sent. */
+  | { at: "held"; address?: string }
   /** Let go. `taken`: the new one said it runs. `code`: to type there while it hasn't. */
   | { at: "gone"; address?: string; taken: boolean; code?: string; since: string };
 
 export interface MoveView {
-  /** Where the asked one stands; exactly one of the two. */
+  /** Where the asked one stands; exactly one of the two. `wrong_code` while waiting: somebody typed another one
+   *  on the old computer; until the right one, or a new code. */
   arriving?: Arriving;
   leaving?: Leaving;
   broke?: { why: MoveBroke; need?: number; free?: number; /** no_space: the room is missing on this computer (the old one, to pack), not on the other. */ here?: boolean; version?: string; address?: string; tasks?: string[] };

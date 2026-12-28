@@ -7,7 +7,7 @@ import { saidError, type HarnessPort } from "@ducter/protocol/src/internal.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import type { KeyShelf } from "@ducter/protocol/src/key-shelf.ts";
 import type { ServerWebSocket } from "bun";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSessionHost } from "./session-host.ts";
 import { createSessionLink, IDLE_AWAY_MS } from "./session-link.ts";
@@ -107,10 +107,14 @@ export function startHolder(o: {
     ...(o.log ? { log: o.log } : {}),
     send(f0) {
       const f = f0 as { t?: string; key?: string; busy?: boolean };
-      link.say(f);
-      if (!f.key) return;
-      if (f.t === "end") busy.delete(f.key), harnessOf.delete(f.key), cwdOf.delete(f.key), state();
-      else if (f.t === "ev" && busy.get(f.key) !== Boolean(f.busy)) busy.set(f.key, Boolean(f.busy)), state();
+      try {
+        link.say(f);
+        if (!f.key) return;
+        if (f.t === "end") busy.delete(f.key), harnessOf.delete(f.key), cwdOf.delete(f.key), state();
+        else if (f.t === "ev" && busy.get(f.key) !== Boolean(f.busy)) busy.set(f.key, Boolean(f.busy)), state();
+      } catch (e) {
+        if (existsSync(o.dir)) throw e; // else its folder was deleted under it: nowhere to keep a word
+      }
     },
   });
 
@@ -123,8 +127,13 @@ export function startHolder(o: {
     clearInterval(idleTimer);
     // The card only if it is still this holder's: a newer one may have written its own.
     const mine = readHolderCard(o.dir)?.key === card.key;
-    const unread = store.journal.keys().length > 0;
-    store.close();
+    let unread = false;
+    try {
+      unread = store.journal.keys().length > 0;
+      store.close();
+    } catch {
+      /* its folder was deleted under it (a move, an uninstall): nothing to keep, and it still ends */
+    }
     // Unread words stay for the next Ducter (holders.ts, find); with none, nothing here is needed. Before
     // the socket goes: a journal still there when it does means this process died.
     if (mine) rmSync(unread ? join(o.dir, "holder.json") : o.dir, { recursive: true, force: true });

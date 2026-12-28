@@ -12,7 +12,7 @@ import { openLog } from "../src/log.ts";
 import { writeBundle } from "../src/move-bundle.ts";
 import { createMoveDoor, type DoorInput, type MoveDoor } from "../src/move-door.ts";
 import { isPrivateIp, mayDial, maySend, normalizeBase } from "../src/move-net.ts";
-import { hold, incomingOf, incomingStand, isNewHome, moveStand, newRelease, readProgress, releaseHash, sayProgress, takeRelease } from "../src/move-state.ts";
+import { arrive, hold, incomingOf, incomingStand, isNewHome, moveStand, newRelease, readProgress, releaseHash, sayProgress, settleMove, takeRelease } from "../src/move-state.ts";
 import { createReceiver, newMoveCode, openMove, type MoveChannel, type ReceiverEvent, type ReceiverInput } from "../src/move-wire.ts";
 
 let root: string;
@@ -227,6 +227,38 @@ test("a Ducter that listens only to itself waits on the home network too, for no
   for (const path of ["/move", "/health", "/app/"]) expect((await fetch(`${w.address}${path}`)).status).toBe(404);
 });
 
+test("a wrong code is said on both computers, until the right one or a new code", async () => {
+  const d = open(home("new", ""));
+  const wait = async () => (await d.say({ do: "wait", address: d.address, exact: true })).arriving as { code: string };
+  const w = await wait();
+  for (let i = 0; i < 12; i++) expect(await openMove(d.address, newMoveCode(), { version: "1.2.3" })).toMatchObject({ error: "wrong_code" });
+  expect(d.door.view()).toEqual({ arriving: w as never, broke: { why: "wrong_code" } });
+  const again = await wait();
+  expect(d.door.view()).toEqual({ arriving: again as never });
+  await openMove(d.address, newMoveCode(), { version: "1.2.3" });
+  expect(d.door.view().broke).toEqual({ why: "wrong_code" });
+  // Their own slips locked nobody out.
+  const c = await channel({ address: d.address, code: again.code });
+  expect((await c.ready(1)).ok).toBe(true);
+  expect(d.door.view()).toEqual({ arriving: { at: "connected" } });
+  await openMove(d.address, newMoveCode(), { version: "1.2.3" }); // a stranger, while the right one is here
+  expect(d.door.view()).toEqual({ arriving: { at: "connected" } });
+});
+
+test("a stranger's hello is read no further than a hello is long, whatever it says of its length", async () => {
+  const d = open(home("new", ""));
+  await d.say({ do: "wait", address: d.address, exact: true });
+  let given = 0;
+  const endless = () => new ReadableStream({ type: "bytes", pull: (c) => (given++, c.enqueue(new Uint8Array(1024).fill(32))) } as never, { highWaterMark: 0 });
+  for (const path of ["/move/hello", "/move/release"]) {
+    given = 0;
+    const r = await d.door.handle(new Request(`${d.address}${path}`, { method: "POST", body: endless() }), "127.0.0.1")!;
+    expect([400, 403]).toContain(r.status);
+    expect(given).toBeLessThan(8);
+  }
+  expect((await fetch(`${d.address}/move/hello`, { method: "POST", body: "x".repeat(5000) })).status).toBe(400);
+});
+
 test("a copy: only one that is in the list, its passphrase guessed ten times at most, a damaged one refused, nothing left", async () => {
   const dir = home("new", "");
   await bundle(home("old"), join(dir, "a.ducter"));
@@ -244,6 +276,12 @@ test("a copy: only one that is in the list, its passphrase guessed ten times at 
   await d.say({ do: "copy", name: "a.ducter", passphrase: PASS });
   await until(() => d.door.view().arriving?.at === "received");
   expect(d.door.view().arriving).toMatchObject({ from: "Old Mac", entries: 1, copy: true });
+  arrive(dir);
+  settleMove(dir);
+  expect(d.door.view().arriving).toMatchObject({ at: "arrived", copy: true, asOf: expect.any(String) });
+  rmSync(dir, { recursive: true });
+  home("new", "");
+  writeFileSync(join(dir, "a.ducter"), whole);
   expect((await d.say({ do: "fresh" })).arriving).toMatchObject({ at: "choose", fresh: true });
   expect(existsSync(incomingOf(dir)) || existsSync(`${dir}.coming`)).toBe(false);
   for (let i = 0; i < 10; i++) expect((await d.say({ do: "copy", name: "a.ducter", passphrase: `guess ${i}` })).broke).toEqual({ why: "passphrase" });
@@ -277,8 +315,8 @@ test("go: what the command says is the answer; a killed one leaves the Ducter he
   expect(d.door.view()).toEqual({ leaving: { at: "idle" }, broke: { why: "failed" } });
 
   hold(dir, 0);
-  sayProgress(dir, { at: "sending", sent: 5, size: 9 });
-  expect(d.door.view()).toEqual({ leaving: { at: "held" }, broke: { why: "broke_off" } });
+  sayProgress(dir, { at: "sending", sent: 5, size: 9, address: "nas.local" });
+  expect(d.door.view()).toEqual({ leaving: { at: "held", address: "nas.local" }, broke: { why: "broke_off" } });
   expect((await d.say({ do: "stay" })).leaving).toEqual({ at: "idle" });
   expect(moveStand(dir)).toBe("home");
   expect(readProgress(dir)).toBeUndefined();
@@ -338,7 +376,7 @@ test("only a paired device or this computer may ask; the one that asked stays co
   await c.stop();
 
   c = core(dir);
-  expect(await (await far(c.port, phone)).json()).toEqual({ arriving: { at: "arrived", from: "Old Mac", entries: 1, redo: [{ id: "github", name: "GitHub" }, { id: "claude-code", name: "Claude Code" }] } });
+  expect(await (await far(c.port, phone)).json()).toEqual({ arriving: { at: "arrived", from: "Old Mac", entries: 1, asOf: expect.any(String), redo: [{ id: "github", name: "GitHub" }, { id: "claude-code", name: "Claude Code" }] } });
   const fp = homeIdentity(dir).fp;
   expect(fp).not.toBe(wasFp);
   const ways = (all: Record<string, unknown>[]) => all.find((x) => x.t === "ways");

@@ -13,7 +13,7 @@ import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { isLocalRequest, rateKey, sameOriginWs, type Gate } from "./auth.ts";
 import { homeIdentity } from "./home-key.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
-import { isLoopback, isLoopbackHost, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
+import { isLoopback, isLoopbackHost, jsonWithin, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
 import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
 import { createReceiver, HELLO_PATH, isMoveCode, MOVE_CODE_TTL_MS, newMoveCode, SEND_PATH, type MoveSendError, type Receiver } from "./move-wire.ts";
 import { readWays } from "./reach-book.ts";
@@ -131,6 +131,8 @@ interface Coming {
   got: number;
   size: number;
   receiver?: Receiver;
+  /** From a backup file: when it was made. */
+  asOf?: string;
   asked?: MoveReceived["asked"];
   /** The ways told to the old one. */
   ways: ReachWay[];
@@ -176,13 +178,15 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (coming) {
       const c = coming;
       if (c.phase === "waiting") return { at: "waiting", address: c.address, code: c.code, until: new Date(c.until).toISOString() };
-      return c.phase === "receiving" ? { at: "receiving", got: c.got, size: c.size } : { at: c.phase };
+      if (c.phase === "connected") return { at: "connected" };
+      const copy = c.asOf ? { copy: true, asOf: c.asOf } : {};
+      return c.phase === "receiving" ? { at: "receiving", got: c.got, size: c.size, ...copy } : { at: "checking", ...copy };
     }
     const r = readReceived(dataDir);
     if (r) return { at: "received", from: r.from.computer, asOf: r.at, entries: r.log?.events ?? 0, ...(r.release ? {} : { copy: true }) };
     if (moveStand(dataDir) !== "home" || sending(dataDir)) return undefined;
     const a = readArrived(dataDir);
-    if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [] };
+    if (a && !a.closed) return { at: "arrived", from: a.from.computer, entries: a.log?.events ?? 0, redo: a.redo ?? [], asOf: a.at, ...(a.id ? {} : { copy: true }) };
     return o.isNew() ? { at: "choose", ...(existsSync(join(dataDir, MOVE_FRESH)) ? { fresh: true } : {}), copies: copies().map(({ path: _, ...c }) => c) } : undefined;
   }
   function leaving(): Leaving {
@@ -198,7 +202,9 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       if (stand === "home") return { at: "finishing", running: p.running ?? [] };
       return { at: "packing" };
     }
-    return { at: stand === "held" ? "held" : "idle" };
+    if (stand !== "held") return { at: "idle" };
+    const address = readProgress(dataDir)?.address;
+    return { at: "held", ...(address ? { address } : {}) };
   }
   function leftBroke(at: Leaving["at"]): Broke | undefined {
     const p = readProgress(dataDir);
@@ -233,9 +239,9 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       const r = readReceived(dataDir);
       return json({ waiting: Boolean(id && (r?.id === id || incomingStand(dataDir) === "arrived")) });
     }
-    if (req.method !== "POST" || Number(req.headers.get("content-length") ?? 0) > 4096) return json({ error: "refused" }, 403);
+    if (req.method !== "POST") return json({ error: "refused" }, 403);
     if (locked(who)) return json({ error: "too_many" }, 429);
-    const b = (await req.json().catch(() => ({}))) as { id?: unknown; code?: unknown };
+    const b = ((await jsonWithin(req, 4096)) ?? {}) as { id?: unknown; code?: unknown };
     if (typeof b.id !== "string" || typeof b.code !== "string") return json({ error: "refused" }, 403);
     const got = takeRelease(dataDir, b.code, b.id);
     if (got !== "ok") {
@@ -291,6 +297,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     const code = newMoveCode();
     c.receiver?.stop();
     c.phase = "waiting";
+    if (broke?.why === "wrong_code") broke = undefined; // of the last one
     c.code = code;
     c.until = Date.now() + (o.codeMs ?? MOVE_CODE_TTL_MS);
     const mine = () => coming === c;
@@ -304,6 +311,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       moved(e) {
         if (!mine()) return;
         if (e.at === "connected") (c.phase = "connected"), (broke = undefined);
+        else if (e.at === "missed") broke = c.phase === "waiting" ? { why: "wrong_code" } : broke;
         else if (e.at === "receiving") (c.phase = "receiving"), (c.got = e.got), (c.size = e.size);
         else if (e.at === "checking") c.phase = "checking";
         else if (e.at === "received") (last = c.receiver), (coming = undefined);
@@ -362,7 +370,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (!canSwap(dataDir)) return void (broke = { why: "failed" });
     forget();
     const asked = askedBy(req);
-    const c: Coming = { phase: "receiving", address: "", code: "", until: Infinity, got: 0, size: file.bytes, ways: [], ...(asked ? { asked } : {}) };
+    const c: Coming = { phase: "receiving", address: "", code: "", until: Infinity, got: 0, size: file.bytes, asOf: file.at, ways: [], ...(asked ? { asked } : {}) };
     coming = c;
     let begun = () => {};
     const first = new Promise<void>((r) => (begun = r));
@@ -393,12 +401,12 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (!isMoveCode(code)) return void (broke = { why: "wrong_code" });
     if (!normalizeBase(address)) return void (broke = { why: "unreachable" });
     rmSync(join(dataDir, MOVE_NOW), { force: true });
-    sayProgress(dataDir, { at: "connecting" });
+    sayProgress(dataDir, { at: "connecting", address });
     const { DUCTER_PARENT_PID: _, ...rest } = env;
     (o.start ?? startApart)([...o.self, "move", "--to", address, "--data-dir", dataDir, "--port", String(o.port())], { ...rest, [CODE_ENV]: code, [DOOR_ENV]: "1" });
     // The first exchange is this answer: a wrong code or address is said where it was typed.
     for (const until = Date.now() + 45_000; Date.now() < until && !stopped; await Bun.sleep(50)) if (readProgress(dataDir)?.at !== "connecting") return;
-    if (!sending(dataDir)) sayProgress(dataDir, { at: "ended", broke: { why: "failed" } });
+    if (!sending(dataDir)) sayProgress(dataDir, { at: "ended", address, broke: { why: "failed" } });
   }
 
   /** Every way back before it let go. Of this and letting go, the first rename wins. */
@@ -438,7 +446,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     const text = (x: unknown, max: number): x is string => typeof x === "string" && x.length > 0 && x.length <= max;
     broke = undefined;
     const p = readProgress(dataDir);
-    if (p?.at === "ended" && v.do !== "go") sayProgress(dataDir, undefined);
+    if (p?.at === "ended" && v.do !== "go") sayProgress(dataDir, moveStand(dataDir) === "held" && p.address ? { at: "ended", address: p.address } : undefined);
     switch (v.do) {
       case "fresh":
       case "choose":
@@ -496,8 +504,8 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     const local = isLocalRequest(req, peer) && env.DUCTER_LOCAL_TRUST !== "off";
     if (local ? !sameOriginWs(req) : (gate?.deviceOf(req)?.kind ?? "") !== "client") return json({ error: local ? "forbidden" : "unauthorized" }, local ? 403 : 401);
     if (req.method === "GET") return json(view());
-    if (req.method !== "POST" || Number(req.headers.get("content-length") ?? 0) > 8192) return json({ error: "bad_request" }, 400);
-    const v = (await req.json().catch(() => undefined)) as MoveVerb | undefined;
+    if (req.method !== "POST") return json({ error: "bad_request" }, 400);
+    const v = (await jsonWithin(req, 8192)) as MoveVerb | undefined;
     if (!v || typeof v !== "object" || typeof v.do !== "string") return json({ error: "bad_request" }, 400);
     return act(v, req, rateKey(req, peer));
   }
@@ -523,7 +531,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       // The send was killed before this one stopped: nothing left, it goes on.
       if (o.core?.frozen() && moveStand(dataDir) === "home") {
         o.core.unfreeze();
-        sayProgress(dataDir, { at: "ended", broke: p?.broke ?? { why: "failed" } });
+        sayProgress(dataDir, { ...(p?.address ? { address: p.address } : {}), at: "ended", broke: p?.broke ?? { why: "failed" } });
       }
       if (moveStand(dataDir) === "home" && existsSync(join(dataDir, MOVE_AFTER))) dropAfter(dataDir);
       if (existsSync(outgoingOf(dataDir))) rmSync(outgoingOf(dataDir), { recursive: true, force: true });

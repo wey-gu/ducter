@@ -682,12 +682,14 @@ export function createRoutines(opts: {
     // week; after 0.1.235 a round went to the author's Mac with Claude Code and failed to start.
     // Its first round, or one whose last good round's task is gone, is placed as any task is.
     const good = s.lastGood ? tasks.get(s.lastGood) : undefined;
+    // D1211: one that ran on the home goes on on the home, wherever that is now.
+    const goodOn = good && !("dir" in good.place && good.place.dir) ? good.place.device : undefined;
     const place = (() => {
       if (attempt > 0 && extra.replaces && !r.place?.device) {
         const device = tasks.get(extra.replaces)?.place.device;
         if (device) return { ...(r.place ?? { kind: "none" as const }), device };
       }
-      if (!r.place?.device && good?.place.device && (!r.place || r.place.kind === "none")) return { ...(r.place ?? { kind: "none" as const }), device: good.place.device };
+      if (!r.place?.device && goodOn && (!r.place || r.place.kind === "none")) return { ...(r.place ?? { kind: "none" as const }), device: goodOn };
       return r.place;
     })();
     const harness = r.harness ? undefined : good?.harness;

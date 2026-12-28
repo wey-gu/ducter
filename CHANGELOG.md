@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.325 - 2026-12-28
+
+<!-- whats-new
+zh: 把 Ducter 搬回来时，任务自己的文件都留着
+en: Moving Ducter back keeps every task's own files
+-->
+
+**Moving back keeps your files**
+- When Ducter moves back to a computer it once ran on, the files its tasks had made there stay. In 0.1.324 the way
+  back removed them. If you moved with 0.1.324, update that computer before you move back.
+
+**The old Linux computer goes on telling the way**
+- On Linux, Ducter on the old computer could end in the middle of a move when nothing starts it again by itself (a
+  plain `ducter up`). Nothing was lost, but it no longer told your devices where Ducter went.
+
 ## 0.1.324 - 2026-12-28
 
 <!-- whats-new

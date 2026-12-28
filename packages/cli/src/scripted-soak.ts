@@ -3,7 +3,7 @@
 //
 // User message lines (one command per line, every [user] line of a turn is handled):
 //   #soak chat <tok>                          -> the partner says "ok <tok>"
-//   #soak task <tok> [ask] [block] [fail] [commit] [nodone] [slow=<s>] [count=<n> every=<ms>] [dev=<worker>] [/abs/repo]
+//   #soak task <tok> [ask] [block] [fail] [commit] [nodone] [where] [slow=<s>] [count=<n> every=<ms>] [dev=<worker>] [in=<repo>]
 //                                             -> task_open "soak <tok>" (brief = the line)
 //   #soak wait <tok> sec=<n>                  -> wait_until now+n, reason "soak-wait <tok>"
 //   #soak ask <tok> min=<m>                   -> ask "soak ask <tok>?" with a reversible Go default
@@ -25,11 +25,15 @@ export interface SoakTask {
   fail: boolean;
   commit: boolean;
   nodone: boolean;
+  /** Each turn says its folder and what the task left there: it is still the same one (D1211). */
+  where: boolean;
   slow: number;
   /** D1100: that many numbered steps, one every `every` ms: what a cut may not lose or repeat. */
   count: number;
   every: number;
   dev?: string;
+  /** The repository it works in. */
+  repo?: string;
 }
 
 export function parseSoakTask(text: string): SoakTask | undefined {
@@ -44,10 +48,12 @@ export function parseSoakTask(text: string): SoakTask | undefined {
     fail: has("fail"),
     commit: has("commit"),
     nodone: has("nodone"),
+    where: has("where"),
     slow: Number(rest.match(/slow=(\d+(?:\.\d+)?)/)?.[1] ?? 1),
     count: Number(rest.match(/count=(\d+)/)?.[1] ?? 0),
     every: Number(rest.match(/every=(\d+)/)?.[1] ?? 100),
     dev: rest.match(/dev=(\S+)/)?.[1],
+    repo: rest.match(/in=(\/\S+)/)?.[1],
   };
 }
 
@@ -80,6 +86,12 @@ export async function soakTaskTurn(t: ScriptedTurn, mcp: Mcp | undefined, callTo
       if (c.ok) sha = (await git(cwd, ["rev-parse", "HEAD"])).out;
     }
   }
+  if (s.where) await t.tool("Bash", JSON.stringify({ command: "pwd; cat notes" }), async () => {
+    const notes = Bun.file(`${cwd}/notes-${s.tok}`);
+    const had = (await notes.exists()) ? (await notes.text()).length : 0;
+    await Bun.write(notes, "x".repeat(had + 1));
+    return `${s.tok} turn ${had + 1} in ${cwd}`;
+  });
   for (let i = 1; i <= s.count && !t.signal.aborted; i++) {
     await t.tool("Bash", JSON.stringify({ command: `echo ${s.tok} step ${i}` }), () => `${s.tok} step ${i}`);
     await sleep(t, s.every);
@@ -123,7 +135,9 @@ export async function soakPartnerTurn(t: ScriptedTurn, mcp: Mcp | undefined, cal
   const cmd = (c: string) => users.filter((u) => u.startsWith(`#soak ${c} `));
   const call = async (name: string, args: object) => {
     if (!mcp) return "";
-    return t.tool(`mcp__ducter__${name}`, JSON.stringify(args), () => callTool(mcp, name, args)) as unknown as Promise<string>;
+    let said = "";
+    await t.tool(`mcp__ducter__${name}`, JSON.stringify(args), async () => (said = await callTool(mcp, name, args)));
+    return said;
   };
   const said: string[] = [];
   for (const l of lines) {
@@ -137,7 +151,9 @@ export async function soakPartnerTurn(t: ScriptedTurn, mcp: Mcp | undefined, cal
   for (const u of cmd("task")) {
     const s = parseSoakTask(u)!;
     t.say(`On it: soak ${s.tok}\n`);
-    await call("task_open", { title: `soak ${s.tok}`, brief: u, ...(s.dev ? { place: { kind: "none", device: s.dev } } : {}) });
+    const task = { title: `soak ${s.tok}`, brief: u, ...(s.repo ? { place: { kind: "repo", repoPath: s.repo, ...(s.dev ? { device: s.dev } : {}) } } : s.dev ? { place: { kind: "none", device: s.dev } } : {}) };
+    // Separate work, said so by asking again, as a partner does.
+    if ((await call("task_open", task)).includes("this message follows task")) await call("task_open", task);
   }
   for (const u of cmd("send")) {
     const [, , tok, taskId] = u.split(" ");

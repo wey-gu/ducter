@@ -120,6 +120,7 @@ function events(s: Side): string[] {
     db.close();
   }
 }
+const bodies = (s: Side, kind: string): any[] => events(s).map((e) => JSON.parse(e)).filter((e) => e.kind === kind).map((e) => JSON.parse(e.body));
 /** Everything the one that let go ever wrote is in the other, in the same order; none lost, none changed. */
 function nothingLost(from: Side, to: Side) {
   const a = events(from);
@@ -134,6 +135,8 @@ const devices = (s: Side): string[] => {
     db.close();
   }
 };
+/** Each turn of a `where` task says which folder it is in and how many it has had there. */
+const turns = (s: Side, tok: string) => events(s).flatMap((e) => new RegExp(`"output":"${tok} (turn \\d+ in [^"]+)"`).exec(JSON.parse(e).body)?.[1] ?? []);
 async function talk(s: Side, text: string) {
   const ws = new WebSocket(`ws://127.0.0.1:${port[s]}/ws`);
   await new Promise<void>((r, no) => ((ws.onopen = () => r()), (ws.onerror = () => no(new Error("no socket")))));
@@ -180,13 +183,18 @@ afterEach(async () => {
   for (const stop of lines) stop();
   lines.clear();
   for (const p of [...running]) await kill(p);
-  for (const holders of ["old/holders-home", "new/holders-home", "worker/holders"].map((h) => join(dir, h)))
-    for (const v of existsSync(holders) ? readdirSync(holders) : [])
+  // Whatever they started themselves: a worker whose stand-in was killed begins a new holder for a dead one.
+  for (;;) {
+    const left = Bun.spawnSync(["pgrep", "-f", dir]).stdout.toString().split("\n").filter(Boolean).map(Number);
+    if (!left.length) break;
+    for (const pid of left)
       try {
-        process.kill((JSON.parse(readFileSync(join(holders, v, "holder.json"), "utf8")) as { pid: number }).pid, "SIGKILL");
+        process.kill(pid, "SIGKILL");
       } catch {
         /* gone already */
       }
+    await Bun.sleep(30);
+  }
   rmSync(dir, { recursive: true, force: true });
   expect(both).toEqual([]);
 }, 20_000);
@@ -208,6 +216,22 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const online = async (s: Side) => ((await (await fetch(`${at(s)}/devices/online`)).json()) as { workers: { hello?: unknown }[] }).workers.some((w) => w.hello);
   await until("its worker is online", () => online("old"));
   const known = devices("old");
+  // Work with a folder of its own and in a repository, finished and waiting for an answer.
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  for (const a of [["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]]) expect(Bun.spawnSync(["git", "-C", repo, ...a], { env }).exitCode).toBe(0);
+  const ids: Record<string, string> = {};
+  for (const [tok, how] of [["ownopen", "ask"], ["owndone", ""], ["repoopen", "ask"], ["repodone", ""]] as const) {
+    await talk("old", `#soak task ${tok} where slow=0 ${how}${tok.startsWith("repo") ? ` in=${repo}` : ""}`);
+    await until(`${tok} is there`, () => (ids[tok] = bodies("old", "task_open").find((b) => b.title === `soak ${tok}`)?.taskId));
+    await until(`${tok} has reported`, () => bodies("old", "report").some((b) => b.taskId === ids[tok]));
+  }
+  const folder = Object.fromEntries(Object.keys(ids).map((tok) => [tok, turns("old", tok)[0]!.replace("turn 1 in ", "")]));
+  expect(folder.ownopen).toContain(`${data("old")}/scratch/`);
+  const goOn = async (s: Side, turn: number) => {
+    for (const tok of Object.keys(ids)) await talk(s, `#soak send more${turn} ${ids[tok]}`);
+    for (const tok of Object.keys(ids)) await until(`${tok} goes on in its folder`, () => turns(s, tok).at(-1) === `turn ${turn} in ${folder[tok]}`);
+  };
   await talk("old", "#soak task t1 count=20 every=50 slow=0");
   await until("the task takes steps", () => events("old").some((e) => e.includes("t1 step 3")));
 
@@ -223,6 +247,8 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const names = async (s: Side) => ((await (await fetch(`${at(s)}/devices/online`)).json()) as { workers: { name: string }[] }).workers.map((w) => w.name).sort();
   await until("the old computer does tasks for the new one", async () => (await names("new")).join() === "far,old");
 
+  await goOn("new", 2);
+
   // Its own app gets a place as well, in a file only it reads.
   const app = JSON.parse(readFileSync(join(data("old"), "move-app.json"), "utf8")) as { url: string; token: string };
   expect(statSync(join(data("old"), "move-app.json")).mode & 0o777).toBe(0o600);
@@ -232,7 +258,11 @@ test("a move and the way back: the new one runs, the old one says where, a compu
 
   // The same process, now the one that says where it went. It proves nothing and starts nothing.
   expect(old.exitCode).toBeNull();
-  expect(await isAway("old", "gone")).toBe(true);
+  await until("the old one says where it went", () => isAway("old", "gone"));
+  // A task's own folder never travels: the way back keeps it, and whatever else was in the old folder.
+  mkdirSync(join(data("old"), "scratch", "made"), { recursive: true });
+  writeFileSync(join(data("old"), "scratch", "made", "letter.md"), "hello");
+  writeFileSync(join(data("old"), "something-else"), "kept");
   expect((await fetch(`${at("old")}/.well-known/ducter-home?n=abcdefghijklmnop`)).status).toBe(503);
   expect(await (await fetch(at("old"))).text()).toContain(at("new"));
   expect((await run("old", "--other-is-gone", "--yes")).out).toContain("still there");
@@ -242,15 +272,21 @@ test("a move and the way back: the new one runs, the old one says where, a compu
   const back = await listen("old");
   await done(send("new", back));
   await moved("new", "old");
+  expect(readFileSync(join(data("old"), "scratch", "made", "letter.md"), "utf8")).toBe("hello");
+  expect(readFileSync(join(data("old"), "something-else"), "utf8")).toBe("kept");
   await until("the worker is back", () => online("old"));
   // Its place there ended with the way back; the one it came from has it now.
   await until("the other one does tasks for it", async () => (await names("old")).join() === "far,new");
   expect(devices("old").filter((d) => !d.endsWith("|new"))).toEqual(known);
   for (const f of ["worker.json", "move-app.json", "move-after.json"]) expect([f, has("old", f)]).toEqual([f, false]);
-  expect(existsSync(`${data("old")}.before`) || existsSync(`${data("old")}.incoming`)).toBe(false);
+  expect(readdirSync(dir).filter((f) => /^(old|new)\./.test(f))).toEqual([]);
+  // Everything they left there is here, and they are this computer's own again.
+  await goOn("old", 3);
+  // Each word once: no start hands a task an answer it already had.
+  for (const tok of Object.keys(ids)) expect(turns("old", tok)).toEqual([1, 2, 3].map((n) => `turn ${n} in ${folder[tok]}`));
   expect(old.exitCode).toBeNull();
   expect(await back.p.exited).toBe(0);
-}, 120_000);
+}, 180_000);
 
 more("the sender is killed at every step: before letting go it can be taken back or sent again, after it the new one starts", async () => {
   await start();
@@ -260,7 +296,8 @@ more("the sender is killed at every step: before letting go it can be taken back
     const s = send("old", l, step);
     await reached(step);
     await kill(s);
-    expect(await door("old")).toEqual({ leaving: { at: "held" }, broke: { why: "broke_off" } });
+    await until("the old one says it is held", () => isAway("old", "held")); // it starts over as that one
+    expect(await door("old")).toEqual({ leaving: { at: "held", address: l.address }, broke: { why: "broke_off" } });
     expect((await run("old")).out).toContain("ducter move --unfreeze");
     if (step === "sent") {
       // It has everything and may still not start: not by itself, not by a guess, not on a bare yes.
@@ -293,7 +330,7 @@ more("the sender is killed at every step: before letting go it can be taken back
 more("the old one is killed: while it stops, and after it let go; its sessions' own process ends all the same", async () => {
   env.DUCTER_HOLDER = "on";
   const old = await start();
-  await talk("old", "#soak task t1 count=3 every=20 slow=0");
+  await talk("old", "#soak task t1 where count=3 every=20 slow=0");
   const holders = () => readdirSync(join(data("old"), "holders-home")).filter((v) => existsSync(join(data("old"), "holders-home", v, "holder.json"))).map((v) => (JSON.parse(readFileSync(join(data("old"), "holders-home", v, "holder.json"), "utf8")) as { pid: number }).pid);
   await until("its session has a process of its own", () => holders().length > 0);
   const [holder] = holders();
@@ -311,9 +348,16 @@ more("the old one is killed: while it stops, and after it let go; its sessions' 
   expect(await done(s)).toContain("Leave `ducter up` running here");
   expect(() => process.kill(holder!, 0)).toThrow();
   await moved("old", "new");
+  // Its folder is on the old one, which is off.
+  const { taskId } = bodies("new", "task_open")[0];
+  const waits = () => bodies("new", "task_state").filter((b) => b.taskId === taskId).at(-1);
+  await until("it is on a computer that is off", () => waits()?.residency === "offline");
   const third = up("old");
   await until("it says where it went", () => isAway("old", "gone"));
   await until("and does tasks for it", async () => ((await (await fetch(`${at("new")}/devices/online`)).json()) as { workers: { name: string }[] }).workers.some((w) => w.name === "old"));
+  await talk("new", `#soak send more ${taskId}`);
+  await until("the task goes on there", () => turns("new", "t1").length === 2);
+  expect(turns("new", "t1")).toEqual([1, 2].map((n) => `turn ${n} in ${data("old")}/scratch/${taskId}`));
   await kill(third);
 }, 60_000);
 
@@ -338,8 +382,9 @@ more("the new one is killed: while it receives, after it received, and right aft
   await reached("sent");
   for (const p of [...running]) if (p !== s && read(p).includes(data("new"))) await kill(p);
   go();
-  const release = /ducter move --code (\S+)/.exec(await done(s))![1]!;
-  expect(await isAway("old", "gone")).toBe(true);
+  const said = await done(s);
+  const release = /ducter move --code (\S+)/.exec(said)![1]!;
+  await until("the old one says where it went", () => isAway("old", "gone"));
   // Nobody runs, and the old one doesn't take over by itself.
   expect((await run("old")).out).toContain(release);
 
@@ -394,6 +439,7 @@ async function badLine(to: number, o: { everyMs: number; bytes: number; cut?: nu
 }
 
 test("from the app, over a slow line that keeps breaking: every page asks one door, and strangers change nothing", async () => {
+  // Without the sessions' own process here (a system that has none): closing a session at work isn't the task stopping.
   await start();
   writeFileSync(join(data("old"), "big.bin"), randomBytes(20 * 1024 * 1024));
   up("new");
@@ -416,6 +462,8 @@ test("from the app, over a slow line that keeps breaking: every page asks one do
   await reaches("new", "choose");
   const w2 = (await door("new", { do: "wait", address: line.address, exact: true })).arriving;
   if (w2?.at !== "waiting") throw new Error(JSON.stringify(w2));
+  await talk("old", "#soak task t1 where nodone count=600 every=100 slow=0");
+  await until("the task takes steps", () => events("old").some((e) => e.includes("t1 step 3")));
   const seen = new Set<string>();
   const look = (async () => {
     while (!(await isHome("new").catch(() => false))) {
@@ -424,8 +472,12 @@ test("from the app, over a slow line that keeps breaking: every page asks one do
     }
   })();
   const v = await door("old", { do: "go", address: w2.address, code: w2.code });
-  expect(v.broke).toBeUndefined();
+  expect(v).toEqual({ leaving: { at: "finishing", running: ["soak t1"] } });
+  await door("old", { do: "go_now" });
   await moved("old", "new");
+  // Stopped in the middle, it goes on where its folder is, by itself.
+  await until("the task goes on", () => turns("new", "t1").length === 2);
+  expect(new Set(turns("new", "t1").map((x) => x.replace(/^turn \d+ in /, ""))).size).toBe(1);
   await look;
   for (const s of ["old sending", "new receiving", "old gone", "new starting"]) expect([...seen]).toContain(s);
   expect(line.cuts()).toBeGreaterThan(1);
@@ -449,7 +501,7 @@ more("the person stays, at every point before it let go", async () => {
     const v = await door("old", { do: "go", address: w.address, code: w.code });
     expect(v.broke).toBeUndefined();
     if (point === "finishing") expect(v.leaving).toEqual({ at: "finishing", running: ["soak t1"] });
-    if (point === "packing") await door("old", { do: "go_now" });
+    if (point !== "finishing") await door("old", { do: "go_now" }); // the task was stopped in the middle, and goes on each time
     if (point !== "finishing") await until(point, async () => [point, "sending"].includes((await stage("old"))!));
     // The Ducter that was asked may be the one stopping: a page asks again until it is answered.
     await until("it stays", async () => (await door("old", { do: "stay" })).leaving?.at === "idle");

@@ -159,8 +159,7 @@ line.
 
 ## A task's own copies (after D1140)
 
-- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter move` carries `<data>/saved-work`, or says
-  it doesn't; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
+- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
 - [ ] **A finished task's big files** (D1174 counts them: `big files of finished tasks would go` in the home's log). Show
   the author the list from both servers first; then clear them the way a copy goes, never one a report named.
 - [ ] **Did a task clear up once it was told** what its scratch holds (D1174)? Compare the largest folders a week on.
@@ -2410,7 +2409,7 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
 - [ ] **Resumable chunks and the known-worker shortcut**: the bundle as chunks that resume after a drop (so the old home can lift its freeze without sending again), and a computer that already does tasks for the home skipping the code over its authenticated worker socket. Trigger: after the first real two-computer send.
 - [ ] **Handover**: the partner's and each helper's Bridge connection handed over (D324's step, no switch-over while the new home can't connect; today the person is told to look in Settings there); the Cloudflare tunnel seen to run on the new home (its credentials go, and the old one stops it); a domain's DNS line checked. Trigger: the first real move.
 - [x] **The switch-over, starting from a file, and the way back (D1210, `move.md` §5a)**: the old one stops, sends, lets go by one rename; only then does it give the release the new one starts by; its port then only tells devices the new address. `--other-is-gone` for a file or a lost computer, a move the other way round to come back. Two real processes killed at every step: `packages/cli/test/move-switch.test.ts`.
-- [ ] **After a move, by itself**: the old computer goes on as a computer that does tasks (backend built, D1211; the Mac app opening the new address from `move-app.json` is owed); the partner's **搬好了：{n} 条记录都在。**; the old folder deleted after 30 days, the home key last. Trigger: the first real move between two computers.
+- [ ] **After a move, by itself**: the old computer goes on as a computer that does tasks (backend built, D1211; the Mac app opening the new address from `move-app.json` is owed); the partner's **搬好了：{n} 条记录都在。**; the home's own files in the old folder deleted after 30 days, the home key last (never the tasks' folders: it does tasks in them). Trigger: the first real move between two computers.
 - [ ] **Only what changed on the way back**: today moving back sends the whole of it again. `ducter move --back`: the Log after the point it let go at, and changed files. Trigger: a person whose Ducter is too large to send twice.
 - [ ] **Move from the app** (D1211; `/move` and the command behind it are built, the screens are not merged): a row in Settings › 在哪儿运行 / Where it runs showing the same plan, and the partner offering it when the person says they changed computers. Trigger: slice 5 works end to end on the author's Mac → server.
 - [ ] **Check live which browser sign-ins survive a move** (Mac → Mac, Linux → Linux, across), before slice 3 carries `browser-profiles`. Trigger: slice 3.

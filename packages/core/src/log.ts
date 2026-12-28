@@ -10,6 +10,7 @@ import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
+import { movedReader, readMoves } from "./home-moves.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
@@ -210,6 +211,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
     }
   };
 
+  // D1211: what happened on "local" before Ducter moved here happened on the computer it left.
+  const moved = movedReader(readMoves(db));
   const toEvent = (r: Row): LogEvent => {
     const e: LogEvent = {
       seq: r.seq,
@@ -218,7 +221,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       stream: r.stream,
       origin: r.origin as LogEvent["origin"],
       kind: r.kind as EventKind,
-      body: JSON.parse(r.body),
+      body: (moved ? moved(r.seq, r.kind, r.body) : JSON.parse(r.body)) as LogEvent["body"],
     };
     if (r.supersedes != null) e.supersedes = r.supersedes;
     return e;

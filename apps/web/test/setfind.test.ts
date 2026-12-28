@@ -22,7 +22,7 @@ const PANE_FILES: Record<string, string[]> = {
   import: ["imports.tsx"],
   chats: ["channels.tsx"],
   autofill: ["autofill.tsx"],
-  devices: ["devcard.tsx", "folder-row.tsx", "gh-row.tsx", "updateall.tsx", "views.tsx"],
+  devices: ["devcard.tsx", "move-settings.tsx", "folder-row.tsx", "gh-row.tsx", "updateall.tsx", "views.tsx"],
   phone: ["views.tsx", "settings-more.tsx", "voice.tsx", "app-update.tsx", "settings-delight.tsx", "plugins.tsx"],
   plugins: ["plugins.tsx", "market.tsx"],
 };

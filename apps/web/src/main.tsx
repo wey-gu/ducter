@@ -15,6 +15,7 @@ import { startPhrases } from "./phrases.ts";
 import { listenForCodeCopy } from "./conv-copy.ts";
 import { Avatar, Conversation, OnHand, Places, Sheets, TaskView, Toasts } from "./views.tsx";
 import { LiveView } from "./live.tsx";
+import { makeMove, MovePage, moveSheets, moveShown, startMove } from "./move.tsx";
 import { TasksFull } from "./board.tsx";
 import { sidebarKey } from "./sidebar.tsx";
 import { deskNow, useColumnWidth } from "./desk.tsx";
@@ -60,6 +61,13 @@ const recordForApp = () => {
 };
 const api = new Api(base, token);
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
+/** D1211: this Ducter's `/move`; it starts from the view kept here, so a reload shows the same page at once. */
+const move = makeMove(() => base, token);
+/** The moved Ducter answers here now: what this browser kept is the new one's, which is gone. Its token went along. */
+function newHome() {
+  clearTaskPlaces();
+  A.movedIn();
+}
 
 function App() {
   const [, bump] = useReducer((n: number, _: void) => n + 1, 0);
@@ -126,6 +134,16 @@ function App() {
   if (benchTask) markSeen(benchTask.id, benchTask.card?.updatedAt);
   // D262: a first open settles on the calm ground (at most 1.5 s) instead of flashing the system's
   // language before the person's. After every hook, so their order never changes.
+  // D1211: a new Ducter's first page, and one that is moving, held or gone: the whole screen, and
+  // nothing of the app under it. Settings may stand over the last one (a sign-in it opens).
+  if (moveShown())
+    return (
+      <>
+        <MovePage />
+        {moveSheets() && <Sheets />}
+        <Toasts />
+      </>
+    );
   if (A.settling()) return <main class="boot" aria-busy="true" />;
   return (
     <>
@@ -356,12 +374,16 @@ async function opening(pairing?: PairView) {
     }
   }
   const had = token();
+  // D1211: where it stands with a move, asked alongside. Only a first open waits for the answer, so a
+  // new Ducter's two choices never come up over a conversation that showed for a moment.
+  const asked = move.look();
   // D209: a paired device, or this machine's page with a last screen kept, paints at once: the
   // last screen from the glance, the socket opening alongside, and who we are asked meanwhile.
   // Nothing waits on a round trip before the first frame.
   const device = storage.get()?.deviceId ?? (had ? "" : "local");
   const glance = device ? loadGlance(device, undefined, savedPartner()) : undefined;
   if (had || glance) {
+    if (!glance) await within(asked, 1500, undefined);
     const me: Me = glance?.me ?? { via: had ? "device" : "local", personaName: storage.get()?.personaName ?? "Ducter", push: { supported: false } };
     // D543: what an earlier page sent and the home hasn't got shows again in the first frame.
     await within(A.outbox.load(device || "local"), 500, []);
@@ -391,6 +413,7 @@ async function opening(pairing?: PairView) {
   if (r.status === 0) return wait({ kind: "unreachable", host: base.host });
   const me: Me = r.data ?? { via: "local", personaName: "Ducter", push: { supported: false } };
   await within(A.outbox.load("local"), 500, []);
+  await within(asked, 1500, undefined);
   run(me, had, "local");
 }
 
@@ -406,7 +429,11 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   // D532: a refused socket, Retry now and a welcome reach the link's judge; 用连接码连接 opens the pair
   // screen over the app (Back returns to it; the token stays until a new pairing replaces it).
   watch.reset();
-  A.onLinkRefused = () => void socketRefused();
+  A.onMove = () => void move.look();
+  A.onLinkRefused = () => {
+    void socketRefused();
+    void move.look(); // D1211: it may have moved, or be moving
+  };
   A.onLinkRetry = () => void socketRefused(true);
   A.onLinkHeard = () => void probeStanding();
   A.onLinkAgain = () => paint(<Pairing initial={{ busy: false, code: "" }} onPaired={() => location.reload()} onBack={showApp} />);
@@ -414,6 +441,7 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   A.onRepaint = () => ((appMount += 1), paint(<Guard t={t}><App key={appMount} /></Guard>));
   if (glance) A.restore(glance);
   A.restoreOutbox(); // D543
+  startMove(move, newHome);
   A.start(base, api, me, token);
   A.fromHash();
   // D685: the columns of the last window come back; the URL (a link, Back) still wins.

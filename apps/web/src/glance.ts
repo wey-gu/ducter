@@ -40,6 +40,8 @@ export interface Glance {
   figures?: CustomFigureInfo[];
   partnerShown?: string;
   first?: FirstScreen;
+  /** The home had sent all of it and there was nothing: the hello stands in the first frame, never a blank page. */
+  bare?: true;
   me?: Me;
   savedAt: number;
 }

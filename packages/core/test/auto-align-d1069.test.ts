@@ -23,7 +23,7 @@ const flush = async () => {
 };
 const HOURLY: RoutineTrigger = { kind: "time", every: "hours", hours: 1, time: "10:00", zone: "world", tz: "Asia/Shanghai" };
 
-function setup() {
+function setup(first: Place = { kind: "none", device: "local" }) {
   const t = tempDir();
   const clock = new FakeClock(Date.parse("2026-12-17T00:00:00Z"));
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
@@ -36,7 +36,7 @@ function setup() {
     async openTask(input: { title: string; brief: string; place?: Place; harness?: string }) {
       const taskId = `al_${++n}`;
       asked.push({ ...(input.place ? { place: input.place } : {}), ...(input.harness ? { harness: input.harness } : {}) });
-      const place = input.place?.device ? input.place : { kind: "none" as const, device: n === 1 ? "local" : "mac-m3" };
+      const place = input.place?.device ? input.place : n === 1 ? first : { kind: "none" as const, device: "mac-m3" };
       const harness = input.harness ?? (n === 1 ? "codex" : "claude-code");
       log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: input.title, project: "", place, harness, brief: input.brief } });
       tasks.setState(taskId, "working", "hot");
@@ -73,6 +73,17 @@ test("an Auto that names no computer or agent keeps the ones its last good round
     expect(a.place?.device).toBe("local");
     expect(a.harness).toBe("codex");
   }
+});
+
+test("after Ducter moved, one that ran where Ducter ran still does: never pinned to the computer it left (D1211)", async () => {
+  const { work, clock, asked } = setup({ kind: "none", device: "dev-old", dir: "/old/scratch/al_1" });
+  await work.routines.make({ name: "auto-sync", trigger: HOURLY, brief: "Sync the Autos kept in flow.", reports: "on_change", effect: "read_only" });
+  await flush();
+  for (let i = 0; i < 4; i++) {
+    clock.advance(HOUR);
+    await flush();
+  }
+  expect(asked[1]).toEqual({ harness: "codex" });
 });
 
 test("an Auto that names its computer keeps its own words", async () => {

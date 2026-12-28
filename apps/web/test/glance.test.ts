@@ -66,6 +66,18 @@ describe("the last screen, kept on the device", () => {
     expect(A.fromGlance).toBe(false);
     expect(A.S.channel.length).toBe(3);
   });
+
+  test("an empty conversation opens on its hello, never on a header and a composer with nothing between", async () => {
+    const { A } = await import("../src/app.ts");
+    const open = (g: Glance) => {
+      const a = new (A.constructor as new () => typeof A)();
+      a.restore(g);
+      return a;
+    };
+    expect(open({ ...glance([]), bare: true }).bare()).toBe(true);
+    expect(open(glance([])).bare()).toBe(false); // kept before the home had sent everything
+    expect(open({ ...glance([msg("在吗")]), bare: true }).bare()).toBe(false);
+  });
 });
 
 describe("taking the whole screen", () => {

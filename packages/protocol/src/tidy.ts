@@ -184,7 +184,7 @@ export function tidySize(n: number): string {
   const u = ["KB", "MB", "GB", "TB"];
   let v = n / 1024;
   let i = 0;
-  while (v >= 1024 && i < u.length - 1) (v /= 1024), i++;
+  while (Math.round(v) >= 1024 && i < u.length - 1) (v /= 1024), i++;
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${u[i]}`;
 }
 

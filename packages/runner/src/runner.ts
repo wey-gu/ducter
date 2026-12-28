@@ -846,7 +846,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       const t = tasks.get(taskId);
       const place = core.tasks.get(taskId)?.place ?? t?.card.place ?? { kind: "none" as const };
       const ops = t?.ops ?? opsFor(place);
-      const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place) : cwdOf(place, taskId, core.dataDir));
+      const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place, taskId) : cwdOf(place, taskId, core.dataDir));
       if (ahead !== undefined && !ops.device) return undefined; // the home reads its own files at once
       if (ops.device && !ops.device.online()) {
         keep(fail("offline"));
@@ -3492,6 +3492,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const stopped = !busy && !!t.interruptRequested;
     const said = (ev.raw as any)?.outcome as string | undefined;
     const outcome = said ?? (stopped ? "aborted" : "completed");
+    // This home closed it on its way out (dispose): the task is at work, and the next one goes on with it.
+    if (disposed && outcome === "aborted" && !stopped) return;
     t.running = busy;
     if (!busy) t.midTurn = undefined;
     const reported = t.reportedThisTurn;
@@ -4374,7 +4376,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const place = card.place;
     const ops = opsFor(place);
     // A worker's cwd is on the worker; it was planned there and recorded in the place.
-    const cwd = ops.device ? remoteCwd(place) : cwdOf(place, open.taskId, core.dataDir);
+    const cwd = ops.device ? remoteCwd(place, open.taskId) : cwdOf(place, open.taskId, core.dataDir);
     // After a switch (D89) the card holds who does it now, not who it opened with.
     const now = { ...(card.body ? { ...open, harness: card.body.harness, model: card.body.model, effort: card.body.effort } : open), place };
     if (!now.effort) delete now.effort;
@@ -5991,7 +5993,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const place = core.tasks.get(taskId)?.place ?? t?.card.place;
       if (!place) throw new WbFail("missing");
       const ops = t?.ops ?? opsFor(place);
-      const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place) : cwdOf(place, taskId, core.dataDir));
+      const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place, taskId) : cwdOf(place, taskId, core.dataDir));
       if (ops.device && !ops.device.online()) throw new WbFail("offline");
       // D813: a subagent's record lives under the session its agent ran in: every one this task had, newest first.
       const sessions = req?.op === "agent" ? agentSessions(taskId, t) : undefined;
@@ -6148,10 +6150,10 @@ function capInput(input: unknown): unknown {
 export type { Place };
 
 /** A worker task's cwd, from its recorded place (planned on the worker at open time). */
-function remoteCwd(place: Place): string {
+function remoteCwd(place: Place, taskId: string): string {
   if (place.kind === "repo") return place.worktree ?? place.repoPath;
   if (place.kind === "folder") return place.path;
-  return "";
+  return place.dir && dataDirFromCwd(place.dir, taskId) ? place.dir : ""; // a task made from this one has its own
 }
 
 /**

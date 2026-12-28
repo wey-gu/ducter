@@ -59,9 +59,9 @@ export function CopyLine({ text, kind }: { text: string; kind: "line" | "ask" | 
           </span>
         )}
         {/* Settings pass 3: a line too long for a phone breaks after a path's slash, never inside a
-            name (「install.s / h」 at 390); <wbr> adds no character, so what is copied is the line. */}
+            name (「install.s / h」 at 390) nor after http:// (D1211); an address alone, at its dots too; <wbr> adds no character, so what is copied is the line. */}
         <code>
-          {text.split(/(?<=\/)(?!\/)/).map((p, i) => (
+          {text.split(kind === "check" ? /(?<=(?<!:\/)\/)(?!\/)|(?<=\.)(?=[a-z])/i : /(?<=(?<!:\/)\/)(?!\/)/).map((p, i) => (
             <Fragment key={i}>
               {i > 0 && <wbr />}
               {p}
@@ -75,7 +75,7 @@ export function CopyLine({ text, kind }: { text: string; kind: "line" | "ask" | 
 }
 
 /** A big choice: the clay on its own light, the words under it. */
-function ClayCard({ arts, title, sub, onClick }: { arts: string[]; title: string; sub?: string; onClick: () => void }) {
+export function ClayCard({ arts, title, sub, onClick }: { arts: string[]; title: string; sub?: string; onClick: () => void }) {
   return (
     <button class={`clay-card${arts.length > 1 ? " two" : ""}`} onClick={onClick}>
       <span class="cc-stage" aria-hidden="true">

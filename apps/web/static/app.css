@@ -31135,3 +31135,149 @@ html.kb body { touch-action: none; }
 @media (pointer: coarse) {
   .said-in .said-in-more.btn::after { content: ""; position: absolute; inset: 50% -8px auto; height: 44px; transform: translateY(-50%); }
 }
+
+/* D1211: a new Ducter's first page, and a Ducter that is moving to another computer (move.tsx). One
+   frame for every state: the figure, the title and the card stand at the same height from one state to
+   the next (never centred by what is under them), and only what changed comes in. */
+.mv {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--bg);
+  padding: calc(var(--safe-top) + clamp(56px, 13svh, 136px)) calc(var(--safe-right) + 20px) calc(var(--safe-bottom) + var(--s6)) calc(var(--safe-left) + 20px);
+}
+.mv-col { width: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; align-items: stretch; }
+.mv-col.choose { max-width: 560px; }
+.mv-back { position: absolute; top: calc(var(--safe-top) + var(--s2)); inset-inline-start: calc(var(--safe-left) + var(--s3)); }
+.mv-back .set-back { min-height: 44px; }
+.mv-face { align-self: center; height: 112px; }
+.mv-title {
+  margin: var(--s4) 0 0;
+  font-family: var(--head);
+  font-size: var(--t28);
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  animation: mv-fade 220ms var(--ease) both;
+}
+.mv-title:focus { outline: none; }
+.mv-col.choose .mv-title { margin-top: 0; }
+.mv-body { display: flex; flex-direction: column; gap: var(--s4); margin-top: var(--s3); animation: mv-in 220ms var(--ease) both; }
+@keyframes mv-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes mv-fade { from { opacity: 0; } }
+.mv-lead { margin: 0; text-align: center; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
+.mv-small { margin: 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; }
+.mv-acts { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
+.mv-acts .btn, .mv-acts .btn.sm.two { min-height: 44px; }
+.mv-acts .btn.lg { align-self: stretch; margin-bottom: var(--s2); }
+.mv-acts a.btn { text-decoration: none; }
+/* Kept in its place, not shown: it can't be stopped any more, and nothing above it moves. */
+.mv-gone { visibility: hidden; }
+.mv-heard { min-height: 1.5em; margin: var(--s4) 0 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); opacity: 0; transition: opacity 220ms var(--ease); }
+.mv-heard.on { opacity: 1; }
+/* The two choices: the one pressed stays pressed while it goes. */
+.mv[data-doing] .clay-card { pointer-events: none; }
+.mv[data-doing="fresh"] .clay-card:first-child,
+.mv[data-doing="wait"] .clay-card:last-child { transform: translateY(1px); }
+/* What the person carries over to the other computer: large, whole, and on a phone with nothing to press. */
+.mv-carry { margin: 0; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); border-radius: var(--r-lg); container-type: inline-size; }
+.mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mv-field .k { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
+.mv-carry .otc,
+.mv-carry .lend-copy { min-height: 0; padding: 0; background: none; border-radius: 0; }
+.mv-carry .lend-copy code { font-size: min(var(--lg), 5.8cqw); font-weight: 700; font-variant-ligatures: none; }
+.mv-carry .otc code { font-size: min(var(--t28), 9.6cqw); letter-spacing: 0; font-variant-ligatures: none; }
+.mv-carry.long .otc code { font-size: min(var(--t20), 7.4cqw); }
+.mv-code { animation: mv-fade 320ms var(--ease) both; }
+@media (max-width: 899px), (pointer: coarse) {
+  .mv-carry:not(.long) .btn { display: none; }
+}
+.mv-line { display: flex; align-items: center; justify-content: center; gap: var(--s2); margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.mv-line > :first-child { flex: none; }
+/* Two lines' room from the first state on, so a longer line never pushes the rest. */
+.mv-line.going { min-height: 3em; align-items: flex-start; font-size: var(--md); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.mv-line.going .spin { margin-top: calc((1.5em - 12px) / 2); }
+.mv-bar { width: 100%; max-width: 280px; height: 8px; margin: var(--s2) auto 0; border-radius: 4px; background: var(--line-2); overflow: hidden; }
+.mv-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transform-origin: 0 50%; transition: transform 700ms linear; }
+:dir(rtl) > .mv-bar i { transform-origin: 100% 50%; }
+.mv-cmd { align-self: stretch; display: flex; flex-direction: column; gap: 6px; animation: mv-in 220ms var(--ease) both; }
+.mv-cmd small { font-size: var(--sm); color: var(--ink-muted); }
+.mv-cmd .lend-copy.line { flex-direction: column; align-items: stretch; }
+.mv-cmd .lend-copy.line code { white-space: normal; overflow-wrap: anywhere; mask-image: none; -webkit-mask-image: none; padding: 0; }
+.mv-cmd .lend-copy.line .btn { align-self: flex-end; }
+.mv-form { display: flex; flex-direction: column; gap: var(--s4); }
+.mv-form .acct-field { max-width: none; }
+.mv-form .acct-field input { width: 100%; max-width: none; box-sizing: border-box; height: max(52px, 3.25rem); font-family: var(--mono); font-size: var(--body); font-variant-ligatures: none; }
+.mv .acct-field > span,
+.mv-two .acct-field > span { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
+.mv .acct-field input::placeholder,
+.mv-two .acct-field input::placeholder { color: var(--faint); }
+.acct-field .field-note { font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.mv .g-group { margin: 0; border-radius: var(--r-lg); }
+.mv .g-group > * + *,
+.mv-copies .select-row + .select-row { border-top: 1px solid var(--line-soft); }
+.mv-copies b { overflow-wrap: anywhere; font-size: var(--md); }
+.mv-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
+.mv-redo .ag-row { padding: var(--s2) var(--s4); box-sizing: border-box; }
+.mv-redo .ag-row .btn, .mv-redo .chat-row .btn { min-height: 44px; }
+/* One tile column: an agent's coin and a brand's tile are the same width here. */
+.mv-redo .ag-coin { width: 40px; justify-content: center; }
+.mv-redo .chat-row small.tone-done { color: var(--done-ink); }
+.mv-redo .ag-t b { font-size: var(--md); }
+.mv-redo .ag-t small { font-size: var(--sm); }
+.mv-gh { padding: 0 var(--s4) var(--s4); }
+.mv-steps { margin: 0; border-radius: var(--r-lg); }
+.mv-steps .mv-bar { max-width: none; height: 6px; margin: 2px 0 var(--s2); }
+.mv-running { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
+.mv-running + small { margin-top: var(--s2); }
+.mv-running li { overflow-wrap: anywhere; }
+.mv-steps .chat-step .btn { min-height: 44px; }
+/* Settings › Your devices: the row, the letter, and where the new computer is. */
+.mv-row { padding: var(--s3) var(--set-in, var(--s4)); }
+.mv-row .g-row-act { width: calc(100% + 2 * var(--s1)); }
+.mv-row .grow { flex: 1; min-width: 0; }
+.mv-row b { display: block; font-size: var(--md); font-weight: 700; line-height: 1.5; }
+.mv-row small { display: block; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; }
+.mv-row .chev-g { flex: none; color: var(--faint); }
+.mv-set { display: flex; flex-direction: column; gap: var(--s3); animation: push-in var(--t-across) var(--ease); }
+/* Shown beside the rail too: the rail goes to Your devices only by leaving it, this goes one step back. */
+.settings-sheet .sheet > .set-page.pushed .mv-set > .set-back { display: inline-flex; align-self: flex-start; min-height: 44px; }
+.mv-set form { display: flex; flex-direction: column; gap: var(--s3); }
+.mv-set .set-title { margin: 0; }
+.set-page.pushed .set-card.mv-letter { flex-direction: row; align-items: flex-start; gap: var(--s4); padding: var(--s5); }
+.set-page.pushed .set-card.mv-letter > * { border: 0; }
+.mv-letter .avatar { flex: none; }
+.mv-words { display: flex; flex-direction: column; gap: var(--s3); padding-top: 6px; }
+.mv-words p { margin: 0; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
+.mv-words b { color: var(--ink); font-weight: 800; }
+.mv-set .dc-fold { margin: 0; border: 0; }
+.mv-set .dc-fold-row { min-height: 44px; }
+.mv-items { padding: var(--s2) var(--s2) var(--s3); }
+.mv-items h4 { margin: 0 0 4px; font-size: var(--sm); color: var(--ink); }
+.mv-items ul { list-style: none; margin: 0; padding: 0; }
+.mv-items li { padding: 3px 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
+.mv-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.mv-next .btn { min-height: 44px; }
+.mv-next small { flex: 1 1 12em; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.mv-two { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--s3); }
+.mv-two .acct-field input { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
+.chat-step .mv-why { color: var(--failed-ink); font-size: var(--sm); font-weight: 600; line-height: 1.5; }
+@media (max-width: 599px) {
+  .mv-two { grid-template-columns: 1fr; }
+  .set-page.pushed .set-card.mv-letter { flex-direction: column; padding: var(--s4); gap: var(--s3); }
+}
+/* A narrow phone: the two fields, and what is said about them, stand under their step's number too, so a whole address shows. */
+@media (max-width: 389px) {
+  .mv-two, .chat-step .mv-why { margin-inline-start: -40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }
+  .mv-bar i, .mv-heard { transition: none; }
+}

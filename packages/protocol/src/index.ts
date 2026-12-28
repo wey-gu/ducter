@@ -147,7 +147,9 @@ export type Residency = "provisioning" | "hot" | "warm" | "parked" | "archived" 
 // ---------- Places (design/product-model.md §3) ----------
 
 export type Place =
-  | { kind: "none"; device?: string } // device: where a place-less task runs (a worker); default this machine
+  // device: where a place-less task runs (a worker); default this machine. dir: its folder there, when
+  // Ducter itself ran on that computer then and has moved since (D1211).
+  | { kind: "none"; device?: string; dir?: string }
   // hasRemote: whether the repo has an origin to push to (set when the task opens); false hides
   // Open draft PR. Absent (tasks from before it): unknown, the action stays and says why if it fails.
   | {
@@ -162,7 +164,7 @@ export type Place =
       clone?: string;
     }
   | { kind: "folder"; device: string; path: string }
-  | { kind: "browser"; device: string; profile: string };
+  | { kind: "browser"; device: string; profile: string; dir?: string };
 
 // ---------- Log events ----------
 
@@ -2929,7 +2931,7 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes")[] }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).
@@ -2980,7 +2982,9 @@ export type ServerFrame =
   | ({ t: "mem_file_save"; id: string; media: string } & ({ ok: true; saved: MemFileSaved } | { ok: false; why: MemFileWhy; message?: string; shared?: MemFileShared }))
   | { t: "devices"; devices: DeviceView[]; reach: Reach; updateAll?: UpdateAllView; cua?: CuaSetupView }
   // D293: the ways to reach the home and its key, right after the welcome and whenever they change.
-  | { t: "ways"; ways: ReachWay[]; key?: string; fp?: string }
+  // was (D1211): the key this very device knew this home by until the Ducter it asked for moved in here. It
+  // replaces that pinned key with `fp`, and only that one.
+  | { t: "ways"; ways: ReachWay[]; key?: string; fp?: string; was?: string }
   | { t: "pong" }
   /** D1057: the home is stopping on purpose (a restart, an update): clients say so and dial again every second for a few minutes. */
   | { t: "going_away"; why: "restart" }

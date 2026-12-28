@@ -184,6 +184,7 @@ test("an answer resolved just before a crash, never handed to its task, is hande
   ask("t1", "Which file?"); // answered, then the process died before the forward
   ask("t2", "Which branch?"); // answered and delivered (the runner logged the input)
   ask("t3", "Rename it?"); // answered by a direct message (silent)
+  ask("t4", "Blue or red?"); // answered through the partner, in a message of its own words
   await tick();
   const ids = log.read({ kinds: ["decision"] }).map((e) => (e.body as Bodies["decision"]).decisionId);
   decisions.decide(ids[0]!, "reply", "src/a.ts");
@@ -191,6 +192,8 @@ test("an answer resolved just before a crash, never handed to its task, is hande
   log.append({ stream: "task:t2", origin: "task", kind: "task_event", body: { taskId: "t2", role: "user", from: "user", text: "User says Go: Continue." } });
   log.append({ stream: "task:t3", origin: "task", kind: "task_event", body: { taskId: "t3", role: "user", from: "user", text: "yes, rename" } });
   decisions.answeredByMessage("t3", "yes, rename", "user");
+  log.append({ stream: "task:t4", origin: "task", kind: "task_event", body: { taskId: "t4", role: "user", from: "partner", text: "<user-words>\nblue\n</user-words>\n\nGo on with it." } });
+  decisions.answeredByMessage("t4", "blue", "partner");
   decisions.stop();
   living.stop();
   log.close();

@@ -236,11 +236,17 @@ export function Step(p: { n: number; text: string; children?: ComponentChildren 
 
 /** A field inside a settings group (a chat app's token, a TypeSafe key): its label over it, a password
  *  input unless `secret` is false. Shared by Chat apps and Partner › More (D1022). */
-export function GField(p: { id: string; label: string; value: string; placeholder: string; onInput: (v: string) => void; wrong?: boolean; secret?: boolean }) {
+export function GField(p: { id: string; label: string; value: string; placeholder: string; onInput: (v: string) => void; wrong?: boolean; secret?: boolean; /** D1211: a code of capitals: the phone's keyboard comes up in them. */ code?: boolean; /** What is wrong with it, under it in the failed ink; else its one quiet note. */ err?: string; note?: string }) {
+  const said = p.err ?? p.note;
   return (
     <label class="acct-field chat-field" for={p.id}>
       <span>{p.label}</span>
-      <input id={p.id} class={p.wrong ? "wrong" : undefined} type={p.secret === false ? "text" : "password"} autocomplete="off" spellcheck={false} placeholder={p.placeholder} value={p.value} onInput={(e) => p.onInput((e.target as HTMLInputElement).value)} />
+      <input id={p.id} class={p.wrong ? "wrong" : undefined} type={p.secret === false ? "text" : "password"} autocomplete="off" spellcheck={false} placeholder={p.placeholder} value={p.value} autocapitalize={p.code ? "characters" : "off"} aria-invalid={p.wrong || undefined} aria-describedby={said ? `${p.id}-said` : undefined} onInput={(e) => p.onInput((e.target as HTMLInputElement).value)} />
+      {said && (
+        <small id={`${p.id}-said`} class={p.err ? "af-field-err" : "field-note"} role={p.err ? "alert" : undefined}>
+          <Kept s={said} />
+        </small>
+      )}
     </label>
   );
 }

@@ -285,6 +285,9 @@ type App struct {
 	// when this window now talks to one elsewhere (issue #303). Nil when
 	// there is nothing local to stop. It never starts one.
 	LocalHome LocalHome
+	// Move is what main does for a move to another computer, or here from one (D1211, mv.go).
+	Move MoveHands
+	mv   moveState
 	// Backend is the Ducter this app runs itself (Ducter.app); nil when
 	// the window only connects.
 	Backend Backend
@@ -795,12 +798,14 @@ func (a *App) View(c *ui.Context) {
 	a.actSweep(c) // D715 (tapnow): no tap stays busy past actWait without a word
 	a.drainActionResults(c)
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
+	a.MoveTick()       // D1211: what the move's door said
 	a.shortcuts(c)
 	a.deskSettle(c) // D1154: a group two tasks just made is pinned and laid out
 	a.settleNav()   // D535: a Keep's page lives only while On hand is shown
 	a.titleTick(c)
 	a.sayInstalled(c)
 	a.toastAt = toastPlace{} // the place says again where its toasts go
+	moving := a.movePage()
 	ui.Column(c).Fill().Background(a.T.Bg).TextColor(a.T.Ink).Font(a.T.Body).Children(a.page(c, func() {
 		switch {
 		case a.PuttingIn:
@@ -808,6 +813,8 @@ func (a *App) View(c *ui.Context) {
 		case a.title.on:
 			a.setupActive() // the first check runs under the title
 			a.titleView(c)
+		case moving != "" && !a.conn.open:
+			a.moveView(c, moving) // D1211: a move has the whole window
 		case a.Unauthorized || a.conn.open:
 			a.connect(c)
 		case a.setupActive():
@@ -832,7 +839,7 @@ func (a *App) View(c *ui.Context) {
 			a.conversationWithPartners(c) // D513: the list of partners at its left, with more than one
 		}
 	}))
-	if a.S.Welcomed {
+	if a.S.Welcomed && moving == "" {
 		a.newTaskCard(c)
 		a.addFolderSheet(c) // D455
 		a.switcher(c)       // D216: ⌘O, 打开任务
@@ -858,6 +865,9 @@ func (a *App) View(c *ui.Context) {
 // hand, Cmd+3 Devices, Cmd+4 Partner, Cmd+, Settings, Cmd+K (and Cmd+O)
 // Find anything (D391). (In Ducter.app the menu bar holds the same keys.)
 func (a *App) shortcuts(c *ui.Context) {
+	if a.moveKeys(c) {
+		return // D1211: nothing behind a move's page to go to
+	}
 	if a.nt.open {
 		return // the New task card has the keys (Esc closes it)
 	}
@@ -913,6 +923,9 @@ func (a *App) shortcuts(c *ui.Context) {
 	case c.Shortcut(0, ui.KeyEscape):
 		if a.sbEsc() {
 			break // D1023: a sidebar field written in place closes, as it was
+		}
+		if a.moveEsc() {
+			break // D1211: a step back inside Where it runs
 		}
 		if a.closePops() {
 			break // D534: Esc closes a composer's @ or / list first, and nothing else

@@ -213,6 +213,7 @@ func (a *App) openTab(tab string) {
 		a.imports.notice = ""
 		a.imports.repoNotice = ""
 	}
+	a.mv.sub = "" // D1211: a pane opens at its top
 	if tab != a.settings.tab {
 		// "Tried again just now" belongs to the page it was tried on (the
 		// Mac walk of 0.0.98: it followed to Agent messaging, minutes later).
@@ -343,7 +344,7 @@ func (a *App) settingsView(c *ui.Context) {
 			lit = ""
 		}
 		a.settingsRail(c, lit)
-		a.toastsOver(ui.Scroll(c.Key("settings-scroll:" + tab)).Grow(1).Basis(0).MinWidth(0)).Children(func() {
+		a.toastsOver(ui.Scroll(c.Key("settings-scroll:" + tab + a.mv.sub)).Grow(1).Basis(0).MinWidth(0)).Children(func() {
 			ui.Row(c).Justify(ui.Center).Padding(t.S6, t.S6, t.S7, t.S6).Children(func() {
 				// D289: 24 between sections, 8 within one (D273's rhythm).
 				// D663: with words in the rail's field, what they find stands in place of the pane.
@@ -352,6 +353,10 @@ func (a *App) settingsView(c *ui.Context) {
 						a.heading(c, a.L.T("setfind.field"), t.XXL)
 						a.setFindPanel(c)
 					})
+					return
+				}
+				if tab == TabRun && a.mv.sub != "" {
+					a.moveSub(c) // D1211: 搬到另一台电脑, a page inside this one
 					return
 				}
 				panel := ui.Column(c.Key("panel:" + tab)).Grow(1).MaxWidth(820).Gap(t.S5)

@@ -1,0 +1,119 @@
+// D1211: which screen a view of `/move` is, pure. The door says where it stands; this only names the
+// screen and its few facts, plus what the person opened on it (the backup's page, the question before
+// "the other one is gone"). Every state of the contract has one screen, so none can be blank.
+import type { MoveBroke, MoveCopy, MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
+import { stageOf } from "./move-client.ts";
+
+/** What the person opened here, on this page only. It goes when the stage it belongs to does. */
+export interface MoveAsk {
+  /** The backup's page, over the two choices. */
+  file?: boolean;
+  /** "The other one is gone": asked before it is said. */
+  sure?: boolean;
+  /** The old computer, after: bring it back. */
+  back?: boolean;
+}
+
+/** How long a hand-over may take before its page offers the way by hand. */
+export const HAND_MS = 15_000;
+
+export type FileErr = "passphrase" | "damaged" | "no_space" | "older" | "failed";
+export type WaitSaid = "wrong" | "cut" | "damaged" | "space" | "older" | "network" | "failed";
+export type GoingStep = "connected" | "receiving" | "checking" | "opening" | "received" | "starting";
+
+export type MoveScreen =
+  | { id: "choose"; copies: MoveCopy[] }
+  | { id: "file"; copies: MoveCopy[]; err?: FileErr }
+  | { id: "wait"; address: string; code: string; until: string; said?: WaitSaid; need?: number; free?: number }
+  | { id: "going"; step: GoingStep; got?: number; size?: number }
+  | { id: "stuck"; wrong?: boolean }
+  | { id: "sure"; from: string; asOf: string; copy: boolean }
+  | { id: "runs"; from: string; copy: boolean }
+  | { id: "arrived"; from: string; entries: number; redo: MoveRedo[] }
+  | { id: "leaving"; step: 1 | 2 | 3 | 4; running: string[]; sent?: number; size?: number; checking?: boolean; quiet?: boolean }
+  | { id: "held"; why?: MoveBroke; need?: number; free?: number; address?: string }
+  | { id: "untaken"; code: string }
+  | { id: "gone"; address?: string }
+  | { id: "lost"; since: string }
+  | { id: "newruns"; address?: string }
+  | { id: "back" };
+
+const SAID: Partial<Record<MoveBroke, WaitSaid>> = { wrong_code: "wrong", broke_off: "cut", unreachable: "cut", damaged: "damaged", no_space: "space", older: "older", not_home_network: "network", failed: "failed" };
+const FILE: Partial<Record<MoveBroke, FileErr>> = { passphrase: "passphrase", damaged: "damaged", no_space: "no_space", older: "older", failed: "failed", broke_off: "damaged" };
+
+/** `since`: ms since this page first saw this stage. `opening`: what is being checked is a backup file. */
+export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, opening = false): MoveScreen | undefined {
+  const a = v?.arriving, l = v?.leaving, b = v?.broke;
+  if (a)
+    switch (a.at) {
+      case "choose": {
+        const err = b && FILE[b.why];
+        return a.copies.length && (ask.file || err) ? { id: "file", copies: a.copies, ...(err ? { err } : {}) } : { id: "choose", copies: a.copies };
+      }
+      case "waiting": {
+        // A code that only ran out is no news: a new one is here.
+        const said = b && SAID[b.why];
+        return { id: "wait", address: a.address, code: a.code, until: a.until, ...(said ? { said } : {}), ...(b?.need !== undefined ? { need: b.need } : {}), ...(b?.free !== undefined ? { free: b.free } : {}) };
+      }
+      case "receiving":
+        return { id: "going", step: "receiving", got: a.got, size: a.size };
+      case "checking":
+        return { id: "going", step: opening ? "opening" : "checking" };
+      case "received":
+        if (b?.why === "other_runs") return { id: "runs", from: a.from, copy: !!a.copy };
+        if (a.copy || ask.sure) return { id: "sure", from: a.from, asOf: a.asOf, copy: !!a.copy };
+        if (b?.why === "wrong_code") return { id: "stuck", wrong: true };
+        return since >= HAND_MS ? { id: "stuck" } : { id: "going", step: "received" };
+      case "arrived":
+        return { id: "arrived", from: a.from, entries: a.entries, redo: a.redo };
+      default:
+        return { id: "going", step: a.at };
+    }
+  if (l)
+    switch (l.at) {
+      case "idle":
+        return undefined;
+      case "finishing":
+        return { id: "leaving", step: 1, running: l.running };
+      case "packing":
+        return { id: "leaving", step: 2, running: [] };
+      case "sending":
+        return { id: "leaving", step: 3, running: [], sent: l.sent, size: l.size, ...(l.quiet ? { quiet: true } : {}) };
+      case "checking":
+        return { id: "leaving", step: 3, running: [], checking: true };
+      case "held":
+        return { id: "held", ...(b ? { why: b.why } : {}), ...(b?.need !== undefined ? { need: b.need } : {}), ...(b?.free !== undefined ? { free: b.free } : {}), ...(b?.address || l.address ? { address: b?.address ?? l.address! } : {}) };
+      case "gone":
+        if (ask.back) return { id: "back" };
+        if (b?.why === "other_runs") return { id: "newruns", ...(b.address || l.address ? { address: b.address ?? l.address! } : {}) };
+        if (ask.sure) return { id: "lost", since: l.since };
+        if (l.taken) return { id: "gone", ...(l.address ? { address: l.address } : {}) };
+        return since >= HAND_MS && l.code ? { id: "untaken", code: l.code } : { id: "leaving", step: 4, running: [] };
+    }
+  return undefined;
+}
+
+/** What stays still from one screen to the next: only a change of this brings a new body in. */
+export function bodyOf(s: MoveScreen): string {
+  return s.id === "sure" ? `sure:${s.copy}` : s.id;
+}
+
+/** This stage began now: what was opened on another one is over. */
+export const sameStage = (a: MoveView | undefined, b: MoveView | undefined) => stageOf(a) === stageOf(b);
+
+/** An address only this computer itself can open. */
+export function loopback(address: string): boolean {
+  try {
+    return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(new URL(address).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** A code as it is shown (KQ7M-4XPA-T9WD), from however it was typed or pasted. */
+export const codeTyped = (s: string) => s.toUpperCase().replace(/[^A-Z0-9-]/g, "").replace(/-{2,}/g, "-");
+/** An address as it was meant: a bare 192.168.1.20:7777 is http. */
+export function addressTyped(s: string): string {
+  const v = s.trim().replace(/\/(app\/?)?$/, "");
+  return !v || /^https?:\/\//i.test(v) ? v : `http://${v}`;
+}

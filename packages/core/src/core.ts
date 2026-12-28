@@ -106,7 +106,7 @@ import { createPartnerDrafts, type DraftRunner, type PartnerDrafts } from "./par
 import { createSettingTalk, type SettingTalk } from "./setting-talk.ts";
 import { DEFAULT_PARTNER, channelOf, isOtherChannel, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { asSeenBy, createWhose, defaultSpine, partnerView } from "./partner-view.ts";
-import { createGate, openDeviceAuth, type DeviceAuth } from "./auth.ts";
+import { createGate, openDeviceAuth, sameOriginWs, type DeviceAuth } from "./auth.ts";
 import { handleDoorbell } from "./doorbell.ts";
 import { createWorkers, deviceRoutes, splitSockets, WS_MAX_FRAME, type Workers, type WorkerSocketData } from "./workers.ts";
 import { createPusher, inQuiet, openPushStore, type Pusher, type PushStore } from "./push.ts";
@@ -197,7 +197,8 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
-import { cantRun, hold, MOVE_FROZEN } from "./move-state.ts";
+import { cantRun, helpsAnother, hold, incomingStand, madePartners, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
+import { createMoveDoor, type MoveDoor } from "./move-door.ts";
 import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
@@ -351,6 +352,8 @@ export interface CoreOptions {
   /** D809 demo seam: the home folder the outside sessions' folders are said from (~/…). */
   outsideHome?: string;
   dataDir?: string;
+  /** D1211: how this program is started (`[execPath, …]`), for a move asked for from the app. */
+  self?: string[];
   port?: number; // 0 = random (tests)
   hostname?: string; // default env DUCTER_HOST or 127.0.0.1; anything else is an explicit choice
   persona?: Persona;
@@ -811,24 +814,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   return false;
 }
 
-/**
- * No Origin (a native client), or this server's own origin as the browser reached it: the Host
- * itself, or another loopback name for it on the same port (localhost vs 127.0.0.1).
- */
-export function sameOriginWs(req: Request): boolean {
-  const origin = req.headers.get("origin");
-  if (origin == null) return true;
-  try {
-    const o = new URL(origin);
-    const h = new URL(`http://${req.headers.get("host") ?? ""}`);
-    if ((o.protocol !== "http:" && o.protocol !== "https:") || o.pathname !== "/") return false;
-    if (o.host === h.host) return true;
-    const loop = (n: string) => n === "127.0.0.1" || n === "localhost" || n === "[::1]";
-    return loop(o.hostname) && loop(h.hostname) && o.port === h.port;
-  } catch {
-    return false;
-  }
-}
+export { sameOriginWs };
 
 /**
  * D955: the address a socket's client reached the home at, from its upgrade's Origin (a
@@ -865,6 +851,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const dataDir = opts.dataDir ?? defaultDataDir();
   // D621, D1210: never two homes. A folder that was received, is being sent or has let go would be a
   // second Ducter on the same chat apps, routines and Bridge mailbox (design/move.md §5a).
+  settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
@@ -3672,6 +3659,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   // holds its sweeps and doorbells, the chat apps stop polling (their cursors are written), and a
   // new task is refused. Running turns are reported, never killed; the CLI waits for them or asks.
   const runningTasks = () => tasks.list().filter((c) => c.attention === "working" || c.attention === "queued").map((c) => ({ taskId: c.taskId, title: c.title }));
+  let moveDoor: MoveDoor | undefined; // D1211
+  /** Nobody has said or started anything here. Once somebody has, that never changes back. */
+  let begun = false;
+  const isNew = () => !begun && !(begun = madePartners(dataDir) || helpsAnother(dataDir) || log.read({ kinds: [...PERSON_KINDS], limit: 1 }).length > 0);
   const move: MoveControl = {
     freeze() {
       // D1161: a task the person has in their terminal would open on the new home beside them.
@@ -4006,6 +3997,8 @@ export function startCore(opts: CoreOptions = {}): Core {
         }
       },
       socketsChanged: () => reachRef?.refresh(),
+      was: (device) => moveDoor?.was(device),
+      move: () => moveDoor?.flag(),
     },
     partners,
     customFigures,
@@ -5215,6 +5208,18 @@ export function startCore(opts: CoreOptions = {}): Core {
   wmSection.settingsMoved();
   registerProactiveTools(mcp, rules, proactive, (links, whys) => void Object.assign(noticedSources, { links, whys }));
 
+  moveDoor = createMoveDoor({
+    dataDir,
+    version,
+    host: hostname,
+    port: () => listening,
+    gate: () => gate,
+    isNew,
+    core: { frozen: () => frozen, unfreeze: () => void move.unfreeze(), ways: () => reachRef?.ways() ?? [], fp: identity.fp },
+    // Let in: this one stops, and the same process starts over as the moved Ducter (main.ts).
+    changed: () => void (incomingStand(dataDir) === "arrived" && stillFn?.()),
+    self: opts.self ?? [],
+  });
   const server = Bun.serve<WsData | WorkerSocketData>({
     hostname,
     port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
@@ -5289,6 +5294,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       // random single-use state is the secret, and the code needs the verifier only the home holds).
       const back = await handleOAuthCallback(req, connections.finishSignIn);
       if (back) return back;
+      // D1211: a move's own door asks for itself: a page's words by a device's token, the other computer's by the code.
+      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address);
+      if (moving) return moving;
       // Off-machine callers need a paired device token (auth.ts); /pair is answered here.
       const g = await gate.check(req, srv.requestIP(req)?.address);
       if (!g.pass) return g.response;
@@ -5316,7 +5324,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         return srv.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       if (url.pathname === "/mcp") return mcp.handle(req);
-      if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version });
+      if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { moving: m } : {}))(moveDoor?.flag()) });
       return new Response("not found", { status: 404 });
     },
     // D228: the self-check's socket says the check string and closes; every other socket is Ducter's.
@@ -5336,11 +5344,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   goingFirst.unref?.();
   void anywhere.resume().catch((e) => console.warn("[anywhere]", e));
   // D276: the chat apps connected before (their sockets and long polls) start once the home listens.
-  // D627: a home frozen for a move stays frozen across a restart; --unfreeze is still the way back.
-  if (existsSync(join(dataDir, MOVE_FROZEN))) {
-    move.freeze();
-    console.log("[ducter] frozen for a move; run: ducter move --unfreeze");
-  } else {
+  // D627: a home frozen for a move stays frozen across a restart while it is still being sent.
+  if (existsSync(join(dataDir, MOVE_FROZEN)) && sending(dataDir)) move.freeze();
+  else {
+    rmSync(join(dataDir, MOVE_FROZEN), { force: true });
     void channels.start();
   }
   // Up and listening: an update's helper waiting on this restart knows it's this version (update.ts
@@ -5555,6 +5562,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       ws.broadcast({ t: "going_away", why: "restart" });
     },
     async stop() {
+      moveDoor?.stop();
       workAsk?.rest();
       clearTimeout(goingFirst);
       clearTimeout(pastSoon);

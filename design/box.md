@@ -17,7 +17,7 @@
 
 - **A move ends and a bundle starts (D1210, `move.md` §5a).** Only one of the two ever runs; tested between
   two real processes killed at every step. (VERIFIED)
-- **Never tried between two real computers.** (VERIFIED, `todo.md`)
+- **Two made-up ones went Mac to Linux and back** on 2026-12-28. (VERIFIED)
 - **Today's Linux binary already runs in a plain container:** Debian 12, an ordinary user, a read-only
   system, only the data folder writable, no network. It starts, gives a code, stops in 1 s. Missing: git,
   an AI agent, Poppler; `doctor` suggests `sudo apt` and `ducter service install`, both wrong there; an
@@ -54,6 +54,85 @@ One screen on the old Ducter: what goes, what to sign in to again, what stays; t
 **A backup is the same file.** Settings › Where it runs › Save a copy: encrypted, by hand or each week into a
 folder. Restoring is "Bring my Ducter here" with a file, and asks one thing: is the old one gone? A
 restored copy beside a living one would answer twice.
+
+## Arriving, and leaving (D1211)
+
+The author agreed the prototype (2026-12-28): "extremely smooth, reliable, stable, elegant". Prototype:
+`.shots/arrive/index.html`. It replaces two ideas above: "the same code" (a pairing code is eight letters and
+used up on entry; a move has its own twelve) and "an empty Ducter does nothing" (it runs, and that is simpler).
+
+**A new Ducter is a running Ducter.** No separate empty server. It starts, pairs its first device and can sign
+an agent in as ever; until somebody says something to it, its page is the two choices. *Start fresh* only closes
+the page, so changing one's mind costs nothing until the first words. *New* is judged by what the person did
+(no words, tasks, Autos or partners of theirs), never by which files exist. One exception: a folder that already
+does tasks for another Ducter (`worker.json`) is not new, and shows no choice.
+
+**The other one arrives beside it, not over it.**
+
+1. *Bring*: it listens on its own port (7777; a container publishes no other), with a code that renews itself.
+   The address shown is the one the page was opened by, never the computer's guess about itself. A home that
+   listens only to itself (the Mac app's) opens a second port on the home network for the wait, which answers the
+   move and nothing else. A wrong guess never ends the wait: ten in ten minutes from one address, then 429.
+2. The bundle is written and checked in `<folder>.incoming`, on the data's own disk; its size is said in the
+   first exchange, and too little room is refused before a byte is sent. The new one keeps running: a drop,
+   a wrong code or a change of mind deletes that folder and changes nothing else.
+3. The release turns `incoming/move-receiving.json` into `move-arrived.json`: one rename, and the answer goes out
+   after it. From then on that folder is the home. Whoever starts next finishes the swap (folder aside, incoming
+   in its place), so a kill anywhere leaves the move before it or after it. The folder set aside is
+   deleted only if it was new or had let go, and only after everything that is only in it came over (below); one
+   with words in it is kept as `<folder>.before-<time>`. A data folder that is
+   itself a mount can't be swapped: that is probed and refused before the wait begins.
+4. The browser or app that asked for the move goes along: its own device row, no other, is put in the moved list,
+   and it is given the moved Ducter's key over its own connection (`ways.was` names the key it replaces; a client
+   changes a pinned key for no other reason). Agents installed meanwhile
+   (`tools/`) go along too. The process then starts over as the moved Ducter.
+
+**One door, `/move`** (`packages/protocol/src/arrive.ts`): GET is where this folder stands, POST one verb. The
+running Ducter and the stand-in answer it alike, so a page asks one place through every stop and start. A paired
+device's token or this computer's own page may ask; a stranger or a worker's token may not. A verb is safe to
+send twice, and one that doesn't fit the state only shows the state. `welcome.moving` (and `/health` to this
+computer) says at once when the first screen is a move: `new`, `arrived` or `leaving`.
+
+**The old one is driven by the same code as the command line.** `go` runs `ducter move --to` as its own process
+(it outlives the home it stops) and it writes how far it is to a file the door reads. Nothing in the app decides
+a state; it only shows the one on disk. The code travels in the process's environment, never on its command line. If
+that process dies before anything was stopped, the running Ducter unfreezes by itself within a second.
+
+**Ten minutes at most, and it goes on by itself.** The page says so before Start, and the person may walk away. Tasks
+still at it then are stopped where they are, as *Don't wait, move now* does, and carry on after the move. In a terminal
+it asks at ten minutes; a script stops there. `held` keeps the address it was being sent to, so nobody types it twice.
+A wrong code is said on both screens: only the old one can tell, so it tells the new one, which proves nothing and
+counts for nothing but the words.
+
+**The line may be bad.** The bundle goes in numbered parts, each asked again until the other end says it has it, half
+the size after each break (a proxy's own limit is found that way). Three minutes of silence end the try there, and
+two here. A try that ended starts from the beginning; nothing is resumed.
+
+**The old computer goes on helping.** Before it packs, the old home gives this computer a place in its device
+list as one that does tasks, and its own app a place as a device. Once the new one runs, the stand-in runs that
+worker, and the app opens the new address (`move-app.json`, readable by the person only, in the shape the app keeps
+its connection in). Nobody pairs anything. If it stays after all, both places are taken off the list; if it moves
+back, the worker is stopped before the folder is a home again.
+
+**Work stays with its folder.** Every task and project whose place was the old computer ("local" in the Log) goes on
+there: same folder, same agent session, nothing pushed first. It is said once, in the arriving Log, as a row beside
+the events (`home_moves`: up to this event, "local" was that computer), and every event is read through it. No event
+is rewritten and no reader knows about moves. Rows add up, so Mac → NAS → server → Mac ends with the Mac's own places
+local again (`move.md` §3).
+
+**Nothing that is only here is deleted.** When Ducter comes back to a folder, the rule is the other way round from a
+list of what to keep: what no move carries stays, whatever its name; folders of work (task folders, evidence,
+pictures, saved work, snapshots, the Ducter folder) get what they lack, one level after another, and the arrived one
+wins where both have a file; only then does the rest go. A file of work that both changed is kept beside,
+alone, in `<folder>.before-<time>`.
+
+**On a home network the page is plain http.** The transfer is encrypted whatever the address (X25519; someone who
+only listens learns nothing even with the code). Over http the move is refused unless both ends are on private
+addresses, by what the name resolves to; over https anywhere. Behind a container's own network the sender always
+looks private, so there the old end's check is the one that counts. A backup is put in Ducter's folder, never uploaded through a page.
+
+**Every ending says whether anything is lost, then the one next step.** Broke off, wrong code, no room, older
+version, damaged, the other one still answers: each is a state of the door, tested by causing it.
 
 ## The image, the way containers work
 
@@ -106,12 +185,12 @@ services:
 
 ## Order
 
-1. **Finish the move and the restore** (command line first; built, D1210, except the try between two computers). Helps everyone, and the image is much less
+1. **Finish the move and the restore** (built and tried between two computers, D1210). Helps everyone, and the image is much less
    useful without it. Proof: scratch homes on a real Mac and a real Linux computer, killed at every step,
    never two running, nothing lost; then the author's own next move.
 2. **The image**, with an update, a killed update and a restored volume tested in CI on both CPUs.
-3. **The arrival page and the Mac's Move screen**, from a prototype the author has seen.
-4. **Weekly copies**, then the user docs and an answer on #959.
+3. **The arrival page and the Move screen** (Mac, web and phone; D1211): the prototype is agreed.
+4. **Save a copy**, by hand and weekly, then the user docs and an answer on #959.
 
 ## Settled with the author (2026-12-28)
 

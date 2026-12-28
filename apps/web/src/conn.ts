@@ -50,6 +50,12 @@ export function pinFp(fp: string) {
   if (r && !r.fp && fp) storage.set({ ...r, fp });
 }
 
+/** D1211: the Ducter this device asked for moved in at this address: its key takes the place of the new one's, and of no other. */
+export function movePin(was: string, fp: string) {
+  const r = storage.get();
+  if (r && r.fp === was && fp) storage.set({ ...r, fp });
+}
+
 /** Where this Ducter lives: the directory of the page (/app, /pair → the base). */
 export function baseUrl(href = location.href): URL {
   return new URL(".", href);

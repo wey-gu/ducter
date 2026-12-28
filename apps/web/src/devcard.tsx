@@ -3,6 +3,7 @@
 // status line, its AI agents as coins whose detail opens in place, its abilities as chips, one
 // line of how it is connected (⋯ opens the connections in place), Ducter's version only with an
 // update, one 断开这台 {device}. Every control here is a shared one (controls.tsx).
+import { MOVE_PANE, MoveRow, MoveSettings } from "./move-settings.tsx";
 import { KeyRow } from "./settings-more.tsx";
 import { PhoneBlock, PhoneInfo, startInstall } from "./phone-use.tsx";
 import { ComputerBlock, ComputerInfo } from "./computer-use.tsx";
@@ -131,6 +132,7 @@ const popped = new Map<string, number>();
  */
 export function deviceCardShown(open: string | null): boolean {
   if (A.lend) return true; // D347, D358: the add sheet brings its own back row
+  if (open === MOVE_PANE) return true; // D1211: its two pages bring their own way back
   if (!open || !A.devices?.length) return false;
   if (open.startsWith("dev:")) return A.devices.some((d) => `dev:${d.id}` === open);
   const f = foldClients(A.devices, A.reach?.clients ?? []);
@@ -146,6 +148,7 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
   }, []);
   // D347: the sheet doesn't wait for the list (the partner's card opens it before Devices has come).
   if (A.lend) return <LendSheet />;
+  if (open === MOVE_PANE) return <MoveSettings close={() => setOpen(null)} />;
   const list = A.devices;
   if (!list?.length) return null;
   const f = foldClients(list, A.reach?.clients ?? []);
@@ -193,6 +196,8 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
         {/* D358: one way to add a device, a row like the others; its sheet asks what it is for. */}
         <AddDeviceRow />
       </div>
+      {/* D1211: 搬到另一台电脑 / Move to another computer (while this Ducter is new: bring mine here). */}
+      <MoveRow open={() => setOpen(MOVE_PANE)} />
       {/* D273: the version line and the night's updates, one group, the control at the right edge. */}
       <div class="set-card">
         <Versions />

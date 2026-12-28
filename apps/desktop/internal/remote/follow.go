@@ -235,14 +235,15 @@ func (k *Keeper) Tick(ctx context.Context, ways []protocol.ReachWay, current str
 
 // Learn keeps the home's ways (and, for a Mac paired before D293, its
 // fingerprint, said over the connection this Mac's token already opened) in
-// the saved connection. No saved connection: nothing (this Mac's own home).
-func Learn(path string, ways []protocol.ReachWay, fp string) (*Saved, error) {
+// the saved connection. A pinned key is replaced only by the home that names it (was, D1211: the
+// Ducter this Mac asked for has moved in there). No saved connection: nothing (this Mac's own home).
+func Learn(path string, ways []protocol.ReachWay, fp, was string) (*Saved, error) {
 	s, err := Load(path)
 	if err != nil || s == nil || s.Token == "" {
 		return s, err
 	}
 	s.Ways = ways
-	if s.FP == "" {
+	if s.FP == "" || (was != "" && was == s.FP && fp != "") {
 		s.FP = fp
 	}
 	return s, Save(path, *s)
@@ -251,14 +252,17 @@ func Learn(path string, ways []protocol.ReachWay, fp string) (*Saved, error) {
 // Follow is the app's half of D293 while it runs: at launch, the best way
 // that proves it is the home; then every 30 s the keeper's look. moveTo is
 // called with the new ws URL when the app should dial another way.
-func Follow(ctx context.Context, path string, current func() string, moveTo func(wsURL string)) {
+// A kick has it look at every way at once (D1211: the old address just said the home has moved).
+func Follow(ctx context.Context, path string, current func() string, kick <-chan struct{}, moveTo func(wsURL string)) {
 	k := &Keeper{}
+	pinned := ""
 	look := func(launch bool) {
 		s, _ := Load(path)
 		if s == nil || s.FP == "" || len(s.Ways) < 2 {
 			return
 		}
-		if k.Probe == nil {
+		if k.Probe == nil || pinned != s.FP {
+			pinned = s.FP
 			k.Probe = Prover(s.FP, nil)
 		}
 		base := BaseOf(current())
@@ -282,6 +286,8 @@ func Follow(ctx context.Context, path string, current func() string, moveTo func
 		select {
 		case <-ctx.Done():
 			return
+		case <-kick:
+			look(true)
 		case <-t.C:
 			look(false)
 		}

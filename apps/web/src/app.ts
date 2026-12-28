@@ -19,7 +19,7 @@ import { keepLocal, noteFlights, prepare, tooBigWords, upload, type Pic, type Vi
 import { picturesIn } from "./media-keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { View } from "@ducter/protocol/src/session.ts";
-import { Api, Connection, deviceName, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
+import { Api, Connection, deviceName, movePin, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
 import { heard, LINK_QUIET_MS, LONG_OUTAGE_MS, linkState, memoStore, type LinkState } from "./link.ts";
 import { ANSWER_TTL_MS, frameOf, Outbox, type OutItem } from "./outbox.ts";
 import { taskWindows } from "./taskwin.ts";
@@ -1068,6 +1068,13 @@ class AppState {
   glanceDevice = "";
   /** Painted from the glance and not yet caught up with the home (the replay closes it). */
   fromGlance = false;
+  private bareGlance = false;
+  /** Nobody has said anything in this conversation, as far as the home has told: now, or when the kept
+   *  screen was kept (a second open before the first words, on a slow line, was a blank page until then). */
+  bare(): boolean {
+    if (this.S.channel.length || this.pending.length) return false;
+    return this.S.welcomed ? !!this.S.onHand : this.fromGlance && this.bareGlance;
+  }
   private glanceTimer?: ReturnType<typeof setTimeout>;
 
   /** Paints the last screen from the glance before the socket opens: the Store as the last replay
@@ -1094,6 +1101,7 @@ class AppState {
       if (ev.kind === "living_msg") this.livingAway.set(ev.seq, false);
     }
     this.fromGlance = g.events.length > 0 || !!g.onHand;
+    this.bareGlance = !!g.bare && !g.events.length;
     // D262: the kept conversation already says which language to speak: the first frame is in it.
     this.followUserLanguage();
   }
@@ -1131,6 +1139,7 @@ class AppState {
         ...(this.customFigures.size ? { figures: [...this.customFigures.values()] } : {}),
         ...(this.partnerShown ? { partnerShown: this.partnerShown } : {}),
         ...(this.S.first ? { first: this.S.first } : {}),
+        ...(this.bare() ? { bare: true as const } : {}),
         ...(this.me ? { me: this.me } : {}),
         savedAt: Date.now(),
       });
@@ -1170,6 +1179,47 @@ class AppState {
     this.kept.clear();
     this.fromGlance = false;
     if (forget) forgetGlance();
+  }
+
+  /** What this page held came from another Log (its data was reset, or D1211 a moved Ducter took its place). */
+  private anotherLog() {
+    this.startOver();
+    this.pending = [];
+    // D543: what was kept for that Log (its waiting messages, its tasks' windows) belongs to it.
+    this.outbox.clear();
+    void this.taskWins.clear();
+    this.actSent.clear();
+    this.inDoubt = undefined;
+    this.historyAsked.clear();
+    this.livingAway.clear();
+    // #378: the quotes and replies kept named its messages; the words typed stay.
+    forgetCompose();
+    this.quotes = [];
+    this.replying = undefined;
+    this.quoteNote = undefined;
+    this.route = { name: "conv" };
+  }
+
+  /** D1211: the moved Ducter runs at this address now: nothing the new one said before it stays, and it is dialled at once. */
+  movedIn() {
+    this.anotherLog();
+    this.partnerShown = DEFAULT_PARTNER;
+    savePartner(DEFAULT_PARTNER);
+    this.partners = undefined;
+    this.devices = undefined;
+    this.connections = undefined;
+    this.settings = undefined;
+    this.bridge = undefined;
+    this.mem = undefined;
+    this.saved = undefined;
+    this.pins = [];
+    this.ghAt = {};
+    this.ghDev = undefined;
+    this.homeName = undefined;
+    this.linkMemo.set({});
+    this.conn?.stop();
+    this.conn?.start();
+    this.changed();
   }
 
   receive(f: ServerFrame) {
@@ -1228,21 +1278,7 @@ class AppState {
     }
     if (this.S.stale(f)) {
       // The Log started over (its data was reset): forget everything and say hello from scratch.
-      this.startOver();
-      this.pending = [];
-      // D543: what was kept for that Log (its waiting messages, its tasks' windows) belongs to it.
-      this.outbox.clear();
-      void this.taskWins.clear();
-      this.actSent.clear();
-      this.inDoubt = undefined;
-      this.historyAsked.clear();
-      this.livingAway.clear();
-      // #378: the quotes and replies kept named its messages; the words typed stay.
-      forgetCompose();
-      this.quotes = [];
-      this.replying = undefined;
-      this.quoteNote = undefined;
-      this.route = { name: "conv" };
+      this.anotherLog();
       this.conn?.rehello();
     }
     if (f.t === "welcome") this.dropGoneCompose(f.headSeq);
@@ -1332,6 +1368,7 @@ class AppState {
       return void this.changed();
     }
     if (f.t === "ways") {
+      if (f.was && f.fp) movePin(f.was, f.fp); // D1211
       this.ways = f;
       if (inApp()) tellWays({ ways: f.ways, ...(f.key ? { key: f.key } : {}), ...(f.fp ? { fp: f.fp } : {}) });
       return void this.changed();
@@ -1521,6 +1558,7 @@ class AppState {
       this.memBusy = undefined; // D652: the socket that was waiting for Mem is gone; a fresh page asks again
       // D532: the home answered this device: pin its key if pairing didn't, and end an old home's run of 401s.
       if (f.fp) pinFp(f.fp);
+      if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
       heard(this.linkMemo);
       this.onLinkHeard?.();
@@ -5602,6 +5640,8 @@ class AppState {
   onLinkRetry?: () => void;
   /** main.tsx: a socket was refused before its welcome. */
   onLinkRefused?: () => void;
+  /** D1211: main's look at `/move`, when a welcome says there is one. */
+  onMove?: () => void;
   /** main.tsx: the home said welcome (it learns once whether the home can say a standing). */
   onLinkHeard?: () => void;
   /** main.tsx: 用连接码连接…, the pair screen over the app (a home whose key changed: no signature reaches it). */

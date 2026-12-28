@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/move"
+
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
@@ -177,8 +179,10 @@ func HealthBuild(port int, timeout time.Duration) (build string, ok bool) {
 	var j struct {
 		OK    bool   `json:"ok"`
 		Build string `json:"build"`
+		Away  string `json:"away"`
 	}
-	if json.NewDecoder(r.Body).Decode(&j) != nil || !j.OK {
+	// D1211: what stands in for a moved Ducter is no old build to restart.
+	if json.NewDecoder(r.Body).Decode(&j) != nil || !j.OK || j.Away != "" {
 		return "", false
 	}
 	return j.Build, true
@@ -197,6 +201,49 @@ func Healthy(port int, timeout time.Duration) bool {
 		HeadSeq *int64 `json:"headSeq"`
 	}
 	return json.NewDecoder(r.Body).Decode(&j) == nil && j.OK && j.HeadSeq != nil
+}
+
+// StandIn reports whether what answers on the port is no Ducter but the one that stands in for it
+// through a move (D1211): it says where the Ducter went, and must not be restarted or started beside.
+func StandIn(port int, timeout time.Duration) bool {
+	cl := http.Client{Timeout: timeout}
+	r, err := cl.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
+	if err != nil {
+		return false
+	}
+	defer r.Body.Close()
+	var j struct {
+		Away string `json:"away"`
+	}
+	return json.NewDecoder(r.Body).Decode(&j) == nil && j.Away != ""
+}
+
+// WaitStandIn waits until this Mac's port is answered, by a Ducter or by what stands in for a moved one.
+func (s *Supervisor) WaitStandIn(wait time.Duration) bool {
+	for end := time.Now().Add(wait); ; time.Sleep(200 * time.Millisecond) {
+		if StandIn(s.Port, time.Second) || s.Healthy() {
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
+// MovePlan runs `ducter move --plan --json`: what a move would take, and what it wouldn't.
+func (s *Supervisor) MovePlan() (move.Plan, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, s.CLI, "move", "--plan", "--json")
+	cmd.Env = s.env()
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	runErr := cmd.Run() // exit 1 just means something keeps it here
+	var p move.Plan
+	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+		return p, fmt.Errorf("ducter move --plan: %v %v %s", err, runErr, strings.TrimSpace(errb.String()))
+	}
+	return p, nil
 }
 
 // Doctor runs `ducter doctor --json`: what this Mac has, and what's missing.

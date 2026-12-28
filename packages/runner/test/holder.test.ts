@@ -187,6 +187,16 @@ test("stopping Ducter stops the sessions; only this user can read the holder's k
   expect(left).toEqual(["1.0.0: told to stop"]);
 });
 
+test("a holder whose folder was deleted under it still ends when it is told to", async () => {
+  const { holders, got } = await ducter("1.0.0");
+  holders.request(start("s", "h:1"));
+  await answer(got, "h:1");
+  const h = running.get("1.0.0")!;
+  rmSync(root(), { recursive: true, force: true });
+  await h.stop();
+  expect(left).toEqual(["1.0.0: stopped"]);
+});
+
 test("a session nobody holds: attach says it is gone, a message says so", async () => {
   const one = await ducter("1.0.0");
   one.holders.request({ t: "req", id: "h:1", op: "attach", args: { key: "x" } });

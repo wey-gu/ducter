@@ -89,6 +89,9 @@ func (a *App) CloseWindowAsked() (closeWindow bool) {
 	if a.closePops() {
 		return false
 	}
+	if a.movePage() != "" {
+		return true // D1211: the move goes on with the window closed
+	}
 	switch a.Route {
 	case RouteTask:
 		a.Up() // D1154: an opened task is what is in front; the step after it closes the window

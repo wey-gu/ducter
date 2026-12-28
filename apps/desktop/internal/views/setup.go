@@ -86,6 +86,7 @@ const (
 	setupFailed                     // it didn't start, or stopped
 	setupResting                    // the person stopped it (Stop Ducter)
 	setupReady                      // "All set", after the person fixed something
+	setupChoose                     // a new Mac: start fresh, or bring a Ducter here (D1211, mv.go)
 )
 
 // Rest stops Ducter on purpose (the app menu's Stop Ducter): every task
@@ -144,7 +145,11 @@ type setupState struct {
 	checkedAt time.Time
 	wasActive bool
 	ran       map[string]time.Time // fixes opened in Terminal
-	everUp    bool                 // the child answered once (a later exit is "stopped")
+	// relaunched: when a child that stood down for a move was started again (D1211).
+	relaunched time.Time
+	// bringing: a move comes here (D1211), so nothing waits for what the check finds.
+	bringing  bool
+	everUp    bool // the child answered once (a later exit is "stopped")
 	autoTried bool
 	// elsewhere: the person chose a Ducter on another computer while the
 	// check ran, so this Mac must not start one (issue #303).
@@ -186,16 +191,36 @@ func (a *App) StartLocal() {
 	}
 	a.setup.elsewhere = false // an explicit local start: the person is not on the window-only path
 	a.setup.phase = setupChecking
-	var up bool
-	a.async(func() { up = a.Backend.Healthy() }, func() {
-		if up {
+	if a.Move.NewHere != nil && a.mv.chose == "" && a.Move.NewHere() {
+		a.setup.phase = setupChoose // D1211: from the first frame; the check runs under the page
+		if a.Move.Copies != nil {
+			a.mv.copies = a.Move.Copies()
+		}
+	}
+	var up, standIn, away bool
+	a.async(func() {
+		h := a.Move
+		up = a.Backend.Healthy()
+		standIn = !up && h.StandIn != nil && h.StandIn()
+		away = !up && !standIn && h.Away != nil && h.Away()
+	}, func() {
+		if up || standIn {
 			a.setup.phase = setupIdle // someone's Ducter is already here; just connect
+			if a.Move.Here != nil {
+				a.Move.Here.Nudge() // D1211: or it is moving, and says so itself
+			}
 			if a.RetryNow != nil {
 				a.RetryNow()
 			}
 			return
 		}
-		a.check()
+		if away {
+			a.launch() // D1211: what starts there says where Ducter went; it needs no AI agent and no name
+			return
+		}
+		if !a.setup.bringing {
+			a.check()
+		}
 	})
 }
 
@@ -210,40 +235,50 @@ func (a *App) check() {
 	a.async(func() { r, err = a.Backend.Doctor() }, func() {
 		a.setup.busy = false
 		a.setup.checkedAt = a.Now()
+		if a.setup.phase == setupChoose || a.setup.bringing {
+			a.setup.report = r // D1211: read once the person has chosen
+			return
+		}
 		if err != nil {
 			a.setup.phase, a.setup.err = setupFailed, err.Error()
 			return
 		}
 		wasBlocked := a.setup.phase == setupBlocked
 		a.setup.report = r
-		// The person may have said "my Ducter is on another computer" while doctor ran: settle the
-		// card for a return, but start nothing on this Mac (issue #303).
-		if a.setup.elsewhere || a.conn.firstRun {
-			switch {
-			case !r.OK:
-				a.setup.phase = setupBlocked
-			case a.needsName(r):
-				a.setup.phase = setupName
-			default:
-				a.setup.phase = setupIdle
-			}
-			return
-		}
+		a.checked(wasBlocked)
+	})
+}
+
+// checked moves on from what the check said.
+func (a *App) checked(wasBlocked bool) {
+	r := a.setup.report
+	// The person may have said "my Ducter is on another computer" while doctor ran: settle the
+	// card for a return, but start nothing on this Mac (issue #303).
+	if a.setup.elsewhere || a.conn.firstRun {
 		switch {
 		case !r.OK:
 			a.setup.phase = setupBlocked
-		case wasBlocked:
-			// The person just fixed something: a short "All set" first.
-			a.setup.phase, a.setup.readyAt = setupReady, a.Now()
-			if a.Win == nil {
-				a.afterReady() // tests: no frames to wait through
-			}
 		case a.needsName(r):
 			a.setup.phase = setupName
 		default:
-			a.launch()
+			a.setup.phase = setupIdle
 		}
-	})
+		return
+	}
+	switch {
+	case !r.OK:
+		a.setup.phase = setupBlocked
+	case wasBlocked:
+		// The person just fixed something: a short "All set" first.
+		a.setup.phase, a.setup.readyAt = setupReady, a.Now()
+		if a.Win == nil {
+			a.afterReady() // tests: no frames to wait through
+		}
+	case a.needsName(r):
+		a.setup.phase = setupName
+	default:
+		a.launch()
+	}
 }
 
 // needsName: the name is asked once, and not when Nowledge Mem holds the
@@ -301,7 +336,8 @@ func (a *App) launch() {
 		if a.Win == nil {
 			return // tests drive the rest
 		}
-		exited := a.Backend.Exited()
+		b := a.Backend // D1211: the window may be on another home before this ends
+		exited := b.Exited()
 		go func() {
 			for i := 0; i < 600; i++ { // up to a minute
 				select {
@@ -309,9 +345,16 @@ func (a *App) launch() {
 					return
 				default:
 				}
-				if a.Backend.Healthy() {
+				standIn := a.Move.StandIn != nil && a.Move.StandIn()
+				if standIn || b.Healthy() {
 					a.Win.Update(func() {
 						a.setup.everUp = true
+						if standIn {
+							a.setup.phase = setupIdle // D1211: it says itself where the move stands
+						}
+						if a.Move.Here != nil {
+							a.Move.Here.Nudge()
+						}
 						if a.RetryNow != nil {
 							a.RetryNow()
 						}
@@ -323,7 +366,7 @@ func (a *App) launch() {
 			// A minute without an answer: say so, with the log.
 			a.Win.Update(func() {
 				if a.setup.phase == setupStarting && !a.S.Welcomed {
-					a.setup.phase, a.setup.err = setupFailed, a.Backend.ExitReason()
+					a.setup.phase, a.setup.err = setupFailed, b.ExitReason()
 				}
 			})
 		}()
@@ -336,7 +379,16 @@ func (a *App) launch() {
 
 // childExited: Ducter stopped. Quitting is quiet; anything else shows.
 func (a *App) childExited() {
+	if a.Backend == nil {
+		return // D1211: the window went along with a move; it is on another home now
+	}
 	if a.Backend.Stopping() {
+		return
+	}
+	if a.moveAway() && a.Now().Sub(a.setup.relaunched) > 5*time.Second {
+		// D1211: a home that stood down for its move; what starts next stands in for it.
+		a.setup.relaunched = a.Now()
+		a.launch()
 		return
 	}
 	a.setup.phase = setupFailed
@@ -560,8 +612,12 @@ func (a *App) setupBlocked(c *ui.Context) {
 func (a *App) setupName(c *ui.Context) {
 	t := a.T
 	a.avatar(c, theme.Idle, 120)
-	a.heading(c, a.L.T("setup.name.title", "Ducter"), t.XXL)
-	uiText(c, a.L.T("setup.name.body")).FontSize(t.LG).LineHeight(1.55).TextColor(t.InkSoft)
+	title, body := a.L.T("setup.name.title", "Ducter"), a.L.T("setup.name.body")
+	if a.mv.chose == "fresh" { // D1211: it said hello on the page before
+		title, body = a.L.T("mv.new.name"), a.L.T("mv.new.name.body")
+	}
+	a.heading(c, title, t.XXL)
+	uiText(c, body).FontSize(t.LG).LineHeight(1.55).TextColor(t.InkSoft)
 	submit := func() { a.SaveName(a.setup.name) }
 	in := ui.TextInput(c.Key("input:name"), &a.setup.name).Placeholder("Ducter").Label(a.L.T("setup.name.body")).
 		FontSize(t.LG).Padding(t.S3, t.S4).Radius(t.RadiusSM).Background(t.SurfaceSunken).Border(1, t.LineSoft).

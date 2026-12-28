@@ -1068,6 +1068,13 @@ class AppState {
   glanceDevice = "";
   /** Painted from the glance and not yet caught up with the home (the replay closes it). */
   fromGlance = false;
+  private bareGlance = false;
+  /** Nobody has said anything in this conversation, as far as the home has told: now, or when the kept
+   *  screen was kept (a second open before the first words, on a slow line, was a blank page until then). */
+  bare(): boolean {
+    if (this.S.channel.length || this.pending.length) return false;
+    return this.S.welcomed ? !!this.S.onHand : this.fromGlance && this.bareGlance;
+  }
   private glanceTimer?: ReturnType<typeof setTimeout>;
 
   /** Paints the last screen from the glance before the socket opens: the Store as the last replay
@@ -1094,6 +1101,7 @@ class AppState {
       if (ev.kind === "living_msg") this.livingAway.set(ev.seq, false);
     }
     this.fromGlance = g.events.length > 0 || !!g.onHand;
+    this.bareGlance = !!g.bare && !g.events.length;
     // D262: the kept conversation already says which language to speak: the first frame is in it.
     this.followUserLanguage();
   }
@@ -1131,6 +1139,7 @@ class AppState {
         ...(this.customFigures.size ? { figures: [...this.customFigures.values()] } : {}),
         ...(this.partnerShown ? { partnerShown: this.partnerShown } : {}),
         ...(this.S.first ? { first: this.S.first } : {}),
+        ...(this.bare() ? { bare: true as const } : {}),
         ...(this.me ? { me: this.me } : {}),
         savedAt: Date.now(),
       });

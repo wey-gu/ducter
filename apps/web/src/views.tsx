@@ -3103,7 +3103,7 @@ function ConvBody() {
   // D509: older messages page in as the reader nears the top, and the place is kept.
   const older = useOlder(scroller, rows);
   const divider = dividerSeq();
-  const empty = rows.length === 0 && A.pending.length === 0 && A.S.welcomed;
+  const empty = rows.length === 0 && A.pending.length === 0 && (A.S.welcomed || A.bare());
   // D305: the reply to a message sent by voice, read aloud (with the setting on).
   const lastRow = rows.at(-1);
   // What is sent here stacks on what was typed here, never on words from a chat app (D1209).

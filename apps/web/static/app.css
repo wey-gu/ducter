@@ -31187,14 +31187,14 @@ html.kb body { touch-action: none; }
 .mv[data-doing="fresh"] .clay-card:first-child,
 .mv[data-doing="wait"] .clay-card:last-child { transform: translateY(1px); }
 /* What the person carries over to the other computer: large, whole, and on a phone with nothing to press. */
-.mv-carry { margin: 0; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); border-radius: var(--r-lg); }
+.mv-carry { margin: 0; padding: var(--s4); display: flex; flex-direction: column; gap: var(--s4); border-radius: var(--r-lg); container-type: inline-size; }
 .mv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mv-field .k { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
 .mv-carry .otc,
 .mv-carry .lend-copy { min-height: 0; padding: 0; background: none; border-radius: 0; }
-.mv-carry .lend-copy code { font-size: var(--lg); font-weight: 700; font-variant-ligatures: none; }
-.mv-carry .otc code { font-size: min(var(--t28), 7.2vw); letter-spacing: 0; font-variant-ligatures: none; }
-.mv-carry.long .otc code { font-size: min(var(--t20), 5.6vw); }
+.mv-carry .lend-copy code { font-size: min(var(--lg), 5.8cqw); font-weight: 700; font-variant-ligatures: none; }
+.mv-carry .otc code { font-size: min(var(--t28), 9.6cqw); letter-spacing: 0; font-variant-ligatures: none; }
+.mv-carry.long .otc code { font-size: min(var(--t20), 7.4cqw); }
 .mv-code { animation: mv-fade 320ms var(--ease) both; }
 @media (max-width: 899px), (pointer: coarse) {
   .mv-carry:not(.long) .btn { display: none; }
@@ -31213,6 +31213,7 @@ html.kb body { touch-action: none; }
 .mv-cmd .lend-copy.line code { white-space: normal; overflow-wrap: anywhere; mask-image: none; -webkit-mask-image: none; padding: 0; }
 .mv-cmd .lend-copy.line .btn { align-self: flex-end; }
 .mv-form { display: flex; flex-direction: column; gap: var(--s4); }
+.mv-form .acct-field { max-width: none; }
 .mv-form .acct-field input { width: 100%; max-width: none; box-sizing: border-box; height: max(52px, 3.25rem); font-family: var(--mono); font-size: var(--body); font-variant-ligatures: none; }
 .mv .acct-field > span,
 .mv-two .acct-field > span { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
@@ -31272,9 +31273,9 @@ html.kb body { touch-action: none; }
   .mv-two { grid-template-columns: 1fr; }
   .set-page.pushed .set-card.mv-letter { flex-direction: column; padding: var(--s4); gap: var(--s3); }
 }
-/* A narrow phone: the two fields stand under their step's number too, so a whole address shows. */
+/* A narrow phone: the two fields, and what is said about them, stand under their step's number too, so a whole address shows. */
 @media (max-width: 389px) {
-  .mv-two { margin-inline-start: -40px; }
+  .mv-two, .chat-step .mv-why { margin-inline-start: -40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }

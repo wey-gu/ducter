@@ -1,18 +1,21 @@
 // D1211: under the real app.css in headless Chrome, at 320 and 390 in both languages: the figure, the
 // title and what is first under it stand at the same height in every state, nothing runs past the
-// column, and everything to press is 44 px. A rule elsewhere in app.css can break any of these unseen.
+// column, no line ends on one character alone, an ordinary address and the code keep one line, and
+// everything to press is 44 px. A rule elsewhere in app.css can break any of these unseen.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { keepClauses } from "../src/format.ts";
 import { arriveWords } from "../src/i18n-arrive.ts";
 
 const css = readFileSync(join(import.meta.dir, "../static/app.css"), "utf8");
-const NAME = "Ada's MacBook Air (upstairs)";
+const NAMES = { zh: "小雨的 MacBook Pro 16 英寸", en: "Ada's MacBook Air (upstairs)" };
 
 function pages(l: "zh" | "en"): Record<string, string> {
-  const t = (k: string, ...a: string[]) => a.reduce((s, x) => s.replace("%s", x), arriveWords[l][k]!);
+  const NAME = NAMES[l];
+  const t = (k: string, ...a: string[]) => keepClauses(a.reduce((s, x) => s.replace("%s", x), arriveWords[l][k]!));
   const btn = (k: string, words: string, more = "") => `<button class="btn ${k} two ${more}"><span class="lbl">${words}</span></button>`;
   const frame = (title: string, body: string, busy = "") =>
     `<main class="mv" ${busy}><div class="mv-col"><div class="mv-face"><span style="display:block;width:112px;height:112px"></span></div><h1 class="mv-title">${title}</h1><div class="mv-body">${body}</div><p class="mv-heard"></p></div></main>`;
@@ -28,19 +31,22 @@ function pages(l: "zh" | "en"): Record<string, string> {
     starting: going(t("arr.starting"), t("arr.starting.line"), false),
     wait: frame(
       t("arr.wait.title"),
-      `${lead(t("arr.wait.how"))}<section class="set-card mv-carry"><div class="mv-field"><span class="k">${t("arr.address")}</span><div class="lend-copy check"><code>http://192.168.100.200:7777</code></div></div><div class="mv-field"><span class="k">${t("arr.code")}</span><div class="mv-code"><div class="otc"><code>MWMW-WMWM-MWMW</code></div></div></div></section><p class="mv-line"><span class="clk"></span><span>${t("arr.waiting")}</span></p>${acts(btn("text", t("arr.line"), "sm"))}`,
+      `${lead(t("arr.wait.how"))}<section class="set-card mv-carry"><div class="mv-field"><span class="k">${t("arr.address")}</span><div class="lend-copy check"><span class="lend-cmd"><code>http://192.168.100.200:7777</code></span></div></div><div class="mv-field"><span class="k">${t("arr.code")}</span><div class="mv-code"><div class="otc"><code>MWMW-WMWM-MWMW</code></div></div></div></section><p class="mv-line"><span class="clk"></span><span>${t("arr.waiting")}</span></p>${acts(btn("text", t("arr.line"), "sm"))}`,
     ),
     stuck: frame(t("arr.stuck"), `${lead(t("arr.stuck.how"))}<form class="mv-form">${field(t("arr.stuck.code"))}${btn("primary", t("arr.here"), "lg")}</form>${acts(btn("text", t("arr.stuck.gone")))}`),
     sure: frame(t("arr.sure", NAME), `${lead(t("arr.sure.why"))}${acts(btn("primary", t("arr.sure.yes"), "lg") + btn("text", t("arr.sure.move")))}`),
     leaving: frame(t("mv.moving"), acts(btn("text", t("mv.stay.go", NAME)))),
-    gone: frame(t("mv.gone"), `${lead(t("mv.gone.how"))}${acts(btn("text", t("mv.gone.back", NAME)))}`),
+    long: frame(t("arr.wait.title"), `<section class="set-card mv-carry"><div class="lend-copy check long"><span class="lend-cmd"><code>https://ducter.xiaoyu-and-family.home.example.com</code></span></div></section>`),
+    held: frame(t("mv.held"), `${lead(t("mv.held.how", NAME))}${acts(btn("text", t("mv.held.stay", NAME)))}`),
+    gone: frame(t("mv.gone"), `${lead(t("mv.gone.how"))}<div class="chat-row"><span class="grow"><b>${t("mv.gone.keep")}</b><small>${t("mv.gone.keep.line")}</small></span></div>${acts(btn("text", t("mv.gone.back", NAME)))}`),
   };
 }
 
-const PHONES = ([320, 390] as const).flatMap((w) => (["zh", "en"] as const).flatMap((l) => Object.entries(pages(l)).map(([id, html]) => `<div class="phone" lang="${l}" data-id="${w} ${l} ${id}" style="width:${w}px;height:700px;display:flex;overflow:hidden">${html}</div>`)));
+const PHONES = ([320, 390, 744] as const).flatMap((w) => (["zh", "en"] as const).flatMap((l) => Object.entries(pages(l)).map(([id, html]) => `<div class="phone" lang="${l}" data-id="${w} ${l} ${id}" style="width:${w}px;height:700px;display:flex;overflow:hidden">${html}</div>`)));
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}
 html,body{height:auto!important;overflow:visible!important;position:static!important}*{animation:none!important;transition:none!important}</style></head><body>${PHONES.join("")}<pre id="result"></pre><script>
 const bad = [], tops = {};
+const lines = (e) => { const r = document.createRange(); r.selectNodeContents(e); const by = {}; for (const q of r.getClientRects()) if (q.width) by[Math.round(q.top)] = (by[Math.round(q.top)] ?? 0) + q.width; return Object.values(by); };
 for (const p of document.querySelectorAll(".phone")) {
   const o = p.getBoundingClientRect(), id = p.dataset.id, y = (s) => { const e = p.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top - o.top) : null; };
   tops[id] = [y(".mv-face"), y(".mv-title"), y(".mv-bar"), y(".mv-line.going"), y(".mv-small"), y(".mv-bar") === null ? null : y(".mv-acts")];
@@ -49,6 +55,9 @@ for (const p of document.querySelectorAll(".phone")) {
     const r = e.getBoundingClientRect();
     if (r.width && (r.right > col.right + 1 || r.left < col.left - 1)) bad.push(id + ": " + e.className + " runs past the column");
     if (e.matches("code, .lbl, h1, p") && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") bad.push(id + ": cut " + e.textContent);
+    if (e.matches(".lend-copy:not(.long) code, .otc code") && lines(e).length > 1) bad.push(id + ": on two lines: " + e.textContent);
+    if (e.matches("h1, p:not(.mv-line), .lbl, b, small")) { const l = lines(e); if (l.length > 1 && l.at(-1) < 1.5 * parseFloat(getComputedStyle(e).fontSize)) bad.push(id + ": one character alone: " + e.textContent); }
+    if (e.matches(".mv-form input, .mv-form button") && Math.abs(r.width - col.width) > 1) bad.push(id + ": " + Math.round(r.width) + " wide in a column of " + Math.round(col.width));
     if (e.matches("button, input") && r.height < 43.9) bad.push(id + ": " + Math.round(r.height) + " px to press: " + e.textContent);
   }
 }

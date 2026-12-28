@@ -628,8 +628,8 @@ function Gone({ address }: { address?: string }) {
           <Small s={t("mv.gone.web")} />
         </Acts>
       )}
-      <Group label={t("mv.gone.keep", name)}>
-        <GRow tile={<Tile art="app/art/dev_laptop_awake.webp" />} title={t("mv.gone.keep", name)} line={t("mv.gone.keep.line")} />
+      <Group label={t("mv.gone.keep")}>
+        <GRow tile={<Tile art="app/art/dev_laptop_awake.webp" />} title={t("mv.gone.keep")} line={t("mv.gone.keep.line")} />
       </Group>
       <Acts>
         <Btn kind="text" two label={t("mv.gone.back", name)} onClick={() => ask({ back: true })} />

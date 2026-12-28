@@ -134,7 +134,7 @@ describe("web polish geometry", () => {
         writeFileSync(file, html);
         const run = spawnSync(
           browser,
-          ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--virtual-time-budget=2000", "--window-size=1500,1200", "--dump-dom", `file://${file}`],
+          ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--virtual-time-budget=2000", "--window-size=1500,1200", "--dump-dom", `file://${file}`],
           { encoding: "utf8", timeout: 30000, maxBuffer: 32 * 1024 * 1024 },
         );
         const out = `${run.stdout ?? ""}`;

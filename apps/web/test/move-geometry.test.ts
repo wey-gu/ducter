@@ -75,7 +75,7 @@ const browser = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Conte
     writeFileSync(join(dir, "move.html"), html);
     const run = spawnSync(
       browser!,
-      ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=2000", "--window-size=500,900", "--dump-dom", `file://${join(dir, "move.html")}`],
+      ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=2000", "--window-size=500,900", "--dump-dom", `file://${join(dir, "move.html")}`],
       { encoding: "utf8", timeout: 30_000, maxBuffer: 32 * 1024 * 1024 },
     );
     const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(run.stdout ?? "");

@@ -585,6 +585,14 @@ export function backgroundEnded(ends: BackgroundEnd[]): string {
   return `Background work you started in this task has ended:\n${list}\n\nCarry on from its result. Report via report_to_main when done, blocked, or needing a decision.`;
 }
 
+/** D1203: what the last process left running behind its turn, said to the one that takes its place. Model-visible. */
+export function jobsLost(jobs: readonly { title: string; kind: string }[]): string {
+  const of = (j: { title: string; kind: string }) => `- ${j.kind === "agent" ? "another agent's work" : "a command"}${j.title ? `: \`${j.title}\`` : ""}`;
+  const more = jobs.length - LOST_SAID;
+  return `Your last process ended with this still running in the background. You won't hear from it again:\n${jobs.slice(-LOST_SAID).map(of).join("\n")}${more > 0 ? `\n- and ${more} more from earlier` : ""}\nAnother agent's work stopped there, unfinished. A command may have finished, stopped or still be running: look. Start again what the work still needs, and don't wait for the old one.`;
+}
+const LOST_SAID = 5;
+
 /**
  * First turn of a task handed to another AI agent (D89, 换到 X 接着做 / Continue on X): the new
  * session has the same brief and worktree; this says where the work stood.

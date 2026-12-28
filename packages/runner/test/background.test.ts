@@ -390,3 +390,60 @@ describe("a lost link to Ducter's tools (D1040)", () => {
     expect(ducterLinkLost({ name: "ducter/report_to_main", ok: false, output: "Transport send error: closed" })).toBe(true);
   });
 });
+
+// D1203: a task resumed after a restart went on "waiting for the independent check" that had died with its
+// process, until its own timer (4.5 min in an eval run); hel's Log had 38 such jobs over 62 resumes.
+describe("jobs that went with the process (D1203)", () => {
+  const LOST = "Your last process ended with this still running";
+  const agent = (id: string, act: "started" | "ended", what: string): HarnessEvent => ({ role: "system", text: what, raw: { kind: "background", background: { id, act, type: "agent", what } } });
+
+  test("a restart: the resumed turn says which jobs went, never the ended one, and only once", async () => {
+    const fake = new FakePort();
+    const card = await (async () => {
+      const r = createRunner(core, { harness: fake, newId: nextId });
+      const c = await r.openTask({ persona: "p1", title: "Hall page", brief: "b" });
+      await r.whenStarted(c.taskId);
+      return c; // the home dies here: no clean close
+    })();
+    const s = fake.sessions[0]!;
+    s.emit(bgEv("b1", "started", "bun run build"));
+    s.emit(agent("a1", "started", "Independent check of the page"));
+    s.emit(bgEv("b1", "ended", "bun run build"));
+    s.emit(turnEnd);
+    await waitFor(() => taskEvents(card.taskId).some((e) => (e.raw as any)?.turnEnd), "turn end");
+    await waitFor(() => core.tasks.get(card.taskId)?.residency === "hot", "hot");
+
+    const second = new FakePort();
+    const r2 = createRunner(core, { harness: second, newId: nextId });
+    await r2.whenStarted(card.taskId);
+    const said = second.sessions[0]!.sent[0]!.text;
+    expect(said).toContain(LOST);
+    expect(said).toContain("another agent's work: `Independent check of the page`");
+    expect(said).not.toContain("bun run build");
+
+    // Restarted again: it was told, and the Log has it closed.
+    const third = new FakePort();
+    const r3 = createRunner(core, { harness: third, newId: nextId });
+    await r3.whenStarted(card.taskId);
+    expect(third.sessions[0]!.sent[0]!.text).not.toContain(LOST);
+    await r2.dispose();
+    await r3.dispose();
+  });
+
+  test("its process dies under it: the one that takes its place is told too; a normal rest says nothing", async () => {
+    const fake = new FakePort();
+    const runner = createRunner(core, { harness: fake, newId: nextId, parkIdleMs: 0 });
+    const card = await runner.openTask({ persona: "p1", title: "Hall page", brief: "b" });
+    await runner.whenStarted(card.taskId);
+    const s = fake.sessions[0]!;
+    s.emit(bgEv("b1", "started", "make bench"));
+    s.emit(turnEnd);
+    await waitFor(() => core.tasks.get(card.taskId)?.residency === "hot" && taskEvents(card.taskId).some((e) => (e.raw as any)?.turnEnd), "at rest with a job");
+    await s.close();
+    await waitFor(() => core.tasks.get(card.taskId)?.residency === "parked", "its process is gone");
+    await runner.send(card.taskId, "where are we?", undefined, "user");
+    expect(fake.sessions[1]!.sent[0]!.text).toContain("a command: `make bench`");
+    expect(fake.sessions[1]!.sent[0]!.text).toContain("where are we?");
+    await runner.dispose();
+  });
+});

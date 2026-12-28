@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.319 - 2026-12-28
+## 0.1.321 - 2026-12-28
 
 <!-- whats-new
 zh: 你说了要放进哪个文件夹，做完就真的在那里
@@ -14,6 +14,29 @@ en: Say the result goes in your folder, and that's where it ends up
   and tells you.
 - Ducter checks that you really said so. If you didn't, it still asks before merging. Each time is in Done for you, with
   your words.
+
+## 0.1.320 - 2026-12-28
+
+<!-- whats-new
+zh: Mac 上更新 Ducter，正在做的任务不再中断
+en: Updating Ducter on a Mac no longer interrupts running tasks
+-->
+
+**Updates no longer interrupt tasks on a Mac**
+- When Ducter updates or restarts on a Mac, tasks running there carry on where they are, as they already do on Linux. A
+  task that works in Desktop, Documents or a cloud drive still pauses for a moment and picks up again.
+
+## 0.1.319 - 2026-12-28
+
+<!-- whats-new
+zh: 重启后，任务不会再空等已经中断的检查。
+en: After a restart, a task no longer waits for a check that was cut off.
+-->
+
+**A restart no longer leaves a task waiting for nothing**
+- When Ducter restarts, or a task's agent quits, what the task had running in the background goes too. The task is now told
+  what was cut off, so it looks again or starts it over. Before, it could wait for a check that would never come back, and
+  tell you it was still running.
 
 ## 0.1.318 - 2026-12-28
 

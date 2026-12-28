@@ -39,7 +39,8 @@ import { asksIt, inLineOrder, owedFrom, RECOVERY_KEYS, SAID_MAX, wordsOf, type O
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
 import { WbFail } from "./workbench.ts";
 import { noMarks } from "@ducter/protocol/src/marked-note.ts";
-import { userEditsNote } from "./brief.ts";
+import { jobsLost, userEditsNote } from "./brief.ts";
+import { backgroundOf } from "@ducter/protocol/src/background.ts";
 import { ducterDenyRules } from "./ducter-boundary.ts";
 import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
 import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
@@ -417,6 +418,8 @@ interface TaskRt {
   /** D521: the jobs the person asked to stop from Ducter (their end says who stopped them). */
   bgStopping?: Set<string>;
   bgSettle?: ReturnType<typeof setTimeout>;
+  /** D1203: its last process went, maybe with jobs still running: the next one is told which (lostJobs). */
+  bgLost?: boolean;
   /** D266: merged while background work ran: archived once it ends. */
   archiveWhenQuiet?: Place;
   /** Pushes and PRs of its on their way: its folder isn't the person's meanwhile (D1161). */
@@ -1162,6 +1165,20 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     return t.bg.size;
   }
 
+  /**
+   * D1203: a new process opens where the last one went with jobs under way (Ducter restarted, the agent
+   * died). Nobody will ever say how they ended, and the session's own memory says they still run: told
+   * with its next turn, once, and closed in the Log.
+   */
+  function lostJobs(t: TaskRt) {
+    if (!t.bgLost && !t.bg?.size) return;
+    t.bgLost = undefined;
+    const jobs = (backgroundOf(core.log.read({ stream: stream(t.id), kinds: ["task_event"], has: ["background", "backgroundCeiling", "sessionId"], limit: Number.MAX_SAFE_INTEGER }), true)?.jobs ?? []).filter((j) => j.state === "running");
+    if (!jobs.length) return;
+    for (const j of jobs) logEvent(t, { role: "system", from: "runner", text: `its process ended before this did, so nobody heard how it went${j.title ? `: ${j.title}` : ""}`, raw: { backgroundCeiling: true, bgId: j.id, ...(j.title ? { bgWhat: j.title } : {}) } });
+    t.prefix.push(jobsLost(jobs));
+  }
+
   /** D266: one background report from the harness (normalize.ts): counted, logged as a step. */
   function onBackground(t: TaskRt, ev: HarnessEvent) {
     const b = (ev.raw as { background?: { id?: string; act?: string; what?: string; type?: string; tool?: string; stop?: boolean } & Omit<BackgroundEnd, "act" | "what"> }).background;
@@ -1695,6 +1712,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.interruptRequested = false;
     t.session = undefined;
     t.running = false;
+    if (t.bg?.size) t.bgLost = true;
     t.bg?.clear();
     t.bgOwed = false;
     clearTimeout(t.bgSettle);
@@ -2379,6 +2397,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, steps: session.openSteps });
     if (!spec.resumeSessionId) (t.context = undefined), (t.saveAsked = false); // a fresh context
+    lostJobs(t);
     t.bg?.clear(); // D266: a new process runs none of the old one's background work
     if (session.linkKey && keptOn(t)) links?.put({ taskId: t.id, device: keptOn(t)!, key: session.linkKey, n: 0, state: turnOf(t) });
     takeBack(t); // a new process: what the last one hadn't read is said to this one
@@ -2457,6 +2476,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.nudged = !!k.nudged;
     t.stallNoted = !!k.stalled;
     t.bg = k.bg ? new Map(k.bg) : undefined;
+    t.bgLost = undefined; // the same process: its jobs are still its own
     t.bgOwed = !!k.bgOwed;
     hold(t, got.session);
     t.midTurn = t.running || !!k.running; // its end, if it had one, is among what comes now
@@ -3011,6 +3031,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (early) t.exitedEarly = early;
     // D266: its background work went with its process.
     if (!t.session || t.session === session) {
+      if (t.bg?.size) t.bgLost = true;
       t.bg?.clear();
       t.bgOwed = false;
       clearTimeout(t.bgSettle);
@@ -4381,6 +4402,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const first = kickoff(open.title, t.noReportTool);
       t.gated = { text: held.length ? seedThen(first, wordsOf(held)) : first, seqs: held.map((o) => o.seq) };
     }
+    if (!t.dropped && t.residency === "hot") t.bgLost = true; // a job running past its turn keeps it hot (D266)
     tasks.set(open.taskId, t);
     recovered.push(t);
     // D1155: over before this home stopped, with words from before that: they go (letGo). Later ones are a follow-up.

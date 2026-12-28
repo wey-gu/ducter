@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.323 - 2026-12-28
+
+<!-- whats-new
+zh: 从 Slack、微信说的话会标明出处；可以用 Docker 装了
+en: Words you wrote in Slack or WeChat say so; Ducter runs in Docker
+-->
+
+**See where you said it**
+- A message you wrote in Slack, WeChat or another chat app has a small line above it that says so. From a Slack thread,
+  you can unfold what was said there before it.
+- The Mac app no longer leaves an empty stretch between two messages.
+
+**Ducter in Docker (preview)**
+- On a NAS, or any computer with Docker: one short file, one folder that holds everything of yours. To update, get the
+  new image; Ducter shows the line. The steps are in Install.
+
 ## 0.1.322 - 2026-12-28
 
 <!-- whats-new

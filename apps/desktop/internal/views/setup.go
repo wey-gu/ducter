@@ -147,8 +147,10 @@ type setupState struct {
 	ran       map[string]time.Time // fixes opened in Terminal
 	// relaunched: when a child that stood down for a move was started again (D1211).
 	relaunched time.Time
-	everUp     bool // the child answered once (a later exit is "stopped")
-	autoTried  bool
+	// bringing: a move comes here (D1211), so nothing waits for what the check finds.
+	bringing  bool
+	everUp    bool // the child answered once (a later exit is "stopped")
+	autoTried bool
 	// elsewhere: the person chose a Ducter on another computer while the
 	// check ran, so this Mac must not start one (issue #303).
 	elsewhere bool
@@ -189,13 +191,15 @@ func (a *App) StartLocal() {
 	}
 	a.setup.elsewhere = false // an explicit local start: the person is not on the window-only path
 	a.setup.phase = setupChecking
-	var up, standIn, away, fresh bool
+	if a.Move.NewHere != nil && a.mv.chose == "" && a.Move.NewHere() {
+		a.setup.phase = setupChoose // D1211: from the first frame; the check runs under the page
+	}
+	var up, standIn, away bool
 	a.async(func() {
 		h := a.Move
 		up = a.Backend.Healthy()
 		standIn = !up && h.StandIn != nil && h.StandIn()
 		away = !up && !standIn && h.Away != nil && h.Away()
-		fresh = !up && !standIn && !away && a.mv.chose == "" && h.NewHere != nil && h.NewHere()
 	}, func() {
 		if up || standIn {
 			a.setup.phase = setupIdle // someone's Ducter is already here; just connect
@@ -211,10 +215,9 @@ func (a *App) StartLocal() {
 			a.launch() // D1211: what starts there says where Ducter went; it needs no AI agent and no name
 			return
 		}
-		if fresh {
-			a.setup.phase = setupChoose // the check runs under the page
+		if !a.setup.bringing {
+			a.check()
 		}
-		a.check()
 	})
 }
 
@@ -229,7 +232,7 @@ func (a *App) check() {
 	a.async(func() { r, err = a.Backend.Doctor() }, func() {
 		a.setup.busy = false
 		a.setup.checkedAt = a.Now()
-		if a.setup.phase == setupChoose {
+		if a.setup.phase == setupChoose || a.setup.bringing {
 			a.setup.report = r // D1211: read once the person has chosen
 			return
 		}

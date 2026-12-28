@@ -235,16 +235,14 @@ func (a *App) runPanel(c *ui.Context) {
 				if home := a.homeDevice(); home != nil {
 					a.homeRules(c, home)
 				}
-				if remoteHome {
-					a.moveRows(c)
-				}
+				a.moveRows(c)
 				if remoteHome && a.canWork() && !a.movedFromHere() { // D1211: a Mac it moved from already works for it
 					a.workBlock(c, "settings") // D155: Let this Mac do tasks for it
 				}
 				if a.askStopHere && a.hereBackend != nil {
 					a.rowBlock(c, "ask-stop", func() { a.askStopHereCard(c, host) })
 				}
-				if remoteHome && a.UseLocal != nil && a.linkRow(c, "use-here", a.L.T("settings.home.useHere"), a.L.T("settings.where.useHere.help"), false) {
+				if remoteHome && a.UseLocal != nil && !a.movedFromHere() && a.linkRow(c, "use-here", a.L.T("settings.home.useHere"), a.L.T("settings.where.useHere.help"), false) {
 					a.UseLocal()
 				}
 				if a.Pair != nil && a.linkRow(c, "elsewhere", a.L.T("settings.home.elsewhere"), a.L.T("settings.where.elsewhere.help"), false) {

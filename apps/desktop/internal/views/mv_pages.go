@@ -489,6 +489,9 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 	}
 	came := a.Backend == nil && a.movedFromHere() // this window came along
 	redo := r.Redo
+	if a.mv.cameBack {
+		redo = nil // back on the computer that has them all
+	}
 	// What it thinks with comes first: nothing answers before that one is signed in.
 	first := -1
 	brain := a.brain().Harness

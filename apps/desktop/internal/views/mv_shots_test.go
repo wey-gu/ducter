@@ -49,3 +49,34 @@ func TestMoveShots(t *testing.T) {
 		}
 	}
 }
+
+// TestMoveFrames draws the ways from one state to the next, 60 ms apart.
+func TestMoveFrames(t *testing.T) {
+	if os.Getenv("DUCTER_SHOTS_DIR") == "" {
+		t.Skip("DUCTER_SHOTS_DIR is not set")
+	}
+	dir := shotsDir(t)
+	for _, w := range [][2]string{{"set-letter", "set-address"}, {"choose", "waiting"}, {"old-checking", "letting-go"}, {"sending", "held"}, {"waiting", "receiving"}} {
+		h, d, now := moveApp(t, i18n.ZH)
+		h.tt = ui.NewTesterWith(h.app.View, 1150, 760, ui.TesterOptions{})
+		h.tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
+		moveScenes[w[0]](h.app, d, now)
+		for range 4 {
+			h.tt.Advance(400 * time.Millisecond)
+			h.tt.Frame()
+		}
+		if w[0] == "choose" {
+			h.app.setup.phase = setupIdle
+		}
+		if w[1] == "set-address" {
+			h.app.mv.sub, h.app.mv.subDir = "address", 1
+		} else {
+			moveScenes[w[1]](h.app, d, now)
+		}
+		for i := range 6 {
+			h.tt.Frame()
+			d596Write(t, dir, "frames-"+w[0]+"-"+w[1]+"-"+itoa(int64(i)), h.tt.Image())
+			h.tt.Advance(60 * time.Millisecond)
+		}
+	}
+}

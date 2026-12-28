@@ -368,7 +368,7 @@ func (a *App) moveBackPage(c *ui.Context) {
 	t := a.T
 	m := &a.mv
 	st, here := moveAt(a.moveHome()), moveAt(a.Move.Here)
-	a.moveNote(c, [][2]string{{"", a.mvT("mv.back.lead", a.moveHereName())}, {"", a.L.T("mv.back.signins")}})
+	a.moveNote(c, [][2]string{{"", a.L.T("mv.back.lead")}, {"", a.L.T("mv.back.signins")}})
 	if b := st.View.Broke; b != nil && !m.backAsked {
 		a.moveWrong(c, a.moveWhy(b))
 	} else if b := here.View.Broke; b != nil && !m.backAsked {

@@ -89,6 +89,7 @@ type moveState struct {
 	backAsked bool // Move back: this Mac was asked to wait for it
 	backSent  bool
 	toBack    bool // the move under way is the one back to this Mac
+	cameBack  bool // it arrived back here, where every sign-in still is
 	dead      bool // "The new one is gone" is being asked
 	leaveRuns bool
 	forgot    bool // the empty Ducter's own screen was let go of
@@ -293,6 +294,7 @@ func (a *App) MoveTick() {
 		case "finishing":
 			m.waitTo = a.Now().Add(moveWait)
 		case "idle":
+			m.cameBack = false
 			m.waitTo = time.Time{}
 			switch was {
 			case "finishing", "packing", "sending", "checking", "held", "gone":
@@ -300,11 +302,11 @@ func (a *App) MoveTick() {
 					m.settling = a.Now()
 				}
 				m.dead, m.toBack, m.leaveRuns = false, false, false
+				if st.View.Broke == nil {
+					m.sub = "" // stayed: back on Where it runs, not on the form
+				}
 			}
 			m.code = ""
-			if st.View.Broke == nil {
-				m.sub = "" // stayed: back on Where it runs, not on the form
-			}
 		case "starting", "arrived":
 			// The empty Ducter that stood here is another one from now on: nothing of its screen or its
 			// place in the Log carries over.
@@ -408,6 +410,7 @@ func (a *App) moveComeBack(st move.State) {
 			}
 			a.Backend, a.URL = b, ""
 			m.dead, m.backAsked, m.backSent, m.toBack, m.sub = false, false, false, false, ""
+			m.cameBack = here.View.Arrive() == "arrived"
 			m.settling = a.Now() // "Back on this Mac" until it is connected
 			at := moveAt(a.Move.Here)
 			m.last, m.since = at.View.Arrive()+at.View.Leave(), a.Now()
@@ -533,7 +536,7 @@ func (a *App) chooseBring() {
 	a.mv.file = false
 	if a.setup.phase == setupChoose {
 		// The Ducter that waits for the move needs no AI agent and no name: both come along.
-		a.mv.chose, a.mv.told = "bring", false
+		a.mv.chose, a.mv.told, a.setup.bringing = "bring", false, true
 		a.launch()
 		return
 	}
@@ -541,7 +544,7 @@ func (a *App) chooseBring() {
 }
 
 func (a *App) chooseAgain() {
-	a.mv.file, a.mv.yes = false, false
+	a.mv.file, a.mv.yes, a.setup.bringing = false, false, false
 	if a.mv.chose == "bring" {
 		a.mv.chose = ""
 		if a.Backend != nil && !moveAt(a.moveHome()).Known {

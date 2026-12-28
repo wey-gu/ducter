@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
@@ -410,3 +412,116 @@ func moveTestPlan(a *App, stops bool) {
 	a.Move.Plan = func() (move.Plan, error) { return p, nil }
 	a.openMove("letter")
 }
+
+// Reopened at any point: a stand-in on the port is waited on by its door; a folder that may not run
+// starts its stand-in without the check or the name; a Ducter that stood down for the move is not a
+// Ducter that stopped.
+func TestMoveReopened(t *testing.T) {
+	for name, set := range map[string]func(*App){
+		"a stand-in answers":    func(a *App) { a.Move.StandIn = func() bool { return true } },
+		"nothing answers there": func(a *App) { a.Move.Away = func() bool { return true } },
+	} {
+		h, d, _ := moveApp(t, i18n.EN)
+		a := h.app
+		a.S.Welcomed, a.Status = false, client.Disconnected
+		a.Move.NewHere = func() bool { return false }
+		set(a)
+		d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "broke_off"})
+		a.StartLocal()
+		h.says("The move broke off", "Stay on this Mac")
+		if a.setup.phase == setupName || a.setup.phase == setupBlocked {
+			t.Errorf("%s: phase %v", name, a.setup.phase)
+		}
+	}
+	h, d, _ := moveApp(t, i18n.EN)
+	d.leave(move.Leaving{At: "packing"}, nil)
+	h.app.setup.phase = setupIdle
+	h.app.childExited()
+	h.says("Moving to the new computer")
+	if h.app.setup.phase == setupFailed {
+		t.Error("a Ducter that stood down for its move reads as failed")
+	}
+	h.app.Backend = nil
+	h.app.childExited() // it went along: nothing to say, and nothing to fall over
+}
+
+// Nothing behind a move's page is reached by a key, and ⌘W only hides the window.
+func TestMoveKeys(t *testing.T) {
+	h, d, _ := moveApp(t, i18n.EN)
+	d.leave(move.Leaving{At: "packing"}, nil)
+	h.tt.Frame()
+	h.tt.Key(ui.Cmd, ui.KeyK)
+	h.says("Moving to the new computer")
+	if h.app.Route != RouteConversation || !h.app.CloseWindowAsked() {
+		t.Error("a key went behind the page")
+	}
+	d.leave(move.Leaving{At: "idle"}, nil)
+	h.app.OpenSettings()
+	h.app.openTab(TabRun)
+	h.tt.Frame()
+	h.app.openMove("letter")
+	h.app.mv.sub = "address"
+	for _, want := range []string{"letter", ""} {
+		h.tt.Frame()
+		h.tt.Key(0, ui.KeyEscape)
+		h.tt.Frame()
+		if h.app.mv.sub != want {
+			t.Errorf("Esc went to %q, not %q", h.app.mv.sub, want)
+		}
+	}
+	if h.app.Route != RouteSettings {
+		t.Error("Esc left Settings while a step back was left inside it")
+	}
+}
+
+// The figure, the title and the card keep their place through a move.
+func TestMovePageStandsStill(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	at := func(s string) ui.Rect {
+		h.t.Helper()
+		h.tt.Advance(time.Second)
+		h.tt.Frame()
+		r, ok := h.tt.Find(s)
+		if !ok {
+			t.Fatalf("lacks %q in %q", s, h.tt.Texts())
+		}
+		return r
+	}
+	d.leave(move.Leaving{At: "finishing"}, nil)
+	title, step := at("Moving to the new computer"), at("Bring work to a stopping point")
+	for _, l := range []move.Leaving{{At: "packing"}, {At: "sending", Sent: 1, Size: 2}, {At: "checking"}, {At: "gone", Since: now.Format(time.RFC3339)}} {
+		d.leave(l, nil)
+		if a, b := at("Moving to the new computer"), at("Bring work to a stopping point"); a != title || b != step {
+			t.Errorf("%s: %v %v, was %v %v", l.At, a, b, title, step)
+		}
+	}
+	d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "broke_off"})
+	if y := at("The move broke off").Y; y != title.Y {
+		t.Errorf("held stands at %v, not %v", y, title.Y)
+	}
+}
+
+// The check that runs under the first page ends after the person chose to bring theirs: it changes nothing.
+func TestBringOutrunsTheCheck(t *testing.T) {
+	h, d, _ := moveApp(t, i18n.EN)
+	a := h.app
+	d.st = move.State{}
+	a.S.Welcomed, a.Status = false, client.Disconnected
+	a.Move.NewHere = func() bool { return true }
+	held := make(liveUpdates, 8)
+	a.setup.phase = setupChoose
+	a.Win = held
+	a.check()
+	done := <-held
+	a.Win = nil
+	a.chooseBring()
+	done()
+	h.says("Enter these on your old computer")
+	if a.setup.phase != setupStarting {
+		t.Errorf("phase %v: the check took the page", a.setup.phase)
+	}
+}
+
+type liveUpdates chan func()
+
+func (u liveUpdates) Update(fn func()) { u <- fn }

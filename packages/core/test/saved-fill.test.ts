@@ -74,7 +74,9 @@ function noSecretAnywhere(extra: string[] = []) {
   for (const s of [PAN, PASSWORD, "E12345678"]) expect(all).not.toContain(s);
   // Three digits turn up in any timestamp's milliseconds ("…50.737Z", main CI 2026-11-16): the
   // code itself is never a number of its own.
-  expect(all).not.toMatch(new RegExp(`(^|[^0-9.])${CVC}([^0-9Z]|$)`));
+  // Made-up ids (d_737e66d060) hold any three digits now and then: they are taken out first.
+  const noIds = all.replace(/\b[a-z]+_[0-9a-f]{8,}\b|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, "");
+  expect(noIds).not.toMatch(new RegExp(`(^|[^0-9.])${CVC}([^0-9Z]|$)`));
 }
 
 describe("listing", () => {

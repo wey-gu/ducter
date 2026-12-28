@@ -13,7 +13,7 @@ import { onDidFrame, openDid } from "./did.tsx";
 import { onUsageFrame } from "./usage-week.tsx";
 import { say } from "./set-grid.tsx";
 import type { AgentModels, AgentReason, MemPluginReason, BrainNow, BrainOption, Brain, BridgeView, HarnessId, Candidate, ModelChoice, ClientFrame, Place, PlaceChoice, ConnectionReason, ConnectionView, DeviceHarness, DeviceView, DucterFolderView, GhInstallPlan, GitLoginState, MemCheckAnswer, MemDoneOp, MemDoneWhy, MemItem, MemView, OoDetect, Reach, KindDefault, RuleView, ServerFrame, StandingView, ConnNever, Settings, StandInKindView, StandInPrepared, SettingsPatch, UpdateAllView, UpdateReason } from "@ducter/protocol";
-import { APP_POINTS_MAX, MEDIA_LIMITS, QUOTES_MAX, TUWA_MCP, WATCH_LIVE, liveRefs, type MediaRef, type FileOpenError, type LineNear, type LinePlace, linePart, type QuoteLines, type QuoteWant } from "@ducter/protocol";
+import { patchTaskAccount, tasksDevice, type TaskAccounts, APP_POINTS_MAX, MEDIA_LIMITS, QUOTES_MAX, TUWA_MCP, WATCH_LIVE, liveRefs, type MediaRef, type FileOpenError, type LineNear, type LinePlace, linePart, type QuoteLines, type QuoteWant } from "@ducter/protocol";
 import { PINS_MAX, type PinView } from "@ducter/protocol/src/pins.ts";
 import { keepLocal, noteFlights, prepare, tooBigWords, upload, type Pic, type ViewerState } from "./media-up.ts";
 import { picturesIn } from "./media-keys.ts";
@@ -3404,14 +3404,8 @@ class AppState {
       const { languages, taskAccounts, decide, ...rest } = patch;
       const mergedTa = taskAccounts
         ? Object.entries(taskAccounts).reduce(
-            (acc, [k, v]) => {
-              if (!v) return acc;
-              const prev = acc[k as keyof typeof acc];
-              const enabled = typeof v.enabled === "boolean" ? v.enabled : (prev?.enabled ?? true);
-              const web = typeof v.web === "boolean" ? v.web : prev?.web === true;
-              (acc as Record<string, { enabled: boolean; web?: boolean }>)[k] = web ? { enabled, web: true } : { enabled };
-              return acc;
-            },
+            // D1218: the home's own merge, shown at once; its frame has the last word.
+            (acc, [k, v]) => (v ? { ...acc, [k]: patchTaskAccount((acc as TaskAccounts)[k], v, this.devices?.filter((d) => d.kind !== "phone").map(tasksDevice)) } : acc),
             { ...(this.settings.taskAccounts ?? {}) },
           )
         : this.settings.taskAccounts;

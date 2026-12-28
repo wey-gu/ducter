@@ -5,7 +5,7 @@ import { moveRefusal, refuse, type Refusal } from "@ducter/protocol/src/refusals
 import { NEW_TASK_EFFORTS } from "./settings.ts";
 import type { Bodies, BodyWhy, Candidate, DeviceHarness, RuleView, KindDefault, LogEvent, MoveRefused, NewTasks, Place, TaskBound, TaskNeeds, WorkKind } from "@ducter/protocol";
 import { allowedBy } from "./bound.ts";
-import { HARNESSES, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, harnessName, isHarnessId, isWorkKind, NO_LOOK_KIND, whichPhone, WORK_KINDS, taskAgentError, type HarnessId, type TaskAgentCheck, type TaskAgentId } from "@ducter/protocol";
+import { HARNESSES, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, harnessName, isHarnessId, isWorkKind, NO_LOOK_KIND, tasksOn, whichPhone, WORK_KINDS, taskAgentError, type HarnessId, type TaskAgentCheck, type TaskAgentId } from "@ducter/protocol";
 import { effectiveBrain } from "./brain.ts";
 import { resolveModel } from "@ducter/protocol/src/harness-facts.ts";
 import type { BodyChoice, LogStore, MoveBehind, Runner } from "@ducter/protocol/src/internal.ts";
@@ -431,12 +431,16 @@ export function createLoadout(o: {
       const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
       const comps = await computers(open?.needs);
       if (!comps || comps.length < 2) return undefined;
-      const r = signInRoute({ computers: comps, here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}) });
+      // D1218: not a computer where this work's agents are switched off, so another that may take it
+      // is not hidden behind it, and one asleep is never waited for in vain.
+      const all = await api.candidates(taskId, { every: true });
+      const off = (id: string) => ((there) => there.some((x) => x.blocked === "off") && !there.some((x) => !x.blocked))(all.filter((x) => x.device === id));
+      const r = signInRoute({ computers: comps.filter((c) => !off(c.id)), here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}) });
       if (!r) return undefined;
       if ("asleep" in r) return { asleep: r.asleep.name };
       const to = r.to;
       // The same agent and model there when it can; else the best one there (D157's ranking).
-      const rows = (await api.candidates(taskId)).filter((x) => x.device === to.id && !x.blocked && !x.waits);
+      const rows = all.filter((x) => x.device === to.id && !x.blocked && !x.waits);
       const c = rows.find((x) => x.harness === card.harness && (x.model ?? "") === (card.model ?? "")) ?? rows.find((x) => x.harness === card.harness) ?? rows[0];
       if (!c) return undefined;
       const here = comps.find((x) => (card.place.device && card.place.device !== "local" ? x.id === card.place.device || x.name === card.place.device : x.home));
@@ -568,7 +572,7 @@ export function createLoadout(o: {
 }
 
 /** The partner's rule tools: save a rule the person agreed to, list the rules (role "partner"). */
-export function registerRuleTools(mcp: CoreMcpHub, rules: RulesStore, o?: { computers?: () => { id: string; name: string; home: boolean }[] } & TaskAgentCheck) {
+export function registerRuleTools(mcp: CoreMcpHub, rules: RulesStore, o?: { computers?: () => { id: string; name: string; home: boolean }[]; settings?: Pick<SettingsStore, "get" | "set"> } & TaskAgentCheck) {
   mcp.register(
     "partner",
     "rule_save",
@@ -615,6 +619,25 @@ export function registerRuleTools(mcp: CoreMcpHub, rules: RulesStore, o?: { comp
         if (namedHarness) {
           const bad = taskAgentError(namedHarness, o ?? {});
           if (bad) return { ok: false, error: bad };
+        }
+        // D1218 (#972): an agent and a computer with no kind of work ("MacBook 上别用 Claude Code") is
+        // that computer's Use it for tasks, never a rule: a rule holds for a kind of work, everywhere.
+        const device = typeof a.device === "string" ? a.device.trim() : "";
+        const words = Array.isArray(a.match) ? a.match.filter((m) => String(m).trim()) : [];
+        const kinds = (Array.isArray(a.kind) ? a.kind.map(String) : typeof a.kind === "string" ? [a.kind] : []).filter(isWorkKind);
+        if (o?.settings && typeof a.never === "boolean" && isHarnessId(namedHarness) && device && !words.length && !(typeof a.model === "string" && a.model.trim()) && (!kinds.length || WORK_KINDS.every((k) => kinds.includes(k)))) {
+          const comps = o.computers?.() ?? [];
+          const c = comps.find((x) => x.name.toLowerCase() === device.toLowerCase() || x.id === device || (x.home && device === "local"));
+          if (!c) return { ok: false, error: `No computer called "${device}". The [devices] line lists them: ${comps.map((x) => x.name).join(", ")}.` };
+          const id = c.home ? "local" : c.id;
+          o.settings.set({ taskAccounts: { [namedHarness]: { on: { [id]: !a.never } } } });
+          const agent = harnessName(namedHarness);
+          const on = tasksOn(o.settings.get().taskAccounts, namedHarness, undefined, id);
+          return {
+            ok: true,
+            setting: { agent: namedHarness, computer: c.name, tasks: on ? "on" : "off" },
+            note: `Not kept as a rule: Use it for tasks is now ${on ? "on" : "off"} for ${agent} on ${c.name} (Settings › Your devices › ${c.name}). ${on ? "" : `New tasks on ${c.name} go to another AI agent; one ${agent} already has there goes on. It is about who works there: never promise more privacy than that. `}Say it back in one short line.`,
+          };
         }
         const r = rules.add({
           text: String(a.text ?? ""),

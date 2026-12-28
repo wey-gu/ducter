@@ -37,7 +37,7 @@ let dir: string;
 beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "ducter-memplug-"))));
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function setup(o: { on?: boolean; worker?: Record<string, MemPluginView> | "old"; devs?: Dev[]; t0?: number; catalog?: () => Promise<Record<string, string> | undefined>; inspect?: () => Record<string, MemPluginView> } = {}) {
+function setup(o: { on?: boolean; worker?: Record<string, MemPluginView> | "old"; devs?: Dev[]; t0?: number; catalog?: () => Promise<Record<string, string> | undefined>; inspect?: () => Record<string, MemPluginView>; tasksOn?: (device: string, harness: string) => boolean } = {}) {
   const log = fakeLog();
   let t = o.t0 ?? 1_000_000;
   let on = o.on ?? true;
@@ -51,6 +51,7 @@ function setup(o: { on?: boolean; worker?: Record<string, MemPluginView> | "old"
     persona: { id: "p" },
     runner: () => ({ openTask: async (i: any) => (opened.push(i), { taskId: `tsk${opened.length}` } as TaskCard) }) as any,
     on: () => on,
+    ...(o.tasksOn ? { tasksOn: o.tasksOn } : {}),
     lang: () => "zh",
     inspectLocal: async () => (calls.push("local"), o.inspect ? o.inspect() : fx("mac-2026-11-10.json")),
     inspectWorker: async (id) => {
@@ -301,6 +302,13 @@ test("装上 refuses honestly: off, unknown, away, nobody signed in there", asyn
   s.setOn(false);
   expect(await s.mp.install("w2", "codex")).toEqual({ ok: false, reason: "off" });
   expect(s.opened).toHaveLength(0);
+});
+
+test("D1218: the setup task goes to an agent that is on for tasks on that computer; with none there, it says so", async () => {
+  const s = setup({ tasksOn: (d, h) => !(d === "local" && h === "claude-code") });
+  expect(await s.mp.install("local", "claude-code")).toMatchObject({ ok: true });
+  expect(s.opened[0]).toMatchObject({ harness: "codex" });
+  expect(await setup({ tasksOn: () => false }).mp.install("local", "codex")).toEqual({ ok: false, reason: "no_agent" });
 });
 
 test("Go on the card opens the same task; Hold does nothing", async () => {

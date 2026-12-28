@@ -13150,6 +13150,8 @@ button.chip-file {
   border-radius: var(--r-lg);
   gap: var(--s3);
 }
+/* D1218: in an agent's own part of a device card it starts at the text edge, like the lines around it. */
+.set-page.pushed .dc-detail .switch { padding: var(--s2) 0; }
 .set-page.pushed .set-card > .switch,
 .set-page.pushed .set-card > .quiet-range {
   margin: 0;
@@ -15256,11 +15258,11 @@ button.chip-file {
     min-width: 0;
   }
 }
-/* A 320 screen has 180 for a switch row's words beside its 40 tile and 44 switch; the 12rem
-   English floor cannot stand there. 10rem keeps about 160 and the tile on screen. */
+/* A 320 screen has 148 for a switch row's words beside its 40 tile and 44 switch; the 12rem
+   English floor cannot stand there, and a 10rem one pushed the switch out of the card's inset (D1218). */
 @media (max-width: 360px) {
   .chat-row:has(> .switch.bare) > .grow {
-    min-width: 10rem;
+    min-width: 0;
   }
 }
 /* D443: a state row whose fix is a long button (改由这台收 / Receive here instead, 重试 with its

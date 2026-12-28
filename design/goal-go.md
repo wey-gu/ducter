@@ -67,14 +67,14 @@ one in six of those that let a question go came out as a card when read again. T
 question is put to others at once (`readAsk`), none knowing of it: the same question again, and, for a step that goes out, two short ones that see less, since two
 readings of one long prompt share a mistake.
 
-- **The words alone**: only the words of theirs it stands on and the act, nothing an AI wrote: do they ask for it by themselves? "Sounds right, do
+- **The words alone**: only the words of theirs it stands on, the act and the pull request it is for, nothing an AI wrote: do they ask for it by themselves, and not for another one they name? "Sounds right, do
   that" doesn't, whatever it answered. One other way: a typed answer to a card of Ducter's, for the acts that card's own read recorded
   (`askRead`, the read's id on the card, so what is added to its text later changes nothing).
 - **What they typed since**, each line with what it answered: does one put the step off, such as a yes to an AI's
   "let's wait"? The meaning is written out before the verdict. It gets every typed line the first reading got since those words, 20 at a time, and
   the recorded answer too: "yes, once Lin agrees" is no yes yet.
 - **Order decides, in code.** A hold stands unless the words that let the step go were typed after it, and those words ask for it
-  by themselves. "Scratch that" does not; "ok, push it now" does. No later line is ever read as cancelling a hold: the first reading has to stand on that line itself.
+  by themselves. "Scratch that" does not; "ok, push it now" does. No later line is ever read as cancelling another: when a newer one speaks of the step, for or against, the step stands on that one or is asked.
 
 Two answers found in different words, or an answer beside a choice of its own, are no agreement. Where the readings name different acts, only a step
 Ducter takes itself may be the smaller part both name; whoever is told to go ahead does exactly what was checked, or nothing. Each reading of the question says: every act a yes sets going, which words handed the work over, whether

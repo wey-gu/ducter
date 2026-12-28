@@ -116,6 +116,7 @@ test("words that ask for it by themselves let it go; what reaches nobody needs n
   await gap();
   expect((await b.take(b.q("q", PUSH)))?.left).toEqual([]);
   expect(b.alone[0]).toContain(`<words>${FIX}</words>`);
+  expect(b.alone[0]).toContain("The steps are for acme/board#41"); // by code: "the docs branch, push away" is no word about it
   const inside = boot({ alone: false, read: () => ({ acts: ["own_work"], handed: "W1" }) });
   await gap();
   expect((await inside.take(inside.q("q", "Go on with the second one?")))?.left).toEqual([]);
@@ -454,6 +455,14 @@ test("order decides: a hold stands unless the words that let the step go were ty
     b.tell("t1", last);
     await gap();
     expect([last, stands, !!(await b.take(b.q("q", PUSH)))]).toEqual([last, stands, goes]);
+  }
+  // With no hold between them too: the newer word on the step is the one that counts.
+  for (const [stands, goes] of [[FIX, false], ["push, push", true]] as const) {
+    const b = boot({ go: "push, push", read: (p) => ({ handed: idOf(p, stands) }) });
+    await gap();
+    b.tell("t1", "push, push, it's not you they'll blame");
+    await gap();
+    expect([stands, !!(await b.take(b.q("q", PUSH)))]).toEqual([stands, goes]);
   }
 });
 

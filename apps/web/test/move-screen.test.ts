@@ -69,7 +69,8 @@ describe("D1211 which screen a view is", () => {
 
   test("D1212: from a backup: the places, the look, what was found, and why not", () => {
     const at = { at: "choose", copies: [], places };
-    expect(screenOf(NEW(at))).toMatchObject({ id: "choose", places });
+    expect(screenOf(NEW(at))).toEqual({ id: "choose" });
+    expect(screenOf(NEW({ at: "choose", copies: [] }), { from: true })).toEqual({ id: "from", places: [], copies: [] }); // a server with no drive still starts from its bucket
     expect(screenOf(NEW(at), { from: true })).toEqual({ id: "from", places, copies: [] } as never);
     expect(screenOf(NEW({ at: "looking", place, asks: true }))).toEqual({ id: "going", step: "looking", place: "Google Drive", asks: true });
     const found = { at: "found", from: "Old", backups: [{ id: "1", at: "2026-12-28T03:12:00Z", bytes: 1 }] };

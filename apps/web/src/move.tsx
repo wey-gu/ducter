@@ -250,7 +250,7 @@ const busy = (d: MoveVerb["do"]) => client?.doing === d;
 
 // ---------- the new computer ----------
 
-function Choose({ copies, places }: { copies: boolean; places: boolean }) {
+function Choose() {
   const h1 = useTitle("choose");
   return (
     <main class="mv" data-doing={client?.doing}>
@@ -262,12 +262,10 @@ function Choose({ copies, places }: { copies: boolean; places: boolean }) {
             <ClayCard arts={["idle"]} title={t("arr.fresh")} sub={t("arr.fresh.sub")} onClick={() => say({ do: "fresh" })} />
             <ClayCard arts={["dev_laptop_awake"]} title={t("arr.bring")} sub={t("arr.bring.sub")} onClick={bring} />
           </div>
-          {/* From a place, or a file in Ducter's own folder: nothing is uploaded through a page. */}
-          {(copies || places) && (
-            <Acts>
-              <Btn kind="text" two label={t("arr.have")} onClick={() => ask(places ? { from: true } : { file: true })} />
-            </Acts>
-          )}
+          {/* Always here: a fresh server has no drive to offer, and its person has a bucket or a folder. */}
+          <Acts>
+            <Btn kind="text" two label={t("arr.have")} onClick={() => ask({ from: true })} />
+          </Acts>
         </div>
         <Heard />
       </div>
@@ -466,7 +464,8 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
   });
   const place: BackupPlace | undefined = !p ? undefined : p === "folder" ? { kind: p, name: MV.form.folder.split("/").filter(Boolean).at(-1) ?? "", at: "" } : p === "bucket" ? { kind: p, name: MV.form.bucket, at: "" } : { ...p, at: "" };
   const why = s.err && fromWhy(s.err, place?.name ? place : undefined);
-  const field = s.err && s.err === "passphrase" ? "pass" : place && s.err && isBackupWhy(s.err) ? fieldOf(s.err, place.kind) : undefined;
+  // Opened again after a try: with no place picked there is no field to say it at, so it is said over the places.
+  const field = !p ? undefined : s.err === "passphrase" ? "pass" : place && s.err && isBackupWhy(s.err) ? fieldOf(s.err, place.kind) : undefined;
   const said = why && !field && <Notice tone="alert" title={why.title && keepClauses(why.title)} body={keepClauses(why.how)} sub={t("arr.from.safe")} />;
   if (!p)
     return (
@@ -519,13 +518,17 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
 const OWN: Partial<Record<MoveBroke, string>> = { no_space: "arr.file.no_space", older: "arr.file.older", damaged: "arr.from.damaged", broke_off: "arr.from.damaged" };
 type PlaceWhy = Parameters<typeof whySaid>[1];
 const isBackupWhy = (w: MoveBroke): w is MoveBroke & PlaceWhy => !OWN[w];
-const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), true) : { how: t(OWN[w]!) });
+const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (w === "passphrase" ? { how: t("arr.from.passphrase") } : isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), true) : { how: t(OWN[w]!) });
+
+/** Which ones can't be used: the door says so, or this page tried them itself. The only one there is the one that was tried. */
+function badHere(s: Extract<MoveScreen, { id: "found" }>) {
+  if (s.err === "damaged") MV.damaged.add(s.backups.length === 1 ? s.backups[0]!.id : MV.tried);
+  return (x: (typeof s.backups)[number]) => !!x.damaged || MV.damaged.has(x.id);
+}
 
 /** The latest one, by its time; the others behind one tap. */
 function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
-  // The door says which one was damaged; this page remembers the ones it tried itself.
-  if (s.err === "damaged" && MV.tried) MV.damaged.add(MV.tried);
-  const bad = (x: (typeof s.backups)[number]) => !!x.damaged || MV.damaged.has(x.id);
+  const bad = badHere(s);
   const [id, setId] = useState("");
   const [open, setAll] = useState(false);
   const all = open || (!!s.err && s.backups.length > 1) || s.backups.some(bad);
@@ -828,7 +831,7 @@ export function MovePage() {
   useHome();
   const s = screenOf(v, { ...MV.ask, picked: MV.picked }, Date.now() - MV.seenAt, MV.opening);
   if (!c || !s) return null;
-  if (s.id === "choose") return <Choose copies={s.copies.length > 0} places={!!s.places} />;
+  if (s.id === "choose") return <Choose />;
   const f = (face: Face, title: string, children: ComponentChildren, o: { busy?: boolean; back?: () => void } = {}) => (
     <Frame face={face} title={title} body={bodyOf(s)} {...o}>
       {children}
@@ -836,7 +839,7 @@ export function MovePage() {
   );
   // Only opened here: closing it is nobody else's business. A try that failed is cleared at the door.
   const again = () => {
-    const to: MoveAsk = v?.arriving?.at === "choose" && v.arriving.places ? { from: true } : {};
+    const to: MoveAsk = v?.arriving?.at === "choose" ? { from: true } : {};
     if (!v?.broke) return ask(to);
     MV.ask = to;
     say({ do: "choose" });
@@ -853,7 +856,7 @@ export function MovePage() {
         },
       });
     case "found":
-      return f(s.err ? "needsyou" : "done", t(s.err ? "arr.found.which" : "arr.found"), <FoundBody key={s.err ?? ""} s={s} />, { back: () => void elsewhere() });
+      return f(s.err ? "needsyou" : "done", t(!s.err ? "arr.found" : s.backups.every(badHere(s)) ? "arr.found.no" : "arr.found.which"), <FoundBody key={s.err ?? ""} s={s} />, { back: () => void elsewhere() });
     case "file":
       return f("idle", t("arr.file"), <FileBody s={s} />, { back: again });
     case "wait":

@@ -29,7 +29,7 @@ export type WaitSaid = "wrong" | "cut" | "damaged" | "space" | "older" | "networ
 export type GoingStep = "looking" | "connected" | "receiving" | "checking" | "opening" | "received" | "starting";
 
 export type MoveScreen =
-  | { id: "choose"; copies: MoveCopy[]; places?: PlaceOffer[] }
+  | { id: "choose" }
   | { id: "file"; copies: MoveCopy[]; err?: FileErr }
   | { id: "from"; places: PlaceOffer[]; copies: MoveCopy[]; picked?: Picked; err?: MoveBroke }
   | { id: "found"; from: string; backups: BackupDay[]; err?: MoveBroke }
@@ -69,7 +69,7 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
         const picked = ask.picked ?? pickedOf(b?.place, a.places);
         const there = b && (b.place || PLACE.has(b.why) || ((picked || !a.copies.length) && (err || b.why === "unreachable")));
         if (there || (ask.from && !ask.file)) return { id: "from", places: a.places ?? [], copies: a.copies, ...(picked ? { picked } : {}), ...(there ? { err: b.why } : {}) };
-        return a.copies.length && (ask.file || err) ? { id: "file", copies: a.copies, ...(err ? { err } : {}) } : { id: "choose", copies: a.copies, ...(a.places ? { places: a.places } : {}) };
+        return a.copies.length && (ask.file || err) ? { id: "file", copies: a.copies, ...(err ? { err } : {}) } : { id: "choose" };
       }
       case "looking":
         return { id: "going", step: "looking", place: a.place.name, ...(a.asks ? { asks: true } : {}) };

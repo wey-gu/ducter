@@ -51,6 +51,8 @@ const broke = (why: MoveBroke, at?: BackupPlace): NonNullable<MoveView["broke"]>
 });
 
 const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
+/** The latest was tried and is damaged, as the door says it. */
+const firstDamaged = (a: Arriving): Arriving => (a.at === "found" ? { ...a, backups: a.backups.map((x, i) => (i ? x : { ...x, damaged: true as const })) } : a);
 const WHYS: MoveBroke[] = ["wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 /** Every scene. `<side>_<why>`: the state a broken try goes back to, with its `broke`. */
 const SCENES: Record<string, () => MoveView> = {
@@ -63,7 +65,7 @@ const SCENES: Record<string, () => MoveView> = {
   look_passphrase: () => ({ arriving: choose(), broke: broke("passphrase", place) }),
   found: () => ({ arriving: found() }),
   found_one: () => ({ arriving: found(1) }),
-  found_damaged: () => ({ arriving: found(), broke: broke("damaged") }),
+  found_damaged: () => ({ arriving: firstDamaged(found()), broke: broke("damaged") }),
   receiving_copy: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE, copy: true, asOf: days[0]!.at } }),
   ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w, place) })])),
   connected: () => ({ arriving: { at: "connected" } }),

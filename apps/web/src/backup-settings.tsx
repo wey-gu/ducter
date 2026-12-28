@@ -251,7 +251,7 @@ function Status({ b }: { b: Extract<Backing, { at: "first" | "on" }> }) {
   const bad = b.trouble;
   const why = bad && !going ? whySaid(A.L, bad.why, b.place, f) : undefined;
   const refused = bad?.why === "key_refused" && b.place.kind === "bucket";
-  const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now")} onClick={() => void say({ do: "now" })} />;
+  const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now") || !!client?.making} onClick={() => void say({ do: "now" })} />;
   const title = first ? t(why ? "bk.first.wait" : "bk.first.now") : t(going ? "bk.going.title" : "bk.last");
   const line = first ? (why ? undefined : t("bk.first.soon")) : backupWhen(A.L, b.last.at);
   return (

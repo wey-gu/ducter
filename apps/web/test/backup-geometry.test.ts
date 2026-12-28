@@ -13,7 +13,7 @@ const SETTINGS = [
   "off", "off_no_places", "off_stopped", "checking", "checking_asks", "checking_change", "passphrase", "passphrase_here", "passphrase_anew", "passphrase_elsewhere", "first_starting", "first", "first_waiting", "on", "on_bucket", "on_here", "on_now",
   "failing_not_allowed", "failing_long_key_refused", "failing_long_not_there", "failing_clock", "broke_another", "broke_not_allowed", "broke_no_bucket", "broke_key_refused", "broke_change",
 ];
-const ARRIVE = ["from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "receiving"];
+const ARRIVE = ["bare", "from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "receiving"];
 type Got = { bad: string[]; y: Record<"title" | "card" | "row" | "acts" | "bar", number | null>; fonts: number; w: number };
 
 describe.skipIf(!CHROME)("D1212 backups, drawn", () => {
@@ -44,6 +44,9 @@ html,body{height:auto!important;overflow:visible!important;position:static!impor
           for (const k of ["title", "card", "row", "acts"] as const) expect(of(k, ...S("first_starting", "first", "on", "on_now"))).toEqual({ w, l, k, at: 1 });
           expect(of("title", ...S("off", "checking", "passphrase", "on"))).toEqual({ w, l, k: "title", at: 1 });
           expect(of("bar", "arrive looking", "arrive receiving")).toEqual({ w, l, k: "bar", at: 1 });
+          // A computer with no drive and no disk has the way in all the same (a real walk on a fresh home lost it).
+          await tab.probe(`show("arrive", "bare").then(measure)`, { awaitPromise: true });
+          expect(await tab.probe(`document.querySelectorAll(".mv-acts button").length`)).toBe(1);
           // One that turned out damaged can't be chosen again, and says so; the one before it is ready.
           await tab.probe(`show("arrive", "found_damaged").then(measure)`, { awaitPromise: true });
           expect(await tab.probe(`(() => { const r = [...document.querySelectorAll(".mv-copies .select-row")]; return { off: r.map((x) => x.disabled).indexOf(true), n: r.filter((x) => x.disabled).length, on: r.findIndex((x) => x.classList.contains("on")), said: !!r[0].querySelector(".bad").textContent }; })()`)).toEqual({ off: 0, n: 1, on: 1, said: true });

@@ -87,3 +87,22 @@ test("an answer that was lost: heard if the door moved, missed if it didn't", as
   await never.c.look();
   expect([await never.c.do({ do: "stop" }), never.c.missed, never.c.view]).toEqual([false, "stop", on]);
 });
+
+test("Back up now with little new: the button waits for it, and it is seen at once", async () => {
+  let at: BackupView = on;
+  const r = rig(() => ({ status: 200, data: at }));
+  const stop = r.c.watch();
+  await r.settle();
+  void r.c.do({ do: "now" });
+  await r.settle();
+  expect(r.c.making).toBe(true);
+  at = { backup: { ...on.backup, last: { at: "2026-12-28T09:00:00Z", sent: 2645 } } } as BackupView;
+  await r.pass(EVERY_GOING);
+  expect([r.c.making, r.c.view]).toEqual([false, at]);
+  // One that is never heard of again gives the button back.
+  void r.c.do({ do: "now" });
+  await r.settle();
+  await r.pass(20_000);
+  expect(r.c.making).toBe(false);
+  stop();
+});

@@ -15,13 +15,13 @@ first one takes a while. After that a night is usually a few megabytes.
 
 ## Turn it on
 
-Open Settings › Where it runs › **Backup** and choose where backups should go:
+Open Settings › **Your devices** › **Backup** and choose where backups should go:
 
 - **A cloud drive whose app is on this computer**, by its name: iCloud Drive, Google Drive, Dropbox, OneDrive, Box, Nutstore
   or Synology Drive. Press it, and that is all. Its own app sends the files on.
 - **A disk or a NAS** that is connected, by its name.
-- **Any other folder.** One on this computer's own disk works too, but if you lose the computer you lose both. Ducter says so.
-- **Cloud storage**: your own bucket at Cloudflare R2, or another that works like S3. See [Your own bucket](#your-own-bucket).
+- **Another folder.** One on this computer's own disk works too, but if you lose the computer you lose both. Ducter says so.
+- **Your own cloud storage**: a bucket at Cloudflare R2, or another that works like S3. See [Your own bucket](#your-own-bucket).
 
 Ducter makes a folder there called **Ducter Backup** and touches nothing else. Leave it whole: a note inside says what it is, for the
 day you tidy up.
@@ -57,7 +57,7 @@ start in a new place.
 
 ## Bring it back
 
-On the new computer, open Ducter and choose **Bring my Ducter here**, then **From a backup**. Choose the place, type the passphrase, and take the
+On the new computer, open Ducter and choose **The old computer is gone, I have a backup**. Choose the place, type the passphrase, and take the
 latest one or an earlier one. Every piece is checked before anything changes on that computer.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your

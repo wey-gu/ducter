@@ -21,6 +21,7 @@ const drive = placeOf({ offer: "gd-1" }, zh);
 const days = Array.from({ length: 14 }, (_, i) => ({ id: `${i}`, at: new Date(Date.UTC(2026, 11, 28 - i, 3, 12)).toISOString(), bytes: 1.31 * 1024 ** 3 }));
 const choose = { at: "choose", copies: [], places } as const;
 const ARRIVE: Record<string, MoveView> = {
+  bare: { arriving: { at: "choose", copies: [] } }, // a fresh server: no drive, no disk
   from: { arriving: choose },
   picked: { arriving: choose },
   bucket: { arriving: choose },

@@ -12,6 +12,9 @@ const VERB_MS = 30_000;
 /** Nobody has answered for this long: said on the page. */
 const QUIET_MS = 6000;
 
+/** A backup asked for now that is not heard of again by then: the button is free once more. */
+const MAKING_MS = 10_000;
+
 /** How long until the next look. */
 export function pace(v: BackupView | undefined, tries = 0): number {
   if (tries) return Math.min(EVERY_STILL, 1000 * 2 ** (tries - 1));
@@ -29,6 +32,7 @@ export interface BackupIo {
   hidden(): boolean;
 }
 
+const lastOf = (v: BackupView | undefined) => (v?.backup.at === "on" ? v.backup.last.at : undefined);
 const isView = (d: unknown): d is BackupView => !!d && typeof d === "object" && !!(d as BackupView).backup?.at;
 
 export class BackupClient {
@@ -38,6 +42,8 @@ export class BackupClient {
   /** The verb on its way, and the last one that didn't arrive. */
   doing: BackupVerb["do"] | undefined;
   missed: BackupVerb["do"] | undefined;
+  /** Back up now was heard, and the backup it makes isn't there yet. With little new it is over before a look sees it going. */
+  private made?: { was?: string; by: number };
   private downAt = 0;
   private tries = 0;
   private watchers = 0;
@@ -48,6 +54,10 @@ export class BackupClient {
     private io: BackupIo,
     private changed: () => void,
   ) {}
+
+  get making(): boolean {
+    return !!this.made && this.io.now() < this.made.by;
+  }
 
   get quiet(): boolean {
     return !!this.downAt && this.io.now() - this.downAt >= QUIET_MS;
@@ -75,6 +85,7 @@ export class BackupClient {
     if (this.doing) return false;
     this.doing = verb.do;
     this.missed = undefined;
+    const was = lastOf(this.view);
     this.flight?.stop.abort();
     this.changed();
     let ok = await this.go(verb);
@@ -85,6 +96,10 @@ export class BackupClient {
       if (!ok) this.missed = verb.do;
     }
     this.doing = undefined;
+    if (ok && verb.do === "now" && lastOf(this.view) === was) {
+      this.made = { was, by: this.io.now() + MAKING_MS };
+      this.next();
+    }
     this.changed();
     return ok;
   }
@@ -110,18 +125,22 @@ export class BackupClient {
   }
 
   private took(r: { status: number; data?: unknown }): boolean {
-    const was = JSON.stringify([this.view, this.known, this.quiet]);
+    const was = JSON.stringify([this.view, this.known, this.quiet, !!this.made]);
     const ok = isView(r.data);
     if (ok) {
       this.known = true;
       this.downAt = this.tries = 0;
       this.view = r.data as BackupView;
+      const b = this.view.backup;
+      if (this.made && (lastOf(this.view) !== this.made.was || (b.at !== "on" && b.at !== "first"))) this.made = undefined;
+      else if (this.made && (b.at === "on" || b.at === "first") && b.going) this.made.by = this.io.now() + MAKING_MS;
     } else if (!this.known && r.status) this.known = false;
     else {
       this.downAt ||= this.io.now();
       this.tries++;
     }
-    if (JSON.stringify([this.view, this.known, this.quiet]) !== was) this.changed();
+    if (this.made && !this.making) this.made = undefined;
+    if (JSON.stringify([this.view, this.known, this.quiet, !!this.made]) !== was) this.changed();
     return ok;
   }
 
@@ -129,7 +148,7 @@ export class BackupClient {
     this.timer?.();
     this.timer = undefined;
     if (this.flight || !this.watchers || this.known === false || this.io.hidden()) return;
-    this.timer = this.io.after(pace(this.view, this.tries), () => void this.look());
+    this.timer = this.io.after(this.making && !this.tries ? EVERY_GOING : pace(this.view, this.tries), () => void this.look());
   }
 
   /** The page came back to the front. */

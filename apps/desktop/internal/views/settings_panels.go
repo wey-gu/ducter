@@ -205,7 +205,7 @@ func (a *App) runPanel(c *ui.Context) {
 		if home := a.homeDevice(); home != nil && (home.Kind == "server" || !a.onThisMachine()) {
 			remote = true
 		}
-		showWhere = !(remote && !a.canWork() && a.UseLocal == nil && a.Pair == nil)
+		showWhere = a.moveCan() || a.movedFromHere() || !(remote && !a.canWork() && a.UseLocal == nil && a.Pair == nil)
 		// D589: on a home on this Mac that this window didn't start, the group would be the place's
 		// name alone, over the places map naming it again: it shows only with something to do here.
 		if !remote && !a.askStopHere && a.Pair == nil {
@@ -235,7 +235,10 @@ func (a *App) runPanel(c *ui.Context) {
 				if home := a.homeDevice(); home != nil {
 					a.homeRules(c, home)
 				}
-				if remoteHome && a.canWork() {
+				if remoteHome {
+					a.moveRows(c)
+				}
+				if remoteHome && a.canWork() && !a.movedFromHere() { // D1211: a Mac it moved from already works for it
 					a.workBlock(c, "settings") // D155: Let this Mac do tasks for it
 				}
 				if a.askStopHere && a.hereBackend != nil {
@@ -247,7 +250,9 @@ func (a *App) runPanel(c *ui.Context) {
 				if a.Pair != nil && a.linkRow(c, "elsewhere", a.L.T("settings.home.elsewhere"), a.L.T("settings.where.elsewhere.help"), false) {
 					a.connectElsewhere()
 				}
-				if a.LocalHome != nil && a.LocalHome.Running() {
+				if a.movedFromHere() {
+					// D1211: what runs here only points the way; nothing to stop.
+				} else if a.LocalHome != nil && a.LocalHome.Running() {
 					b := a.LocalHome
 					a.row(c, "local-home", a.L.T("settings.home.still"), a.L.T("settings.home.still.help", host), func() {
 						if a.button(c, a.L.T("settings.home.stop"), btnSecondary, t.ControlSM, t.Surface) {
@@ -293,6 +298,7 @@ func (a *App) runPanel(c *ui.Context) {
 					}
 				})
 			}
+			a.moveRows(c)
 			if a.Resting() {
 				a.row(c, "wake", a.L.T("rest.wake", name), "", func() {
 					if a.button(c, a.L.T("rest.wake", name), btnPrimary, t.ControlSM, t.Surface) {

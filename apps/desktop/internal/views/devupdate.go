@@ -338,6 +338,23 @@ func (a *App) progressBar(c *ui.Context, f float64) {
 	})
 }
 
+// progressWide is progressBar across its column, 6 high, for a wait the person watches (D1211: a move's
+// bytes): between two answers it glides, so it never ticks. about names it for assistive technology.
+func (a *App) progressWide(c *ui.Context, key, about string, f float64) {
+	t := a.T
+	f = min(1, max(0, f))
+	bar := ui.Row(c.Key("progress:" + key)).Height(6).Radius(3).Background(t.Line).AlignSelf(ui.Stretch).Clip().
+		Role(ui.RoleProgress).Label(about)
+	at := float32(f)
+	if !c.Preferences().ReduceMotion {
+		at = bar.AnimateTo("at", at, ui.Animation{Duration: 700 * time.Millisecond, Ease: ui.Linear})
+	}
+	bar.Children(func() {
+		ui.Box(c).Height(6).Radius(3).Background(t.Accent).Grow(at).Basis(0)
+		ui.Box(c).Height(6).Grow(1 - at).Basis(0)
+	})
+}
+
 // updateAction is the one button, or the one line saying where the update
 // happens instead.
 func (a *App) updateAction(c *ui.Context, dv *protocol.DeviceView) {

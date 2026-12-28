@@ -392,7 +392,13 @@ func (a *App) clayStage(c *ui.Context, key string, arts []string, height float32
 	t := a.T
 	var bmps []*ui.Bitmap
 	for _, n := range arts {
-		if b := theme.Clay(n); b != nil {
+		b := (*ui.Bitmap)(nil)
+		if n == partnerClay { // D1211: the partner itself
+			b = theme.ArtAs(a.speakerFor(speakShown).Wear, theme.Idle, 2*height)
+		} else {
+			b = theme.Clay(n)
+		}
+		if b != nil {
 			bmps = append(bmps, b)
 		}
 	}

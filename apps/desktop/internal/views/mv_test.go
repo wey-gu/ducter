@@ -1,0 +1,411 @@
+package views
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
+	"github.com/wey-gu/ducter/apps/desktop/internal/local"
+	"github.com/wey-gu/ducter/apps/desktop/internal/move"
+)
+
+// fakeDoor is /move without a port: the state a test puts, and every verb said to it.
+type fakeDoor struct {
+	st    move.State
+	said  []move.Verb
+	reply func(move.Verb)
+}
+
+func (d *fakeDoor) State() move.State { return d.st }
+func (d *fakeDoor) Do(v move.Verb) {
+	d.said = append(d.said, v)
+	if d.reply != nil {
+		d.reply(v)
+	}
+}
+func (d *fakeDoor) Watch(bool) {}
+func (d *fakeDoor) Nudge()     {}
+func (d *fakeDoor) arrive(r move.Arriving, b *move.Broke) {
+	d.st = move.State{Known: true, View: move.View{Arriving: &r, Broke: b}}
+}
+func (d *fakeDoor) leave(l move.Leaving, b *move.Broke) {
+	d.st = move.State{Known: true, View: move.View{Leaving: &l, Broke: b}}
+}
+func (d *fakeDoor) verbs() string {
+	var out []string
+	for _, v := range d.said {
+		out = append(out, v.Do)
+	}
+	return strings.Join(out, " ")
+}
+
+// moveApp is the app on this Mac's own Ducter, connected, with a door and a clock of the test's.
+func moveApp(t *testing.T, lang i18n.Lang) (*harness, *fakeDoor, *time.Time) {
+	h := newSetup(t, lang, &fakeBackend{reports: []local.Report{readyReport()}})
+	now := time.Date(2026, 12, 28, 15, 0, 0, 0, time.Local)
+	h.app.Now = func() time.Time { return now }
+	d := &fakeDoor{}
+	h.app.Move = MoveHands{Here: d, Address: func(string) string { return "http://192.168.1.31:7777" }}
+	h.app.S.Welcomed = true
+	h.app.Status = client.Connected
+	d.leave(move.Leaving{At: "idle"}, nil)
+	return h, d, &now
+}
+
+// says is has, whatever joins a line's words so they break well.
+func (h *harness) says(words ...string) {
+	h.t.Helper()
+	h.tt.Frame()
+	all := strings.ReplaceAll(unjoin(strings.Join(h.tt.Texts(), "\n")), "\u00a0", " ")
+	for _, w := range words {
+		if !strings.Contains(all, w) {
+			h.t.Errorf("lacks %q in %q", w, h.tt.Texts())
+		}
+	}
+}
+
+func (h *harness) lacks(words ...string) {
+	h.t.Helper()
+	h.tt.Frame()
+	all := strings.Join(h.tt.Texts(), "\n")
+	for _, w := range words {
+		if strings.Contains(all, w) {
+			h.t.Errorf("shows %q", w)
+		}
+	}
+}
+
+func TestMoveFromSettingsToGone(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	a := h.app
+	a.Move.Plan = func() (move.Plan, error) {
+		return move.Plan{OK: true, Bytes: 1 << 30, Goes: []move.Item{{ID: "log", What: "Everything said"}, {ID: "autofill", What: "Saved sign-ins"}},
+			Redo: []move.Item{{ID: "agent:codex", What: "Codex", Vars: map[string]any{"agent": "Codex"}}}}, nil
+	}
+	a.OpenSettings()
+	a.openTab(TabRun)
+	h.says("Move to another computer")
+	h.click("Move to another computer")
+	h.says("1.0 GB in all.", "sign in again to Codex.", "passwords and cards", "Nothing changes yet.")
+	h.click("Continue")
+	h.says("Where is the new computer?")
+	a.mv.address, a.mv.code = "192.168.1.31:7777/", "abcd-efgh-jkmn"
+	h.tt.Frame()
+	h.click("Start the move")
+	if len(d.said) != 1 || d.said[0].Address != "http://192.168.1.31:7777" || d.said[0].Code != "ABCD-EFGH-JKMN" {
+		t.Fatalf("said %+v", d.said)
+	}
+	h.says("Reaching the new computer…")
+	d.leave(move.Leaving{At: "idle"}, &move.Broke{Why: "wrong_code"})
+	h.says("That code didn't match.", "Nothing changed here.", "Start the move")
+
+	d.leave(move.Leaving{At: "finishing", Running: []string{"Fix the login page"}}, nil)
+	h.says("Moving to the new computer", "1 task is wrapping up.", "Stop, and stay on this Mac")
+	h.lacks("Where is the new computer?")
+	*now = now.Add(moveWait)
+	h.says("1 task is still going", "Fix the login page")
+	h.click("Wait 10 more minutes")
+	h.says("Moving to the new computer")
+	d.leave(move.Leaving{At: "sending", Sent: 300 << 20, Size: 1 << 30}, nil)
+	a.Status = client.Disconnected
+	h.says("300 MB of 1.0 GB sent")
+	if a.link() != linkUp {
+		t.Error("a home that is moving is not lost")
+	}
+	d.leave(move.Leaving{At: "gone", Code: "ABCD-EFGH-JKMN-PQRS", Since: now.Format(time.RFC3339)}, nil)
+	h.says("This window follows.")
+	h.lacks("Stop, and stay on this Mac")
+	*now = now.Add(moveLetGo)
+	h.says("I've let go here.", "ABCD-EFGH-JKMN-PQRS")
+
+	// The new one runs: the window goes along by itself, and nothing flashes between the two.
+	home := &fakeDoor{}
+	a.Move.Home = home
+	followed := false
+	a.Move.Follow = func() (string, bool) { followed = true; return "ws://192.168.1.31:7777/ws", true }
+	d.leave(move.Leaving{At: "gone", Taken: true, Since: now.Format(time.RFC3339)}, nil)
+	h.says("Moving to the new computer")
+	if !followed || a.Backend != nil {
+		t.Fatal("it stayed behind")
+	}
+	home.st.QuietSince = *now
+	h.says("Moving to the new computer")
+	home.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "github", Name: "GitHub"}}}, nil)
+	h.says("I've moved", "48,210 entries", "Sign in to Codex first", "Keep this Mac on for a few days")
+	h.click("Back to the conversation")
+	if home.verbs() != "close" {
+		t.Errorf("said %q", home.verbs())
+	}
+}
+
+func TestMoveHeldAndStay(t *testing.T) {
+	h, d, _ := moveApp(t, i18n.ZH)
+	h.app.Status = client.Disconnected
+	d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "broke_off", Address: "http://192.168.1.31:7777"})
+	h.says("搬到一半断了", "再送一次", "留在这台 Mac 上")
+	h.click("留在这台 Mac 上")
+	if d.verbs() != "stay" {
+		t.Fatalf("said %q", d.verbs())
+	}
+	d.leave(move.Leaving{At: "idle"}, nil)
+	h.says("回到这台 Mac 了")
+	h.app.Status = client.Connected
+	h.lacks("回到这台 Mac 了", "搬到一半断了")
+}
+
+func TestMoveTheOtherIsGone(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	a := h.app
+	back := a.Backend
+	a.Backend, a.URL = nil, "ws://192.168.1.31:7777/ws"
+	home := &fakeDoor{}
+	a.Move.Home = home
+	a.Move.Return = func() Backend { return back }
+	d.leave(move.Leaving{At: "gone", Taken: true, Since: now.Add(-24 * time.Hour).Format(time.RFC3339)}, nil)
+	a.Status = client.Disconnected
+	a.downAt = now.Add(-time.Minute)
+	h.tt.Frame()
+	h.click("The new computer is gone. Start here again")
+	h.says("Is the new computer gone for good?")
+	h.click("Never again. Start here")
+	d.leave(move.Leaving{At: "gone", Taken: true}, &move.Broke{Why: "other_runs", Address: "http://192.168.1.31:7777"})
+	h.says("The new computer is still running")
+	h.click("Leave it there")
+	h.lacks("The new computer is still running")
+	a.mv.dead, a.mv.leaveRuns = true, false
+	d.leave(move.Leaving{At: "idle"}, nil)
+	h.says("Back on this Mac")
+	if a.Backend == nil || a.mv.dead {
+		t.Error("the window is not on this Mac again")
+	}
+}
+
+func TestMoveBackHere(t *testing.T) {
+	h, d, _ := moveApp(t, i18n.EN)
+	a := h.app
+	back := a.Backend
+	a.Backend, a.URL = nil, "ws://192.168.1.31:7777/ws"
+	home := &fakeDoor{}
+	home.leave(move.Leaving{At: "idle"}, nil)
+	a.Move.Home, a.Move.Return = home, func() Backend { return back }
+	d.leave(move.Leaving{At: "gone", Taken: true}, nil)
+	a.OpenSettings()
+	a.openTab(TabRun)
+	h.tt.Frame()
+	h.click("Move back to this Mac")
+	h.says("Your sign-ins on this Mac are still here.")
+	h.click("Move back")
+	if d.verbs() != "wait" {
+		t.Fatalf("said %q here", d.verbs())
+	}
+	d.arrive(move.Arriving{At: "waiting", Address: "http://192.168.1.31:7777", Code: "ABCD-EFGH-JKMN"}, nil)
+	h.tt.Frame()
+	if len(home.said) != 1 || home.said[0].Do != "go" || home.said[0].Code != "ABCD-EFGH-JKMN" {
+		t.Fatalf("said %+v there", home.said)
+	}
+	home.leave(move.Leaving{At: "sending", Sent: 1, Size: 2}, nil)
+	h.says("Moving back to this Mac")
+	d.arrive(move.Arriving{At: "arrived", Entries: 5}, nil)
+	h.tt.Frame()
+	h.says("I'm here")
+	if a.Backend == nil {
+		t.Error("the window is not on this Mac")
+	}
+}
+
+// A new Mac: one page, then the rest of the first hour; or straight to the waiting page.
+func TestNewMacChooses(t *testing.T) {
+	for _, bring := range []bool{false, true} {
+		h, d, _ := moveApp(t, i18n.EN)
+		a := h.app
+		d.st = move.State{}
+		a.S.Welcomed, a.Status = false, client.Disconnected
+		a.Pair = func(string, string) error { return nil }
+		a.Move.NewHere = func() bool { return true }
+		a.StartLocal()
+		h.says("Hi, I'm Ducter", "Start fresh", "Bring my Ducter here", "just open a window here")
+		if bring {
+			h.click("Bring my Ducter here")
+			h.says("Enter these on your old computer", "Getting the address and the code ready…")
+			d.arrive(move.Arriving{At: "choose", Fresh: true}, nil)
+			h.tt.Frame()
+			d.arrive(move.Arriving{At: "waiting", Address: "http://192.168.1.31:7777", Code: "ABCD-EFGH-JKMN"}, nil)
+			h.says("http://192.168.1.31:7777", "ABCD-EFGH-JKMN")
+			if d.verbs() != "wait" {
+				t.Errorf("said %q", d.verbs())
+			}
+			continue
+		}
+		h.click("Start fresh")
+		h.says("What should I be called?")
+		h.lacks("Hi, I'm Ducter")
+	}
+}
+
+func TestMoveArrivingPages(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	a := h.app
+	d.arrive(move.Arriving{At: "received", From: "studio-mini"}, nil)
+	h.says("Everything checks out")
+	*now = now.Add(moveLetGo + time.Second)
+	h.says("The old computer hasn't let go")
+	h.click("The old computer is gone")
+	h.says("Will Ducter on studio-mini ever run again?")
+	h.click("Never again. Start here")
+	d.arrive(move.Arriving{At: "received", From: "studio-mini"}, &move.Broke{Why: "other_runs"})
+	h.says("Ducter on studio-mini is still running")
+	h.click("I've turned it off. Look again")
+	h.says("ever run again?")
+	if d.verbs() != "other_gone" {
+		t.Errorf("said %q", d.verbs())
+	}
+	d.arrive(move.Arriving{At: "starting"}, nil)
+	h.says("Waking up…")
+	d.arrive(move.Arriving{At: "choose", Copies: []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}}, nil)
+	a.mv.file = true
+	h.says("Start from a backup file", "studio-mini-1227.ducter", "812 MB")
+}
+
+// Every state of the door, in both languages, at a narrow and a wide window: it draws, its text fits,
+// and no key is shown for its words.
+func TestMovePagesFit(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for name, put := range moveScenes {
+			h, d, now := moveApp(t, lang)
+			put(h.app, d, now)
+			for _, w := range []int{1000, 1400} {
+				h.tt.SetSize(w, 700)
+				h.tt.Frame()
+				h.tt.Frame()
+				for _, s := range h.tt.Texts() {
+					if strings.HasPrefix(s, "mv.") || strings.Contains(s, "%!") {
+						t.Errorf("%s %s: %q", lang, name, s)
+					}
+				}
+			}
+			if h.app.movePage() == "" && !strings.HasPrefix(name, "set-") {
+				t.Errorf("%s: no page", name)
+			}
+		}
+	}
+}
+
+// moveScenes are the states the shots and the checks share. Made-up names, private addresses.
+var moveScenes = map[string]func(*App, *fakeDoor, *time.Time){
+	"finishing": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.leave(move.Leaving{At: "finishing", Running: []string{"Fix the login page", "Sort the photos"}}, nil)
+	},
+	"packing": func(a *App, d *fakeDoor, _ *time.Time) { d.leave(move.Leaving{At: "packing"}, nil) },
+	"sending": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.leave(move.Leaving{At: "sending", Sent: 412 << 20, Size: 1180 << 20}, nil)
+	},
+	"old-checking": func(a *App, d *fakeDoor, _ *time.Time) { d.leave(move.Leaving{At: "checking"}, nil) },
+	"tasks": func(a *App, d *fakeDoor, now *time.Time) {
+		d.leave(move.Leaving{At: "finishing", Running: []string{"Fix the login page", "Sort the photos"}}, nil)
+		a.MoveTick()
+		*now = now.Add(moveWait)
+	},
+	"held": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.mv.address = "http://192.168.1.31:7777"
+		d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "broke_off"})
+	},
+	"held-space": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "no_space", Need: 1180 << 20, Free: 640 << 20})
+	},
+	"held-wrong": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.leave(move.Leaving{At: "held"}, &move.Broke{Why: "wrong_code", Address: "http://192.168.1.31:7777"})
+	},
+	"letting-go": func(a *App, d *fakeDoor, _ *time.Time) { d.leave(move.Leaving{At: "gone"}, nil) },
+	"untaken": func(a *App, d *fakeDoor, now *time.Time) {
+		d.leave(move.Leaving{At: "gone", Code: "ABCD-EFGH-JKMN-PQRS", Since: now.Add(-time.Minute).Format(time.RFC3339)}, nil)
+	},
+	"link": func(a *App, d *fakeDoor, now *time.Time) {
+		a.Pair = func(string, string) error { return nil }
+		d.leave(move.Leaving{At: "gone", Taken: true, Since: now.Add(-time.Minute).Format(time.RFC3339)}, nil)
+	},
+	"dead": func(a *App, d *fakeDoor, now *time.Time) {
+		a.mv.dead = true
+		d.leave(move.Leaving{At: "gone", Since: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
+	},
+	"runs": func(a *App, d *fakeDoor, now *time.Time) {
+		a.mv.dead = true
+		d.leave(move.Leaving{At: "gone", Taken: true}, &move.Broke{Why: "other_runs", Address: "http://192.168.1.31:7777"})
+	},
+	"gone": func(a *App, d *fakeDoor, now *time.Time) {
+		home := &fakeDoor{}
+		home.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}}}, nil)
+		a.Backend, a.Move.Home, a.URL = nil, home, "ws://192.168.1.31:7777/ws"
+		d.leave(move.Leaving{At: "gone", Taken: true}, nil)
+	},
+	"choose": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.Pair = func(string, string) error { return nil }
+		a.setup.phase = setupChoose
+	},
+	"waiting": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "waiting", Address: "http://192.168.1.31:7777", Code: "ABCD-EFGH-JKMN"}, nil)
+	},
+	"waiting-wrong": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "waiting", Address: "http://192.168.1.31:7777", Code: "ABCD-EFGH-JKMN"}, &move.Broke{Why: "wrong_code"})
+	},
+	"connected": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "connected"}, nil) },
+	"receiving": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "receiving", Got: 412 << 20, Size: 1180 << 20}, nil)
+	},
+	"checking": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "checking"}, nil) },
+	"received": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "received", From: "studio-mini"}, nil)
+	},
+	"stuck": func(a *App, d *fakeDoor, now *time.Time) {
+		d.arrive(move.Arriving{At: "received", From: "studio-mini"}, &move.Broke{Why: "wrong_code"})
+	},
+	"yes-copy": func(a *App, d *fakeDoor, now *time.Time) {
+		d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
+	},
+	"starting": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "starting"}, nil) },
+	"arrived": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}, {ID: "mem", Name: "Nowledge Mem"}}}, nil)
+	},
+	"file": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.mv.file = true
+		d.arrive(move.Arriving{At: "choose", Copies: []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}}, nil)
+	},
+	"file-none": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.mv.file, a.Move.OpenFolder = true, func() {}
+		d.arrive(move.Arriving{At: "choose"}, nil)
+	},
+	"cut": func(a *App, d *fakeDoor, _ *time.Time) {
+		d.arrive(move.Arriving{At: "waiting", Address: "http://192.168.1.31:7777", Code: "WXYZ-EFGH-JKMN"}, &move.Broke{Why: "broke_off"})
+	},
+	"set-run":     func(a *App, d *fakeDoor, _ *time.Time) { a.OpenSettings(); a.openTab(TabRun) },
+	"set-letter":  func(a *App, d *fakeDoor, _ *time.Time) { a.OpenSettings(); a.openTab(TabRun); moveTestPlan(a, false) },
+	"set-stops":   func(a *App, d *fakeDoor, _ *time.Time) { a.OpenSettings(); a.openTab(TabRun); moveTestPlan(a, true) },
+	"set-address": func(a *App, d *fakeDoor, _ *time.Time) { a.OpenSettings(); a.openTab(TabRun); a.mv.sub = "address" },
+	"set-wrong": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.OpenSettings()
+		a.openTab(TabRun)
+		a.mv.sub, a.mv.address, a.mv.code = "address", "http://192.168.1.31:7777", "ABCD-EFGH-JKMN"
+		d.leave(move.Leaving{At: "idle"}, &move.Broke{Why: "wrong_code"})
+	},
+	"set-back": func(a *App, d *fakeDoor, _ *time.Time) {
+		a.Backend, a.Move.Home = nil, d
+		a.OpenSettings()
+		a.openTab(TabRun)
+		a.mv.sub = "back"
+	},
+}
+
+func moveTestPlan(a *App, stops bool) {
+	p := move.Plan{OK: true, Bytes: 1180 << 20,
+		Goes:   []move.Item{{ID: "log", What: "Everything said, and every task's record", Bytes: 900 << 20}, {ID: "settings", What: "Settings"}, {ID: "routines", What: "3 routines"}, {ID: "autofill", What: "Saved sign-ins and cards", Bytes: 4 << 20}},
+		Redo:   []move.Item{{ID: "agent:codex", What: "Codex signs in again", Vars: map[string]any{"agent": "Codex"}}, {ID: "agent:claude-code", What: "Claude Code signs in again", Vars: map[string]any{"agent": "Claude Code"}}, {ID: "github", What: "GitHub signs in again"}},
+		Follow: []move.Item{{ID: "devices", What: "2 phones"}},
+		Work:   []move.Work{{ID: "t1", Title: "Fix the login page", Line: "Carries on there"}},
+		Stays:  []move.Item{{ID: "local-work", What: "Your code and working copies"}, {ID: "mac", What: "Chrome and Mac apps"}}}
+	if stops {
+		p.Stops = []move.Item{{ID: "terminal:t1", What: "Fix the login page"}}
+	}
+	a.Move.Plan = func() (move.Plan, error) { return p, nil }
+	a.openMove("letter")
+}

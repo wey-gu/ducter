@@ -29,6 +29,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/lastscreen"
 	"github.com/wey-gu/ducter/apps/desktop/internal/local"
 	"github.com/wey-gu/ducter/apps/desktop/internal/macax"
+	"github.com/wey-gu/ducter/apps/desktop/internal/move"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/remote"
 	"github.com/wey-gu/ducter/apps/desktop/internal/sound"
@@ -141,7 +142,13 @@ func main() {
 	// The app runs the Ducter of this Mac itself, unless the window is
 	// pointed somewhere else (DUCTER_URL, or a saved remote connection).
 	var host *local.Host
-	if url, _ := target(); inApp && url == client.DefaultURL() && os.Getenv("DUCTER_URL") == "" {
+	moveSaid := func() {} // D1211: set once there is a window
+	// hereDoor is this Mac's own port in a move (D1211): asked whether the window is on it or went along.
+	var hereDoor *move.Client
+	if !onPC && inApp && os.Getenv("DUCTER_URL") == "" {
+		hereDoor = move.New(func() (string, string) { return move.Local(local.Port()), "" }, func() { moveSaid() })
+	}
+	hostHere := func() *local.Host {
 		login := local.FixPath() // Finder gives apps only the system folders
 		local.ClearQuarantine(bundle.CLI)
 		sup := &local.Supervisor{CLI: bundle.CLI, DataDir: hints.DataDir(), Port: local.Port(), Locale: string(lang)}
@@ -186,7 +193,7 @@ func main() {
 				}
 			}
 		}
-		host = &local.Host{
+		return &local.Host{
 			Supervisor: sup,
 			LoginPath:  login,
 			Scratch:    filepath.Join(os.TempDir(), "ducter-fix"),
@@ -195,14 +202,43 @@ func main() {
 			AppPath:    bundle.App,
 			Trash:      mygo.Shell.TrashItem,
 		}
+	}
+	if url, _ := target(); inApp && url == client.DefaultURL() && os.Getenv("DUCTER_URL") == "" {
+		host = hostHere()
 		app.Backend = host
-		// A child Ducter (no LaunchAgent) stops with the app; a background
-		// one keeps working after Cmd-Q, and one found running is left alone.
-		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { host.Stop(8 * time.Second) })
-		mygo.App.OnQuit(func() {
+	}
+	// A child Ducter (no LaunchAgent) stops with the app; a background
+	// one keeps working after Cmd-Q, and one found running is left alone.
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if host != nil {
+			host.Stop(8 * time.Second)
+		}
+	})
+	mygo.App.OnQuit(func() {
+		if host != nil {
 			host.Jobs.StopAll() // an installer or a sign-in still waiting
 			host.Stop(8 * time.Second)
-		})
+		}
+	})
+	if hereDoor != nil {
+		h := app.Move
+		h.Here = hereDoor
+		h.Plan = func() (move.Plan, error) {
+			if host == nil {
+				return move.Plan{}, errors.New("no Ducter of this app's runs here")
+			}
+			return host.MovePlan()
+		}
+		h.Address = func(to string) string { return move.AddressFor(to, local.Port()) }
+		h.NewHere = func() bool { return move.NewHere(hints.DataDir()) }
+		h.Away = func() bool { return move.Away(hints.DataDir()) }
+		h.StandIn = func() bool { return local.StandIn(local.Port(), 800*time.Millisecond) }
+		h.OpenFolder = func() {
+			if err := os.MkdirAll(hints.DataDir(), 0o755); err == nil {
+				_ = mygo.Shell.OpenPath(hints.DataDir())
+			}
+		}
+		app.Move = h
 	}
 	// Issue #303: the window may now talk to a home elsewhere while a Ducter an earlier first run
 	// left on this Mac still runs. Keep a way to stop it in Settings, without starting one.
@@ -223,6 +259,7 @@ func main() {
 		lc.upd = newUpdater(bundle, bid, host, i18n.New(lang).T("update.owner.prompt"), lc.changed)
 	}
 	mygo.App.OnQuit(lc.quit) // after the handlers above: Ducter's child has stopped
+	lc.moving = func() bool { return hereDoor != nil && hereDoor.State().View.Busy() }
 	// Settings shows the same updates, and Remove Ducter quits after (D71, D72).
 	if lc.upd != nil {
 		app.Updates = lc.upd
@@ -264,6 +301,9 @@ func main() {
 			Dir: filepath.Join(hints.DataDir(), "updates"), U: lc.upd, Logf: log.Printf,
 			Restart: lc.restartToUpdate,
 			RestartHelper: func() error {
+				if lc.moving() {
+					return errors.New("a move is under way; the restart waits for it")
+				}
 				if worker != nil && worker.Installed() {
 					return worker.Restart()
 				}
@@ -573,6 +613,75 @@ func main() {
 			}
 			return nil
 		}
+		// D1211: a move, seen from this window (internal/views/mv.go).
+		moveSaid = func() { win.Update(app.MoveTick) }
+		kick := make(chan struct{}, 1)
+		followOn := sync.OnceFunc(func() {
+			if p, err := remote.Path(); err == nil {
+				go remote.Follow(context.Background(), p, c.URL, kick, func(u string) {
+					log.Printf("ducter: reaching the home at %s now", remote.BaseOf(u))
+					_, tok := c.Target()
+					c.Retarget(u, tok)
+				})
+			}
+		})
+		var homeDoor *move.Client
+		homeDoor = move.New(func() (string, string) {
+			u, tok := c.Target()
+			if hereDoor != nil && u == client.DefaultURL() {
+				return "", "" // this Mac's own: hereDoor asks
+			}
+			return remote.BaseOf(u), tok
+		}, func() {
+			if l := homeDoor.State().View.Leaving; l != nil && l.At == "gone" && l.Taken {
+				select {
+				case kick <- struct{}{}: // the old address says it has gone: look at the others now
+				default:
+				}
+			}
+			moveSaid()
+		})
+		app.Move.Home = homeDoor
+		if hereDoor != nil {
+			go hereDoor.Run(context.Background())
+			app.Move.Follow = func() (string, bool) {
+				var s remote.Saved
+				if !move.ReadPass(hints.DataDir(), &s) || s.URL == "" || s.Token == "" {
+					return "", false
+				}
+				p, err := remote.Path()
+				if err == nil {
+					err = remote.Save(p, s)
+				}
+				if err != nil {
+					log.Printf("ducter: could not keep the moved Ducter's address: %v", err)
+					return "", false
+				}
+				log.Printf("ducter: it moved; following it to %s", remote.BaseOf(s.URL))
+				c.Retarget(s.URL, s.Token)
+				followOn()
+				go followCLI(s, false) // D147: `ducter` in Terminal follows the app
+				return s.URL, true
+			}
+			app.Move.Return = func() views.Backend {
+				if p, err := remote.Path(); err == nil {
+					if err := remote.Clear(p); err != nil {
+						log.Printf("ducter: could not forget the connection: %v", err)
+						return nil
+					}
+				}
+				shelf.Clear()
+				if err := remote.ClearHome(hints.DataDir()); err != nil {
+					log.Printf("ducter: could not point the command line back here: %v", err)
+				}
+				if host == nil {
+					host = hostHere() // it may wait for launchd: never on the main thread
+				}
+				c.Retarget(client.DefaultURL(), "")
+				return host
+			}
+		}
+		go homeDoor.Run(context.Background())
 		app.ReadClipboard = readClipboard
 		// Back to this Mac's own Ducter: forget the other one and start again, so
 		// the app runs (or wakes) the Ducter here as at any launch.
@@ -606,18 +715,18 @@ func main() {
 		// D293: the best way to the home that proves it is the home, at launch and
 		// every 30 s (leaving a way after two misses, moving up after two answers).
 		if os.Getenv("DUCTER_URL") == "" && token != "" {
-			if p, err := remote.Path(); err == nil {
-				go remote.Follow(context.Background(), p, c.URL, func(u string) {
-					log.Printf("ducter: reaching the home at %s now", remote.BaseOf(u))
-					_, tok := c.Target()
-					c.Retarget(u, tok)
-				})
-			}
+			followOn()
 		}
 		// D293: say so before the Mac sleeps (its tasks read 睡着了 at once), and dial
 		// again at once when it wakes.
 		mygo.Power.OnSuspend(c.Sleep)
-		mygo.Power.OnResume(c.Wake)
+		mygo.Power.OnResume(func() {
+			c.Wake()
+			homeDoor.Nudge()
+			if hereDoor != nil {
+				hereDoor.Nudge()
+			}
+		})
 		// D520: back online, a socket from before is dead whatever it says:
 		// dial again at once. The window coming to the front tries at once too
 		// while there is no connection.
@@ -628,7 +737,13 @@ func main() {
 			}
 			wasOnline = s.Online
 		})
-		win.OnFocus(c.Nudge)
+		win.OnFocus(func() {
+			c.Nudge()
+			homeDoor.Nudge()
+			if hereDoor != nil {
+				hereDoor.Nudge()
+			}
+		})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

@@ -337,6 +337,9 @@ func (a *App) page(c *ui.Context, body func()) func() {
 		// D290: nor by the task: one task to the next keeps the page (the
 		// bar and the rail stay) and moves the task's own column alone.
 		key := fmt.Sprintf("page:%d", a.Route)
+		if a.movePage() != "" && !a.conn.open {
+			key = "page:move" // D1211: one page from the first step to the last
+		}
 		d := a.navStep(c)
 		_, exit := a.navMotions(d)
 		ui.Box(c.Key("stage")).Grow(1).MinHeight(0).ChildExit(exit).Children(func() {

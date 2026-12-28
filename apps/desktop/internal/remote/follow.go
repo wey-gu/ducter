@@ -251,7 +251,8 @@ func Learn(path string, ways []protocol.ReachWay, fp string) (*Saved, error) {
 // Follow is the app's half of D293 while it runs: at launch, the best way
 // that proves it is the home; then every 30 s the keeper's look. moveTo is
 // called with the new ws URL when the app should dial another way.
-func Follow(ctx context.Context, path string, current func() string, moveTo func(wsURL string)) {
+// A kick has it look at every way at once (D1211: the old address just said the home has moved).
+func Follow(ctx context.Context, path string, current func() string, kick <-chan struct{}, moveTo func(wsURL string)) {
 	k := &Keeper{}
 	look := func(launch bool) {
 		s, _ := Load(path)
@@ -282,6 +283,8 @@ func Follow(ctx context.Context, path string, current func() string, moveTo func
 		select {
 		case <-ctx.Done():
 			return
+		case <-kick:
+			look(true)
 		case <-t.C:
 			look(false)
 		}

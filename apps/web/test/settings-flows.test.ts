@@ -86,9 +86,9 @@ describe("Accounts: connect a source, stop it (D404)", () => {
       expect(c.remove(c.view()[0]!.id)).toBe(true);
       expect(c.view()).toEqual([]);
       // research/165: a watch line names the app with the account (one address is both mail and calendar).
-      expect(zh.t("said.watch.off", watchWhat("日历", "w@nowledge-labs.ai"))).toBe("好，日历里的 w@nowledge-labs.ai 你问起来我再看。");
+      expect(zh.t("said.watch.off", watchWhat("日历", "a@our-labs.example"))).toBe("好，日历里的 a@our-labs.example 你问起来我再看。");
       A.L = en;
-      expect(en.t("said.watch.on", watchWhat("Gmail", "w@nowledge-labs.ai"))).toBe("Got it: I'll keep an eye on w@nowledge-labs.ai (Gmail) myself.");
+      expect(en.t("said.watch.on", watchWhat("Gmail", "a@our-labs.example"))).toBe("Got it: I'll keep an eye on a@our-labs.example (Gmail) myself.");
       A.L = zh;
       expect(watchWhat("Slack bot")).toBe("Slack bot");
       expect(zh.t("said.acct.stop", "OOMOL")).toBe("好，OOMOL 停了：它连着的账号我都不看了。想再用，重新连上就好。");

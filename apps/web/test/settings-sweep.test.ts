@@ -18,7 +18,7 @@ const mac = (f: string) => readFileSync(join(import.meta.dir, "../../desktop/int
 
 describe("Accounts: rows that would read the same", () => {
   test("each says its app; a row whose name is its own says nothing more", () => {
-    const titles = ["w@nowledge-labs.ai", "weyl.gu@gmail.com", "w@nowledge-labs.ai", "Nowledge Labs, Inc", "Nowledge Labs, Inc", "Nowledge Community"];
+    const titles = ["a@our-labs.example", "ada.l@example.com", "a@our-labs.example", "Nowledge Labs, Inc", "Nowledge Labs, Inc", "Nowledge Community"];
     expect(rowApp(titles, 0, "Gmail")).toBe("Gmail");
     expect(rowApp(titles, 2, "日历")).toBe("日历");
     expect(rowApp(titles, 3, "Slack")).toBe("Slack");

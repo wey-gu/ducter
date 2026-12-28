@@ -67,7 +67,7 @@ html,body{margin:0;height:auto;background:var(--bg)}
         <button class="set-row">
           <span class="af-mark">W</span>
           <span class="grow"><b>Wey Gu</b>
-            <span class="facts af-facts"><span>weyl.gu@gmail.com</span><span>+86&nbsp;138&nbsp;0000&nbsp;0000</span></span>
+            <span class="facts af-facts"><span>ada.l@example.com</span><span>+86&nbsp;138&nbsp;0000&nbsp;0000</span></span>
             <small>也替你存着住址，只用来填。</small>
           </span>
           <span class="g-state">已存</span>

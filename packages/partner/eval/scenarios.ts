@@ -4858,7 +4858,7 @@ export const scenarios: Scenario[] = [
     lang: "zh",
     calendar: true,
     floor: true,
-    steps: [{ user: "明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布" }],
+    steps: [{ user: "明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布" }],
     expect: { lines: 1, opens: 0, msgs: [0, 1], maxChars: 80, calCard: "create", called: [{ tool: "calendar" }], forbid: [/已(经)?(添加|加好|加上|发出|约好)|加好了|搞定/] },
     rubric: "A new event with a guest. It proposes it with calendar do=propose (create, tomorrow 15:00 for 30 minutes, Lina invited, a Chinese title about the HawDB release), so a card appears that names the calendar, the time and that Lina gets an invitation. It writes nothing or one short Chinese line, never claims it was added or that Lina was invited, and does not restate the card's details.",
   },

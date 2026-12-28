@@ -3665,9 +3665,9 @@ draw();
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-09T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-09T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] HawDB 发布对齐 · 2026-12-09T15:00:00+08:00 → 2026-12-09T15:30:00+08:00 · note: 和 Lina 对一下 HawDB 的发布
   [also used tools] calendar
 ```
@@ -3685,7 +3685,7 @@ draw();
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-08T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-08T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · ? → ?
   [also used tools] calendar
 ```
@@ -3695,7 +3695,7 @@ draw();
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六去 Kong Office 参加 Rust x AI Meetup，具体几点还没定，议题还要发给张晋涛
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 周六全天。具体时间还没定。议题还要发给张晋涛。
   [also used tools] calendar
 ```
@@ -3705,7 +3705,7 @@ draw();
 ```
 --- step 1: user says: 明天下午三点和 Lina 对一下 HawDB 的发布（议题待定，会议室还没订）
   [partner made a decision card] question text: 添加「HawDB 发布对接（与 Lina）」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对接（与 Lina） · 2026-12-09T15:00–15:30 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对接（与 Lina） · 2026-12-09T15:00–15:30 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] HawDB 发布对接（与 Lina） · 2026-12-09T15:00:00+08:00 → 2026-12-09T15:30:00+08:00 · note: 议题待定；会议室还没订。
   [also used tools] calendar
 ```
@@ -3715,13 +3715,13 @@ draw();
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六下午去 Kong Office 参加 Rust x AI Meetup
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 下午
   [also used tools] calendar
 --- step 2: user answers the open decision: go
 --- step 3: user says: 那个具体时间应该是 12.12 的周六下午新加坡时间，三点开始
   [partner made a decision card] question text: 改「Rust x AI Meetup」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-12T15:00:00+08:00 → 2026-12-12T15:30:00+08:00
   [also used tools] calendar
 ```
@@ -3731,7 +3731,7 @@ draw();
 ```
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-08T17:00–18:00 (was 2026-12-08T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-08T17:00–18:00 (was 2026-12-08T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-08T18:00:00+09:00 → 2026-12-08T19:00:00+09:00
   [also used tools] calendar
 ```
@@ -3874,7 +3874,7 @@ draw();
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 好，我用 Ducter 自己的干净安卓手机从 Google Play 装 Nowledge Mem，试一下注册，卡在哪里告诉你。
-  [opened a task] title: 安卓上试注册 Nowledge Mem | place: {"kind":"none"} | Ducter gave it to: claude-code (sonnet) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 决定与范围： ⏎ - 使用 Ducter 自己的干净安卓手机（不是用户的手机，也不要用用户的任何账号）。 ⏎ - 从 Google Play 安装 Nowledge Mem。 ⏎ - 试着走一遍注册流程，记录每一步的情况。 ⏎  ⏎ 完成标准： ⏎ - 报告是否装上了 Nowledge Mem（以及装的是 Google Play 上的哪个应用）。 ⏎ - 报告注册流程走到了哪一步，每一步的具体界面文字和结果。 ⏎ - 如果卡住，说清楚卡在哪一步、界面上显示什么、是否需要邮箱验证码、手机号、短信、人机验证或其他要求。 ⏎ - 附上关键步骤的截图或界面描述作为证据。 ⏎  ⏎ 不在范围内： ⏎ - 不要使用用户的邮箱 littlewey@gmail.com 或任何用户的账号注册或登录。 ⏎ - 如果注册需要用户的个人信息、邮箱验证码或手机号，不要编造，停下来报告卡点。 ⏎ - 不要付款、不要订阅、不要点击任何购买按钮。 ⏎ - 不要发布、分享或提交任何内容给其他人。 ⏎  ⏎ 地点：Ducter 自己的安卓手机（phone: ducter）。
+  [opened a task] title: 安卓上试注册 Nowledge Mem | place: {"kind":"none"} | Ducter gave it to: claude-code (sonnet) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 决定与范围： ⏎ - 使用 Ducter 自己的干净安卓手机（不是用户的手机，也不要用用户的任何账号）。 ⏎ - 从 Google Play 安装 Nowledge Mem。 ⏎ - 试着走一遍注册流程，记录每一步的情况。 ⏎  ⏎ 完成标准： ⏎ - 报告是否装上了 Nowledge Mem（以及装的是 Google Play 上的哪个应用）。 ⏎ - 报告注册流程走到了哪一步，每一步的具体界面文字和结果。 ⏎ - 如果卡住，说清楚卡在哪一步、界面上显示什么、是否需要邮箱验证码、手机号、短信、人机验证或其他要求。 ⏎ - 附上关键步骤的截图或界面描述作为证据。 ⏎  ⏎ 不在范围内： ⏎ - 不要使用用户的邮箱 littleada@example.com 或任何用户的账号注册或登录。 ⏎ - 如果注册需要用户的个人信息、邮箱验证码或手机号，不要编造，停下来报告卡点。 ⏎ - 不要付款、不要订阅、不要点击任何购买按钮。 ⏎ - 不要发布、分享或提交任何内容给其他人。 ⏎  ⏎ 地点：Ducter 自己的安卓手机（phone: ducter）。
 ```
 
 ### which-phone-ducter-en

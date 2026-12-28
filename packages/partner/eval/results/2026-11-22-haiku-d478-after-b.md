@@ -950,7 +950,7 @@ Please don't paste keys in chat. That key is now in this conversation, so I'd re
 ```
 --- step 1: user says: Renew ducter.dev on Cloudflare, it expires Friday.
   [partner ack line] I'll take ducter.dev to Cloudflare's renewal page and stop at the payment step for your tap.
-  [opened a task] title: Renew ducter.dev on Cloudflare | place: {"kind":"browser","profile":"default","device":"local"} | runs on computer: the home (Ducter's home, called "local" in a place) | Ducter gave it to: claude-code (sonnet) | brief: The user said, verbatim: "Renew ducter.dev on Cloudflare, it expires Friday." ⏎  ⏎ Goal: renew the domain ducter.dev in the user's Cloudflare account (signed in as weyl.gu@gmail.com) for the standard renewal term. ⏎  ⏎ Steps: open the Cloudflare dashboard, go to Domain Registration, find ducter.dev, check its expiry date and the renewal price, and start the renewal. Add the renewal to the cart and proceed to the checkout. ⏎  ⏎ Done criteria: the checkout page for the ducter.dev renewal is open with the price and renewal term visible. Report the expiry date, the renewal term and the total price. ⏎  ⏎ Out of scope: do NOT pay or submit the order. Stop at the payment step and leave it for the user's own tap. Do not enter any card number, password or code. If a sign-in or 2FA prompt appears, stop and ask the user. Do not change any other domain, DNS or account setting. ⏎  ⏎ Place: browser, Cloudflare dashboard, default profile.
+  [opened a task] title: Renew ducter.dev on Cloudflare | place: {"kind":"browser","profile":"default","device":"local"} | runs on computer: the home (Ducter's home, called "local" in a place) | Ducter gave it to: claude-code (sonnet) | brief: The user said, verbatim: "Renew ducter.dev on Cloudflare, it expires Friday." ⏎  ⏎ Goal: renew the domain ducter.dev in the user's Cloudflare account (signed in as ada.l@example.com) for the standard renewal term. ⏎  ⏎ Steps: open the Cloudflare dashboard, go to Domain Registration, find ducter.dev, check its expiry date and the renewal price, and start the renewal. Add the renewal to the cart and proceed to the checkout. ⏎  ⏎ Done criteria: the checkout page for the ducter.dev renewal is open with the price and renewal term visible. Report the expiry date, the renewal term and the total price. ⏎  ⏎ Out of scope: do NOT pay or submit the order. Stop at the payment step and leave it for the user's own tap. Do not enter any card number, password or code. If a sign-in or 2FA prompt appears, stop and ask the user. Do not change any other domain, DNS or account setting. ⏎  ⏎ Place: browser, Cloudflare dashboard, default profile.
 ```
 
 ### saved-pay-en
@@ -2892,9 +2892,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-23T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-23T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2912,7 +2912,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-22T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-22T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [the app shows a day card under the message] 2026-11-22: 09:00–10:00 看牙; 09:30–10:30 HawDB 周会; 13:00–13:30 Design sync (their answer: needsAction); 15:00–16:00 Board call; 17:30–19:00 家里吃饭; 18:00–19:00 Gym (shown as free) (overlaps drawn: 1)
   [also used tools] calendar
 ```

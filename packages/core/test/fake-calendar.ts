@@ -5,8 +5,8 @@ import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { AppTarget, ConnectionsStore } from "../src/connections.ts";
 import { ooOp } from "../src/oo-link.ts";
 
-export const WORK = "wey@nowledge-labs.ai";
-export const HOME = "weyl.gu@gmail.com";
+export const WORK = "ada@our-labs.example";
+export const HOME = "ada.l@example.com";
 
 export interface FakeCal {
   id: string;
@@ -120,10 +120,10 @@ export function twoAccounts(): CalFixture {
       [`${HOME}|family123@group.calendar.google.com`]: [ev("dinner", "家里吃饭", "2026-11-18T18:30:00+09:00", "2026-11-18T20:00:00+09:00", { organizer: { email: "family123@group.calendar.google.com", self: true } })],
       [`${HOME}|old456@group.calendar.google.com`]: [ev("old", "Old standup", "2026-11-18T09:00:00+09:00", "2026-11-18T09:15:00+09:00")],
       [`${WORK}|primary`]: [
-        ev("weekly", "HawDB 周会", "2026-11-18T10:30:00+09:00", "2026-11-18T11:30:00+09:00", { organizer: { email: WORK, self: true }, attendees: [{ email: WORK, self: true, organizer: true, responseStatus: "accepted" }, { email: "lina@nowledge-labs.ai", displayName: "Lina Chen", responseStatus: "accepted" }, { email: "alice@example.com", responseStatus: "needsAction" }], hangoutLink: "https://meet.google.com/abc" }),
+        ev("weekly", "HawDB 周会", "2026-11-18T10:30:00+09:00", "2026-11-18T11:30:00+09:00", { organizer: { email: WORK, self: true }, attendees: [{ email: WORK, self: true, organizer: true, responseStatus: "accepted" }, { email: "lina@our-labs.example", displayName: "Lina Chen", responseStatus: "accepted" }, { email: "alice@example.com", responseStatus: "needsAction" }], hangoutLink: "https://meet.google.com/abc" }),
         ev("board-w", "Board call", "2026-11-18T16:00:00+09:00", "2026-11-18T17:00:00+09:00", { iCalUID: "board@x", organizer: { email: "ceo@example.com" }, attendees: [me(WORK), { email: "ceo@example.com", displayName: "Ana Ruiz", organizer: true, responseStatus: "accepted" }] }),
         ev("sync", "Design sync", "2026-11-18T14:00:00+09:00", "2026-11-18T14:30:00+09:00", { start: { dateTime: "2026-11-17T21:00:00-08:00", timeZone: "America/Los_Angeles" }, end: { dateTime: "2026-11-17T21:30:00-08:00", timeZone: "America/Los_Angeles" }, organizer: { email: "sam@partner.io", displayName: "Sam Lee" }, attendees: [me(WORK, "needsAction"), { email: "sam@partner.io", displayName: "Sam Lee", organizer: true, responseStatus: "accepted" }] }),
-        ev("skip", "All hands", "2026-11-18T12:00:00+09:00", "2026-11-18T13:00:00+09:00", { organizer: { email: "hr@nowledge-labs.ai" }, attendees: [me(WORK, "declined")] }),
+        ev("skip", "All hands", "2026-11-18T12:00:00+09:00", "2026-11-18T13:00:00+09:00", { organizer: { email: "hr@our-labs.example" }, attendees: [me(WORK, "declined")] }),
       ],
     },
   };

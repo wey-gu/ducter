@@ -57,9 +57,9 @@ await tick();
 log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_move", option: "go", by: "user" } });
 await Bun.sleep(300); // core runs it (the fake oo answers with the event's link)
 
-u = user(zh ? "明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布，她在洛杉矶" : "Add a 30-minute call tomorrow at 3pm with lina@nowledge-labs.ai about the HawDB release; she's in LA");
+u = user(zh ? "明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布，她在洛杉矶" : "Add a 30-minute call tomorrow at 3pm with lina@our-labs.example about the HawDB release; she's in LA");
 await tick();
-const add = await core.calendar.propose({ change: "create", title: zh ? "和 Lina 对一下 HawDB 发布" : "HawDB release with Lina", start: `${day(1)}T15:00`, minutes: 30, attendees: ["lina@nowledge-labs.ai"], online: true, theirZone: "America/Los_Angeles", theirName: "Lina" }, "d_add");
+const add = await core.calendar.propose({ change: "create", title: zh ? "和 Lina 对一下 HawDB 发布" : "HawDB release with Lina", start: `${day(1)}T15:00`, minutes: 30, attendees: ["lina@our-labs.example"], online: true, theirZone: "America/Los_Angeles", theirName: "Lina" }, "d_add");
 if (!add.ok) throw new Error(add.error);
 log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_add", question: add.question[zh ? "zh" : "en"], goLabel: add.goLabel[zh ? "zh" : "en"], defaultOption: "hold", reversible: false, cal: add.cal } });
 await tick();

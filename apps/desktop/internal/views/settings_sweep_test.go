@@ -17,7 +17,7 @@ import (
 )
 
 func TestRowAppSaysTheAppOnlyWhenTwoReadTheSame(t *testing.T) {
-	titles := []string{"w@nowledge-labs.ai", "weyl.gu@gmail.com", "w@nowledge-labs.ai", "Nowledge Labs, Inc", "Nowledge Labs, Inc", "Nowledge Community"}
+	titles := []string{"a@our-labs.example", "ada.l@example.com", "a@our-labs.example", "Nowledge Labs, Inc", "Nowledge Labs, Inc", "Nowledge Community"}
 	for i, want := range map[int]string{0: "Gmail", 2: "日历", 3: "Slack", 4: "Slack bot"} {
 		if got := rowApp(titles, i, want); got != want {
 			t.Errorf("row %d: %q, want %q", i, got, want)

@@ -1269,9 +1269,9 @@ Cloudflare AI Search starts charging on 11/20 if you still use it. WeWork has ca
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-19T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-19T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 

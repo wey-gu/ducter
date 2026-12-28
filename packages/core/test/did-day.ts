@@ -95,7 +95,7 @@ export function seedDidDay(core: DidDayCore, o: DidDayOpts) {
   log.append({ stream: "channel", origin: "system", kind: "phone_call", body: { callId: "call_saito", connectionId: "c_tuwa", state: "done", plan, taskId: "t_sushi", decisionId: "d_call", placedAt: new Date(at("11:20")).toISOString(), endedAt: new Date(at("11:24")).toISOString(), outcome: "booked", durationSec: 212 } as unknown as Bodies["phone_call"] });
 
   // 13:30 an event added to the calendar, after its Go.
-  decide("d_cal", { question: L(["加到日历：看牙", "Add to the calendar: Dentist"]), goLabel: L(["加上", "Add"]), cal: { kind: "create", title: L(["看牙", "Dentist"]), calendar: L(["个人", "Personal"]), account: "wey@gmail.com", start: new Date(at("13:00") + 2 * 24 * 3600_000).toISOString(), end: new Date(at("14:00") + 2 * 24 * 3600_000).toISOString(), notify: [] } as never }, at("13:29"));
+  decide("d_cal", { question: L(["加到日历：看牙", "Add to the calendar: Dentist"]), goLabel: L(["加上", "Add"]), cal: { kind: "create", title: L(["看牙", "Dentist"]), calendar: L(["个人", "Personal"]), account: "ada@example.com", start: new Date(at("13:00") + 2 * 24 * 3600_000).toISOString(), end: new Date(at("14:00") + 2 * 24 * 3600_000).toISOString(), notify: [] } as never }, at("13:29"));
   when(at("13:30"));
   log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { callId: "w_cal", connectionId: "c_gcal", connection: "Google Calendar", action: "calendar.create_event", op: "write", state: "done", decisionId: "d_cal", link: "https://calendar.google.com/calendar/event?eid=demo" } });
 

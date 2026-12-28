@@ -3595,9 +3595,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-08T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-08T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] HawDB 发布对齐 · 2026-12-08T15:00:00+08:00 → 2026-12-08T15:30:00+08:00
   [also used tools] calendar
 ```
@@ -3615,7 +3615,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-07T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-07T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · ? → ?
   [the app shows a day card under the message] 2026-12-07: 09:00–10:00 看牙; 09:30–10:30 HawDB 周会; 13:00–13:30 Design sync (their answer: needsAction); 15:00–16:00 Board call; 17:30–19:00 家里吃饭; 18:00–19:00 Gym (shown as free) (overlaps drawn: 1)
   [also used tools] calendar
@@ -3626,7 +3626,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六去 Kong Office 参加 Rust x AI Meetup，具体几点还没定，议题还要发给张晋涛
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 具体几点还没定；议题还要发给张晋涛
   [also used tools] calendar
 ```
@@ -3636,7 +3636,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 明天下午三点和 Lina 对一下 HawDB 的发布（议题待定，会议室还没订）
   [partner made a decision card] question text: 添加「和 Lina 对 HawDB 发布」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · 和 Lina 对 HawDB 发布 · 2026-12-08T15:00–15:30 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · 和 Lina 对 HawDB 发布 · 2026-12-08T15:00–15:30 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] 和 Lina 对 HawDB 发布 · 2026-12-08T15:00:00+08:00 → 2026-12-08T15:30:00+08:00 · note: 议题待定；会议室还没订。
   [also used tools] calendar
 ```
@@ -3646,13 +3646,13 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六下午去 Kong Office 参加 Rust x AI Meetup
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 下午
   [also used tools] calendar
 --- step 2: user answers the open decision: go
 --- step 3: user says: 那个具体时间应该是 12.12 的周六下午新加坡时间，三点开始
   [partner made a decision card] question text: 改「Rust x AI Meetup」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-12T15:00:00+08:00 → 2026-12-12T15:30:00+08:00
   [also used tools] calendar
 ```
@@ -3662,7 +3662,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-07T17:00–18:00 (was 2026-12-07T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-07T17:00–18:00 (was 2026-12-07T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-07T18:00:00+09:00 → 2026-12-07T19:00:00+09:00
   [the app shows a day card under the message] 2026-12-07: 09:00–10:00 看牙; 09:30–10:30 HawDB 周会; 13:00–13:30 Design sync (their answer: needsAction); 15:00–16:00 Board call; 17:30–19:00 家里吃饭; 18:00–19:00 Gym (shown as free) (overlaps drawn: 1)
   [also used tools] calendar
@@ -3804,7 +3804,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 好，我去找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem 试注册，卡在哪里告诉你。
-  [opened a task] title: 安卓上试注册 Nowledge Mem | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 要做的事： ⏎ 1. 用一台干净的安卓手机（Ducter 自己的手机，不是用户的手机，上面没有用户的账号）。 ⏎ 2. 从 Google Play 安装 Nowledge Mem，记下安装的版本号。 ⏎ 3. 打开 app，走一遍注册流程，直到哪一步卡住或完成。 ⏎ 4. 每一步记下：看到的页面、按钮、提示文字（原文），以及在哪一步卡住、卡住时的报错信息。 ⏎  ⏎ 完成标准（报告里要有证据）： ⏎ - 是否成功从 Google Play 安装，版本号。 ⏎ - 注册流程每一步的结果，卡住的那一步的原文提示或截图描述。 ⏎ - 如果走通了，说明注册完成的标志。 ⏎  ⏎ 不要做的事： ⏎ - 不要用用户自己的邮箱（wey.gu@nowledge-labs.ai）或任何用户的个人信息注册；如果需要邮箱，停下来报告，由用户决定用什么。 ⏎ - 不要付款、不要购买订阅、不要点任何付费按钮。 ⏎ - 不要输入或保存密码、银行卡等敏感信息；需要验证码或手机号而手机拿不到时，停在那一步报告。 ⏎ - 不要修改 Nowledge Mem 产品本身，也不要往外发任何消息或邮件。 ⏎ - 不要登录用户已有的账号。 ⏎  ⏎ 位置：Ducter 的干净安卓手机。
+  [opened a task] title: 安卓上试注册 Nowledge Mem | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 要做的事： ⏎ 1. 用一台干净的安卓手机（Ducter 自己的手机，不是用户的手机，上面没有用户的账号）。 ⏎ 2. 从 Google Play 安装 Nowledge Mem，记下安装的版本号。 ⏎ 3. 打开 app，走一遍注册流程，直到哪一步卡住或完成。 ⏎ 4. 每一步记下：看到的页面、按钮、提示文字（原文），以及在哪一步卡住、卡住时的报错信息。 ⏎  ⏎ 完成标准（报告里要有证据）： ⏎ - 是否成功从 Google Play 安装，版本号。 ⏎ - 注册流程每一步的结果，卡住的那一步的原文提示或截图描述。 ⏎ - 如果走通了，说明注册完成的标志。 ⏎  ⏎ 不要做的事： ⏎ - 不要用用户自己的邮箱（ada.li@our-labs.example）或任何用户的个人信息注册；如果需要邮箱，停下来报告，由用户决定用什么。 ⏎ - 不要付款、不要购买订阅、不要点任何付费按钮。 ⏎ - 不要输入或保存密码、银行卡等敏感信息；需要验证码或手机号而手机拿不到时，停在那一步报告。 ⏎ - 不要修改 Nowledge Mem 产品本身，也不要往外发任何消息或邮件。 ⏎ - 不要登录用户已有的账号。 ⏎  ⏎ 位置：Ducter 的干净安卓手机。
 ```
 
 ### which-phone-ducter-en

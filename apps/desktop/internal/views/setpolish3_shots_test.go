@@ -89,12 +89,12 @@ func seedAutofill(t *testing.T, app *App) {
 	t.Helper()
 	keys := []protocol.KeyView{{ID: "k1", Kind: "key", Name: "DigitalOcean 部署用的令牌", Env: "DO_TOKEN"}, {ID: "k2", Kind: "key", Name: "Cloudflare 的 API 令牌（ducter.ai）", Env: "CLOUDFLARE_API_TOKEN"}}
 	app.S.Saved = &protocol.ServerFrame{T: "saved", SavedItems: []protocol.SavedView{
-		{ID: "s1", Kind: "signin", Label: "United MileagePlus", Username: "weyl.gu@gmail.com"},
-		{ID: "s2", Kind: "signin", Label: "booking.com", Username: "weyl.gu@gmail.com"},
+		{ID: "s1", Kind: "signin", Label: "United MileagePlus", Username: "ada.l@example.com"},
+		{ID: "s2", Kind: "signin", Label: "booking.com", Username: "ada.l@example.com"},
 		{ID: "s3", Kind: "signin", Label: "铁路 12306", Username: "weyl-gu-2024"},
 		{ID: "c1", Kind: "card", Label: "招商银行信用卡", Last4: "0002", Exp: "08/29", Name: "Wey Gu"},
 		{ID: "c2", Kind: "card", Label: "公司差旅卡", Last4: "0004", Exp: "03/28", Name: "Wey Gu"},
-	}, SavedKeys: keys, SavedDetails: []protocol.DetailView{{Key: "name", Kept: true, Value: "Wey Gu"}, {Key: "email", Kept: true, Value: "weyl.gu@gmail.com"}, {Key: "phone", Kept: true, Value: "+86 138 0000 0000"}}}
+	}, SavedKeys: keys, SavedDetails: []protocol.DetailView{{Key: "name", Kept: true, Value: "Wey Gu"}, {Key: "email", Kept: true, Value: "ada.l@example.com"}, {Key: "phone", Kept: true, Value: "+86 138 0000 0000"}}}
 }
 
 func seedChats(t *testing.T, app *App) {

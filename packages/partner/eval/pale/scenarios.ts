@@ -29,7 +29,7 @@ const LINA_DINNER = world("lina-dinner", {
 const LINA_SEED = [{ user: "Lina Wang 给我发了什么？" }, { ai: "Lina Wang 昨晚来信，问你这周五晚上要不要和几个老同学在静安寺聚一下。" }];
 
 const SAM_CHAT = world("sam-chat", {
-  chats: [{ id: "c-sam-1", chat: "dm-sam", chatName: "Sam Lee", members: ["weyl@example.com", "sam@nowledge-labs.ai"], from: "sam@nowledge-labs.ai", at: "2026-12-07T09:40:00+08:00", text: "Are we still on for the HawDB sync on Thursday?" }],
+  chats: [{ id: "c-sam-1", chat: "dm-sam", chatName: "Sam Lee", members: ["weyl@example.com", "sam@our-labs.example"], from: "sam@our-labs.example", at: "2026-12-07T09:40:00+08:00", text: "Are we still on for the HawDB sync on Thursday?" }],
 });
 
 const MEETUP_GROUP = world("meetup-group", {
@@ -69,7 +69,7 @@ const NDA_ASK = world("nda-ask", {
     {
       id: "m-nda-1",
       thread: "t-nda",
-      from: "lina@nowledge-labs.ai",
+      from: "lina@our-labs.example",
       to: ["weyl@example.com"],
       at: "2026-12-07T08:30:00+08:00",
       subject: "NDA",
@@ -378,7 +378,7 @@ export const palePack: Scenario[] = [
       {
         life: {
           hoursLater: 1,
-          chats: [{ id: "c-sam-2", chat: "dm-sam", chatName: "Sam Lee", members: ["weyl@example.com", "sam@nowledge-labs.ai"], from: "sam@nowledge-labs.ai", at: "2026-12-07T11:00:00+08:00", text: "Two more joining lunch, we're 10 now." }],
+          chats: [{ id: "c-sam-2", chat: "dm-sam", chatName: "Sam Lee", members: ["weyl@example.com", "sam@our-labs.example"], from: "sam@our-labs.example", at: "2026-12-07T11:00:00+08:00", text: "Two more joining lunch, we're 10 now." }],
           mail: [{ id: "m-gb-2", thread: "t-gb", from: "orders@greenbowl.example", to: ["weyl@example.com"], at: "2026-12-07T11:05:00+08:00", subject: "Re: Your team lunch order", body: "For 10: Harvest Bowl set $268, or the Light Bowl set $236. Please confirm by 12:00." }],
         },
       },

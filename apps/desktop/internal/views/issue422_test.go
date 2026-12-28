@@ -25,7 +25,7 @@ import (
 func issue422Frame() protocol.ServerFrame {
 	return protocol.ServerFrame{T: "connections", Connections: []protocol.ConnectionView{
 		{ID: "c1", Name: "OOMOL", URL: "https://connector.oomol.com/v1/mcp", Source: "oomol", Via: "manual", State: "ok", Apps: []protocol.OoApp{
-			{Service: "gmail", Title: "Gmail", Accounts: []string{"weyl.gu@gmail.com"}},
+			{Service: "gmail", Title: "Gmail", Accounts: []string{"ada.l@example.com"}},
 			{Service: "twitter", Title: "X", Accounts: []string{"@wey_gu"}},
 		}},
 		{ID: "c2", Name: "X", URL: "https://api.x.com/mcp?read_only=true", Source: "mcp", Via: "manual", State: "ok", ReadOnly: true, Cost: "x"},

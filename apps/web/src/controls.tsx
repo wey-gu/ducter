@@ -906,7 +906,7 @@ export function OpenRow(p: { tile: ComponentChildren; title: string; line?: stri
         <span class="grow">
           <b>
             {/* D857: the title is its own piece that may wrap inside a long address, so its
-                chevron never runs into the switch at 320 (weyl.gu@gmail.com ›). */}
+                chevron never runs into the switch at 320 (ada.l@example.com ›). */}
             {/* Settings P2: an address breaks after its @ (weyl.gu@ / gmail.com), never mid-domain. */}
             <span class="g-open-t">{atBreak(p.title)}</span>
             {!p.end && <Chev open={p.open} />}

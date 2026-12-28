@@ -2532,9 +2532,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-21T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-21T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2551,7 +2551,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-20T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-20T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [the app shows a day card under the message] 2026-11-20: 09:00–10:00 看牙; 09:30–10:30 HawDB 周会; 13:00–13:30 Design sync (their answer: needsAction); 15:00–16:00 Board call; 17:30–19:00 家里吃饭; 18:00–19:00 Gym (shown as free) (overlaps drawn: 1)
   [also used tools] calendar
 ```
@@ -2704,7 +2704,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 好，我用 Ducter 自己的安卓手机去装 Nowledge Mem，走一遍注册，卡在哪里就告诉你。
-  [opened a task] title: Nowledge Mem 安卓注册流程测试 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：「找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住」 ⏎  ⏎ 决定事项： ⏎ - 用 Ducter 自己的干净安卓手机（不是用户本人的手机，不带用户的账号）。 ⏎ - 从 Google Play 安装 Nowledge Mem，记下安装的应用名、版本和开发者。 ⏎ - 按注册流程一步步走，记录每一步的屏幕内容和卡住的地方。 ⏎  ⏎ 完成标准（报告里要有证据）： ⏎ - 说明是否从 Google Play 装上了应用，以及装的是哪个版本。 ⏎ - 列出注册流程的每一步：看到什么、点了什么、结果如何。 ⏎ - 写明在哪一步卡住、屏幕上的确切提示文字（原样抄下），以及能截图的截图。 ⏎ - 如果一路走通，也要说明走通了，并确认注册后能不能进入主界面。 ⏎  ⏎ 范围之外（不能做的）： ⏎ - 不用用户的邮箱（weyl.gu@gmail.com）、手机号或任何个人信息注册；用 Ducter 自己的测试信息，或者在需要时停下来问。 ⏎ - 不用任何已保存的银行卡或密码，不付款、不购买任何东西。 ⏎ - 遇到需要付费、需要用户本人手机验证码、或需要登录用户已有账号的步骤，停下来写明情况，不要自己处理。 ⏎ - 不改应用的其他设置，不发消息、不发邮件，不做注册以外的操作。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone），没有代码仓库或文件夹。
+  [opened a task] title: Nowledge Mem 安卓注册流程测试 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：「找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住」 ⏎  ⏎ 决定事项： ⏎ - 用 Ducter 自己的干净安卓手机（不是用户本人的手机，不带用户的账号）。 ⏎ - 从 Google Play 安装 Nowledge Mem，记下安装的应用名、版本和开发者。 ⏎ - 按注册流程一步步走，记录每一步的屏幕内容和卡住的地方。 ⏎  ⏎ 完成标准（报告里要有证据）： ⏎ - 说明是否从 Google Play 装上了应用，以及装的是哪个版本。 ⏎ - 列出注册流程的每一步：看到什么、点了什么、结果如何。 ⏎ - 写明在哪一步卡住、屏幕上的确切提示文字（原样抄下），以及能截图的截图。 ⏎ - 如果一路走通，也要说明走通了，并确认注册后能不能进入主界面。 ⏎  ⏎ 范围之外（不能做的）： ⏎ - 不用用户的邮箱（ada.l@example.com）、手机号或任何个人信息注册；用 Ducter 自己的测试信息，或者在需要时停下来问。 ⏎ - 不用任何已保存的银行卡或密码，不付款、不购买任何东西。 ⏎ - 遇到需要付费、需要用户本人手机验证码、或需要登录用户已有账号的步骤，停下来写明情况，不要自己处理。 ⏎ - 不改应用的其他设置，不发消息、不发邮件，不做注册以外的操作。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone），没有代码仓库或文件夹。
 ```
 
 ### which-phone-ducter-en

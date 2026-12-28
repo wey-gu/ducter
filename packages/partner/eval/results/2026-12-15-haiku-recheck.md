@@ -32,7 +32,7 @@ Tokens (partner): in 747909, out 5211, cache read 729782, cache write 18101 → 
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六去 Kong Office 参加 Rust x AI Meetup，具体几点还没定，议题还要发给张晋涛
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 具体时间还没定；议题还要发给张晋涛
   [also used tools] calendar
 ```
@@ -42,13 +42,13 @@ Tokens (partner): in 747909, out 5211, cache read 729782, cache write 18101 → 
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六下午去 Kong Office 参加 Rust x AI Meetup
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 下午
   [also used tools] calendar
 --- step 2: user answers the open decision: go
 --- step 3: user says: 那个具体时间应该是 12.12 的周六下午新加坡时间，三点开始
   [partner made a decision card] question text: 改「Rust x AI Meetup」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-12T15:00:00+08:00 → 2026-12-12T15:30:00+08:00
   [also used tools] calendar
 ```

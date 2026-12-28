@@ -67,7 +67,7 @@ happens *after a tap*, or the phone. This one walks each pane's flows end to end
 - The add-a-computer page's back label and title are the same words (**‹ 加一台做事的电脑** over
   **加一台做事的电脑**): two steps share one title.
 - At 390, **再试一次** sits close above step 2's mark.
-- A watch switch's line names the account alone when two of a kind exist (**好，w@nowledge-labs.ai 你问起来我再看。**).
+- A watch switch's line names the account alone when two of a kind exist (**好，a@our-labs.example 你问起来我再看。**).
 - The iPhone keyboard over a sheet seen on a device or a tapped simulator; the Mac app driven through the
   same flows (cua-driver) rather than the test renderer.
 

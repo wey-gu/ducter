@@ -33,7 +33,7 @@ func homeApp(t *testing.T, lang i18n.Lang, trouble bool) (*App, *ui.Tester) {
 		state = "unreachable"
 	}
 	app.Receive(protocol.ServerFrame{T: "connections", Connections: []protocol.ConnectionView{{ID: "oo", Name: "OOMOL", Via: "oo", Source: "oo", State: state,
-		Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"w@nowledge-labs.ai", "weyl.gu@gmail.com"}}, {Service: "slack", Title: "Slack", Accounts: []string{"Nowledge Labs"}}}}}})
+		Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"a@our-labs.example", "ada.l@example.com"}}, {Service: "slack", Title: "Slack", Accounts: []string{"Nowledge Labs"}}}}}})
 	app.openTab("")
 	tt := ui.NewTesterWith(app.View, 1280, 1400, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	for i := 0; i < 6; i++ {

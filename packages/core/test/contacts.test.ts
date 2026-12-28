@@ -23,7 +23,7 @@ afterEach(async () => {
 const LINA = "lina.chen@acme.example";
 const LINA_WU = "lina.wu@example.org";
 const MIA = "mia@old.example";
-const SAM = "sam@nowledge-labs.ai";
+const SAM = "sam@our-labs.example";
 
 /** A static read-only source over cards in the test (as the Mac feed's file would hold them). */
 const cards = (...list: Contact[]): ContactsSource => ({

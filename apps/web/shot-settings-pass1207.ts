@@ -55,8 +55,8 @@ const STATES: (State & { widths?: number[] })[] = [
   { name: "overview-first", script: "demo-cnchats.ts", env: { DEMO_STATE: "empty" }, pane: "", widths: W },
   // The fixes' own states: Find a setting with no match, a sign-in's edit saved, the same sign-in added again.
   { name: "find-none", script: "demo-settings-real.ts", env: REAL, pane: "", tap: typeFind("火箭"), widths: W },
-  { name: "af-edit-said", script: "demo-settings-real.ts", env: REAL, pane: "autofill", tap: seq(clickNth("button.set-row", 1), setVal("#af-user", "weyl.gu+travel@gmail.com"), press("/^(保存|Save)$/")), widths: W },
-  { name: "af-readd", script: "demo-settings-real.ts", env: REAL, pane: "autofill", tap: seq(press("/^(添加登录信息|Add a sign-in)/"), setVal("#af-site", "booking.com"), setVal("#af-user", "weyl.gu@gmail.com"), setVal("#af-pw", "x"), press("/^(保存|Save)$/")), widths: W },
+  { name: "af-edit-said", script: "demo-settings-real.ts", env: REAL, pane: "autofill", tap: seq(clickNth("button.set-row", 1), setVal("#af-user", "adal.gu+travel@example.com"), press("/^(保存|Save)$/")), widths: W },
+  { name: "af-readd", script: "demo-settings-real.ts", env: REAL, pane: "autofill", tap: seq(press("/^(添加登录信息|Add a sign-in)/"), setVal("#af-site", "booking.com"), setVal("#af-user", "ada.l@example.com"), setVal("#af-pw", "x"), press("/^(保存|Save)$/")), widths: W },
 ];
 const CROPS = ".set-page .g-group, .set-page .set-card";
 const ONLY = process.env.SHOT_ONLY?.split(",");

@@ -376,7 +376,7 @@ func Local(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
 
 // NewHere: nothing of a Ducter is in this folder yet, so the first page is the two choices.
 func NewHere(dataDir string) bool {
-	for _, f := range []string{"ducter.db", "persona.json", "settings.json", "move-gone.json", "move-held.json", "move-receiving.json", "move-arrived.json"} {
+	for _, f := range []string{"ducter.db", "persona.json", "settings.json", "worker.json", "move-gone.json", "move-held.json", "move-receiving.json", "move-arrived.json"} {
 		if _, err := os.Stat(filepath.Join(dataDir, f)); err == nil {
 			return false
 		}

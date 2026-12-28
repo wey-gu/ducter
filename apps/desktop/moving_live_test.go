@@ -392,3 +392,42 @@ func TestMoveLiveArrives(t *testing.T) {
 	l.until("connected", func() bool { return l.app.Status == client.Connected })
 	l.flashes()
 }
+
+// Quit on the way, its Ducter stopped with it, and opened again: it is where the move got to by then,
+// and ends up over there by itself.
+func TestMoveLiveQuitOnTheWay(t *testing.T) {
+	l := newLive(t)
+	l.other()
+	l.farAt("choose")
+	_ = os.MkdirAll(filepath.Join(l.dir, "here"), 0o755)
+	host := l.open()
+	l.click("Start fresh")
+	l.until("a name, or the conversation", func() bool {
+		return strings.Contains(l.texts(), "Keep Ducter") || strings.Contains(l.texts(), "Talk to Ducter")
+	})
+	if strings.Contains(l.texts(), "Keep Ducter") {
+		l.click("Keep Ducter")
+	}
+	l.shows("Talk to Ducter")
+	l.say(l.here, "remember the blue door")
+	v := l.door(l.far, fmt.Sprintf(`{"do":"wait","address":"%s","exact":true}`, move.Local(l.far)))
+	l.door(l.here, fmt.Sprintf(`{"do":"go","address":%q,"code":%q}`, v.Arriving.Address, v.Arriving.Code))
+	l.shows("Moving to the new computer")
+	l.cancel()
+	host.Stop(8 * time.Second)
+	time.Sleep(2 * time.Second)
+
+	l.seen = nil
+	l.open()
+	l.until("over there, or able to go on", func() bool {
+		return l.app.Backend == nil && l.app.Status == client.Connected || strings.Contains(l.texts(), "Send it again")
+	})
+	if l.app.Backend != nil { // it broke off: nothing is lost, and staying works
+		l.click("Stay on this Mac")
+		l.until("home again", func() bool { return l.app.Status == client.Connected })
+	} else {
+		l.click("Back to the conversation")
+	}
+	l.shows("Talk to Ducter")
+	l.flashes()
+}

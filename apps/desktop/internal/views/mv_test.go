@@ -535,7 +535,7 @@ func TestMoveArrivingStopsAndBackups(t *testing.T) {
 	}
 	d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
 	h.tt.Frame()
-	if h.tt.HasText("Stop, and choose again") {
+	if hasText(h.tt, "Stop, and choose again") {
 		t.Error("offers to stop what is all here")
 	}
 	d.arrive(move.Arriving{At: "arrived", From: "studio-mini", Entries: 4}, nil)

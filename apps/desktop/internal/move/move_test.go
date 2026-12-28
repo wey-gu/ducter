@@ -103,6 +103,11 @@ func TestFolder(t *testing.T) {
 	if !NewHere(d) || Away(d) {
 		t.Error("an empty folder is new and not away")
 	}
+	w := t.TempDir()
+	_ = os.WriteFile(filepath.Join(w, "worker.json"), nil, 0o600)
+	if NewHere(w) {
+		t.Error("a Mac that does tasks for another Ducter is not new")
+	}
 	_ = os.WriteFile(filepath.Join(d, "ducter.db"), nil, 0o600)
 	if NewHere(d) {
 		t.Error("a folder with a Log is not new")

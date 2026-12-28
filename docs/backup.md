@@ -15,7 +15,7 @@ first one takes a while. After that a night is usually a few megabytes.
 
 ## Turn it on
 
-Open Settings › **Your devices** › **Backup** and choose where backups should go:
+Open Settings › **Your devices** › **Backup** (in the Mac app, Settings › **Where it runs** › **Backup**) and choose where backups should go:
 
 - **A cloud drive whose app is on this computer**, by its name: iCloud Drive, Google Drive, Dropbox, OneDrive, Box, Nutstore
   or Synology Drive. Press it, and that is all. "Last night" then means that the backup is in the drive's folder on this

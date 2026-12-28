@@ -1,7 +1,7 @@
 # Backups
 
 > 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212).** Phase 1's engine, doors and command line are built and
-> tested on made-up data ("As built" below); its screens for the web and the phone too; the Mac app's come after. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
@@ -234,6 +234,10 @@ home. Before the reading back, on 251,000 entries and 52 MB of files, Ducter's o
   place that is killed, cut short, late, full, or changes what it holds. After every night five things must hold: every backup offered is that night's, minus what was forgotten; what can't come back is known in 30 days; nothing of anybody else's and no good
   backup is deleted; forgotten words are gone or it is said; every job ends in an outcome. A failure prints its seed and the fewest steps that repeat it. The engine it was first run on had been reviewed twice, and it still found six
   ways to go wrong (each now a test of its own). Eight known bugs put back in, one at a time, are each found within a minute.
+
+**The Mac app** says the web's words (`i18n/backup.go`, held equal by `words.test.ts`) on its own controls, with three differences. *Another folder* opens the system's folder panel when Ducter runs on this
+very Mac, so a folder's trouble stands over the places, not under a typed path; for any other computer the path is typed, and this Mac's folders are never offered. On a new Mac, *I have a backup* starts its
+Ducter first, which then says which places there are. Walked end to end against two real homes on scratch folders (`TestBackupLive`).
 
 **Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real sleep, a real home.
 

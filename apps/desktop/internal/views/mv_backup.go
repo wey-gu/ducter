@@ -1,0 +1,399 @@
+package views
+
+// D1212: a new Ducter that starts from a backup, on the page a move arrives on (mv_pages.go): where the backup
+// is, its passphrase, what was found there, and which one to bring. The web's FromBody and FoundBody.
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/move"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
+)
+
+// fromState is what was chosen and typed on the way back from a backup: in memory only, gone with the pages.
+type fromState struct {
+	on     bool   // the page is open
+	picked string // "folder", "bucket", or an offer's id
+	form   placeForm
+	pass   string
+	sent   bool // a look, or a bring, is on its way
+	seed   *protocol.BackupPlace
+	// what was found
+	want    string // the one asked for, until the door has heard it
+	tried   string
+	damaged map[string]bool
+	all     bool
+	day     string
+}
+
+// backupOnly are the reasons only a place can have: a file in Ducter's own folder has no key and no address.
+var backupOnly = map[string]bool{"not_there": true, "key_refused": true, "no_bucket": true, "full": true, "clock": true, "not_allowed": true, "newer": true, "nothing": true, "bad_place": true}
+
+var fileWhys = map[string]bool{"passphrase": true, "damaged": true, "no_space": true, "older": true, "failed": true, "broke_off": true, "unreachable": true}
+
+// fromBroke: the last try was about a place, not about a file here.
+func (a *App) fromBroke(r *move.Arriving, b *move.Broke) bool {
+	return b != nil && (b.Place != nil || backupOnly[b.Why] || (a.mv.from.picked != "" || len(r.Copies) == 0) && fileWhys[b.Why])
+}
+
+// fromPicked is the place chosen, or the one a try that ended before this page was about.
+func (a *App) fromPicked(r *move.Arriving, b *move.Broke) string {
+	f := &a.mv.from
+	if f.picked != "" || b == nil || b.Place == nil {
+		return f.picked
+	}
+	if k := b.Place.Kind; k == "folder" || k == "bucket" {
+		return k
+	}
+	if o := offerOf(b.Place, r.Places); o != nil {
+		return o.ID
+	}
+	return ""
+}
+
+// chooseBackup is 原来的电脑不在了，我有备份 / The old computer is gone, I have a backup. On a new Mac the Ducter
+// that looks for it starts first; like a move that comes here, it needs no AI agent and no name.
+func (a *App) chooseBackup() {
+	a.mv.from = fromState{on: true}
+	if a.setup.phase == setupChoose {
+		a.mv.chose, a.mv.told, a.setup.bringing = "backup", false, true
+		a.launch()
+	}
+}
+
+// fromTo goes to a place's page, or back to the places (""). What the last try said is let go of.
+func (a *App) fromTo(picked string) {
+	f := &a.mv.from
+	f.on, f.picked, f.pass = true, picked, ""
+	if moveAt(a.moveHome()).View.Broke != nil {
+		a.moveDo(move.Verb{Do: "choose"})
+	}
+}
+
+// fromUp is one step back: a place to the places, the places to the two choices.
+func (a *App) fromUp() {
+	st := moveAt(a.moveHome())
+	r := st.View.Arriving
+	switch {
+	case r != nil && r.At == "found":
+		a.fromElse()
+	case r != nil && a.fromPicked(r, st.View.Broke) != "":
+		a.fromTo("")
+	default:
+		a.chooseAgain()
+	}
+}
+
+// fromElse is back to the places, from what was found in one of them.
+func (a *App) fromElse() {
+	a.mv.from.on, a.mv.from.picked, a.mv.from.pass = true, "", ""
+	a.moveDo(move.Verb{Do: "choose"})
+}
+
+// fromTick takes what became of a look: heard, the passphrase and the secret leave their fields.
+func (a *App) fromTick(st move.State) {
+	f := &a.mv.from
+	if !f.sent || st.Sending {
+		return
+	}
+	f.sent = false
+	if st.Unsent {
+		return
+	}
+	if f.want != "" {
+		f.tried, f.want = f.want, ""
+	} else {
+		f.pass = ""
+		f.form.heard(st.View.Broke != nil && st.View.Broke.Why == "key_refused")
+	}
+}
+
+// fromSaid is why a try from a backup ended.
+func (a *App) fromSaid(why string, place *protocol.BackupPlace) whySaid {
+	switch why {
+	case "passphrase":
+		return whySaid{how: a.L.T("arr.from.passphrase")}
+	case "no_space":
+		return whySaid{how: a.L.T("mv.new.copy.space")}
+	case "older":
+		return whySaid{how: a.L.T("mv.new.copy.older")}
+	case "damaged", "broke_off":
+		return whySaid{how: a.L.T("arr.from.damaged")}
+	}
+	return a.backupWhy(why, place, true)
+}
+
+// fromNotice says it; that nothing was put in place, once.
+func (a *App) fromNotice(c *ui.Context, said whySaid) {
+	sub := a.L.T("arr.from.safe")
+	if strings.Contains(said.how, strings.TrimRight(sub, "。.")) {
+		sub = ""
+	}
+	a.backupNotice(c, "from-why", noticeAlert, said, sub, nil)
+}
+
+// moveFrom is where the backup is, then its passphrase and what a folder or a bucket needs.
+func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.Broke) movePageIs {
+	t := a.T
+	f := &a.mv.from
+	p := movePageIs{key: "from", face: theme.Idle, title: a.L.T("arr.from"), leads: []string{a.L.T("arr.from.how")}, back: a.fromUp}
+	if r.At != "choose" { // its Ducter is starting
+		p.body = func() {
+			a.moveCard(c, "from-wait", true, func() {
+				ui.Column(c).MinHeight(160).Justify(ui.Center).Children(func() { a.moveWait(c, a.L.T("mv.from.ready")) })
+			})
+		}
+		return p
+	}
+	why := ""
+	if a.fromBroke(r, st.View.Broke) {
+		why, p.face = b.Why, theme.NeedsYou
+	}
+	picked := a.fromPicked(r, st.View.Broke)
+	if why != "" && b.Place != nil && f.seed != b.Place {
+		f.seed = b.Place
+		f.form.fill(b.Place)
+	}
+	var place *protocol.BackupPlace
+	switch picked {
+	case "":
+		place = b.Place
+	case "folder":
+		if n := folderName(f.form.folder); n != "" {
+			place = &protocol.BackupPlace{Kind: picked, Name: n}
+		}
+	case "bucket":
+		if n := strings.TrimSpace(f.form.bucket); n != "" {
+			place = &protocol.BackupPlace{Kind: picked, Name: n}
+		}
+	default:
+		for _, o := range r.Places {
+			if o.ID == picked {
+				place = &protocol.BackupPlace{Kind: o.Kind, Name: o.Name, App: o.App, Account: o.Account}
+			}
+		}
+		if place == nil { // unplugged since
+			picked, place = "", b.Place
+		}
+	}
+	if picked == "" {
+		p.body = func() {
+			if why != "" {
+				a.fromNotice(c, a.fromSaid(why, place))
+			}
+			a.backupPlaces(c, r.Places, func(o protocol.PlaceOffer) { a.fromTo(o.ID) }, func() {
+				if !a.backupPicks() {
+					a.fromTo("folder")
+					return
+				}
+				a.pickBackupFolder(a.L.T("arr.from.how"), a.L.T("mv.from.pick"), func(dir string) {
+					if at := moveAt(a.moveHome()).View.Arriving; f.on && at != nil && at.At == "choose" { // still asked for
+						f.form.folder = dir
+						a.fromTo("folder")
+					}
+				}, func() { a.fromTo("folder") })
+			}, func() { a.fromTo("bucket") }, func() {
+				if len(r.Copies) > 0 && a.goRow(c, "files", a.placeTile(c, "file", ""), a.L.T("arr.from.files"), []string{a.L.T("arr.from.files.line")}, false) {
+					a.mv.file, a.mv.pass = true, ""
+					a.fromTo("")
+				}
+			})
+		}
+		return p
+	}
+	typed := picked == "folder" || picked == "bucket"
+	pick := &protocol.PlacePick{Offer: picked}
+	if typed {
+		pick = f.form.pick(picked)
+	}
+	go_ := func() {
+		if pick != nil && strings.TrimSpace(f.pass) != "" && !st.Sending {
+			f.picked, f.sent = picked, true
+			f.want, f.tried, f.day, f.all, f.damaged = "", "", "", false, nil
+			a.mv.copying = ""
+			a.moveDo(move.Verb{Do: "look", Place: pick, Passphrase: strings.TrimSpace(f.pass)})
+		}
+	}
+	// A folder from the system's panel is a place like the others, not a line to type.
+	row := !typed || picked == "folder" && a.backupPicks() && f.form.folder != ""
+	field := ""
+	if why == "passphrase" {
+		field = "pass"
+	} else if !row {
+		field = placeFieldOf(why, picked)
+	}
+	p.key, p.leads = "from:"+picked, nil
+	if picked == "bucket" {
+		p.leads = []string{a.L.T("arr.from.bucket")}
+	}
+	p.body = func() {
+		if picked == "bucket" {
+			ui.Row(c.Key("from-help")).Justify(ui.Center).Children(func() { a.bucketHelp(c) })
+		}
+		if why != "" && field == "" {
+			a.fromNotice(c, a.fromSaid(why, place))
+		}
+		if row {
+			a.group(c, "from-place", "", "", func() {
+				if typed {
+					a.tileRowTip(c, "place", a.placeTile(c, "folder", ""), folderName(f.form.folder), f.form.folder, f.form.folder, sideMuted, nil)
+				} else {
+					a.placeHead(c, place.Kind, place.App, place.Name, place.Account)
+				}
+			})
+		}
+		a.moveCard(c, "from-pass", true, func() {
+			if !row {
+				a.placeFields(c, picked, &f.form, why, place, go_)
+			}
+			wrong := ""
+			if field == "pass" {
+				wrong = a.L.T("arr.from.passphrase")
+			}
+			a.moveFieldNote(c, "from-pass", a.L.T("bk.pass.label"), &f.pass, "ABCD-EFGH-JKMN-PQRS", wrong, a.L.T("arr.from.pass.how"), false, go_)
+		})
+		a.moveUnsent(c, st)
+		a.moveActs(c, func() {
+			if f.sent && f.want == "" {
+				a.busyButton(c, a.L.T("mv.new.copy.go"), "", t.ControlMD, t.Bg)
+			} else if a.buttonForState(c, a.L.T("mv.new.copy.go"), "", btnPrimary, t.ControlMD, t.Bg, pick == nil || strings.TrimSpace(f.pass) == "") {
+				go_()
+			}
+			if a.button(c, a.L.T("arr.found.else"), btnText, t.ControlMD, t.Bg) {
+				a.fromTo("")
+			}
+		})
+	}
+	return p
+}
+
+// moveFound is what is there: the latest one by its time, the others behind one tap. A damaged one is marked
+// and can't be chosen.
+func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.Broke) movePageIs {
+	t := a.T
+	f := &a.mv.from
+	why := b.Why
+	bringing := f.sent && f.want != ""
+	if why == "damaged" && !st.Sending { // the door may not say which: it is the one tried here, or the only one there
+		id := f.tried
+		if len(r.Backups) == 1 {
+			id = r.Backups[0].ID
+		}
+		if f.damaged == nil {
+			f.damaged = map[string]bool{}
+		}
+		if id != "" {
+			f.damaged[id] = true
+		}
+	}
+	bad := func(x protocol.BackupDay) bool { return x.Damaged || f.damaged[x.ID] }
+	// The next earlier good one after a damaged one; after any other trouble the same one stays chosen.
+	tried, chosen, anyBad := -1, -1, false
+	for i, x := range r.Backups {
+		if x.ID == f.tried {
+			tried = i
+		}
+		anyBad = anyBad || bad(x)
+	}
+	after := tried - 1
+	if why == "damaged" {
+		after = max(tried, 0)
+	}
+	for i, x := range r.Backups {
+		if bad(x) {
+			continue
+		}
+		if x.ID == f.day {
+			chosen = i
+			break
+		}
+		if chosen < 0 || chosen <= after && i > after {
+			chosen = i
+		}
+	}
+	all := f.all || why != "" && len(r.Backups) > 1 || anyBad
+	p := movePageIs{key: "found", face: theme.Done, title: a.L.T("arr.found"), leads: []string{a.bkT("arr.found.how", r.From)}, back: a.fromUp}
+	if why != "" {
+		p.face, p.title = theme.NeedsYou, a.L.T("arr.found.which")
+		if chosen < 0 {
+			p.title = a.L.T("arr.found.no")
+		}
+	}
+	when := func(x protocol.BackupDay) string { return upperFirst(a.when(store.ParseTime(x.At))) }
+	p.body = func() {
+		if why != "" {
+			said := a.fromSaid(why, b.Place)
+			if why == "damaged" {
+				said = whySaid{how: a.L.T("arr.found.damaged")}
+				if chosen < 0 {
+					said.how = a.L.T("arr.found.none")
+				}
+			}
+			a.fromNotice(c, said)
+		}
+		a.group(c, "found", "", "", func() {
+			if !all && len(r.Backups) > 0 {
+				x := r.Backups[0]
+				a.tileRowOver(c, "latest", a.clayTile(c, "set_folders", false), a.L.T("arr.found.latest"), when(x), tidySize(x.Bytes))
+				return
+			}
+			show := float32(5.5) // the half one says there are more
+			if why != "" {
+				show = 3.5 // under what is said over them, with the button still in sight
+			}
+			a.dayList(c, len(r.Backups), show, func(i int) {
+				x := r.Backups[i]
+				label := when(x)
+				if bad(x) {
+					label = spoken(a.L, label, a.L.T("arr.found.bad"))
+				}
+				if a.choiceLine(c, "day:"+x.ID, label, i == chosen, bad(x), func() {
+					ink := t.Ink
+					if bad(x) {
+						ink = t.InkMuted
+					}
+					uiText(c, when(x)).FontSize(t.MD).FontWeight(700).TextColor(ink).SingleLine()
+					ui.Row(c.Key("facts")).Gap(t.S3).Children(func() {
+						fact := func(s string, ink ui.Color) {
+							uiText(c.Key(s), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink).SingleLine()
+						}
+						if !bad(x) {
+							fact(tidySize(x.Bytes), t.InkMuted)
+						}
+						if i == 0 {
+							fact(a.L.T("arr.found.latest"), t.InkMuted)
+						}
+						if bad(x) {
+							fact(a.L.T("arr.found.bad"), t.Failed.Ink)
+						}
+					})
+				}) {
+					f.day = x.ID
+				}
+			})
+		})
+		a.moveUnsent(c, st)
+		a.moveActs(c, func() {
+			if chosen >= 0 {
+				id := r.Backups[chosen].ID
+				if bringing {
+					a.busyButton(c, a.L.T("arr.found.go"), "", t.ControlMD, t.Bg)
+				} else if a.button(c, a.L.T("arr.found.go"), btnPrimary, t.ControlMD, t.Bg) {
+					f.sent, f.want = true, id
+					a.moveDo(move.Verb{Do: "bring", ID: id})
+				}
+			}
+			if !all && len(r.Backups) > 1 && a.button(c, a.L.T("arr.found.earlier"), btnText, t.ControlMD, t.Bg) {
+				f.all = true
+			}
+			if a.button(c, a.L.T("arr.found.else"), btnText, t.ControlMD, t.Bg) {
+				a.fromElse()
+			}
+		})
+	}
+	return p
+}

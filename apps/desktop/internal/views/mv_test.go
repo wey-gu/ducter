@@ -362,7 +362,7 @@ var moveScenes = map[string]func(*App, *fakeDoor, *time.Time){
 		d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
 	},
 	"choose-copy": func(a *App, d *fakeDoor, _ *time.Time) {
-		a.setup.phase, a.mv.copies = setupChoose, []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}
+		a.setup.phase = setupChoose
 	},
 	"finishing-many": func(a *App, d *fakeDoor, _ *time.Time) {
 		d.leave(move.Leaving{At: "finishing", Running: []string{"Fix the login page", "Sort the photos from the Kyoto trip into days, and leave the blurry ones out", "Book the dentist", "Tidy the notes", "Water plan", "Read the lease"}}, nil)
@@ -568,7 +568,7 @@ func moveScene(a *App, d *fakeDoor, now *time.Time) {
 func TestMoveAboveTheFold(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for scene, key := range map[string]string{"waiting": "mv.new.noapp", "file": "mv.new.copy.move", "arrived": "mv.new.arrived.later", "gone": "mv.gone.talk", "gone-withapp": "mv.gone.talk",
-			"yes-copy": "mv.new.yes.move", "choose-copy": "mv.new.file", "receiving": "mv.new.stop", "finishing-many": "mv.stop", "cut": "mv.new.waiting"} {
+			"yes-copy": "mv.new.yes.move", "choose-copy": "arr.have", "receiving": "mv.new.stop", "finishing-many": "mv.stop", "cut": "mv.new.waiting"} {
 			h, d, now := moveApp(t, lang)
 			moveScenes[scene](h.app, d, now)
 			h.tt.SetSize(1150, 760)
@@ -600,36 +600,6 @@ func TestMoveBackFromRuns(t *testing.T) {
 	if h.app.Backend != nil || h.app.Route != RouteSettings || h.app.mv.sub != "back" {
 		t.Errorf("backend %v, route %v, sub %q", h.app.Backend, h.app.Route, h.app.mv.sub)
 	}
-}
-
-// A backup in a new Mac's folder: chosen before there is a Ducter, told to the one that starts for it.
-func TestMoveBackupOnANewMac(t *testing.T) {
-	h, d, _ := moveApp(t, i18n.EN)
-	a := h.app
-	moveScenes["choose-copy"](a, d, nil)
-	d.st, a.S.Welcomed, a.Status = move.State{}, false, client.Disconnected
-	h.tt.Frame()
-	h.click("The old computer is gone, I have a backup file")
-	h.says("Start from a backup file", "studio-mini-1227.ducter", "Choose again")
-	a.mv.pass = "abcd"
-	h.tt.Frame()
-	h.click("Open the backup")
-	h.says("Opening the backup")
-	if len(d.said) != 0 {
-		t.Errorf("said %+v to nobody", d.said)
-	}
-	d.arrive(move.Arriving{At: "choose", Copies: a.mv.copies}, nil)
-	h.says("Opening the backup")
-	if d.verbs() != "copy" || d.said[0].Name != "studio-mini-1227.ducter" || d.said[0].Passphrase != "abcd" {
-		t.Fatalf("said %+v", d.said)
-	}
-	d.arrive(move.Arriving{At: "choose", Copies: a.mv.copies}, &move.Broke{Why: "passphrase"})
-	h.says("Start from a backup file")
-	h.lacks("Opening the backup")
-	h.click("Choose again")
-	d.arrive(move.Arriving{At: "choose"}, nil)
-	h.says("Start fresh")
-	h.lacks("I have a backup file") // none here: nobody is asked about one
 }
 
 // From the first word of the old computer to the start here, the figure, the words, the bar and the

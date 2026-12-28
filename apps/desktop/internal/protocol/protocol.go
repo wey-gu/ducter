@@ -5375,3 +5375,112 @@ type FormField struct {
 	Options []string `json:"options,omitempty"`
 	Value   any      `json:"value,omitempty"`
 }
+
+// ---------- D1212: backups (packages/protocol/src/backup.ts), over HTTP on the home's own port ----------
+
+// BackupPath is the door: GET says where backups stand, POST is one verb and answers with the same view.
+const BackupPath = "/backup"
+
+// PlaceOffer is a place a computer already has, by its name: Kind is drive, disk or share.
+type PlaceOffer struct {
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	Name    string  `json:"name"`
+	App     string  `json:"app,omitempty"`     // google_drive, dropbox, onedrive, icloud, box, nutstore, synology
+	Account string  `json:"account,omitempty"` // only when the same app has two there
+	Free    float64 `json:"free,omitempty"`    // bytes, when the system knows
+}
+
+// BackupPlace is a place that was chosen: Kind is an offer's, folder or bucket. At is where exactly, never a
+// key; Here, on that computer's own disk.
+type BackupPlace struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	App     string `json:"app,omitempty"`
+	Account string `json:"account,omitempty"`
+	At      string `json:"at"`
+	Here    bool   `json:"here,omitempty"`
+}
+
+// PlacePick is which place, as a verb says it: exactly one of the three.
+type PlacePick struct {
+	Offer  string      `json:"offer,omitempty"`
+	Folder string      `json:"folder,omitempty"`
+	Bucket *BucketPick `json:"bucket,omitempty"`
+}
+
+// BucketPick is the person's own bucket. Secret goes to that computer's key file and is never in a view again.
+type BucketPick struct {
+	Address string `json:"address"`
+	Bucket  string `json:"bucket"`
+	ID      string `json:"id"`
+	Secret  string `json:"secret"`
+}
+
+// Backed is the last backup; BackupGoing the one being made, in bytes; BackupTrouble the tries that failed
+// since the last (Long: seven days of them).
+type Backed struct {
+	At   string  `json:"at"`
+	Sent float64 `json:"sent"`
+}
+type BackupGoing struct {
+	Done float64 `json:"done"`
+	Size float64 `json:"size"`
+}
+type BackupTrouble struct {
+	Why   string `json:"why"`
+	Since string `json:"since"`
+	Long  bool   `json:"long,omitempty"`
+}
+
+// BackupLeft is what backups that were turned off left where they were.
+type BackupLeft struct {
+	Place BackupPlace `json:"place"`
+	Last  string      `json:"last,omitempty"`
+}
+
+// Backing is where backups stand: At is off, checking, passphrase, first or on.
+type Backing struct {
+	At     string       `json:"at"`
+	Offers []PlaceOffer `json:"offers,omitempty"`
+	Left   *BackupLeft  `json:"left,omitempty"`
+	Place  *BackupPlace `json:"place,omitempty"`
+	// Asks: that Mac may be showing its own question about the folder. Was: backups go on there meanwhile.
+	Asks bool         `json:"asks,omitempty"`
+	Was  *BackupPlace `json:"was,omitempty"`
+	// Passphrase is only in the answer to the device that asked for it.
+	Passphrase string         `json:"passphrase,omitempty"`
+	Anew       bool           `json:"anew,omitempty"`
+	Last       *Backed        `json:"last,omitempty"`
+	Going      *BackupGoing   `json:"going,omitempty"`
+	Trouble    *BackupTrouble `json:"trouble,omitempty"`
+}
+
+// BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.
+type BackupBroke struct {
+	Why   string       `json:"why"`
+	Place *BackupPlace `json:"place,omitempty"`
+	Last  string       `json:"last,omitempty"`
+}
+
+type BackupView struct {
+	Backup Backing      `json:"backup"`
+	Broke  *BackupBroke `json:"broke,omitempty"`
+}
+
+// BackupVerb is one thing asked of it: use, cancel, written, new_passphrase, now or stop.
+type BackupVerb struct {
+	Do     string     `json:"do"`
+	Place  *PlacePick `json:"place,omitempty"`
+	Beside bool       `json:"beside,omitempty"`
+}
+
+// BackupDay is one backup as it can be brought back (packages/protocol/src/arrive.ts). Damaged: tried, and a
+// piece of it was missing or wrong.
+type BackupDay struct {
+	ID      string  `json:"id"`
+	At      string  `json:"at"`
+	Entries int64   `json:"entries"`
+	Bytes   float64 `json:"bytes"`
+	Damaged bool    `json:"damaged,omitempty"`
+}

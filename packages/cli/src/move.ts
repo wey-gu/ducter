@@ -749,7 +749,7 @@ async function answerYes(c: MoveCtx, prompt: string): Promise<boolean> {
   return /^(y|yes|是|好|发|send)/i.test(answer.trim());
 }
 
-type Here = { away?: string; move?: string };
+type Here = { away?: string };
 /** Whatever of Ducter runs in this folder now: a home, or the stand-in (`away`). */
 async function runsHere(c: MoveCtx): Promise<Here | undefined> {
   if (!c.port) return undefined;
@@ -1044,7 +1044,6 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
   }
   // One that let go takes the whole of it back here; one nobody has said anything to is replaced.
   const stand = standOf(dataDir);
-  if (stand === "received") return said(c, false, "waiting", standWords(c));
   if (stand === "held" || (stand === "home" && !isNewHome(dataDir))) return said(c, false, "not_empty", [t("move.receive.notEmpty", { dir: dataDir })]);
   const at = c.at ? normalizeBase(c.at) : undefined;
   if (c.at && !at) return said(c, false, "bad_address", [t("move.at.bad")]);
@@ -1069,6 +1068,7 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
   let code = "";
   let broke = "";
   let received = false;
+  const had = readReceived(dataDir)?.id; // one that was never let in stays until another is here
   for (;;) {
     const a = v?.arriving;
     if (a?.at === "waiting" && a.code !== code) {
@@ -1083,7 +1083,7 @@ async function cmdListen(c: MoveCtx): Promise<number | "running"> {
     if (v?.broke && v.broke.why !== broke && !c.json) print(brokeWords(v.broke, t));
     broke = v?.broke?.why ?? "";
     const r = received ? undefined : readReceived(dataDir);
-    if (r) {
+    if (r && r.id !== had) {
       received = true;
       print(c.json ? JSON.stringify({ ok: true, dataDir, events: r.log?.events ?? 0, from: r.from, redo: r.redo ?? [] }) : arrivedWords(r, t, dataDir));
     }

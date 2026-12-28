@@ -4278,11 +4278,16 @@ type ServerFrame struct {
 	Ping bool `json:"ping,omitempty"`
 	// Can (welcome): what an older home can't do; absent from one.
 	Can []string `json:"can,omitempty"`
+	// Moving is where the home stands in a move, when that is the first screen (D1211): "new",
+	// "arrived" or "leaving". GET /move says the rest.
+	Moving string `json:"moving,omitempty"`
 	// FP (welcome, ways) is the home's key fingerprint; HomeKey and Ways
 	// (ways) its public key and its ways to be reached (D293).
 	FP      string     `json:"fp,omitempty"`
 	HomeKey string     `json:"key,omitempty"`
 	Ways    []ReachWay `json:"ways,omitempty"`
+	// Was is the key this device knew the home by before the Ducter it asked for moved in there (D1211).
+	Was     string     `json:"was,omitempty"`
 	HeadSeq int64      `json:"headSeq,omitempty"`
 	Events  []LogEvent `json:"events,omitempty"`
 	OnHand  *OnHand    `json:"onHand,omitempty"`

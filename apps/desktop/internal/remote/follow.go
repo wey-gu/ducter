@@ -235,14 +235,15 @@ func (k *Keeper) Tick(ctx context.Context, ways []protocol.ReachWay, current str
 
 // Learn keeps the home's ways (and, for a Mac paired before D293, its
 // fingerprint, said over the connection this Mac's token already opened) in
-// the saved connection. No saved connection: nothing (this Mac's own home).
-func Learn(path string, ways []protocol.ReachWay, fp string) (*Saved, error) {
+// the saved connection. A pinned key is replaced only by the home that names it (was, D1211: the
+// Ducter this Mac asked for has moved in there). No saved connection: nothing (this Mac's own home).
+func Learn(path string, ways []protocol.ReachWay, fp, was string) (*Saved, error) {
 	s, err := Load(path)
 	if err != nil || s == nil || s.Token == "" {
 		return s, err
 	}
 	s.Ways = ways
-	if s.FP == "" {
+	if s.FP == "" || (was != "" && was == s.FP && fp != "") {
 		s.FP = fp
 	}
 	return s, Save(path, *s)
@@ -254,12 +255,14 @@ func Learn(path string, ways []protocol.ReachWay, fp string) (*Saved, error) {
 // A kick has it look at every way at once (D1211: the old address just said the home has moved).
 func Follow(ctx context.Context, path string, current func() string, kick <-chan struct{}, moveTo func(wsURL string)) {
 	k := &Keeper{}
+	pinned := ""
 	look := func(launch bool) {
 		s, _ := Load(path)
 		if s == nil || s.FP == "" || len(s.Ways) < 2 {
 			return
 		}
-		if k.Probe == nil {
+		if k.Probe == nil || pinned != s.FP {
+			pinned = s.FP
 			k.Probe = Prover(s.FP, nil)
 		}
 		base := BaseOf(current())

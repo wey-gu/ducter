@@ -257,6 +257,7 @@ const keepPage = (id: string, title: string) => ({
   asks: 0,
   decisions: [],
   items: [],
+  said: "Look at the open PRs every morning.",
   rounds: [],
   wakes: [],
 });

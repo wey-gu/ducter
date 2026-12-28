@@ -1,6 +1,6 @@
 # Ducter in a container, and arriving there with everything (draft)
 
-> 2026-12-28 · **Draft, not decided, nothing built.** From wey-gu/ducter#959 (a person with a NAS who
+> 2026-12-28 · **Direction agreed with the author; nothing built yet.** From wey-gu/ducter#959 (a person with a NAS who
 > runs Ducter on a MacBook) and the author's own word that moving is a gap. Joins `move.md` (D504, D621,
 > D627), which stays the mechanism. Labels: **VERIFIED** (read or run this session), **INFERRED**.
 
@@ -56,22 +56,42 @@ One screen on the old Ducter: what goes, what to sign in to again, what stays; t
 folder. Restoring is "Bring my Ducter here" with a file, and asks one thing: is the old one gone? A
 restored copy beside a living one would answer twice.
 
-## The image
+## The image, the way containers work
 
-- `ghcr.io/wey-gu/ducter`, amd64 and arm64, built by the release from the same checked binaries. Holds
-  Ducter, git, SSH, certificates, fonts, Poppler; an ordinary user. AI agents are installed into the data
-  volume, by the page, so an image update doesn't remove them.
-- One volume, `/data`: Ducter's folder, agents and their sign-ins, working copies. Everything outside it
-  can be thrown away.
-- **Updates.** Recommended: Ducter's own Update works there too. The new version goes to the volume, the
-  container restarts, a small start script picks the newest and falls back to the last good one if it
-  doesn't come up. Pulling a new image works as well. Alternative: only by image, simpler and purer, but
-  every update is then a trip to the NAS's screen.
-- **Reaching it.** The compose file listens on the home network; from outside, Tailscale or the Cloudflare
-  tunnel, set up from the page. To check: which of the apps accept a plain home-network address.
+The author, 2026-12-28: native to containers, elegant for the long run, the data mount simple.
+
+```yaml
+services:
+  ducter:
+    image: ghcr.io/wey-gu/ducter
+    restart: unless-stopped
+    ports: ["7777:7777"]
+    volumes: ["./ducter:/data"]
+```
+
+- **The image is the program, `/data` is everything that is yours.** One folder, mounted once. It is the
+  user's home inside: `.ducter`, the agents and their sign-ins, `ducter/` with the projects and working
+  copies. Copy the folder with the container stopped and you have copied Ducter. Nothing outside it is written.
+- **Whoever owns the folder is who Ducter runs as.** The start step reads the owner of `/data`, gives an empty
+  root-owned folder to user 1000, and drops to that user before Ducter starts. No PUID/PGID to set. With
+  compose's own `user:` it starts as that user and changes nothing. A folder it can't write is said in one line,
+  with the line that fixes it.
+- **Updating is a new image**, never a program that replaces itself: `docker compose pull && docker compose up
+  -d`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
+  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`.
+- **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
+  resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
+  init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
+- **What the image holds:** the release's own Linux binary (checksum checked), git, SSH client, certificates,
+  fonts with Chinese, Poppler. Debian slim, amd64 and arm64. AI agents are not in it: they are the person's own
+  programs, installed into `/data` from the page, so they outlive an image and update on their own.
+- **It knows it is in a container** (a file the image carries, never a guess): `doctor` drops the service and
+  `apt` lines, Update shows the image line, the code is in the container's log.
+- **Reaching it.** The home network by its port; from outside, Tailscale or the Cloudflare tunnel, set up from
+  the page. To check: which of the apps accept a plain home-network address.
 - **What it can't do, said on the page:** Mac apps, the person's own Chrome and iMessage need the Mac, which
-  is why the Mac stays on as a computer that does tasks. No Docker socket is mounted: it would hand a task the
-  whole NAS.
+  is why the Mac stays on as a computer that does tasks. No Docker socket is ever asked for: it would hand a
+  task the whole NAS, only to save one line at an update.
 
 ## Order
 
@@ -82,7 +102,7 @@ restored copy beside a living one would answer twice.
 3. **The arrival page and the Mac's Move screen**, from a prototype the author has seen.
 4. **Weekly copies**, then the user docs and an answer on #959.
 
-## The author's call
+## Settled with the author (2026-12-28)
 
-- Publishing the image publicly under `ghcr.io/wey-gu/ducter`. Default: yes, marked preview.
-- Updating from inside the app (default) or only by image.
+The order above; updating the container's own way (not from inside); one simple data mount; the image public, marked
+preview. The reporter's install failure is not chased: the image is the answer to it.

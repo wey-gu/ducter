@@ -1057,7 +1057,7 @@ textarea,
   border-top-left-radius: var(--bubble-join);
 }
 /* What sits under a bubble (the quiet row, a status line, the default) is set in to its text. */
-.partner > :not(.bubble):not(.tray):not(.reply):not(.routine-facts):not(.said):not(.cal-card):not(.cal-change):not(.cal-settle):not(.imprint):not(.rich-card):not(.rich-choices):not(.first-face):not(.first-after) {
+.partner > :not(.bubble):not(.tray):not(.reply):not(.routine-facts):not(.said):not(.cal-card):not(.cal-change):not(.cal-settle):not(.imprint):not(.rich-card):not(.rich-choices):not(.first-face):not(.first-after):not(.chg) {
   margin-left: 14px;
 }
 .partner p {

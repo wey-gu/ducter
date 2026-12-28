@@ -10,11 +10,11 @@ import { CHROME, withChrome } from "./chrome-probe.ts";
 const web = join(import.meta.dir, "..");
 const css = readFileSync(join(web, "static/app.css"), "utf8").replace(/url\("((?:fonts\/)?[\w-]+\.woff2?)"\)/g, (_, f) => `url("file://${join(web, "static", f)}")`);
 const SETTINGS = [
-  "off", "off_no_places", "off_stopped", "checking", "checking_asks", "checking_change", "passphrase", "passphrase_here", "passphrase_anew", "passphrase_elsewhere", "first_starting", "first", "first_waiting", "on", "on_bucket", "on_here", "on_now",
-  "flaws_skipped", "flaws_lost", "flaws_gone", "flaws_kept", "flaws_kept_bucket", "flaws_all", "failing_no_space", "failing_another", "broke_region", "broke_no_space",
+  "off", "off_no_places", "off_stopped", "checking", "checking_asks", "checking_change", "passphrase", "passphrase_here", "passphrase_anew", "passphrase_elsewhere", "passphrase_fresh", "passphrase_fresh_off", "passphrase_fresh_elsewhere", "passphrase_unseen", "first_starting", "first", "first_waiting", "on", "on_bucket", "on_here", "on_now",
+  "flaws_skipped", "flaws_lost", "flaws_gone", "flaws_kept", "flaws_kept_bucket", "flaws_all", "flaws_again", "flaws_again_one", "failing_region", "failing_no_space", "failing_another", "broke_region", "broke_no_space",
   "failing_not_allowed", "failing_long_key_refused", "failing_long_not_there", "failing_clock", "broke_another", "broke_not_allowed", "broke_no_bucket", "broke_key_refused", "broke_change",
 ];
-const ARRIVE = ["bare", "from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "found_less", "found_unread", "found_no_space", "received_less", "receiving"];
+const ARRIVE = ["bare", "from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "found_less", "found_unread", "found_more", "found_more_damaged", "stuck_less", "arrived_less", "found_no_space", "received_less", "receiving"];
 type Got = { bad: string[]; y: Record<"title" | "card" | "row" | "acts" | "bar", number | null>; fonts: number; w: number };
 
 describe.skipIf(!CHROME)("D1212 backups, drawn", () => {
@@ -48,6 +48,20 @@ html,body{height:auto!important;overflow:visible!important;position:static!impor
           // A computer with no drive and no disk has the way in all the same (a real walk on a fresh home lost it).
           await tab.probe(`show("arrive", "bare").then(measure)`, { awaitPromise: true });
           expect(await tab.probe(`document.querySelectorAll(".mv-acts button").length`)).toBe(1);
+          // Whose they are comes first; another one's days are its own, and its latest is chosen.
+          await tab.probe(`show("arrive", "found_more").then(measure)`, { awaitPromise: true });
+          const whose = () => tab.probe(`({ whose: [...document.querySelectorAll(".mv-whose .select-row")].map((x) => x.classList.contains("on")), day: document.querySelector(".mv-copies b").textContent })`);
+          const one = await whose();
+          expect(one.whose).toEqual([true, false, false]);
+          await tab.probe(`(document.querySelectorAll(".mv-whose .select-row")[1].click(), new Promise((ok) => setTimeout(ok, 60)))`, { awaitPromise: true });
+          const two = await whose();
+          expect(two.whose).toEqual([false, true, false]);
+          expect(two.day).not.toBe(one.day);
+          // A passphrase of its own is there to choose when a place is changed, off; never the first time.
+          await tab.probe(`show("settings", "off").then(measure)`, { awaitPromise: true });
+          expect(await tab.probe(`document.querySelectorAll(".bkp-fresh input").length`)).toBe(0);
+          await tab.probe(`show("settings", "off_stopped").then(measure)`, { awaitPromise: true });
+          expect(await tab.probe(`[...document.querySelectorAll(".bkp-fresh input")].map((x) => x.checked)`)).toEqual([false]);
           // One that turned out damaged can't be chosen again, and says so; the one before it is ready.
           await tab.probe(`show("arrive", "found_damaged").then(measure)`, { awaitPromise: true });
           expect(await tab.probe(`(() => { const r = [...document.querySelectorAll(".mv-copies .select-row")]; return { off: r.map((x) => x.disabled).indexOf(true), n: r.filter((x) => x.disabled).length, on: r.findIndex((x) => x.classList.contains("on")), said: !!r[0].querySelector(".bad").textContent }; })()`)).toEqual({ off: 0, n: 1, on: 1, said: true });

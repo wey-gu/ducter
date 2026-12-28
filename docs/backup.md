@@ -66,7 +66,8 @@ opens them too. After that it no longer opens what is there. If both the compute
 
 A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the file `key.json` or `key-copy.json`: their own copy, or
 one from the drive's or bucket's version history. With both, and a way into the folder, they can open every backup in it, also later ones.
-If that may have happened, start in a new place with a passphrase of its own:
+If that may have happened, start in a new place with a passphrase of its own: choose **Change place**, turn on **With a new passphrase**, then
+choose the place. In a terminal:
 
 ```sh
 ducter backup to <place> --new-passphrase
@@ -82,7 +83,7 @@ On the new computer, open Ducter and choose **The old computer is gone, I have a
 latest one or an earlier one. One that is missing files says how many. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
 read, or a file couldn't be brought back, Ducter says so.
 
-If the passphrase opens more than one folder there, Ducter names the computer each came from. You can also choose the folder itself.
+If the passphrase opens more than one folder there, Ducter lists them by the computer each came from, and you choose. You can also choose the folder itself.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
 chats, every Auto runs twice, and the two drift apart.

@@ -5427,12 +5427,20 @@ type Some struct {
 
 // BackupFlaws is what isn't as it should be although backups go on: Skipped can't be read here; Lost went bad in
 // the place and is no longer here either; Gone are earlier backups that went bad for good (ISO); Kept, since when
-// something that was to be forgotten can't be deleted there.
+// something that was to be forgotten can't be deleted there. Again didn't come back right at the last look and is
+// looked at again every night: it may only be on its way still.
 type BackupFlaws struct {
-	Skipped *Some    `json:"skipped,omitempty"`
-	Lost    *Some    `json:"lost,omitempty"`
-	Gone    []string `json:"gone,omitempty"`
-	Kept    string   `json:"kept,omitempty"`
+	Skipped *Some        `json:"skipped,omitempty"`
+	Lost    *Some        `json:"lost,omitempty"`
+	Gone    []string     `json:"gone,omitempty"`
+	Kept    string       `json:"kept,omitempty"`
+	Again   *BackupAgain `json:"again,omitempty"`
+}
+
+// BackupAgain is files, and backups by when they were made (ISO).
+type BackupAgain struct {
+	Files   *Some    `json:"files,omitempty"`
+	Backups []string `json:"backups,omitempty"`
 }
 
 // Backed is the last backup; BackupGoing the one being made, in bytes (Size 0: not counted yet); BackupTrouble the tries that failed
@@ -5467,12 +5475,15 @@ type Backing struct {
 	Asks bool         `json:"asks,omitempty"`
 	Was  *BackupPlace `json:"was,omitempty"`
 	// Passphrase is only in the answer to the device that asked for it.
-	Passphrase string         `json:"passphrase,omitempty"`
-	Anew       bool           `json:"anew,omitempty"`
-	Last       *Backed        `json:"last,omitempty"`
-	Going      *BackupGoing   `json:"going,omitempty"`
-	Trouble    *BackupTrouble `json:"trouble,omitempty"`
-	Flaws      *BackupFlaws   `json:"flaws,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+	Anew       bool   `json:"anew,omitempty"`
+	// Fresh: Place is a new one with a passphrase of its own, and until it is written down backups go on to Was
+	// (nil: they were off).
+	Fresh   bool           `json:"fresh,omitempty"`
+	Last    *Backed        `json:"last,omitempty"`
+	Going   *BackupGoing   `json:"going,omitempty"`
+	Trouble *BackupTrouble `json:"trouble,omitempty"`
+	Flaws   *BackupFlaws   `json:"flaws,omitempty"`
 }
 
 // BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.
@@ -5492,6 +5503,8 @@ type BackupVerb struct {
 	Do     string     `json:"do"`
 	Place  *PlacePick `json:"place,omitempty"`
 	Beside bool       `json:"beside,omitempty"`
+	// Fresh, with use: a new passphrase of its own there.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // BackupDay is one backup as it can be brought back (packages/protocol/src/arrive.ts). Damaged: tried, and a
@@ -5504,4 +5517,12 @@ type BackupDay struct {
 	Damaged bool    `json:"damaged,omitempty"`
 	// Without: how many files it can't bring back.
 	Without int `json:"without,omitempty"`
+}
+
+// FoundBackups is one folder of backups in a place, and whose they are.
+type FoundBackups struct {
+	Place   *BackupPlace `json:"place"`
+	From    string       `json:"from"`
+	Backups []BackupDay  `json:"backups"`
+	Unread  string       `json:"unread,omitempty"`
 }

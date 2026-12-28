@@ -45,13 +45,8 @@ func (a *App) backupHead() (title, up string) {
 	case "bucket":
 		return a.L.T("bk.bucket.title"), a.L.T("bk.where")
 	case "pass":
-		switch {
-		case v.Backup.Passphrase == "":
-			return a.L.T("bk.pass.else"), up
-		case v.Backup.Anew:
-			return a.L.T("bk.pass.anew"), up
-		}
-		return a.L.T("bk.pass"), up
+		title, _, _ = a.passSaid(v.Backup)
+		return title, up
 	}
 	return a.L.T("bk.row"), up
 }
@@ -201,6 +196,19 @@ func (a *App) backupWhere(c *ui.Context, st backup.State, s backupScreen) {
 			}
 		}, func() { a.backupOpen("folder", 1) })
 	}, func() { a.backupOpen("bucket", 1) }, nil)
+	// By choice, and never what it starts as: there is one that opens what is there already.
+	if s.change || off.At == "off" && off.Left != nil {
+		a.group(c, "bk-fresh", "", "", func() {
+			v := a.bk.fresh
+			var on bool
+			a.row(c, "bk-fresh", a.L.T("bk.with.new"), a.L.T("bk.with.new.line"), func() {
+				on = a.switchControl(c, "bk-fresh", a.L.T("bk.with.new"), &v)
+			})
+			if on {
+				a.bk.fresh = v
+			}
+		})
+	}
 	a.backupWhat(c, "")
 }
 
@@ -210,9 +218,12 @@ func (a *App) besideBtn(c *ui.Context, st backup.State, on ui.Color) {
 	}
 }
 
-// backupNotAnew is a new passphrase that didn't come to be, said where it was asked for.
+// backupNotAnew is a new passphrase that didn't come to be, said where it was asked for; or one that nobody was
+// ever shown, which can't have been written down.
 func (a *App) backupNotAnew(c *ui.Context, w *protocol.BackupBroke) {
-	if w != nil {
+	if w != nil && w.Why == "failed" && !a.bk.anew {
+		a.backupNotice(c, "bk-unseen", noticeAlert, whySaid{a.L.T("bk.pass.unseen"), a.L.T("bk.pass.unseen.how")}, "", nil)
+	} else if w != nil {
 		why := a.backupWhy(w.Why, w.Place, false)
 		a.backupNotice(c, "bk-not-anew", noticeAlert, whySaid{a.L.T("bk.new.no"), a.bkT("bk.err", why.title, why.how)}, "", nil)
 	}
@@ -243,7 +254,11 @@ func (a *App) backupForm(c *ui.Context, st backup.State, s backupScreen) {
 		})
 	}
 	a.moveCard(c, "bk-form", true, func() { a.placeFields(c, kind, &b.form, why, place, send) })
-	a.moveGo(c, "", func() {
+	hint := ""
+	if b.fresh {
+		hint = a.L.T("bk.with.new.on")
+	}
+	a.moveGo(c, hint, func() {
 		if a.backupBtn(c, st, "use", a.L.T("bk.use"), btnPrimary, t.ControlMD, t.Bg, pick == nil) {
 			send()
 		}
@@ -299,8 +314,15 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 	b := st.View.Backup
 	home, _ := a.backupHome()
 	written := func() { a.backupDo(protocol.BackupVerb{Do: "written"}) }
+	_, lead, old := a.passSaid(b)
+	// Nothing has changed yet: the way back to how it was.
+	no := func() {
+		if b.Fresh && a.backupBtn(c, st, "cancel", a.L.T("bk.cancel"), btnText, t.ControlMD, t.Bg, false) {
+			a.backupDo(protocol.BackupVerb{Do: "cancel"})
+		}
+	}
 	if b.Passphrase == "" {
-		a.backupLead(c, "pass", a.L.T("bk.pass.else.how"))
+		a.backupLead(c, "pass", lead)
 		a.backupNotAnew(c, broke)
 		a.moveGo(c, "", func() {
 			if a.backupBtn(c, st, "new_passphrase", a.L.T("bk.pass.new"), btnPrimary, t.ControlMD, t.Bg, false) {
@@ -309,14 +331,12 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 			if a.backupBtn(c, st, "written", a.L.T("bk.pass.done"), btnText, t.ControlMD, t.Bg, false) {
 				written()
 			}
+			no()
 		})
 		return
 	}
-	how := "bk.pass.how"
-	if b.Anew {
-		how = "bk.new.ask"
-	}
-	a.backupLead(c, "pass", a.L.T(how))
+	a.backupLead(c, "pass", lead)
+	a.backupNotAnew(c, broke)
 	a.moveCard(c, "bk-pass", true, func() {
 		ui.Column(c.Key("pass")).Gap(t.S1).Children(func() {
 			uiText(c, a.L.T("bk.pass.label")).FontSize(t.SM).FontWeight(700).TextColor(t.InkMuted).AccessHidden(true)
@@ -326,13 +346,24 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 	ui.Column(c.Key("bk-keep")).Gap(t.S2).Padding(t.S1, t.S5).Children(func() {
 		uiText(c, keepClauses(a.L.T("bk.pass.lost"))).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
 		uiText(c, keepClauses(a.bkT("bk.pass.keep", home))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		if old != "" {
+			uiText(c, keepClauses(old)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		}
 	})
 	a.backupHereNote(c, b.Place)
-	a.moveGo(c, a.L.T("bk.pass.hint"), func() {
+	hint := a.L.T("bk.pass.hint")
+	if b.Fresh { // two buttons leave it no room beside them
+		hint = ""
+	}
+	a.moveGo(c, hint, func() {
 		if a.backupBtn(c, st, "written", a.L.T("bk.pass.done"), btnPrimary, t.ControlMD, t.Bg, false) {
 			written()
 		}
+		no()
 	})
+	if b.Fresh {
+		uiText(c.Key("bk-hint"), keepClauses(a.L.T("bk.pass.hint"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+	}
 }
 
 // ---------- on ----------
@@ -424,6 +455,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			b.sure = "new"
 		}
 		if a.goRow(c, "bk-change", nil, a.L.T("bk.change"), []string{a.L.T("bk.change.line")}, false) {
+			b.fresh = false
 			a.backupOpen("places", 1)
 		}
 		if b.sure == "stop" {
@@ -457,7 +489,7 @@ func (a *App) backupFlaw(c *ui.Context, x flawSaid) {
 	if !x.loud {
 		ink, weight = t.InkSoft, 500
 	}
-	open := map[string]*bool{"gone": &a.bk.names.gone, "lost": &a.bk.names.lost, "skipped": &a.bk.names.skipped}[x.id]
+	open := map[string]*bool{"gone": &a.bk.names.gone, "lost": &a.bk.names.lost, "again": &a.bk.names.again, "skipped": &a.bk.names.skipped}[x.id]
 	a.sep(c)
 	foot := t.S4
 	if x.names != nil && !*open {
@@ -512,10 +544,11 @@ func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrou
 				a.besideBtn(c, st, t.Surface)
 				return
 			}
-			if bad.Why == "key_refused" && place.Kind == "bucket" {
-				if a.button(c, a.L.T("bk.rekey"), btnSecondary, t.ControlSM, t.Surface) {
+			// What only the form can put right: another key, or the region.
+			if label := map[string]string{"key_refused": "bk.rekey", "region": "bk.reregion"}[bad.Why]; label != "" && place.Kind == "bucket" {
+				if a.button(c, a.L.T(label), btnSecondary, t.ControlSM, t.Surface) {
 					a.backupOpen("bucket", 1)
-					a.bk.form = placeForm{address: place.At, bucket: place.Name}
+					a.bk.fresh, a.bk.form = false, placeForm{address: place.At, bucket: place.Name, asks: bad.Why == "region"}
 				}
 				return
 			}

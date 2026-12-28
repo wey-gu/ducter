@@ -102,6 +102,8 @@ type moveState struct {
 	copying string
 	from    fromState // back from a backup in a place (mv_backup.go)
 	asOf    string    // the moment the backup it starts from was made
+	// without: what a move couldn't bring. Its page passes by itself, so the last one says it.
+	without *protocol.Some
 	pick    string
 	pass    string
 	release string
@@ -311,9 +313,11 @@ func (a *App) MoveTick() {
 			}
 			m.code = ""
 		case "received":
-			m.asOf = ""
+			m.asOf, m.without = "", nil
 			if r := st.View.Arriving; r.Copy {
 				m.asOf = r.AsOf
+			} else {
+				m.without = r.Without
 			}
 		case "starting", "arrived":
 			// The empty Ducter that stood here is another one from now on: nothing of its screen or its

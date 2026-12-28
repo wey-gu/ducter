@@ -4,7 +4,7 @@
 // names the screen; nothing is decided here.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { MoveBroke, MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
+import type { BackupDay, FoundBackups, MoveBroke, MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
 import type { BackupPlace, Some } from "@ducter/protocol/src/backup.ts";
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { AgentRow } from "./agent-setup.tsx";
@@ -19,7 +19,7 @@ import { GhSignIn } from "./gh-signin.tsx";
 import { ClayCard, CopyLine } from "./lend.tsx";
 import { memSetupNow } from "./mem-setup.tsx";
 import { MoveClient, movePage, stageOf } from "./move-client.ts";
-import { addressTyped, bodyOf, codeTyped, HAND_MS, loopback, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
+import { addressTyped, bodyOf, codeTyped, foundIn, HAND_MS, loopback, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
 import { GField, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 import { keepClauses, shownDeviceName, spoken } from "./format.ts";
 import { Avatar, type Face } from "./views.tsx";
@@ -39,7 +39,7 @@ const local = (k: string, v?: string | null): string | null => {
   } catch {}
   return null;
 };
-type Remembered = { view: MoveView; opening?: boolean; copy?: string };
+type Remembered = { view: MoveView; opening?: boolean; copy?: string; /** What a move couldn't bring: its page passes by itself, so the last one says it. */ less?: Some };
 const kept = (): Remembered | undefined => {
   try {
     const k = JSON.parse(local(KEEP) ?? "null") as Remembered | null;
@@ -57,6 +57,7 @@ export const MV = {
   opening: !!kept()?.opening,
   /** The moment the backup it came from was made. */
   copy: kept()?.copy as string | undefined,
+  less: kept()?.less as Some | undefined,
   /** Settings' two steps: the letter, then where the new computer is. */
   step: "letter" as "letter" | "where",
   address: local(TO) ?? "",
@@ -90,7 +91,7 @@ export function makeMove(base: () => URL, token: () => string | undefined): Move
     hidden: () => typeof document === "object" && document.visibilityState === "hidden",
     keep: {
       get: () => kept()?.view,
-      set: (view) => local(KEEP, view ? JSON.stringify({ view, ...(MV.opening ? { opening: true } : {}), ...(MV.copy ? { copy: MV.copy } : {}) } satisfies Remembered) : null),
+      set: (view) => local(KEEP, view ? JSON.stringify({ view, ...(MV.opening ? { opening: true } : {}), ...(MV.copy ? { copy: MV.copy } : {}), ...(MV.less ? { less: MV.less } : {}) } satisfies Remembered) : null),
     },
   });
 }
@@ -128,7 +129,7 @@ export function startMove(c: MoveClient, onArrived: () => void) {
       MV.seenAt = Date.now();
       MV.ask = {};
       handOver();
-      if (v?.arriving?.at === "received") MV.copy = v.arriving.copy ? v.arriving.asOf : undefined;
+      if (v?.arriving?.at === "received") (MV.copy = v.arriving.copy ? v.arriving.asOf : undefined), (MV.less = v.arriving.copy ? undefined : v.arriving.without);
       if (v?.arriving?.at !== "checking") MV.opening = false;
       if (cameHere(v)) onArrived();
       // It let go of trying, here in Settings: the reason is where the address was typed.
@@ -349,14 +350,15 @@ function GoingBody({ s }: { s: Going }) {
 }
 const GOING_FACE: Record<GoingStep, Face> = { looking: "working", connected: "working", receiving: "working", checking: "working", opening: "working", received: "waiting", starting: "working" };
 
-function Stuck({ wrong }: { wrong?: boolean }) {
+function Stuck({ wrong, without }: { wrong?: boolean; without?: Some }) {
   const [v, set] = useState("");
   const go = () => v.trim() && say({ do: "let_in", code: codeTyped(v) });
   return (
     <>
       <Lead>
-        <K s={t("arr.stuck.how")} />
+        <K s={t(without ? "arr.moved.stuck" : "arr.stuck.how")} />
       </Lead>
+      {without && <Less without={without} moved />}
       <form class="mv-form" onSubmit={(e) => e.preventDefault()}>
         <GField id="mv-release" label={t("arr.stuck.code")} secret={false} code value={v} placeholder="ABCD-EFGH-JKMN-PQRS" wrong={wrong} err={wrong ? t("arr.stuck.wrong") : undefined} onInput={set} />
         <Btn kind="primary" size="lg" two label={t("arr.here")} disabled={!v.trim()} busy={busy("let_in")} onClick={go} />
@@ -373,12 +375,12 @@ function Sure({ s }: { s: Extract<MoveScreen, { id: "sure" }> }) {
   return (
     <>
       <Lead>
-        <K s={s.copy ? t("arr.sure.copy", whenSaid(s.asOf)) : t("arr.sure.net", s.from)} />
+        <K s={s.copy ? t("arr.sure.copy", whenSaid(s.asOf)) : t(s.without ? "arr.moved.sure" : "arr.sure.net", s.from)} />
       </Lead>
       <Lead>
         <K s={t("arr.sure.why")} />
       </Lead>
-      {s.without && <Less without={s.without} />}
+      {s.without && <Less without={s.without} moved={!s.copy} />}
       <Acts>
         <Btn kind="primary" size="lg" two label={t("arr.sure.yes")} busy={busy("other_gone")} onClick={() => say({ do: "other_gone" })} />
         <Btn kind="text" two label={t(s.copy ? "arr.sure.move" : "arr.sure.wait")} onClick={() => (s.copy ? bring() : ask({}))} />
@@ -387,10 +389,10 @@ function Sure({ s }: { s: Extract<MoveScreen, { id: "sure" }> }) {
   );
 }
 
-/** What couldn't be brought back, how much of it, and where it may still be; which ones, on demand. */
-function Less({ without }: { without: Some }) {
-  const title = few(A.L, "arr.sure.less", without.n, without.n);
-  return <Notice class="mv-less" title={keepClauses(title)} body={keepClauses(t("arr.sure.less.how"))} more={<WhichOnes names={namesSaid(A.L, without)} about={title} />} />;
+/** What couldn't be brought back, or come along in a move: how much of it, and where it may still be; which ones, on demand. */
+function Less({ without, moved }: { without: Some; moved?: boolean }) {
+  const title = few(A.L, moved ? "arr.moved.less" : "arr.sure.less", without.n, without.n);
+  return <Notice class="mv-less" title={keepClauses(title)} body={keepClauses(t(moved ? "arr.moved.less.how" : "arr.sure.less.how"))} more={<WhichOnes names={namesSaid(A.L, without)} about={title} />} />;
 }
 
 function Runs({ s }: { s: Extract<MoveScreen, { id: "runs" }> }) {
@@ -534,13 +536,44 @@ function spaceSaid() {
 
 /** Which ones can't be used: the door says so, or this page tried them itself. The only one there is the one that was tried. */
 function badHere(s: Extract<MoveScreen, { id: "found" }>) {
-  if (s.err === "damaged") MV.damaged.add(s.backups.length === 1 ? s.backups[0]!.id : MV.tried);
-  return (x: (typeof s.backups)[number]) => !!x.damaged || MV.damaged.has(x.id);
+  if (s.err === "damaged") MV.damaged.add(!s.more && s.backups.length === 1 ? s.backups[0]!.id : MV.tried);
+  return (x: BackupDay) => !!x.damaged || MV.damaged.has(x.id);
 }
 
-/** The latest one, by its time; the others behind one tap. */
-function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
-  const bad = badHere(s);
+const allBad = (s: Extract<MoveScreen, { id: "found" }>) => foundIn(s).every((f) => f.backups.every(badHere(s)));
+
+/** The latest one, by its time; the others behind one tap. Several folders the passphrase opens: whose, first. */
+function FoundBody({ s: f }: { s: Extract<MoveScreen, { id: "found" }> }) {
+  const bad = badHere(f);
+  const all = foundIn(f);
+  const triedIn = Math.max(0, all.findIndex((x) => x.backups.some((b) => b.id === MV.tried)));
+  const [at, setAt] = useState(triedIn);
+  const s = { ...(all[at] ?? all[0]!), err: at === triedIn || f.err !== "damaged" ? f.err : undefined };
+  return (
+    <>
+      <Lead>
+        <K s={all.length > 1 ? t("arr.found.several", all.length) : t("arr.found.how", s.from)} />
+      </Lead>
+      {all.length > 1 && (
+        <Group label={t("arr.found.whose")} class="mv-whose">
+          <div role="radiogroup" aria-label={t("arr.found.whose")}>
+            {all.map((x, i) => (
+              <SelectRow key={i} label={spoken(A.L, x.from, x.folder ?? "")} on={i === at} onClick={() => setAt(i)}>
+                <b>{x.from}</b>
+                <span class="mv-facts">
+                  <small>{t("arr.found.last", whenSaid(x.backups[0]!.at))}</small>
+                  {x.folder && <small>{x.folder}</small>}
+                </span>
+              </SelectRow>
+            ))}
+          </div>
+        </Group>
+      )}
+      <FoundDays key={at} s={s} bad={bad} />
+    </>
+  );
+}
+function FoundDays({ s, bad }: { s: FoundBackups & { err?: MoveBroke }; bad: (x: BackupDay) => boolean }) {
   const [id, setId] = useState("");
   const [open, setAll] = useState(false);
   const all = open || (!!s.err && s.backups.length > 1) || s.backups.some(bad);
@@ -565,9 +598,6 @@ function FoundBody({ s }: { s: Extract<MoveScreen, { id: "found" }> }) {
   );
   return (
     <>
-      <Lead>
-        <K s={t("arr.found.how", s.from)} />
-      </Lead>
       {why && <Notice tone="alert" title={why.title && keepClauses(why.title)} body={keepClauses(why.how)} sub={t("arr.from.safe")} />}
       {!why && s.unread && <Notice title={keepClauses(t("arr.found.unread"))} body={keepClauses(t("arr.found.unread.how", whenSaid(s.unread)))} sub={s.place.kind === "drive" ? keepClauses(t("arr.found.unread.drive")) : undefined} />}
       <Group label={t("arr.found.which")} class={`mv-copies${all ? " all" : ""}`}>
@@ -682,6 +712,7 @@ function Arrived({ s }: { s: Extract<MoveScreen, { id: "arrived" }> }) {
       <Lead>
         <K s={line} />
       </Lead>
+      {MV.less && <Less without={MV.less} moved />}
       {redo && <Redo redo={s.redo} />}
       <Small s={MV.copy ? t("arr.back.apps", here()) : t("arr.arrived.apps")} />
       <Acts>
@@ -875,7 +906,7 @@ export function MovePage() {
         },
       });
     case "found":
-      return f(s.err ? "needsyou" : "done", t(!s.err ? "arr.found" : s.backups.every(badHere(s)) ? "arr.found.no" : "arr.found.which"), <FoundBody key={s.err ?? ""} s={s} />, { back: () => void elsewhere() });
+      return f(s.err ? "needsyou" : "done", t(!s.err ? "arr.found" : allBad(s) ? "arr.found.no" : "arr.found.which"), <FoundBody key={s.err ?? ""} s={s} />, { back: () => void elsewhere() });
     case "file":
       return f("idle", t("arr.file"), <FileBody s={s} />, { back: again });
     case "wait":
@@ -883,7 +914,7 @@ export function MovePage() {
     case "going":
       return f(GOING_FACE[s.step], t(s.copy && s.step === "receiving" ? "arr.restoring" : `arr.${s.step}`), <GoingBody s={s} />, { busy: true });
     case "stuck":
-      return f("needsyou", t("arr.stuck"), <Stuck wrong={s.wrong} />);
+      return f("needsyou", t("arr.stuck"), <Stuck wrong={s.wrong} without={s.without} />);
     case "sure":
       return f("waiting", t("arr.sure", s.from), <Sure s={s} />, { back: () => say({ do: "choose" }) });
     case "runs":

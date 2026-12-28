@@ -19,6 +19,11 @@ const door = backupDemo({ zh, step: 1, still: () => true });
 const places = offers(zh);
 const drive = placeOf({ offer: "gd-1" }, zh);
 const days = Array.from({ length: 14 }, (_, i) => ({ id: `${i}`, at: new Date(Date.UTC(2026, 11, 28 - i, 3, 12)).toISOString(), bytes: 1.31 * 1024 ** 3 }));
+const others = [
+  { place: { ...drive, at: `${drive.at} 2` }, from: "studio-server", backups: days.slice(2, 9).map((d) => ({ ...d, id: `${d.id}#1` })) },
+  { place: { ...drive, at: `${drive.at} 3` }, from: NAME, backups: days.slice(12).map((d) => ({ ...d, id: `${d.id}#2` })) },
+];
+const LESS = { n: 5, some: ["media/2026-10/beach.jpg", "saved/logins.json"] };
 const choose = { at: "choose", copies: [], places } as const;
 const ARRIVE: Record<string, MoveView> = {
   bare: { arriving: { at: "choose", copies: [] } }, // a fresh server: no drive, no disk
@@ -36,6 +41,10 @@ const ARRIVE: Record<string, MoveView> = {
   found_no_space: { arriving: { at: "found", place: drive, from: NAME, backups: days }, broke: { why: "no_space", need: 2.6 * 1024 ** 3, free: 0.4 * 1024 ** 3 } },
   received_less: { arriving: { at: "received", from: NAME, asOf: days[1]!.at, entries: 48_213, copy: true, without: { n: 5, some: ["media/2026-10/beach.jpg", "saved/logins.json"] } } },
   found_damaged: { arriving: { at: "found", place: drive, from: NAME, backups: days.map((d, i) => (i ? d : { ...d, damaged: true })) }, broke: { why: "damaged" } },
+  found_more: { arriving: { at: "found", place: drive, from: NAME, backups: days, more: others } },
+  found_more_damaged: { arriving: { at: "found", place: drive, from: NAME, backups: days.map((d, i) => (i ? d : { ...d, damaged: true })), more: others }, broke: { why: "damaged" } },
+  stuck_less: { arriving: { at: "received", from: NAME, asOf: days[1]!.at, entries: 48_213, without: LESS }, broke: { why: "wrong_code" } },
+  arrived_less: { arriving: { at: "arrived", from: NAME, entries: 48_213, redo: [] } },
   receiving: { arriving: { at: "receiving", got: 1023.9 * 1024 ** 2, size: 12.8 * 1024 ** 3, copy: true } },
 } as never;
 const base = new URL("http://127.0.0.1:1/");
@@ -61,6 +70,7 @@ async function show(where: "settings" | "arrive", scene: string) {
     await move.look();
     MV.ask = scene === "from" || scene === "picked" || scene === "bucket" ? { from: true, ...(scene === "picked" ? { picked: places[1]! } : scene === "bucket" ? { picked: "bucket" as const } : {}) } : {};
     MV.picked = MV.ask.picked;
+    MV.less = scene === "arrived_less" ? LESS : undefined;
     drawn = () => render(<MovePage />, app);
   }
   MV.tried = "";
@@ -95,7 +105,9 @@ function measure() {
     if (e.matches("button, input, a.btn") && matchMedia("(pointer: coarse)").matches) {
       e.scrollIntoView({ block: "center" });
       const q = e.getBoundingClientRect(), mid = q.top + q.height / 2;
-      const hit = (y: number) => e.contains(document.elementFromPoint(q.left + q.width / 2, y));
+      // A switch is pressed anywhere on its row, which is its label.
+      const on: Element = (e.matches("[role=switch]") && e.closest("label")) || e;
+      const hit = (y: number) => on.contains(document.elementFromPoint(q.left + q.width / 2, y));
       if (!hit(mid - 21) || !hit(mid + 21)) bad.push(`under 44 px to press (${Math.round(q.height)}): ${words}`);
     }
   }

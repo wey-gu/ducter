@@ -2,17 +2,17 @@
 // key that was sent leaves the form.
 import { describe, expect, test } from "bun:test";
 import type { BackupPlace, BackupView, BackupWhy } from "@ducter/protocol/src/backup.ts";
-import { backupScreen, backupWhen, brokeKey, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, namesSaid, rowFacts, rowValue, sent, wantsRegion, whySaid } from "../src/backup-words.ts";
+import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formPick, namesSaid, passSaid, passWrong, rowFacts, rowValue, sent, wantsRegion, whySaid } from "../src/backup-words.ts";
 import { backupWords } from "../src/i18n-backup.ts";
 import { strings } from "../src/i18n.ts";
-import { screenOf } from "../src/move-screen.ts";
+import { foundIn, screenOf } from "../src/move-screen.ts";
 import { railTo } from "../src/set-land.ts";
 
 const drive: BackupPlace = { kind: "drive", app: "google_drive", name: "Google Drive", account: "ada@example.com", at: "/Users/ada/Google Drive/Ducter Backup" };
 const disk: BackupPlace = { kind: "disk", name: "Backup Disk", at: "/Volumes/Backup Disk/Ducter Backup" };
 const folder: BackupPlace = { kind: "folder", name: "Backups", at: "/Users/ada/Backups" };
 const bucket: BackupPlace = { kind: "bucket", name: "ducter-backup", at: "https://example.r2.cloudflarestorage.com" };
-const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "no_space", "failed"];
+const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "failed"];
 const V = (backup: object, broke?: object) => ({ backup, ...(broke ? { broke } : {}) }) as BackupView;
 const now = Date.parse("2026-12-28T09:00:00");
 const last = { at: "2026-12-28T03:12:00", sent: 1 };
@@ -116,9 +116,75 @@ describe("D1212 what isn't as it should be", () => {
     expect(screenOf({ arriving: { at: "received", from: "x", asOf: last.at, entries: 1, copy: true, without } })).toMatchObject({ id: "sure", without });
     expect(screenOf({ arriving: { at: "found", from: "x", place: drive, backups: [], unread: last.at } })).toMatchObject({ id: "found", place: drive, unread: last.at });
   });
-  test("changing the passphrase never says the old one stops working", () => {
-    expect(strings("en").t("bk.new.ask")).toBe("The new one opens every backup. The old one is no longer in use.");
-    expect(strings("zh").t("bk.new.ask")).toBe("以后用新的，旧的打不开现在的备份了。");
+  test("what didn't read back right may only be on its way: a quiet line, never a loss, and the row says nothing", () => {
+    for (const l of ["zh", "en"] as const) {
+      const L = strings(l);
+      const again = { files: { n: 5, some: ["a.jpg", "saved/logins.json"] }, backups: [last.at] };
+      const [x] = flawsSaid(L, { again }, drive, f, now);
+      expect(x).toMatchObject({ id: "again", loud: false });
+      expect(x!.title).toContain("6");
+      expect(x!.how).toContain("Google Drive");
+      expect(x!.names).toEqual([L.t("bk.flaw.wait.day", backupWhenIn(L, last.at, now)), "a.jpg", L.t("bk.flaw.saved"), L.t("bk.flaw.more", 3)]);
+      expect(flawsSaid(L, { again: { backups: [last.at] } }, drive, f, now)[0]!.title).toBe(L.t("bk.flaw.wait.one", 1));
+      expect(flawsSaid(L, { again: { files: { n: 0, some: [] } } }, drive, f, now)).toEqual([]);
+      expect(rowFacts(L, V({ at: "on", place: drive, last, flaws: { again } }), now)).toEqual({ facts: [backupWhen(L, last.at, now), "Google Drive"] });
+      const all = flawsSaid(L, { again, skipped: { n: 1, some: ["a"] }, kept: last.at, gone: [last.at] }, drive, f, now);
+      expect(all.map((y) => y.id)).toEqual(["gone", "kept", "again", "skipped"]);
+    }
+  });
+  test("several folders the passphrase opens: each by its computer, told apart by the folder when that is one name twice", () => {
+    const at = (n: string, from: string, id: string) => ({ place: { ...drive, at: `/Users/ada/Google Drive/${n}` }, from, backups: [{ id, at: last.at, entries: 1, bytes: 1 }] });
+    const one = at("Ducter Backup", "Ada's MacBook", "a"), two = at("Ducter Backup 2", "studio-server", "b"), three = at("Ducter Backup 3", "Ada's MacBook", "c");
+    const s = screenOf({ arriving: { at: "found", ...one, more: [two] } });
+    expect(s).toMatchObject({ id: "found", more: [two] });
+    expect(foundIn(s as never).map((x) => [x.from, x.folder])).toEqual([["Ada's MacBook", undefined], ["studio-server", undefined]]);
+    expect(foundIn({ ...one, more: [two, three] }).map((x) => x.folder)).toEqual(["Ducter Backup", undefined, "Ducter Backup 3"]);
+    expect(foundIn(one)).toHaveLength(1);
+  });
+  test("what a move couldn't bring reaches its pages too", () => {
+    const without = { n: 2, some: ["a", "b"] };
+    const v = { arriving: { at: "received", from: "x", asOf: last.at, entries: 1, without } } as const;
+    expect(screenOf(v, { sure: true })).toMatchObject({ id: "sure", copy: false, without });
+    expect(screenOf(v, {}, 60_000)).toMatchObject({ id: "stuck", without });
+  });
+});
+
+describe("D1212 the passphrase page", () => {
+  test("a new passphrase: the old one works until the new one is written down", () => {
+    expect(strings("en").t("bk.new.ask")).toBe("The new one will open every backup. Until you've written it down, the old one still does.");
+    expect(strings("zh").t("bk.new.ask")).toBe("以后所有备份都用新的打开。你抄好之前，旧的还能用。");
+    for (const l of ["zh", "en"] as const) expect(passSaid(strings(l), { at: "passphrase", place: drive, passphrase: "x", anew: true }).lead).toBe(strings(l).t("bk.new.ask"));
+  });
+  test("at a new place with its own: where backups go meanwhile, and what the old one still opens", () => {
+    for (const l of ["zh", "en"] as const) {
+      const L = strings(l);
+      const said = passSaid(L, { at: "passphrase", place: bucket, passphrase: "x", fresh: true, was: drive });
+      expect(said.title).toBe(L.t("bk.pass.anew"));
+      expect(said.lead).toContain("ducter-backup");
+      expect(said.lead).toContain("Google Drive");
+      expect(said.old).toBe(L.t("bk.fresh.old"));
+      expect(passSaid(L, { at: "passphrase", place: bucket, passphrase: "x", fresh: true }).lead).toBe(L.t("bk.fresh", "ducter-backup"));
+      const other = passSaid(L, { at: "passphrase", place: bucket, fresh: true, was: drive });
+      expect(other.title).toBe(L.t("bk.pass.else"));
+      expect(other.lead).toContain("Google Drive");
+      expect(passSaid(L, { at: "passphrase", place: bucket, passphrase: "x" })).toEqual({ title: L.t("bk.pass"), lead: L.t("bk.pass.how") });
+    }
+  });
+  test("one nobody was shown can't have been written down, and that isn't a change that failed", () => {
+    const L = strings("en"), f = { computer: "Ada's MacBook", mac: true };
+    expect(passWrong(L, { why: "failed", place: bucket }, false, f)!.title).toBe(L.t("bk.pass.unseen"));
+    expect(passWrong(L, { why: "failed", place: bucket }, true, f)!.title).toBe(L.t("bk.new.no"));
+    expect(passWrong(L, { why: "unreachable", place: bucket }, false, f)!.title).toBe(L.t("bk.new.no"));
+    expect(passWrong(L, undefined, false, f)).toBeUndefined();
+  });
+});
+
+describe("D1212 forgetting", () => {
+  test("where backups work, it says when what was forgotten leaves them; a drive keeps its own a while", () => {
+    const L = strings("en");
+    expect(forgotSaid(L, V({ at: "on", place: bucket, last }))).toBe(L.t("bk.forgot"));
+    expect(forgotSaid(L, V({ at: "on", place: drive, last }))).toBe(`${L.t("bk.forgot")} ${L.t("bk.forgot.drive")}`);
+    for (const v of [undefined, V({ at: "off", offers: [] }), V({ at: "first", place: drive }), V({ at: "on", place: drive, last, trouble: { why: "full", since: last.at } })]) expect(forgotSaid(L, v)).toBe("");
   });
 });
 
@@ -149,9 +215,11 @@ describe("D1212 a place that is typed", () => {
     expect(formPick("folder", { ...emptyForm(), folder: "  " })).toBeUndefined();
   });
 
-  test("a region is asked for only after a try that may have failed for it, and is sent when given", () => {
+  test("a region is asked for only when the store wants one and didn't say which, and is sent when given", () => {
     const f = { ...emptyForm(), address: "https://s3.example.com", bucket: "b", id: "i", secret: "made-up" };
-    for (const why of [undefined, ...WHYS]) expect(wantsRegion(f, why)).toBe(why === "no_bucket");
+    for (const why of [undefined, ...WHYS]) expect(wantsRegion(f, why)).toBe(why === "region");
+    expect(fieldOf("region", "bucket")).toBe("region");
+    expect(wantsRegion({ ...f, region: "" })).toBe(true); // once asked for, it doesn't leave while it is typed over
     expect(formPick("bucket", { ...f, region: " " })).toEqual({ bucket: { address: "https://s3.example.com", bucket: "b", id: "i", secret: "made-up" } });
     expect(formPick("bucket", { ...f, region: " eu-west-1 " })).toMatchObject({ bucket: { region: "eu-west-1" } });
     expect(wantsRegion({ ...f, region: "eu-west-1" })).toBe(true);

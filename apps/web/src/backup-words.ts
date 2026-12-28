@@ -1,6 +1,6 @@
 // D1212: how a backup stands, in words; pure, one place for the row, its page, Find a setting and the
 // arrival page. The door's reasons become a sentence and the one thing to do, never a code.
-import type { BackupPlace, BackupView, BackupWhy, Flaws, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
+import type { Backing, BackupPlace, BackupView, BackupWhy, Flaws, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
 import { clock, when } from "./format.ts";
 import type { Strings } from "./i18n.ts";
 import { backupWords } from "./i18n-backup.ts";
@@ -76,7 +76,7 @@ export function namesSaid(L: Strings, s: Some): string[] {
 }
 
 export interface FlawSaid {
-  id: "gone" | "lost" | "kept" | "skipped";
+  id: "gone" | "lost" | "kept" | "again" | "skipped";
   title: string;
   how: string;
   /** Which ones: behind one tap. */
@@ -84,16 +84,18 @@ export interface FlawSaid {
   /** Something is lost, or still there that shouldn't be: said like what is in the way. Else a quiet line. */
   loud: boolean;
 }
-/** What isn't as it should be although backups go on: the losses first, a file that can't be read last. */
+/** What isn't as it should be although backups go on: the losses first, then what may only be on its way still, a file that can't be read last. */
 export function flawsSaid(L: Strings, x: Flaws | undefined, place: BackupPlace, f: WhyFacts, now = Date.now()): FlawSaid[] {
   if (!x) return [];
   const out: FlawSaid[] = [];
-  const { gone, lost, kept, skipped } = x;
+  const { gone, lost, kept, again, skipped } = x;
   if (gone?.length) out.push({ id: "gone", loud: true, title: count(L, "bk.flaw.gone", gone.length, gone.length), how: count(L, "bk.flaw.gone.how", gone.length, place.name), names: gone.map((at) => cap(when(L, at, now))) });
   if (lost) out.push({ id: "lost", loud: true, title: count(L, "bk.flaw.lost", lost.n, lost.n), how: count(L, "bk.flaw.lost.how", lost.n, place.name, f.computer), names: namesSaid(L, lost) });
   // What helps is said once, under the last of them.
   if (out.length) out.at(-1)!.how += (L.style.spaced ? " " : "") + L.t("bk.flaw.again");
   if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: L.t(place.kind === "bucket" ? "bk.flaw.kept.how.bucket" : "bk.flaw.kept.how", place.name) });
+  const waits = (again?.files?.n ?? 0) + (again?.backups?.length ?? 0);
+  if (waits) out.push({ id: "again", loud: false, title: count(L, "bk.flaw.wait", waits, waits), how: count(L, "bk.flaw.wait.how", waits, place.name), names: [...(again!.backups ?? []).map((at) => L.t("bk.flaw.wait.day", backupWhenIn(L, at, now))), ...(again!.files?.n ? namesSaid(L, again!.files) : [])] });
   if (skipped) out.push({ id: "skipped", loud: false, title: count(L, "bk.flaw.skipped", skipped.n, skipped.n), how: count(L, "bk.flaw.skipped.how", skipped.n, f.computer), names: namesSaid(L, skipped) });
   return out;
 }
@@ -101,9 +103,33 @@ export function flawsSaid(L: Strings, x: Flaws | undefined, place: BackupPlace, 
 export const driveSaid = (L: Strings, first: boolean, place: string, computer: string) => L.t(first ? "bk.drive.first" : "bk.drive", ...(L.style.spaced ? [place, computer] : [computer, place]), place);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What a forgetting adds where backups work: when it leaves them, and who keeps it longer. "" where it isn't so. */
+export function forgotSaid(L: Strings, v: BackupView | undefined): string {
+  const b = v?.backup;
+  if (b?.at !== "on" || b.trouble) return "";
+  return joined(L, L.t("bk.forgot"), b.place.kind === "drive" ? L.t("bk.forgot.drive") : "");
+}
+/** Two sentences on one line, as each language sets them. */
+export const joined = (L: Strings, ...s: string[]) => s.filter(Boolean).join(L.style.spaced ? " " : "");
+
+/** The passphrase's page: `old`, what the one before still opens and what to do if somebody else has it. */
+export function passSaid(L: Strings, b: Extract<Backing, { at: "passphrase" }>): { title: string; lead: string; old?: string } {
+  const until = b.fresh && b.was ? L.t("bk.fresh.until", b.was.name) : "";
+  if (!b.passphrase) return { title: L.t("bk.pass.else"), lead: joined(L, L.t("bk.pass.else.how"), until) };
+  if (b.fresh) return { title: L.t("bk.pass.anew"), lead: joined(L, L.t("bk.fresh", b.place.name), until), old: L.t("bk.fresh.old") };
+  return b.anew ? { title: L.t("bk.pass.anew"), lead: L.t("bk.new.ask") } : { title: L.t("bk.pass"), lead: L.t("bk.pass.how") };
+}
+/** What ended the last try there. `anew`: a new one was asked for here; else "failed" is one that nobody was ever shown. */
+export function passWrong(L: Strings, broke: BackupView["broke"], anew: boolean, f: WhyFacts): { title: string; how: string } | undefined {
+  if (!broke) return undefined;
+  if (broke.why === "failed" && !anew) return { title: L.t("bk.pass.unseen"), how: L.t("bk.pass.unseen.how") };
+  const why = whySaid(L, broke.why, broke.place, f);
+  return { title: L.t("bk.new.no"), how: L.t("bk.err", why.title, why.how) };
+}
+
 /** Which field of the form a reason is about; undefined: it is about the place as a whole. */
-export function fieldOf(why: BackupWhy, kind: BackupPlace["kind"]): "address" | "bucket" | "key" | "folder" | undefined {
-  if (kind === "bucket") return why === "unreachable" || why === "bad_place" ? "address" : why === "no_bucket" ? "bucket" : why === "key_refused" ? "key" : undefined;
+export function fieldOf(why: BackupWhy, kind: BackupPlace["kind"]): "address" | "bucket" | "region" | "key" | "folder" | undefined {
+  if (kind === "bucket") return why === "unreachable" || why === "bad_place" ? "address" : why === "no_bucket" ? "bucket" : why === "region" ? "region" : why === "key_refused" ? "key" : undefined;
   if (kind === "folder") return why === "bad_place" || why === "not_there" || why === "not_allowed" ? "folder" : undefined;
   return undefined;
 }
@@ -120,11 +146,11 @@ export interface PlaceForm {
   secret: string;
   /** The one sent last, held in this page's memory only, so another try doesn't ask for it again. */
   held?: string;
-  /** Asked for only after a store said there is no such bucket: some want it named, and say so with that same word. */
+  /** Asked for only when the store wants its region named and didn't say which one it is. */
   region?: string;
 }
-/** The region has its field: the last try may have failed for it, or one is typed. */
-export const wantsRegion = (f: PlaceForm, why?: BackupWhy) => why === "no_bucket" || !!f.region?.trim();
+/** The region has its field: the store asked for it, now or in an earlier try. */
+export const wantsRegion = (f: PlaceForm, why?: BackupWhy) => why === "region" || f.region !== undefined;
 export const emptyForm = (): PlaceForm => ({ folder: "", address: "", bucket: "", id: "", secret: "" });
 
 /** An address as it was meant: a bare host is https. */

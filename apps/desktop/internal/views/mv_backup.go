@@ -29,10 +29,11 @@ type fromState struct {
 	all     bool
 	less    bool // what couldn't be brought back, by name
 	day     string
+	whose   int // which of the folders the passphrase opens, one more than its place; 0: not chosen
 }
 
 // backupOnly are the reasons only a place can have: a file in Ducter's own folder has no key and no address.
-var backupOnly = map[string]bool{"not_there": true, "key_refused": true, "no_bucket": true, "full": true, "clock": true, "not_allowed": true, "newer": true, "nothing": true, "bad_place": true}
+var backupOnly = map[string]bool{"not_there": true, "key_refused": true, "no_bucket": true, "region": true, "full": true, "clock": true, "not_allowed": true, "newer": true, "nothing": true, "bad_place": true}
 
 var fileWhys = map[string]bool{"passphrase": true, "damaged": true, "no_space": true, "older": true, "failed": true, "broke_off": true, "unreachable": true}
 
@@ -217,7 +218,7 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 	go_ := func() {
 		if pick != nil && strings.TrimSpace(f.pass) != "" && !st.Sending {
 			f.picked, f.sent = picked, true
-			f.want, f.tried, f.day, f.all, f.damaged = "", "", "", false, nil
+			f.want, f.tried, f.day, f.whose, f.all, f.damaged = "", "", "", 0, false, nil
 			a.mv.copying = ""
 			a.moveDo(move.Verb{Do: "look", Place: pick, Passphrase: strings.TrimSpace(f.pass)})
 		}
@@ -275,25 +276,48 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 	return p
 }
 
-// moveLess is what couldn't be brought back, how much of it, and where it may still be; which ones, on demand.
-func (a *App) moveLess(c *ui.Context, s *protocol.Some) {
+// moveLess is what couldn't be brought back, or come along in a move: how much of it, and where it may still be;
+// which ones, on demand.
+func (a *App) moveLess(c *ui.Context, s *protocol.Some, moved bool) {
 	if s == nil {
 		return
 	}
 	t := a.T
+	key := "arr.sure.less"
+	if moved {
+		key = "arr.moved.less"
+	}
 	foot := t.S3
 	if !a.mv.from.less { // the way to the names is tall enough to press; its own air is under it
 		foot = t.S1
 	}
 	a.notice(c, "move-less", noticeInfo, nil, func() {
-		uiText(c, keepClauses(a.bkT(few("arr.sure.less", s.N), itoa(int64(s.N))))).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
-		uiText(c, keepClauses(a.L.T("arr.sure.less.how"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft)
+		uiText(c, keepClauses(a.bkT(few(key, s.N), itoa(int64(s.N))))).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+		uiText(c, keepClauses(a.L.T(key+".how"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft)
 		a.whichOnes(c, "less", a.namesSaid(s), &a.mv.from.less)
 	}, nil).Padding(t.S3, t.S5, foot, t.S5)
 }
 
+// foundIn is every folder there that the passphrase opens, the one that was last first; folder, its own name where
+// one computer has two (the web's foundIn).
+func foundIn(r *move.Arriving) (all []protocol.FoundBackups, folder []string) {
+	all = append([]protocol.FoundBackups{{Place: r.Place, From: r.From, Backups: r.Backups, Unread: r.Unread}}, r.More...)
+	of := map[string]int{}
+	for _, x := range all {
+		of[x.From]++
+	}
+	for _, x := range all {
+		s := ""
+		if of[x.From] > 1 && x.Place != nil {
+			s = folderName(x.Place.At)
+		}
+		folder = append(folder, s)
+	}
+	return all, folder
+}
+
 // moveFound is what is there: the latest one by its time, the others behind one tap. A damaged one is marked
-// and can't be chosen.
+// and can't be chosen. Several folders the passphrase opens: whose, first.
 func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.Broke) movePageIs {
 	t := a.T
 	f := &a.mv.from
@@ -301,7 +325,7 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 	bringing := f.sent && f.want != ""
 	if why == "damaged" && !st.Sending { // the door may not say which: it is the one tried here, or the only one there
 		id := f.tried
-		if len(r.Backups) == 1 {
+		if len(r.Backups) == 1 && len(r.More) == 0 {
 			id = r.Backups[0].ID
 		}
 		if f.damaged == nil {
@@ -312,6 +336,27 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 		}
 	}
 	bad := func(x protocol.BackupDay) bool { return x.Damaged || f.damaged[x.ID] }
+	folders, names := foundIn(r)
+	triedIn, usable := 0, false
+	for i, x := range folders {
+		for _, d := range x.Backups {
+			if d.ID == f.tried {
+				triedIn = i
+			}
+			usable = usable || !bad(d)
+		}
+	}
+	at := triedIn
+	if n := f.whose - 1; n >= 0 && n < len(folders) {
+		at = n
+	}
+	// From here on, the chosen one's own.
+	one := *r
+	one.Place, one.From, one.Backups, one.Unread = folders[at].Place, folders[at].From, folders[at].Backups, folders[at].Unread
+	r = &one
+	if why == "damaged" && at != triedIn {
+		why = "" // that was the other's
+	}
 	// The next earlier good one after a damaged one; after any other trouble the same one stays chosen.
 	tried, chosen, anyBad := -1, -1, false
 	for i, x := range r.Backups {
@@ -337,10 +382,14 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 		}
 	}
 	all := f.all || why != "" && len(r.Backups) > 1 || anyBad
-	p := movePageIs{key: "found", face: theme.Done, title: a.L.T("arr.found"), leads: []string{a.bkT("arr.found.how", r.From)}, back: a.fromUp}
-	if why != "" {
+	lead := a.bkT("arr.found.how", r.From)
+	if len(folders) > 1 {
+		lead = a.bkT("arr.found.several", itoa(int64(len(folders))))
+	}
+	p := movePageIs{key: "found", face: theme.Done, title: a.L.T("arr.found"), leads: []string{lead}, back: a.fromUp}
+	if b.Why != "" {
 		p.face, p.title = theme.NeedsYou, a.L.T("arr.found.which")
-		if chosen < 0 {
+		if !usable {
 			p.title = a.L.T("arr.found.no")
 		}
 	}
@@ -358,6 +407,30 @@ func (a *App) moveFound(c *ui.Context, st move.State, r *move.Arriving, b *move.
 		return out
 	}
 	p.body = func() {
+		if len(folders) > 1 {
+			a.group(c, "whose", "", "", func() {
+				for i, x := range folders {
+					facts := []string{}
+					if len(x.Backups) > 0 {
+						facts = append(facts, a.bkT("arr.found.last", a.when(store.ParseTime(x.Backups[0].At))))
+					}
+					if names[i] != "" {
+						facts = append(facts, names[i])
+					}
+					a.sep(c)
+					if a.choiceLine(c, "whose:"+itoa(int64(i)), spoken(a.L, x.From, names[i]), i == at, false, func() {
+						uiText(c, x.From).FontSize(t.MD).FontWeight(700).TextColor(t.Ink).SingleLine()
+						ui.Row(c.Key("facts")).Gap(t.S3).Children(func() {
+							for _, s := range facts {
+								uiText(c.Key(s), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).SingleLine()
+							}
+						})
+					}) {
+						f.whose, f.day = i+1, ""
+					}
+				}
+			})
+		}
 		if why != "" {
 			said := a.fromSaid(b, b.Place)
 			if why == "damaged" {

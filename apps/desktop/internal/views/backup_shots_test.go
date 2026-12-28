@@ -43,7 +43,10 @@ func TestBackupShots(t *testing.T) {
 				case strings.HasSuffix(where, "new"):
 					hh.app.bk.sure = "new"
 				case strings.HasSuffix(where, "names"):
-					hh.app.bk.names.gone, hh.app.bk.names.lost, hh.app.bk.names.skipped = true, true, true
+					n := &hh.app.bk.names
+					n.gone, n.lost, n.again, n.skipped = true, true, true, true
+				case strings.HasSuffix(where, "fresh"):
+					hh.app.bk.fresh = true
 				case strings.HasSuffix(where, "what"):
 					hh.app.bk.what = true
 				}
@@ -53,6 +56,8 @@ func TestBackupShots(t *testing.T) {
 		w, tall := 1000, 760
 		if p[0] == "set/flaws_all" || strings.HasPrefix(p[0], "setnames/") {
 			tall = 1240
+		} else if name == "places_change" || strings.HasPrefix(name, "found-more") {
+			tall = 1000
 		}
 		switch p[3] {
 		case "1150":

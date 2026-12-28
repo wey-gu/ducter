@@ -12,9 +12,10 @@ line.
 ## Backups (D1212, `backup.md`)
 
 - [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
-- [ ] **The line where something is forgotten** (Tonight it leaves the backups too), on both clients; and with the release that has the screens, `docs/backup.md` gets its
-  `order` and its line in `docs/README.md`.
-- [ ] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**: the engine and the contract have them (`fresh`, `region`, `flaws.again`).
+- [ ] **`docs/backup.md` gets its `order`** and its line in `docs/README.md`. Trigger: the release that has the screens.
+- [ ] **Forget on a memory and the backups.** Only `log.forgetIn` leaves the backups, and only turning off or leaving out the agents' records calls it (Settings › Partner says so there). Forget on a memory hides the line and tells
+  Mem; the Log keeps it, and so do the backups. Trigger: before `docs/backup.md` is out, which promises it for everything forgotten. Then: that Forget reaches the Log, or the page names what it means.
+- [x] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**, on the web, the phone and the Mac.
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
   addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.
@@ -25,7 +26,7 @@ line.
 - [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
 - [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.
 - [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
-- [ ] **What a move couldn't take** is in its file, and the terminal says it. Trigger: the next change to the move's page. Then: the page says it too.
+- [x] **What a move couldn't take** is in its file; the terminal says it, and so do the arrival's own pages.
 - [ ] **OpenDAL**: only when `backup.md` "The store" says so.
 - [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
 

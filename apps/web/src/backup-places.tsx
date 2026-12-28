@@ -81,7 +81,7 @@ export function PlaceFields({ kind, form, set, why, place }: { kind: "folder" | 
     <>
       <GField id="bkp-address" label={t("bk.address")} secret={false} value={form.address} placeholder="https://…" wrong={at === "address"} err={err("address")} onInput={(address) => set({ address })} />
       <GField id="bkp-bucket" label={t("bk.bucket.field")} secret={false} value={form.bucket} placeholder="ducter-backup" wrong={at === "bucket"} err={err("bucket")} onInput={(bucket) => set({ bucket })} />
-      {wantsRegion(form, why) && <GField id="bkp-region" label={t("bk.region")} secret={false} value={form.region ?? ""} placeholder="us-east-1" note={t("bk.region.note")} onInput={(region) => set({ region })} />}
+      {wantsRegion(form, why) && <GField id="bkp-region" label={t("bk.region")} secret={false} value={form.region ?? ""} placeholder="us-east-1" wrong={at === "region"} err={err("region")} note={t("bk.region.note")} onInput={(region) => set({ region })} />}
       <GField id="bkp-id" label="Access Key ID" secret={false} value={form.id} placeholder="" wrong={at === "key"} onInput={(id) => set({ id })} />
       <GField id="bkp-secret" label="Secret Access Key" value={form.secret} placeholder="" wrong={at === "key"} err={err("key")} note={form.held ? t("bk.secret.held") : t("bk.secret.note", f.computer)} onInput={(secret) => set({ secret })} />
     </>

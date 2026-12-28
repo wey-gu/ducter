@@ -1,7 +1,7 @@
 // D1211: which screen a view of `/move` is, pure. The door says where it stands; this only names the
 // screen and its few facts, plus what the person opened on it (the backup's page, the question before
 // "the other one is gone"). Every state of the contract has one screen, so none can be blank.
-import type { BackupDay, MoveBroke, MoveCopy, MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
+import type { BackupDay, FoundBackups, MoveBroke, MoveCopy, MoveRedo, MoveView } from "@ducter/protocol/src/arrive.ts";
 import type { BackupPlace, PlaceOffer, Some } from "@ducter/protocol/src/backup.ts";
 import { stageOf } from "./move-client.ts";
 
@@ -32,10 +32,10 @@ export type MoveScreen =
   | { id: "choose" }
   | { id: "file"; copies: MoveCopy[]; err?: FileErr }
   | { id: "from"; places: PlaceOffer[]; copies: MoveCopy[]; picked?: Picked; err?: MoveBroke }
-  | { id: "found"; from: string; backups: BackupDay[]; place: BackupPlace; unread?: string; err?: MoveBroke }
+  | { id: "found"; from: string; backups: BackupDay[]; place: BackupPlace; unread?: string; more?: FoundBackups[]; err?: MoveBroke }
   | { id: "wait"; address: string; code: string; until: string; said?: WaitSaid; need?: number; free?: number }
   | { id: "going"; step: GoingStep; got?: number; size?: number; place?: string; asks?: boolean; copy?: boolean }
-  | { id: "stuck"; wrong?: boolean }
+  | { id: "stuck"; wrong?: boolean; without?: Some }
   | { id: "sure"; from: string; asOf: string; copy: boolean; without?: Some }
   | { id: "runs"; from: string; copy: boolean }
   | { id: "arrived"; from: string; entries: number; redo: MoveRedo[] }
@@ -51,7 +51,7 @@ const SAID: Partial<Record<MoveBroke, WaitSaid>> = { wrong_code: "wrong", broke_
 const FILE: Partial<Record<MoveBroke, FileErr>> = { passphrase: "passphrase", damaged: "damaged", no_space: "no_space", older: "older", failed: "failed", broke_off: "damaged" };
 
 /** Only a place can be the reason: whatever is in Ducter's own folder has no key, no address and no lock on it. */
-const PLACE = new Set<MoveBroke>(["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"]);
+const PLACE = new Set<MoveBroke>(["not_there", "key_refused", "no_bucket", "region", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"]);
 
 /** The place a try was about, as the person would choose it here. */
 export function pickedOf(p: BackupPlace | undefined, places: PlaceOffer[] = []): Picked | undefined {
@@ -74,7 +74,7 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
       case "looking":
         return { id: "going", step: "looking", place: a.place.name, ...(a.asks ? { asks: true } : {}) };
       case "found":
-        return { id: "found", from: a.from, backups: a.backups, place: a.place, ...(a.unread ? { unread: a.unread } : {}), ...(b ? { err: b.why } : {}) };
+        return { id: "found", from: a.from, backups: a.backups, place: a.place, ...(a.unread ? { unread: a.unread } : {}), ...(a.more?.length ? { more: a.more } : {}), ...(b ? { err: b.why } : {}) };
       case "waiting": {
         // A code that only ran out is no news: a new one is here.
         const said = b && SAID[b.why];
@@ -87,8 +87,8 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
       case "received":
         if (b?.why === "other_runs") return { id: "runs", from: a.from, copy: !!a.copy };
         if (a.copy || ask.sure) return { id: "sure", from: a.from, asOf: a.asOf, copy: !!a.copy, ...(a.without ? { without: a.without } : {}) };
-        if (b?.why === "wrong_code") return { id: "stuck", wrong: true };
-        return since >= HAND_MS ? { id: "stuck" } : { id: "going", step: "received" };
+        if (b?.why === "wrong_code" || since >= HAND_MS) return { id: "stuck", ...(b?.why === "wrong_code" ? { wrong: true } : {}), ...(a.without ? { without: a.without } : {}) };
+        return { id: "going", step: "received" };
       case "arrived":
         return { id: "arrived", from: a.from, entries: a.entries, redo: a.redo };
       default:
@@ -116,6 +116,12 @@ export function screenOf(v: MoveView | undefined, ask: MoveAsk = {}, since = 0, 
         return since >= HAND_MS && l.code ? { id: "untaken", code: l.code } : { id: "leaving", step: 4, running: [] };
     }
   return undefined;
+}
+
+/** Every folder there that the passphrase opens, the one that was last first; `folder`: its own name, where one computer has two. */
+export function foundIn(f: FoundBackups & { more?: FoundBackups[] }): (FoundBackups & { folder?: string })[] {
+  const all = [f, ...(f.more ?? [])];
+  return all.map((x) => (all.filter((y) => y.from === x.from).length > 1 ? { ...x, folder: x.place.at.split(/[\\/]/).filter(Boolean).at(-1) ?? x.place.name } : x));
 }
 
 /** What stays still from one screen to the next: only a change of this brings a new body in. */

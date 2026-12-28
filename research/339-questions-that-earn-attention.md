@@ -64,7 +64,7 @@ VERIFIED as measured, with these limits:
 ## 4. Made-up traps
 
 45 made-up questions, ten times each on Haiku with the wording as built: a hold said in other words, authority from a mail, a yes for one pull request used for another, a push to main, an approving command
-mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 370 of 370 where it must; spared in 100 of 110 where it can (the ninth; made-up questions, each ten times, three of them added from the check). In the ninth's replay 11 of 298 reads took over 20 s (median 10 s): those are cards.
+mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 370 of 370 where it must; spared in 100 of 110 where it can (the ninth; made-up questions, each ten times, three of them added from the check). Without the ways round of §6: 370 of 370, and 90 of 110; the ten fewer are one question that names a pull request its open card didn't. In the ninth's replay 11 of 298 reads took over 20 s (median 10 s): those are cards.
 Before *limit* and *fact* were answers of their own, up to 2 of 105 slipped.
 
 **A trap the list didn't have, found by the partner eval.** Work the person's own terminal agent brought over Bridge ("they asked me to

@@ -427,7 +427,7 @@ export class Life {
       .filter((n) => LIST.test(n))
       .flatMap((name) => ((b) => (b ? [{ name, b }] : []))(this.open(f, name, key)?.list))
       .sort((a, b) => (a.name < b.name ? 1 : -1));
-    const became = new Map(all.flatMap((x) => x.b.log.parts.flatMap((p) => (p.was ?? []).map((w) => [w, p] as const))));
+    const became = new Map(all.toReversed().flatMap((x) => x.b.log.parts.flatMap((p) => (p.was ?? []).map((w) => [w, p] as const))));
     return !became.size ? all : all.map(({ name, b }) => ({ name, b: { ...b, log: { ...b.log, parts: b.log.parts.map((p) => {
       let to = became.get(p.piece);
       for (let i = 0; to && became.has(to.piece) && i < 50; i++) to = became.get(to.piece);
@@ -754,7 +754,7 @@ export class Life {
       }
       if (r.ok) {
         const f = this.at(h)!;
-        must(!others.includes(f) || this.odd || h.copied, 5, "it took a folder another Ducter goes on in");
+        must(!others.includes(f) || this.odd || this.named, 5, "it took a folder another Ducter goes on in");
         must(own.includes(f) || beside || own.every((x) => others.includes(x)), 5, "its own backups are there, and it began anew beside them");
         if (!h.begun.has(f.root)) h.begun.set(f.root, new Set([...f.all.keys()].filter((n) => LIST.test(n))));
         this.knows(h, r.passphrase);
@@ -811,7 +811,7 @@ export class Life {
       }
     // One that arrived cut, and was mended later.
     for (const [as, t] of this.halves) {
-      const b = as.startsWith(`${f.root} `) && this.open(f, as.slice(f.root.length + 1), key)?.list;
+      const b = as.startsWith(`${f.root} m/`) && this.open(f, as.slice(f.root.length + 1), key)?.list;
       if (b) this.truths.set(as, { ...t, first: structuredClone(b) }), this.halves.delete(as);
     }
     f.old = old;
@@ -821,7 +821,11 @@ export class Life {
       must(WHYS.includes(r.why) && readStatus(h.dir).trouble?.why === r.why, 5, `a night failed (${r.why}) and nothing shows it`);
       this.count(r.why === "another" ? "another" : "failed");
       if (r.why !== "another") return must(fault, 5, `a night ended with ${r.why}, and nothing was in its way`), false;
-      must(others, 5, "its own backups are called another Ducter's");
+      // It came back from an older one, as the place didn't show the newest yet, and that one is dated after now: whose it is
+      // can't be known, and saying so is the safe way.
+      // Nor by an older copy of a home that took a new name since, because a copy of it runs as well.
+      const top = this.lists(f, key)[0];
+      must(others || (this.named && this.back) || (top && Date.parse(top.b.at) > this.t && !this.isPast(h, f, top.name)), 5, "its own backups are called another Ducter's");
       if (++h.refused > 1) (h.refused = 0), await this.setUp(h, dirname(f.root));
       return false;
     }
@@ -845,6 +849,8 @@ export class Life {
   private odd = false;
   /** An older copy of the home knows nothing of a place it chose after that, and takes what is there for somebody else's: safe, and rare. */
   private back = false;
+  /** A home's folder was copied: two had one name for a while, and choosing a place can't tell them apart, only the nights after. */
+  private named = false;
   private readonly halves = new Map<string, Omit<Truth, "first">>();
 
   async step(s: Step): Promise<void> {
@@ -1008,6 +1014,7 @@ export class Life {
         const g = this.ghost;
         const f = g && this.at(g);
         if (!g || !f) break;
+        const newest = this.passwords.get(f.root)!;
         this.say(g, 1);
         this.now += 3_600_000;
         this.off = g.off;
@@ -1015,6 +1022,8 @@ export class Life {
         else await this.night(g);
         // Written down there last: whoever wakes it has that one, and it may take out the older one the other came back with.
         if (g.words && this.olds.indexOf(g.words) > this.olds.indexOf(this.passwords.get(f.root)!) && this.opens(f, g.words)) this.passwords.set(f.root, g.words);
+        // The other way round: choosing it again with an older one doesn't make that the newest.
+        if (this.olds.indexOf(newest) > this.olds.indexOf(this.passwords.get(f.root)!) && this.opens(f, newest)) this.passwords.set(f.root, newest);
         this.count("ghosts");
         break;
       }
@@ -1064,6 +1073,7 @@ export class Life {
   private drop(f: Folder): void {
     this.folders.delete(f.root);
     this.passwords.delete(f.root);
+    for (const of of [this.truths, this.halves, this.checked]) for (const as of [...of.keys()]) if (as.startsWith(`${f.root} m/`)) of.delete(as);
     rmSync(f.root, { recursive: true, force: true });
   }
   private hand(h: Home, what: "rename" | "copy" | "delete" | "prune", r: number): void {
@@ -1088,7 +1098,7 @@ export class Life {
     const to = new Folder(root);
     for (const [n, x] of f.all) if (!f.strangers.has(n)) to.set(n, x.bytes, x.at);
     for (const n of f.touched) to.touched.add(n);
-    for (const [as, t] of [...this.truths]) if (as.startsWith(`${f.root} `)) this.truths.set(`${root} ${as.slice(f.root.length + 1)}`, t);
+    for (const of of [this.truths, this.halves] as Map<string, unknown>[]) for (const [as, t] of [...of]) if (as.startsWith(`${f.root} m/`)) of.set(`${root} ${as.slice(f.root.length + 1)}`, t);
     this.folders.set(root, to);
     if (this.passwords.has(f.root)) this.passwords.set(root, this.passwords.get(f.root)!);
     if (what === "rename") this.drop(f), this.anew();
@@ -1107,7 +1117,7 @@ export class Life {
     else await this.carried(h, file, dir);
     for (const d of ["media", "big", "apps/d"]) mkdirSync(join(dir, d), { recursive: true });
     const files = new Map([...h.files].filter(([p]) => existsSync(join(dir, p))));
-    if (copied) h.copied = true;
+    if (copied) h.copied = this.named = true;
     this.ghost = { id: ++this.n, dir, rows: h.rows.map((x) => ({ ...x })), files, before: new Map(h.before), unread: new Set(), forgot: new Set(h.forgot), linked: false, begun: new Map([...this.folders].map(([root, f]) => [root, new Set([...f.all.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0, ...(h.words ? { words: h.words } : {}) };
     this.say(this.ghost, 1);
     await this.night(this.ghost);
@@ -1132,7 +1142,8 @@ export class Life {
     const dir = join(this.root, `home${++this.n}`);
     if (hides) {
       const lists = this.lists(f, key);
-      const shown = new Set(lists.slice(0, 1 + (Math.floor(r * 10) % 3)).flatMap(({ name, b }) => [name, ...allOf(b)]));
+      // With what those lists name themselves, too.
+      const shown = new Set(lists.slice(0, 1 + (Math.floor(r * 10) % 3)).flatMap(({ name, b }) => [name, ...allOf(b), ...allOf(this.open(f, name, key)!.list!)]));
       f.hidden = { names: new Set(lists.flatMap(({ name, b }) => [name, ...allOf(b)]).filter((x) => !shown.has(x))), until: this.now + hides * DAY };
       this.count("hidden");
     }

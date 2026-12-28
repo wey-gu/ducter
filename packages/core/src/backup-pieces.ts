@@ -389,13 +389,14 @@ export class Shelf {
   /** What was forgotten took stretches away that a list the place showed only later still names: it takes what they became. */
   private heal(): void {
     const parts = this.lists.flatMap(({ b }) => b.log.parts);
-    const now = new Map(parts.flatMap((p) => (p.was ?? []).map((x) => [x, p] as const)));
+    const now = new Map<string, LogPart>(); // what the newest says it became
+    for (const p of parts) for (const x of p.was ?? []) if (x !== p.piece && !now.has(x)) now.set(x, p);
     if (!now.size) return;
     for (const { name, b } of this.lists)
       for (const p of b.log.parts) {
         let as = now.get(p.piece);
-        for (let i = 0; as && now.get(as.piece) && i < parts.length; i++) as = now.get(as.piece);
-        if (!as || as === p || as.from !== p.from || as.to !== p.to) continue;
+        for (let i = 0; as && as.piece !== p.piece && now.get(as.piece) && i < parts.length; i++) as = now.get(as.piece);
+        if (!as || as.piece === p.piece || as.from !== p.from || as.to !== p.to) continue;
         Object.assign(p, { piece: as.piece, sealed: as.sealed, forgot: as.forgot, was: as.was });
         this.healed.add(name);
       }
@@ -510,6 +511,8 @@ export class Shelf {
     }
   }
 }
+/** What a stretch was before it became `piece`: a home put back from an older copy can make it that again. */
+const grewFrom = (p: LogPart, piece: string) => [...new Set([...(p.was ?? []), p.piece])].filter((x) => x !== piece);
 const piecesOf = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
 const logOf = (b: Backup): string[] => b.log.parts.map((p) => p.piece);
 export const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
@@ -666,7 +669,7 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
     // Ends stay where they were, so one changed row costs one piece.
     const forgot = changed.some((s) => s >= p.from && s <= p.to);
     const now = from === o.same && good(p.piece) && !forgot ? p : await cut(p.from, p.to);
-    parts.push(forgot && from === o.same && now.piece !== p.piece ? { ...now, was: [...(p.was ?? []), p.piece] } : now);
+    parts.push(forgot && from === o.same && now.piece !== p.piece ? { ...now, was: grewFrom(p, now.piece) } : now);
     did((p.to - p.from + 1) * logShare);
   }
   for (let from = (parts.at(-1)?.to ?? 0) + 1; from <= head; from = parts.at(-1)!.to + 1) {
@@ -851,7 +854,7 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
         if (p.piece !== name) continue;
         const now = Buffer.from(linesOf(source.log.rows, p.from, p.to, Infinity).lines.join("\n"));
         const { piece, sealed } = await shelf.keep(now, seen.bad);
-        Object.assign(p, { piece, sealed, was: [...new Set([...(p.was ?? []), name])] });
+        Object.assign(p, { piece, sealed, was: grewFrom(p, piece) });
       }
       await shelf.putList(list, b);
     }
@@ -968,7 +971,7 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
       }
       const now = anew.get(as);
       if (!now) all = false; // it goes with its list, once that is sure (clear)
-      else if (now.piece !== p.piece) Object.assign(p, now, { forgot: [...new Set([...(p.forgot ?? []), ...now.forgot])], was: [...new Set([...(p.was ?? []), p.piece])] }), (touched = true);
+      else if (now.piece !== p.piece) Object.assign(p, now, { forgot: [...new Set([...(p.forgot ?? []), ...now.forgot])], was: grewFrom(p, now.piece) }), (touched = true);
     }
     if (touched) await shelf.putList(name, b), await o.rest?.();
   }

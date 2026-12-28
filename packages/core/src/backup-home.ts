@@ -674,7 +674,9 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     // One under this name that this Ducter never made and that isn't its past: this folder was put back as it was once, or a
     // copy of it runs as well. Which, nobody can tell yet. Under a name of its own from here on, the next one of the other is told apart.
     const last0 = status.last ? numberOf(status.last.name) : 0;
-    const strange = shelf.lists.some((x) => writerOf(x.name) === c.writer && numberOf(x.name) > last0 && !isPast(x.b, source!.log));
+    const me = { writer: c.writer, now, ...(c.began?.[placeId(where)] ? { began: c.began[placeId(where)]! } : {}) };
+    const other = await anotherAt(shelf.lists.map((x) => x.name), (name) => shelf.lists.find((x) => x.name === name)!.b, me, source.log.line);
+    const strange = !other && shelf.lists.some((x) => writerOf(x.name) === c.writer && numberOf(x.name) > last0 && !isPast(x.b, source!.log));
     const as = strange ? anewWriter(c, now) : c;
     const mine = strange ? { ...as, began: { ...as.began, [placeId(where)]: { n: Math.max(...shelf.lists.map((x) => numberOf(x.name))), at: now } } } : c;
     if (strange && still()) writeConfig(dataDir, { ...readConfig(dataDir)!, writer: mine.writer, began: mine.began! });

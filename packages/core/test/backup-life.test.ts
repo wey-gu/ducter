@@ -138,6 +138,16 @@ const ONCE: Record<string, Step[]> = {
     { do: "restore", r: 0.2 },
     { do: "night", hours: 24, look: 0.5 },
   ],
+  "an older copy of a home sees that its twin goes on": [
+    { do: "night", hours: 27 },
+    { do: "keep" },
+    { do: "powercut", n: 10 },
+    { do: "night", hours: 22 },
+    { do: "night", hours: 24 },
+    { do: "twin" },
+    { do: "rollback" },
+    { do: "night", hours: 27 },
+  ],
   // What docs/backup.md tells people to do, or says they may, sentence by sentence, in a bucket and in a folder.
   ...Object.fromEntries(
     [0.9, 0.1].map((r) => [
@@ -175,6 +185,9 @@ const ONCE: Record<string, Step[]> = {
   ),
 };
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 20_000);
+
+// Not to be had with fewer steps: a stretch forgotten in, put back by an older copy of the home, and forgotten in again.
+test("a stretch that becomes what it was before", async () => expect(await live(lifeOf(200128, 50))).toBeUndefined(), 60_000);
 
 const [from, many] = (process.env.DUCTER_LIVES ?? "").split("+").map(Number);
 const long = Boolean(from && many);

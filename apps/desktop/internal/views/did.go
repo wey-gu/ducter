@@ -391,7 +391,7 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 	counts := map[string]int{}
 	for _, it := range g.items {
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
-		if it.Undone && it.Text != "" {
+		if it.Decided || it.Undone && it.Text != "" {
 			continue
 		}
 		counts[it.Kind]++
@@ -432,11 +432,13 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 	t := a.T
 	accounts := map[string]bool{}
-	changes := 0
+	changes, decided := 0, 0
 	for _, it := range items {
-		switch it.Kind {
-		case "read":
+		switch {
+		case it.Kind == "read":
 			accounts[firstNonEmpty(it.Via, it.To, it.ID)] = true
+		case it.Decided:
+			decided++
 		default:
 			changes++
 		}
@@ -455,7 +457,10 @@ func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 			if changes > 0 {
 				fact("changed", a.L.N("did.empty.changed", changes, changes))
 			}
-			if len(accounts) == 0 && changes == 0 {
+			if decided > 0 {
+				fact("decided", a.L.N("did.empty.decided", decided, decided))
+			}
+			if len(accounts) == 0 && changes == 0 && decided == 0 {
 				fact("nothing", a.L.T("did.empty.nothing"))
 			}
 		})

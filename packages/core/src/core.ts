@@ -5582,6 +5582,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     setRunner(r) {
       runner = r;
       inTerminal.start();
+      // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
+      for (const x of askDoorRef?.lost() ?? []) if (["working", "queued"].includes(tasks.get(x.taskId)?.attention ?? "")) void r.send(x.taskId, x.text, "queue", "ducter").catch((err: Error) => console.warn(`[asks] ${x.taskId}: ${err.message}`));
       void settlePins().catch((err) => console.warn("[core] the pins couldn't be settled:", (err as Error).message));
       // D360: what was held in line before a restart opens now if its turn came meanwhile.
       void taskGroups.pump().catch((err) => console.warn("[core] the groups' line couldn't move:", (err as Error).message));

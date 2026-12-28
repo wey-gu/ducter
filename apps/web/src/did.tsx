@@ -9,6 +9,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
+import { didCounts, didDecided } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -270,23 +271,26 @@ function Chips() {
   );
 }
 
+/** D1222: settled without asking, with nothing changed by it: said as decided, never as a change. */
+const decidedOf = (items: DidItem[]) => ((n) => (n ? [t(n === 1 ? "did.n.decided.one" : "did.n.decided", n)] : []))(didDecided(items));
+
 /** Today with nothing sent, paid or called: the character with its notebook, and what did happen. */
 function EmptyDay({ items }: { items: DidItem[] }) {
-  const rest = DID_KINDS.filter((k) => !DID_OUTWARD.includes(k)).map((k) => [k, items.filter((i) => i.kind === k).length] as const).filter(([, n]) => n > 0);
+  const rest = didCounts(items).filter(([k]) => !DID_OUTWARD.includes(k));
+  const decided = decidedOf(items);
   return (
     <div class="did-empty">
       <img src={figArt("idle", A.shownWear())} alt="" draggable={false} />
       <p>{t("did.empty")}</p>
       {/* What did happen: the changes are the cards right below, so the count says so once (D850). */}
-      <Facts class="did-facts center" items={rest.length ? rest.map(([k, n]) => (k === "changed" ? t(n === 1 ? "did.empty.below.one" : "did.empty.below", n) : t(`did.n.${k}`, n))) : [t("did.empty.else")]} />
+      <Facts class="did-facts center" items={rest.length || decided.length ? [...rest.map(([k, n]) => (k === "changed" ? t(n === 1 ? "did.empty.below.one" : "did.empty.below", n) : t(`did.n.${k}`, n))), ...decided] : [t("did.empty.else")]} />
     </div>
   );
 }
 
 function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero?: boolean }) {
   const l = dayLabel(start);
-  // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted.
-  const n = DID_KINDS.map((k) => [k, items.filter((i) => i.kind === k && !(i.undone && i.text !== undefined)).length] as const).filter(([, c]) => c > 0);
+  const n = didCounts(items);
   return (
     <div class="did-dayhead">
       <h3>
@@ -294,7 +298,7 @@ function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero
         {l.date && <span class="did-date">{l.date}</span>}
       </h3>
       {/* Under the empty day's character the counts are said there, not twice. */}
-      {!hero && <Facts class="did-facts" items={n.map(([k, c]) => t(`did.n.${k}`, c))} />}
+      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...decidedOf(items)]} />}
     </div>
   );
 }

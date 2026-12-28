@@ -135,6 +135,8 @@ export interface DidItem {
   noUndo?: true;
   /** D1222: settled without asking: how it is undone, in words; empty: by telling the task (or the partner). */
   undoHow?: string;
+  /** D1222: something was settled, and nothing it reaches changed by it (a way of working, an answer they had given, a no): never counted as a change. */
+  decided?: true;
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
   undone?: true;
   /** D965: an answer the stand-in gave: 撤回 / Take back while its task is open (`standin_undo`). */
@@ -164,7 +166,7 @@ export type DidServerFrame = {
   id?: string;
   /** Newest first. */
   items: DidItem[];
-  /** How many of each kind in the range (before kinds and words narrow it). */
+  /** How many of each kind in the range (before kinds and words narrow it; `decided` in none). */
   counts: Partial<Record<DidKind, number>>;
   since: string;
   before: string;

@@ -181,7 +181,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
   /** D1222: cards the person hasn't answered, and each task's last question that was kept from them (step: how the work stood then). */
-  const cards = new Map<string, { taskId?: string; text: string }>();
+  const cards = new Map<string, { taskId?: string; text: string; /** D1221: the task whose text this Auto card puts in. */ wrote?: string }>();
   const kept = new Map<string, { seq: number; b: Bodies["ask_read"]; step?: string }>();
   let live = false;
   const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine", "ask_read"] as const;
@@ -193,7 +193,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const fold = (e: LogEvent) => {
     if (e.kind === "decision") {
       const b = e.body as Bodies["decision"];
-      cards.set(b.decisionId, { ...(b.taskId ? { taskId: b.taskId } : {}), text: `${b.question}\n${b.goLabel}` });
+      cards.set(b.decisionId, { ...(b.taskId ? { taskId: b.taskId } : {}), text: `${b.question}\n${b.goLabel}`, ...(b.keep?.words?.task ? { wrote: b.keep.words.task } : {}) });
       if (b.taskId) questions.set(b.decisionId, { taskId: b.taskId, question: b.question.slice(0, 400) });
     } else if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
@@ -280,12 +280,16 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return { ...r, steps };
   };
 
+  /** An Auto's card that puts in what this task wrote: it is in front of the person already, though the task never asked. */
+  const autoCards = (taskId: string) => [...cards].filter(([, c]) => c.wrote === taskId);
+
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
     const more = o.prs(taskId).flatMap(({ ref, standing: s }) => [...(askedBy(taskId, ref, s?.head) !== undefined ? [`a:${ref}`] : [])]).sort();
     const k = keptOf(taskId);
     if (k) more.push(`k:${k.seq}`);
+    for (const [id] of autoCards(taskId)) more.push(`w:${id}`);
     return short([
       o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, s?.merge === "dirty", s?.changes?.length ?? 0, s?.approvedBy ?? [], s?.checks?.failed ?? [], (s?.checks?.pending ?? []).length > 0]).sort(),
       lastWord(taskId),
@@ -319,7 +323,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const open = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined;
     const prs = o.prs(taskId);
     const answers = answered.get(taskId) ?? [];
-    const asking = tasks.openQuestions(taskId);
+    const asking = [...tasks.openQuestions(taskId), ...autoCards(taskId).map(([, c]) => c.text)];
     const others = prs.flatMap(({ ref }) => o.onPr(ref).filter((id) => id !== taskId).map((id) => ({ id, pr: ref, title: tasks.get(id)?.title ?? id, state: tasks.get(id)?.attention ?? "" })));
     const local = await o.local?.(taskId).catch(() => undefined);
     const k = keptOf(taskId);

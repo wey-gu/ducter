@@ -105,3 +105,19 @@ test("the pull request a yes is about is read from its number when the reading l
   const w = { title: "t", asked: "a", said: [], reports: [], prs: [{ ref: PR, stands: "open" }, { ref: "acme/app#43", stands: "open" }], waits: [] } as unknown as NextFacts;
   expect(parseNext('{"steps":[{"who":"person","what":"your yes to merge #42"}]}', w).steps[0]).toMatchObject({ who: "person", pr: PR });
 });
+
+test("an Auto's card that puts in what a task wrote is an open question of that task: it is read as one, and again once answered", async () => {
+  const h = await boot(() => ({ steps: [{ who: "outside", what: "the build", pr: PR }] }));
+  await h.open("a");
+  const card = { decisionId: "d_auto", question: "Change what “Orders” is told?", goLabel: "Change it", defaultOption: "hold", reversible: true, keep: { id: "k1", title: "Orders", ask: "words", words: { was: { said: "x" }, said: "y", task: "a" } } };
+  h.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: card } as never);
+  await h.turn("a", "Merged the two texts and handed the file over.");
+  expect(h.facts.at(-1)!.asking).toEqual(["Change what “Orders” is told?\nChange it"]);
+  expect(nextPrompt(h.facts.at(-1)!)).toContain("<question_still_open>Change what “Orders” is told?");
+  expect(h.asks()).toEqual([]);
+  const n = h.facts.length;
+  h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_auto", option: "hold", by: "user" } } as never);
+  await h.turn("a", "Merged the two texts and handed the file over.", AGAIN_MS + SETTLE_MS);
+  expect(h.facts.length).toBeGreaterThan(n);
+  expect(h.facts.at(-1)!.asking).toBeUndefined();
+});

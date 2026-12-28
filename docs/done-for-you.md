@@ -50,7 +50,8 @@ few words: who it went to, who was paid, which task. **Earlier** shows another w
 ## A quiet day
 
 Most days nothing goes out. Then the page says so, plainly: **Nothing sent, paid or called for
-you today.** Under it you see what did happen, such as how many accounts it looked at.
+you today.** Under it you see what did happen, such as how many accounts it looked at, and how many
+things it decided for you without asking.
 
 ## What isn't here
 

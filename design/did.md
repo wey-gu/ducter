@@ -163,7 +163,8 @@ last seven days come first; **更早的 / Earlier** adds seven more.
 **The empty day.** Today with nothing sent, paid or called: the clay character with its notebook
 (`idle`), **今天没有替你发出、付过或打过什么。/ Nothing sent, paid or called for you today.**, and
 under it what did happen, as facts: **看了 {n} 个账户 / Looked at {n} accounts**, **下面有 {n} 处改动 /
-{n} things changed, below** (the cards follow; the day's header then says no counts of its own), or **其他也没有 / Nothing else either**. A filter or words with no match: **没有找到 /
+{n} things changed, below** (the cards follow; the day's header then says no counts of its own), **替你定了 {n} 个问题 / {n} things decided for you** (D1222: settled
+without asking and nothing changed by it, so it is no change: not in 改动 / Changed, in no count but this one), or **其他也没有 / Nothing else either**. A filter or words with no match: **没有找到 /
 Nothing found** and **全部 / All** to clear.
 
 Esc clears the field, then goes back to where it came from.

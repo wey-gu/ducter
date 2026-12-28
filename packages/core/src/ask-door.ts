@@ -11,7 +11,7 @@
 // Each read is one `ask_read` in the Log. A refusal to ask is given at most twice on one matter: then the
 // person sees it. A slow, failed or unsure read is the card.
 import type { Bodies, LangTag } from "@ducter/protocol";
-import type { AskReadBody } from "@ducter/protocol/src/ask-read.ts";
+import type { AskReadBody, AskReadingBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, askPrompt, askVerdict, clip, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
@@ -38,6 +38,8 @@ export interface AskDoor {
   partner(a: { question: string; goLabel: string; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { changed: string } | undefined>;
   /** What went on without a question since the last report the person saw, in one line they can answer; undefined: nothing. */
   owed(taskId: string): string | undefined;
+  /** Questions that were being read when Ducter stopped: their report was never kept, so nobody has them. */
+  lost(): { taskId: string; text: string }[];
   /** This question was read and is the person's: the stand-in needn't read it again. */
   read(d: Bodies["decision"]): boolean;
 }
@@ -70,7 +72,7 @@ const SINCE = {
 export const sinceLine = (changed: string, lang: LangTag | undefined) => `${words(SINCE, lang).new}${changed}`;
 
 const OWED = {
-  zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", more: "还有 {n} 件，在「替你做过的」里", join: "；" },
+  zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", more: "还有 {n} 个，在「替你做过的」里", join: "；" },
   en: { one: "Decided without stopping to ask you: {a}. If any of it isn't what you want, say so and it gets changed.", quote: "{a} (you said “{q}”)", undo: "{a} (to undo: {q})", more: "{n} more, in Done for you", join: "; " },
 };
 const OWED_MAX = 3;
@@ -90,9 +92,14 @@ export function notAsked(v: AskVerdict, does: string): string {
   return "Not sent to the user: as far as the record shows, a yes couldn't be carried out by you or by Ducter, so asking would only cost them time. Find who or what can do it (another of the user's tasks or computers, a way you haven't tried), and ask again only when a yes would really set it going; if nobody can, say plainly in your report what can't be done and why, and go on with the rest.";
 }
 
+/** What a task hears when Ducter stopped between its question and the card (model-visible). */
+export const lostWords = (questions: readonly string[]): string =>
+  `Ducter restarted while it was taking in your last report, so that report was not kept: nobody has seen what you asked, and no answer is on its way. You asked: ${questions.map((q) => `"${q}"`).join("; ")}. If it still has to be asked, report it again; if not, go on.`;
+
 export function createAskDoor(o: AskDoorDeps): AskDoor {
   const { log } = o;
   const now = o.now ?? Date.now;
+  const began = log.head();
   const wasRead = new Set<string>();
   const keyOf = (taskId: string | undefined, question: string) => `${taskId ?? "partner"}|${question.trim()}`;
   /** Sent back: task and matter -> times. */
@@ -264,6 +271,15 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const rest = all.length - OWED_MAX;
       return put(w.one, [...all.slice(-OWED_MAX).map(one), ...(rest > 0 ? [w.more.replace("{n}", String(rest))] : [])].join(w.join), "");
     },
+    lost() {
+      const last = new Map(log.read({ stream: "asks", kinds: ["ask_reading"], limit: 200 }).map((e) => [(e.body as AskReadingBody).taskId, e]));
+      return [...last.values()].flatMap((e) => {
+        const b = e.body as AskReadingBody;
+        if (b.told || e.seq > began || log.read({ stream: `task:${b.taskId}`, kinds: ["report"], fromSeq: e.seq + 1, limit: 1 }).length) return [];
+        log.append({ stream: "asks", origin: "system", kind: "ask_reading", body: { ...b, told: true } });
+        return [{ taskId: b.taskId, text: lostWords(b.questions) }];
+      });
+    },
     read: (d) => wasRead.has(keyOf(d.taskId, d.question)),
     async take(taskId, body, by) {
       if (body.state !== "needs_input" || !o.on()) return undefined;
@@ -271,6 +287,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const mine = new Set(blocking.length ? blocking : body.questions.filter((q) => q.text.trim()));
       if (!mine.size) return undefined;
       const end = Math.min(by ?? Infinity, until());
+      log.append({ stream: "asks", origin: "system", kind: "ask_reading", body: { taskId, questions: [...mine].map((q) => clip(q.text, 600)) } });
       const failed = (q: Question) => (err: Error) => (console.warn(`[asks] ${taskId}: ${err.message}`), { left: q });
       const reads = new Map([...mine].map((q) => [q, look(end, taskId, body, q).catch((err: Error) => (console.warn(`[asks] ${taskId}: ${err.message}`), undefined))] as const));
       const said: string[] = [];

@@ -43,3 +43,10 @@ export interface AskReadBody {
   /** How long the read took. */
   ms?: number;
 }
+
+/** The `ask_reading` event, on the "asks" stream: a task's questions are being read, and its report isn't kept yet. A stop in between loses them (`told`: the task has heard so). */
+export interface AskReadingBody {
+  taskId: string;
+  questions: string[];
+  told?: true;
+}

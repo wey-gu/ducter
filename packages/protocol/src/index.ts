@@ -1381,6 +1381,7 @@ export interface Bodies {
   goal: import("./goal.ts").GoalBody;
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
+  ask_reading: import("./ask-read.ts").AskReadingBody;
   look_used: {
     harness: string;
     model?: string;

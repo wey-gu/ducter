@@ -119,12 +119,11 @@ test("a repository their work never reached, or one they can't write to, asks", 
   }
 });
 
-test("a tap covers what its card named, not the next pull request", async () => {
+test("a Go was for that once: it settles no later question, not even in the same words", async () => {
   const b = boot({ say: [] });
   b.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Push the fix to #41?", goLabel: "Push", defaultOption: "hold", reversible: false } });
   b.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go", by: "user" } });
-  expect((await b.take({ settled: { by: "W1", quote: null, says: "yes" } }))?.left).toEqual([]);
-  expect(await b.take({ settled: { by: "W1", quote: null, says: "yes" } }, "Push the fix to #52?")).toBeUndefined();
+  for (const r of [{ settled: { by: "W1", quote: null, says: "yes" } }, { handed: "W1" }, { same: "Q1" }]) expect(await b.take(r, "Push the fix to #41?")).toBeUndefined();
 });
 
 test("work started by outside words stands only on what ties the person to it", async () => {

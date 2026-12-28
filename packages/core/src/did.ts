@@ -6,6 +6,7 @@
 // It never carries a secret (Autofill uses carry none), a read's content (reads are counts), or a
 // message's whole text (DID_LINE characters of its start), except a send in the person's own words
 // (D832, research/271 §4.1): its whole text, so they can see what went in their name.
+import { COVERED_ACTS } from "./ask-gate.ts";
 import type { Bodies, CalChange, EventKind, DidGo, DidItem, DidKind, DidQuery, DidSub, DidWhere, DidWho, DetailKey, FolderSummary, LogEvent, SavedUse } from "@ducter/protocol";
 import { DETAIL_KEYS, DID_KINDS, DID_LINE, OWN_PHONE, readBack, wordsRecipient } from "@ducter/protocol";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
@@ -106,6 +107,10 @@ function addressee(input: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** D1222: a yes to a step that leaves the task (a push, a pull request, a comment); a review handed to an agent of theirs changes nothing yet. */
+const wentOut = (b: Bodies["ask_read"]): boolean =>
+  (b.would === "go" || b.would === "answer") && !b.no && !!b.acts?.some((a) => a !== "hand_to_own_agent" && (COVERED_ACTS as readonly string[]).includes(a));
 
 export function createDid(d: DidDeps): Did {
   const now = d.now ?? Date.now;
@@ -307,7 +312,7 @@ export function createDid(d: DidDeps): Did {
           case "ask_read": {
             const b = e.body as Bodies["ask_read"];
             if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
-            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip(((b.would === "answer" || b.would === "own") && b.answer) || (b.would === "asked" ? undefined : b.does) || b.question)!, undoHow: b.undo ?? "", asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
+            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip(((b.would === "answer" || b.would === "own") && b.answer) || (b.would === "asked" ? undefined : b.does) || b.question)!, undoHow: b.undo ?? "", ...(wentOut(b) ? {} : { decided: true as const }), asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
             break;
           }
           case "report": {
@@ -450,13 +455,13 @@ export function createDid(d: DidDeps): Did {
 
       const counts: Partial<Record<DidKind, number>> = {};
       // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted.
-      for (const it of items) if (!(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
+      for (const it of items) if (!it.decided && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
 
       const kinds = (q.kinds ?? []).filter((k) => (DID_KINDS as readonly string[]).includes(k));
       const words = (q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
       const hay = (it: DidItem) => [it.line, it.to, it.via, it.amount, it.who.title, it.who.routine, it.where?.name].filter(Boolean).join("\n").toLowerCase();
       const matched = items
-        .filter((it) => !kinds.length || kinds.includes(it.kind))
+        .filter((it) => !kinds.length || (kinds.includes(it.kind) && !it.decided))
         .filter((it) => !words.length || words.every((w) => hay(it).includes(w)))
         .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : -1));
       const limit = Math.max(1, Math.min(q.limit ?? 500, 2000));

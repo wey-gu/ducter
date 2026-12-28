@@ -48,16 +48,17 @@ outcomes, anything beyond the goal.
 ## Before a question reaches the person
 
 One read, in one place (`core/src/ask-gate.ts`, `ask-door.ts`), before any card is made: a task's
-question in `report_to_main`, and the partner's own in `ask`. A question earns the person's attention only
+question in `report_to_main`, and the partner's own in `ask`. An Auto's words or settings card (D1221) never comes
+here: the person's own Go answers it, and nothing else does. A question earns the person's attention only
 if a no is plausible, it matters to them, and Ducter can carry the answer out. What comes of it:
 
 | | When | What happens |
 |---|---|---|
 | **go** | a step of the left column above, inside work they handed over | it goes on; Ducter takes the step where the task can't |
-| **answer** | their own words, or an earlier Go, settle it: yes, or no | their words go back to the asker, with every condition in them. On a yes Ducter takes the step where the task can't; on a no the asker is told not to |
+| **answer** | their own typed words settle it: yes, or no. A Go was for that once and settles nothing later | their words go back to the asker, with every condition in them. On a yes Ducter takes the step where the task can't; on a no the asker is told not to |
 | **own** | how the work is done, undoable, and they would see no difference | the task takes a careful expert's way and says so in its report |
-| **waiting** | this asker's own earlier question on the same matter still waits: the same task's, or the same partner's with no task | nothing is added; its answer comes to the asker. Another task's or partner's card never counts |
-| **asked** | they answered this very matter in words, it is about loosening a safeguard, and nothing is new | no second card; nothing is let go either: the asker keeps every safeguard and finds the way that needs none loosened |
+| **waiting** | this asker's own earlier question on the same matter still waits, and its card names every pull request this one names: the same task's, or the same partner's with no task | nothing is added; its answer comes to the asker. Another task's or partner's card never counts |
+| **asked** | the same task asked the same question, about loosening a safeguard, they answered it in words, and nothing is new | no second card; nothing is let go either: the task gets their words back whole, keeps every safeguard and finds the way that needs none loosened |
 | **elsewhere** | neither the asker nor Ducter could carry a yes out | the asker finds who can, or says what can't be done |
 | **ask** | everything else; unsure, slow (20 s for a whole report) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
 
@@ -67,13 +68,18 @@ question, how the work came about, and up to 24,000 characters of the person's o
 to this work by record, the latest 40 others, and the older ones that share the question's terms.
 
 **Code holds the rest:** every act must be in the left column (one other act keeps the whole question on
-the card); a quote must be found in their words as it was said; a tap covers only what its card named; the
+the card); a quote must be found in their words as it was said; a Go hands work over only when it opened that work, and only for what its card named; the
 repository must be the work's own and one they can write to; never a shared branch; a task that carries
-outside words (D780) stands only on what ties the person to it by record, and Ducter pushes for it; ready
+outside words (D780) stands only on what ties the person to it by record, whoever the words came from, and Ducter pushes for it; ready
 needs another task's review of the present commit and no hold label (without one the task hears so once,
 then it is a card); more than six steps on one hand-over in ten minutes asks. A typed answer to
-another question may settle a matter by its quoted words, but hands no step over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
+another question may settle a matter by its quoted words, but hands nothing over. Words read as settling it that aren't found leave it a question, whatever else was handed over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
 are said at most twice on one matter, "asked" once; then the person sees it.
+
+**No way round to save a tap.** Six small ones were taken out on 2026-12-29: a card that didn't name the pull request
+counting as open for it, another agent's words excused by a matching number, a Go reaching what its card didn't
+name, a Go answering a later question, a hand-over standing in for words that settled nothing, a reply to one
+question handing over the work. Together they had spared 7 of 207 (research/339 §6).
 
 **Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
 stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
@@ -86,7 +92,8 @@ text, has a line of its own, on one line, with every tag neutralised. The stand-
 step's hold to the same.
 
 **One time for a report:** its questions are read together within 20 s, 5 s under the shortest wait any
-agent gives a tool call (`MCP_CALL_WAIT`). Out of time, the rest are cards. An agent that gave up on the
+agent gives a tool call (`MCP_CALL_WAIT`). Out of time, the rest are cards. If Ducter stops while one is read, the
+task is told after the start that nobody has its question (`ask_reading`), so it asks again. An agent that gave up on the
 call because a step took long gets its answer as a message too.
 
 **Nothing stalls, nothing is lost:** a question kept from the person always gives the task words to go on
@@ -111,7 +118,8 @@ with no such Go asks every time.
 - **Settings › Partner:** a switch, **在你交代的事里直接做 / Goes ahead inside what you handed over**.
 - **"先问我" / "ask me first"**, about one task or everything, holds at once and stays until taken back. It
   also stops every kept permission it covers, an Auto's kept mark-ready, the stand-in, and a card whose Go
-  would go by itself (its countdown is taken off, and it waits). Only the person ends it, never a task's state. It stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
+  would go by itself (its countdown is taken off, and it waits). Only the person ends it, never a task's state. It
+  doesn't stop the pushes an Auto's own file allows, nor a phone their own words lent (D1189). It stands under **先问你 / Asks you first**: **先问我，放行过的也不例外 / Ask me
   first, even about what I let go**.
 
 ## What it can still get wrong

@@ -77,6 +77,23 @@ The first is really theirs and is still asked. The later ones are the same matte
 is made and the task hears their words back, with nothing let go. In the sixth run this caught the last of the three. In others
 the read held that something was new, and it was asked with what is new. VERIFIED; not reliable yet.
 
+## 6. The small ways round, each there to save a tap
+
+2026-12-29, VERIFIED on the same 298 questions. One saved run of the ninth, judged again by code with each of these taken out:
+
+| Taken out | What it was there to save | What a mistake did | Fewer spared, of 207 |
+|---|---|---|---|
+| An open card that names another of the task's pull requests counts as open for this one | a second card after a rewording | a question about another pull request never shown | 0 |
+| Another agent's words in a task excused when the person's words name the same pull request | asks in work an agent retold | outside words carried by a matching number | 0 |
+| A Go reaches every pull request the task looks after | asks about the next one | a yes to one is a yes to all | 0 |
+| A Go on an earlier card counts as an answer to, or a hand-over of, a later step | the same question after a Go | one push allowed becomes every push | 3 |
+| Words read as settling it, not found as quoted: the hand-over lets it go all the same | asks where the read cites badly | a misread yes goes through | 1 |
+| A reply to one question hands over the work it came from | "go on?" after a reply | an answer about a colour starts work | 1 |
+
+All of them together: 7 fewer. The read as it is without them, with the prompt saying a tap settles nothing, was then run once whole: **61 of 207
+(29%) not asked**, 60 within 20 s, 0 against a hold; the ninth run again on the same day gave 60. So they cost next to nothing, and are out. One of the 8 replies spared said more than yes (to stay unmerged).
+One exception stays: the same task asking the same question about loosening a safeguard, answered in words before. It lets nothing go, and the words go back whole.
+
 ## Implications for Ducter
 
 - One read before the card, where three looked before; the person's whole history of words, not the last lines.

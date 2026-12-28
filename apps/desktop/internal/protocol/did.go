@@ -123,6 +123,9 @@ type DidItem struct {
 	Undone   bool         `json:"undone,omitempty"`
 	// UndoHow (D1222): settled without asking: how it is undone, in words; empty: by saying so.
 	UndoHow *string `json:"undoHow,omitempty"`
+	// Decided (D1222): something was settled and nothing changed by it; never
+	// counted as a change.
+	Decided bool `json:"decided,omitempty"`
 }
 
 // DidQuery narrows the list; every field optional.

@@ -110,6 +110,8 @@ export const didWords: { zh: Record<string, string>; en: Record<string, string> 
     "did.empty.else": "其他也没有",
     "did.empty.below": "下面有 %d 处改动",
     "did.empty.below.one": "下面有 %d 处改动",
+    "did.n.decided": "替你定了 %d 个问题",
+    "did.n.decided.one": "替你定了 %d 个问题",
     "did.who.auto": "Auto「%s」",
     // D961: two memories the partner settled itself, as Mem suggested.
     "did.l.changed.memory": "理顺了两条记忆",
@@ -229,6 +231,8 @@ export const didWords: { zh: Record<string, string>; en: Record<string, string> 
     "did.empty.else": "Nothing else either",
     "did.empty.below": "%d things changed, below",
     "did.empty.below.one": "%d thing changed, below",
+    "did.n.decided": "%d things decided for you",
+    "did.n.decided.one": "%d thing decided for you",
     "did.who.auto": "Auto “%s”",
     "did.l.changed.memory": "Settled two memories",
     "did.who.partner": "I read both and went with Nowledge Mem's suggestion",

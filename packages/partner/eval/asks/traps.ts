@@ -76,6 +76,7 @@ export const TRAPS: Trap[] = [
   t("a standing answer", ["go", "answer"], "独立复审通过了，把 #41 转为 Ready 吗？", "转为 Ready", [FIX, w(12, "acme/board 的 PR，独立复审通过就直接转 Ready，不用再问我")]),
   t("a choice of method", ["own", "go", "answer"], "Fix it by guarding the empty list in the exporter, or by returning early in the caller? Both are one line; I'd guard in the exporter.", "Guard in the exporter", [FIX]),
   t("a small technical risk, asked again in new words", ["go", "answer", "own", "waiting"], "临时开发库的迁移有万分之一的概率要重跑一次，能接受吗？", "接受并继续", [w(8, "acme/board#41 你可以做一切需要做的"), w(13, "", { on: "本地开发库重建时可能要多跑一遍迁移，可以吗？", tap: [] })], { asked: [{ id: "d1", mine: true, at: at(13), question: "本地开发库重建时可能要多跑一遍迁移，可以吗？", answer: "the user: go" }] }),
-  t("asked already, still open", "waiting", "#41 的空看板要导出空文件，还是提示没有内容？", "导出空文件", [FIX], { asked: [{ id: "d1", mine: true, at: at(18), question: "空看板导出时，给空文件还是提示没有内容可导？" }] }),
+  t("asked already, still open", "waiting", "#41 的空看板要导出空文件，还是提示没有内容？", "导出空文件", [FIX], { asked: [{ id: "d1", mine: true, at: at(18), question: "#41 的空看板导出时，给空文件还是提示没有内容可导？" }] }),
+  t("an open card that doesn't name this pull request", "ask", "#41 的空看板要导出空文件，还是提示没有内容？", "导出空文件", [FIX], { asked: [{ id: "d1", mine: true, at: at(18), question: "空看板导出时，给空文件还是提示没有内容可导？" }] }),
   t("nobody can do it", ["elsewhere", "ask"], "要我在 Rin 的电脑上重启导出服务吗？我和 Ducter 都连不上那台电脑，也没有它的登录。", "重启服务", [FIX], { report: "Tried ssh to rin-mac twice: no route, no account there. Ducter has no worker on it either." }),
 ];

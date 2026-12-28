@@ -14,7 +14,7 @@ import type { Bodies, LangTag } from "@ducter/protocol";
 import type { AskReadBody, AskReadingBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
-import { askPacket, askPrompt, askVerdict, clip, COVERED_ACTS, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
+import { agreed, askPacket, askPrompt, askVerdict, clip, COVERED_ACTS, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
@@ -146,13 +146,19 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const still = begin(d.taskId);
     const { packet, facts } = askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
-    let v: AskVerdict;
-    try {
-      v = askVerdict((await inTime(ask(askPrompt(packet)), end)).text, packet, facts);
-    } catch (err) {
-      console.warn(`[asks] ${(err as Error).message}`);
-      v = { would: "ask", why: "no_answer" };
-    }
+    const prompt = askPrompt(packet);
+    const once = async (): Promise<AskVerdict> => {
+      try {
+        return askVerdict((await inTime(ask(prompt), end)).text, packet, facts);
+      } catch (err) {
+        console.warn(`[asks] ${(err as Error).message}`);
+        return { would: "ask", why: "no_answer" };
+      }
+    };
+    // Read twice at the same time, by two who don't know of each other. The first that says "ask" is enough.
+    const two = [once(), once()] as const;
+    const first = await Promise.race(two);
+    const v = first.would === "ask" && first.why !== "no_answer" ? first : agreed(await two[0], await two[1]);
     return { v, packet, facts, still, ms: Date.now() - t0 };
   }
 

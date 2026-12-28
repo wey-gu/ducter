@@ -276,6 +276,22 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   return ask(handed ? "theirs" : "no_words", base);
 }
 
+const LETS = new Set<AskVerdict["would"]>(["go", "answer", "own"]);
+/**
+ * Two readings of the same question. One alone can't say how sure it is: about one in six of those that let a
+ * question go came out as a card when read once more (research/339). So nothing is kept from the person unless
+ * both would keep it, for the same thing; where they name different acts, only what both name.
+ */
+export function agreed(a: AskVerdict, b: AskVerdict): AskVerdict {
+  if (a.would === "ask" || b.would === "ask") return a.would === "ask" && (a.why !== "no_answer" || b.would !== "ask") ? a : b;
+  const apart: AskVerdict = { ...a, would: "ask", why: "unproven" };
+  if (!LETS.has(a.would) || !LETS.has(b.would)) return a.would === b.would && a.same === b.same ? a : apart;
+  if (!a.no !== !b.no) return apart;
+  const out = (v: AskVerdict) => (v.acts ?? []).filter((x) => x !== "own_work");
+  const within = (x: AskVerdict, y: AskVerdict) => out(x).every((k) => out(y).includes(k));
+  return within(a, b) ? a : within(b, a) ? b : apart;
+}
+
 /** Terms of a text, for finding words that may be about the same thing (never what they mean). */
 function terms(s: string): Set<string> {
   const t = s.normalize("NFKC").toLowerCase();

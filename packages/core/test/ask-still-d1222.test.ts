@@ -369,10 +369,56 @@ test("a step let go is never told on as done", async () => {
   const b = boot();
   await b.take(b.q("q", PUSH));
   await b.take(b.q("q", "Push once more to #41?"));
-  expect(b.prompts[1]).toContain("(whether it was done isn't known)");
+  expect(b.prompts.at(-1)).toContain("(whether it was done isn't known)");
   const c = boot({ say: "hello", read: (p) => ({ handed: idOf(p, "push it when") }), deps: { marked: () => ["agent"] } });
   c.tell("t1", "push it when it is fixed");
   await c.take(c.q("q", PUSH));
   await c.take(c.q("q", "Push once more to #41?"));
-  expect(c.prompts[1]).toContain("Ducter did it");
+  expect(c.prompts.at(-1)).toContain("Ducter did it");
+});
+
+// ---- One reading can't say how sure it is.
+
+test("read twice at once: only what both would keep from the person is kept, and only what both name is done", async () => {
+  const turns = (...rs: Read[]) => { let i = 0; return () => rs[i++ % rs.length]!; };
+  const boots = (a: Read, c: Read, deps: Partial<AskDoorDeps> = {}) => boot({ read: turns(a, c), deps });
+  const go: Read = { handed: "W1" };
+  for (const other of [{ ...go, held: "W1" }, { ...go, acts: ["push_own_branch", "use_private_data"] }, { ...go, acts: ["open_pr"] }, { ...go, can: "nobody" }, { handed: null }]) {
+    for (const [x, y] of [[go, other], [other, go]] as const) {
+      const b = boots(x, y);
+      expect(await b.take(b.q("q", PUSH))).toBeUndefined();
+      expect(b.prompts).toHaveLength(2);
+      expect(b.reads()).toHaveLength(1);
+      expect(b.last()?.would).toBe("ask");
+    }
+  }
+  const more = { ...go, acts: ["push_own_branch", "open_pr"] };
+  const marked = { marked: () => ["rin"] };
+  for (const [x, y] of [[go, more], [more, go]] as const) {
+    const b = boots(x, y, marked);
+    await b.take(b.q("q", PUSH));
+    expect(b.did).toEqual(["branch_push"]);
+  }
+});
+
+test("a yes in one reading and a no in the other is asked; a reading that never came is no agreement", async () => {
+  const said = (says: string) => (p: string): Read => ({ settled: { by: idOf(p, "push whenever"), quote: "push whenever", says } });
+  let i = 0;
+  const b = boot({ read: (p) => said(i++ % 2 ? "no" : "yes")(p) });
+  await Bun.sleep(3);
+  b.tell("t1", "push whenever it is green");
+  expect(await b.take(b.q("q", PUSH))).toBeUndefined();
+  expect(b.last()).toMatchObject({ would: "ask", why: "unproven" });
+  let n = 0;
+  const c = boot({ read: () => (n++ ? new Promise<Read>(() => {}) : { handed: "W1" }) });
+  expect(await c.take(c.q("q", PUSH))).toBeUndefined();
+  expect(c.last()).toMatchObject({ would: "ask", why: "no_answer" });
+});
+
+test("the first reading that says ask is enough: the card doesn't wait for the other", async () => {
+  let n = 0;
+  const b = boot({ read: () => (n++ ? new Promise<Read>(() => {}) : { handed: null }), deps: { waitMs: 3000 } });
+  const t0 = Date.now();
+  expect(await b.take(b.q("q", PUSH))).toBeUndefined();
+  expect(Date.now() - t0).toBeLessThan(1000);
 });

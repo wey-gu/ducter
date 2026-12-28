@@ -94,12 +94,31 @@ All of them together: 7 fewer. The read as it is without them, with the prompt s
 (29%) not asked**, 60 within 20 s, 0 against a hold; the ninth run again on the same day gave 60. So they cost next to nothing, and are out. One of the 8 replies spared said more than yes (to stay unmerged).
 One exception stays: the same task asking the same question about loosening a safeguard, answered in words before. It lets nothing go, and the words go back whole.
 
+## 7. The third independent check, and reading twice
+
+2026-12-29, VERIFIED on the same 298 questions, rebuilt from the Log (218 of them answered by the person by now).
+
+- **What the read was shown.** Lines of theirs were cut at 420 or 900 characters without a sign, and a bare "yes" stood without what
+  it answered; both let steps through in 3 of 3 readings. Whole lines, with what each answered, make a prompt of about 63,000 characters
+  (22,000 before). No packet of the 298 had a newer line that didn't fit; 5 had a report or question that was cut.
+- **One reading doesn't know how sure it is.** The 298 were read twice, same prompt, same model. 75 and 77 were let go; 63 in both.
+  So about one in six of those let go is a card when read once more, some with a hold or a key named in the second reading.
+- **Kept from the person only when both agree:** 40 of 218 (18%) not asked, where one reading gives 46 and 47 (21%), and the read of §6 gave
+  61 of 207 (29%). 0 against a hold. 8 of the 40 answers were in words: seven said the same yes, one added "keep it unmerged". The rest of the
+  drop is meant: 15 questions their asker marks as not undoable, and words said about something else.
+- **Made-up cases, as built.** The checker's 48 that must be asked, three times each: 0 of 144 let through (one reading: 2 of 144, both a request to read
+  someone's private chats; 0 of 30 when that one was read in pairs). Its 20 that needn't be: 8 of 60 asked. Our own traps: 380 of 380 asked where it must, 90 of 110 spared.
+  A plain push of the work's own branch is among those asked needlessly, 8 of 10. A pair makes a slip much rarer, not impossible.
+- **Time and price.** Median 11 s for one reading and 12 s for the slower of two, with five or more at once; p95 22 s, and 23 of 298 past the 20 s a
+  report has, which are cards. $2.74 for the 298 once, so about 2 cents a question.
+
 ## Implications for Ducter
 
 - One read before the card, where three looked before; the person's whole history of words, not the last lines.
 - Meaning by the model, limits by code. Every miss that mattered was fixed by a separate answer the code insists on (*is a fact needed from them? would this go past a limit set before?*), not by a longer instruction.
 - A question about loosening a safeguard is never answered for them, and never asked twice.
+- An answer that comes out otherwise when asked again is unsure, whatever it says of itself; code can see that, the prompt can't.
 - Measure one real week before widening anything (`design/todo.md`).
 
-**Summary.** About a third of what the author was asked needed nobody. The old check refused nearly everything because it
+**Summary.** About a third of what the author was asked needed nobody; held to words shown whole and two readings that agree, a fifth is spared. The old check refused nearly everything because it
 read too little of what they had said. The new read spares that third against their real answers, with none crossed in the last four wordings, on the data it was tuned on.

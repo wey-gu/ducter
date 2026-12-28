@@ -43,7 +43,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
     await ask("要开通付费计划吗？");
     expect(cards()).toEqual(["要开通付费计划吗？"]);
     expect(standin).toBe(0);
-    expect(reads).toHaveLength(2);
+    expect(reads).toHaveLength(4); // each question is read twice
 
     acts = ["own_work"];
     core.standing.hear("k1", { kind: "grant", action: "ask_first", quote: "先都问我" }, new Date().toISOString());
@@ -52,7 +52,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
     core.settings.set({ handedGo: false });
     await ask("那继续修第四个？");
     expect(cards()).toHaveLength(3);
-    expect(reads).toHaveLength(2);
+    expect(reads).toHaveLength(4); // each question is read twice
   } finally {
     await core.stop();
     t.cleanup();

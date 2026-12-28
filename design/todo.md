@@ -5646,6 +5646,8 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 
 ## Fewer questions, after D1222
 
+- **What its asker says can't be undone, though it can.** 15 of the 298 questions replayed are asked only because the
+  task marked them so (D1222). *Trigger:* the same share in that week; then the tool's words say better what "can't be undone" means.
 - **One week on the author's server, counted:** questions that reach them a day, `ask_read` by what came of it, and
   every spared one they undid or complained of. *Trigger:* seven days after the release that carries it.
 - **An Auto's own words, or a kept permission, handing over an outward step.** The read lets neither: 12 of the 298

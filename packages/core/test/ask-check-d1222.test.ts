@@ -168,7 +168,7 @@ test("A7: one time for the whole report, under the most impatient agent's; its q
   const q = (id: string) => ({ id, text: `Push part ${id} to #41?`, blocking: true, reversible: false, default: "Push" });
   expect(await b.door.take("t1", { taskId: "t1", state: "needs_input", summary: "x", evidence: [], questions: [q("a"), q("b"), q("c")] } as never)).toBeUndefined();
   expect(Date.now() - t0).toBeLessThan(2500); // 1 s once, not three times
-  expect(b.prompts).toHaveLength(3);
+  expect(b.prompts).toHaveLength(6); // each of the three, twice
 });
 
 // ---- Through the core and the task's own tool.

@@ -62,7 +62,9 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 | **elsewhere** | neither the asker nor Ducter could carry a yes out | the asker finds who can, or says what can't be done |
 | **ask** | everything else; unsure, slow (20 s for a whole report) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
 
-**The model judges meaning, once:** every act a yes sets going, which words handed the work over, whether
+**The model judges meaning, read twice at once:** one reading can't say how sure it is, and one in six of those that
+let a question go came out as a card when read again. So nothing is kept from the person unless two readings that don't know of
+each other would both keep it; the first that says ask is enough. Each says: every act a yes sets going, which words handed the work over, whether
 any words answer it, whether any hold it, whose decision it is, who could carry it out. It gets the
 question, how the work came about, and up to 48,000 characters of the person's own words: all of those tied
 to this work by record, every other one since it began, the latest 40, and the older ones that share the question's terms.

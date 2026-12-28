@@ -222,6 +222,14 @@ test("D85: the brain is a setting, partner-capable harnesses only; task accounts
   expect(core.settings.get().taskAccounts).toEqual({ codex: { enabled: false } });
 });
 
+test("D1218: a home with no other computer: its card's switch is the whole switch, as before", () => {
+  const { core } = boot();
+  expect(core.settings.set({ taskAccounts: { codex: { on: { local: false } } } })).toEqual(["taskAccounts"]);
+  expect(core.settings.get().taskAccounts).toEqual({ codex: { enabled: false } });
+  expect(core.settings.set({ taskAccounts: { codex: { on: { local: true } } } })).toEqual(["taskAccounts"]);
+  expect(core.settings.get().taskAccounts).toEqual({ codex: { enabled: true } });
+});
+
 test("memory off: the view says off", async () => {
   const { core } = boot();
   core.settings.set({ memory: false });

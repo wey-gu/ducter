@@ -3,7 +3,7 @@
 // only where there is a choice, the reassurance only then), who does the tasks (one row per signed-in
 // AI agent, how Ducter picks, the override in a task), and one place to add another AI (an agent to
 // sign in, or a pasted key) with what it would give. Coins at the tile size; the tray is on Devices.
-import { accountKey, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
+import { accountKey, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, switchedOn, tasksDevice, tasksOn, tasksWhere, type TaskAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
 import { PARTNER_RESERVE, type RuleView } from "@ducter/protocol/src/loadout.ts";
 import { useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -33,18 +33,35 @@ export function homeAccounts(): DeviceHarness[] {
 
 export const webOptIn = (h: string) => (isHarnessId(h) ? A.settings?.taskAccounts?.[h]?.web === true : false);
 
+/** Names in a row: hel, Mac mini 和 MacBook / hel, Mac mini and MacBook. */
+const nameList = (xs: string[]) => (xs.length > 1 ? xs.slice(0, -1).join(t("said.tasks.web.sep")) + t("card.via.and") + xs[xs.length - 1] : (xs[0] ?? ""));
+
+/**
+ * D1218 (#972): where an agent may do tasks, for its row in the partner's list. on: on at least one
+ * computer it is ready on; line: when that is only some of them, which (the shorter way to say it).
+ */
+export function tasksRow(h: Pick<DeviceHarness, "harness" | "slot">, accounts: TaskAccounts, devices: DeviceView[] = A.devices ?? []): { on: boolean; line: string; many: boolean } {
+  // An extra account is on the home only, with its own switch.
+  if (h.slot) return { on: switchedOn(accounts[accountKey(h.harness, h.slot)], "local"), line: "", many: false };
+  const at = devices.filter((d) => d.kind !== "phone" && d.harnesses.some((x) => x.harness === h.harness && x.installed && x.loggedIn));
+  const w = tasksWhere(accounts, h.harness, undefined, at.length ? at.map(tasksDevice) : ["local"]);
+  const names = (ids: string[]) => nameList(at.filter((d) => ids.includes(tasksDevice(d))).map((d) => d.name));
+  const line = !w.on.length || !w.off.length ? "" : w.off.length < w.on.length ? t("loadout.acct.tasks.not", names(w.off)) : t("loadout.acct.tasks.only", names(w.on));
+  return { on: w.on.length > 0, line, many: at.length > 1 };
+}
+
 /**
  * D777 (issue #365): the signed-in AI agents that can work on web pages, on a computer that
  * browses and can be reached; with `onlyOn`, only those whose Use it for tasks is on in `accounts`.
  * The same two gates the home's ranking holds a web-page task to (D416, D296).
  */
-export function webAgents(devices: DeviceView[], accounts: Record<string, { enabled: boolean; web?: boolean } | undefined>, onlyOn: boolean): string[] {
+export function webAgents(devices: DeviceView[], accounts: TaskAccounts, onlyOn: boolean): string[] {
   const out: string[] = [];
   for (const d of devices) {
     if (d.kind === "phone" || d.state === "unreachable" || d.abilities.find((a) => a.id === "web")?.state !== "on") continue;
     for (const h of d.harnesses) {
       if (!h.installed || !h.loggedIn || (h.noWebTasks && accounts[h.harness]?.web !== true) || h.trouble?.kind === "root") continue;
-      if (onlyOn && accounts[h.harness]?.enabled === false) continue;
+      if (onlyOn && !tasksOn(accounts, h.harness, undefined, tasksDevice(d))) continue;
       if (!out.includes(h.harness)) out.push(h.harness);
     }
   }
@@ -55,9 +72,9 @@ export function webAgents(devices: DeviceView[], accounts: Record<string, { enab
  * D777 (#365): the partner's word when Use it for tasks goes off for `harness`: the plain one,
  * or, when that leaves no AI agent that can work on web pages, that, and which to turn back on.
  */
-export function saidTasksOff(harness: string, accounts: Record<string, { enabled: boolean; web?: boolean } | undefined>, devices: DeviceView[] = A.devices ?? []): string {
+export function saidTasksOff(harness: string, accounts: TaskAccounts, devices: DeviceView[] = A.devices ?? []): string {
   const agent = harnessName(harness);
-  const next = { ...accounts, [harness]: { ...accounts[harness], enabled: false } };
+  const next = { ...accounts, [harness]: { ...(accounts[harness]?.web ? { web: true } : {}), enabled: false } };
   if (!webAgents(devices, accounts, true).length || webAgents(devices, next, true).length) return t("said.tasks.off", agent);
   const names = webAgents(devices, next, false).map(harnessName);
   const list = names.length > 1 ? names.slice(0, -1).join(t("said.tasks.web.sep")) + t("said.tasks.web.or") + names[names.length - 1] : names[0] ?? agent;
@@ -273,7 +290,7 @@ export function TasksSection() {
   const b = brainNow();
   // D289/D296: a rule's removal asks in place, and its word waits for the home's rules frame.
   // D372: the built-in default per kind of work passed to 做事的规则 in More.
-  const accounts = (s.taskAccounts ?? {}) as Record<string, { enabled: boolean }>;
+  const accounts = (s.taskAccounts ?? {}) as TaskAccounts;
   // Batch B: the quota, said once here: each ready agent's allowance in its own words, its name on
   // the line (the collapsed card has no per-agent row to say whose). The settings sweep: one agent per
   // line, and each agent's words stay with its own name (the filtered list was read by the unfiltered
@@ -309,14 +326,16 @@ export function TasksSection() {
               if (takes.length) lines.push(t("partners.tasks.acct", takes.join(t("partners.thinks.and"))));
               // D777 (#365): an agent that never takes web-page work says so beside its switch (D43).
               if (h.noWebTasks && !webOptIn(h.harness)) lines.push(t("switch.cant.webpages"));
-              const on = accounts[key]?.enabled !== false;
+              // D1218: on for some of its computers only: which, quietly. The switch here is every computer's.
+              const where = tasksRow(h, accounts);
+              if (where.line) lines.push(where.line);
               return (
                 <GRow key={key} tile={<AgentTile harness={h.harness} />} title={agent} line={lines.join("\n") || undefined}>
                   {ready.length > 1 && (
                     <Switch
                       label={`${t("loadout.acct.tasks")}, ${two ? rowName(h, ready) : agent}`}
-                      on={on}
-                      onChange={(v) => (A.setSettings({ taskAccounts: { ...accounts, [key]: { enabled: v } } }), say("tasks", v ? t("said.tasks.on", two ? rowName(h, ready) : agent) : h.slot ? t("said.tasks.off", rowName(h, ready)) : saidTasksOff(h.harness, accounts)))}
+                      on={where.on}
+                      onChange={(v) => (A.setSettings({ taskAccounts: { [key]: { enabled: v, everywhere: true } } }), say("tasks", v ? t(where.many ? "said.tasks.on.all" : "said.tasks.on", two ? rowName(h, ready) : agent) : h.slot ? t("said.tasks.off", rowName(h, ready)) : saidTasksOff(h.harness, accounts)))}
                     />
                   )}
                 </GRow>

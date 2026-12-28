@@ -125,6 +125,8 @@ One line, one idea: the role or the state, never the kind and never how it conne
   - with an update: **有新版本 1.4.2** and **更新** (primary, small); an unverified latest keeps
     D156's line **要等你点一下才装** as the button's helper;
   - **用它做事 / Use it for tasks** as a switch (D89's per-agent toggle, now where the agent is);
+    with more than one computer it reads **在 {computer} 上用它做事 / Use it for tasks on {computer}**
+    and changes that computer only, with one line under it when off (D1218);
   - D169 (built, through the `coinLines` slot for the line and `coinActions` for its action:
     `views/memplugin.go`, `MemAction` in `apps/web/src/devcard.tsx`): one line for Nowledge Mem
     in this agent, **Nowledge Mem 已装 · 0.7.34** quietly, or **没装 Nowledge Mem** with **装上**
@@ -309,6 +311,7 @@ Nothing animates on its own except the art (D77): the update dot never pulses.
 | ★ `coin.installed_with` | 用 npm 装的 · 用 Homebrew 装的 · 它自己装的 | installed with npm · with Homebrew · by its own installer |
 | ★ `coin.shared` | 和 {device} 共用一个账号的额度 | Shares one account's limit with {device} |
 | `token.use_for_tasks` | 用它做事 | Use it for tasks |
+| `loadout.acct.tasks.here` | 在 {computer} 上用它做事 | Use it for tasks on {computer} |
 | ★ `chip.stop.ask` | {device} 上还有 {n} 个任务在做。停下来，还是做完再停？ | {device} still has {n} tasks under way. Stop now, or after they finish? |
 | ★ `chip.stop.after` · `chip.stop.now` | 做完再停 · 现在停 | After they finish · Stop now |
 | ★ `chip.failed` · `chip.log` | 没开成 · 看日志 | Didn't start · See the log |

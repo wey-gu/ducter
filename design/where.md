@@ -113,6 +113,9 @@ asked of the user: every fact comes from a computer's hello or its ability state
 
 1. **Hard filters**: the needs in §4.1; the agent's existing filters (installed, signed in,
    Use it for tasks, the partner's reserve). A failed filter keeps the row, greyed, with why.
+   **Use it for tasks is per (computer × agent)** (D1218): one value for every computer, and the
+   computers that differ. It is a filter, not a preference: no rule, pin, move for a sign-in or a
+   limit, switch or retry gets past it. A task already there goes on; its next move obeys it.
 1b. **The person's 少放 / avoid rule** for this work (D538, §24): an avoided computer takes it only
    when no other can; a computer named in the moment passes it.
 2. **Can it start now?** A computer that is asleep or can't be reached keeps its rows, marked

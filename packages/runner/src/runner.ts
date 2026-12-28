@@ -1,6 +1,6 @@
 import { createHomeSessions, HOME, type OpenHolders } from "./home-sessions.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
+import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, tasksOn, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
@@ -4646,11 +4646,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const ranked = !!pick && ["default", "limit", "unavailable", "kind"].includes(pick.why.kind);
     // D85: the partner's choice; else the first account the user lets tasks use (Settings
     // taskAccounts; a missing entry is enabled), in first-wave order.
-    const accounts = core.settings?.get().taskAccounts ?? {};
-    const enabled = (x: HarnessId) => accounts[x]?.enabled !== false;
+    // D1218: and on the computer this one goes to.
+    const accounts = core.settings?.get().taskAccounts;
+    const at = deviceOf(byId(input.place)) ?? "local";
+    const enabled = (x: HarnessId) => tasksOn(accounts, x, undefined, at);
     const h = (input.harness ?? opts.defaultHarness ?? HARNESSES.find(enabled) ?? "claude-code") as HarnessId;
     if (!HARNESSES.includes(h) && !acpAgentOn(h, deviceOf(input.place))) throw new Error(`unknown harness ${input.harness}`);
-    if (input.harness && !enabled(h)) throw new Error(`the user switched ${harnessName(h)} off for tasks; leave harness out or ask them`);
+    if (input.harness && !enabled(h)) throw new Error(`the user switched ${harnessName(h)} off for tasks${accounts?.[h]?.on ? " on that computer" : ""}; leave harness out or ask them`);
     const title = input.title.trim() || "Untitled task";
     const named = await naming;
     input = { ...input, place: byId(withBranch(input.place, named?.branch)) };

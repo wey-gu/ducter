@@ -9,7 +9,7 @@
 // No computer and no agent named: nothing changes (Ducter places it as any task).
 // The same name resolution as the Ready check (auto-ready.ts `homeOf`): a computer's name or id,
 // case ignored, "local" the home; so the check, the binding's where and the items agree.
-import { harnessName } from "@ducter/protocol";
+import { harnessName, tasksDevice } from "@ducter/protocol";
 import { computerBy } from "@ducter/protocol/src/where.ts";
 import { blockOf, type Computer } from "./candidates.ts";
 
@@ -80,7 +80,7 @@ export function autoWhere(file: AutoWhereFile, comps: Computer[] | undefined, o:
   if (!comps?.length) return agent ? { harness: agent } : undefined;
   const w = o.lang.startsWith("zh") ? W.zh : W.en;
   const blockWord = (b: string) => (b === "not_installed" || b === "signed_out" || b === "off" ? w[b] : w.other);
-  const ready = (c: Computer, a: string) => !blockOf(c.harnesses.find((h) => h.harness === a && !h.slot), o.settings);
+  const ready = (c: Computer, a: string) => !blockOf(c.harnesses.find((h) => h.harness === a && !h.slot), o.settings, tasksDevice(c));
   const base = { auto: o.title, ...(computer ? { computer } : {}), ...(agent ? { agent: harnessName(agent) } : {}) };
   if (computer) {
     const c = computerNamed(comps, computer);
@@ -93,7 +93,7 @@ export function autoWhere(file: AutoWhereFile, comps: Computer[] | undefined, o:
     const at = { device: c.home ? "local" : c.id, deviceName: c.name };
     if (!agent) return at;
     if (ready(c, agent)) return { ...at, harness: agent };
-    const b = blockOf(c.harnesses.find((h) => h.harness === agent && !h.slot), o.settings) ?? "not_installed";
+    const b = blockOf(c.harnesses.find((h) => h.harness === agent && !h.slot), o.settings, tasksDevice(c)) ?? "not_installed";
     return { ...at, said: fill(w.agentThere, { ...base, computer: c.name, block: blockWord(b) }) };
   }
   // An agent with no computer: D157's ranking puts it where that agent is ready.

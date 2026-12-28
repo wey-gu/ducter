@@ -27,7 +27,8 @@ export function watch(real: HarnessPort, t: Trace, now: () => number, model: str
       const { resumeSessionId, ...rest } = spec;
       const s = await real.start({ ...rest, model, ...(keep ? (resumeSessionId ? { resumeSessionId } : {}) : { launchArgs: [...(spec.launchArgs ?? []), "--no-session-persistence"] }) });
       const id = `${role}-${t.stops.length + 1}.${++n}`;
-      const me = { role, busy: () => s.busy(), behind: () => (s as { backgroundLive?(): number }).backgroundLive?.() ?? 0, used: false };
+      // ONE_WORK_STOP_EARLY: the stops come while a check may still run (D1203).
+      const me = { role, busy: () => s.busy(), behind: () => (process.env.ONE_WORK_STOP_EARLY ? 0 : (s as { backgroundLive?(): number }).backgroundLive?.() ?? 0), used: false };
       live.set(id, me);
       if (role === "maker" && !resumeSessionId) t.makers++;
       const mine: { inputId: string; row: Trace["sent"][number] }[] = [];

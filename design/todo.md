@@ -5624,3 +5624,4 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   still drops the computer. *Trigger:* somebody asks for it.
 - **Another account on a worker** (D820 keeps those on the home): its own switch per computer comes
   with it.
+- **A clock that drifts after the install (D1223).** Your devices could say when a computer's clock and the home's differ, from the times they already exchange. Trigger: a second case like hel's, or two computers whose times disagree in one task.

@@ -17,7 +17,7 @@ import { storyOf } from "./onhand.tsx";
 const pad = (s: string) => cjkPad(A.L, s);
 /** t with a time padded from the Chinese around it, without stray spaces at the ends or before punctuation. */
 const tp = (key: string, v: string) => t(key, pad(v)).trim().replace(/ ([，。；：])/g, "$1");
-import { attention, type Task } from "./store.ts";
+import { attention, ownRun, type Task } from "./store.ts";
 import { Facts } from "./controls.tsx";
 import { UsageWhy } from "./usage-week.tsx";
 
@@ -234,7 +234,7 @@ export function backOf(w: WaiterView | undefined, now = Date.now()): { at?: stri
 
 /** Whether an opened task rests on a wait of its own, said once in its block under the head: the head's
  *  line and the transcript's end line both leave it to that block (D1154). */
-export const waitStands = (task: Task): boolean => attention(task) === "blocked" && !!A.S.waiterFor(task.id);
+export const waitStands = (task: Task): boolean => (attention(task) === "blocked" || !!ownRun(task)) && !!A.S.waiterFor(task.id);
 
 const DAY_MS = 86_400_000;
 

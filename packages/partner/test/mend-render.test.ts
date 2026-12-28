@@ -1,7 +1,7 @@
 // D473: what the partner reads when Ducter hands it a task it couldn't mend by itself.
 import { expect, test } from "bun:test";
 import type { Bodies, CantStart } from "../../protocol/src/index.ts";
-import { renderMend } from "../src/render.ts";
+import { renderTrigger, renderMend } from "../src/render.ts";
 
 const cant: CantStart = { why: "no_folder", computer: "Hetzner Server", what: "mem", path: "/root/dev/mem" };
 
@@ -79,4 +79,11 @@ test("D1206: an agent that lost its sign-in in the middle of its work: hand it o
   expect(s).toContain("task_switch this same task");
   expect(s).toContain("sign in again");
   expect(s).not.toContain("answer"); // nobody's answer is waiting
+});
+
+test("D1214: a task told twice what comes next: the partner looks, asks only what the user alone can do, never whether to stop it", () => {
+  const s = renderTrigger({ seq: 1, ts: "2026-12-28T08:00:00Z", stream: "task:t1", origin: "system", kind: "next_step", body: { taskId: "t1", key: "k", steps: [{ who: "person", what: "say yes to the merge", pr: "acme/app#42" }], stuck: true } } as never, { taskTitle: () => "Fix the login" } as never)!;
+  expect(s).toContain('"Fix the login" (t1)');
+  expect(s).toContain("- the user's: say yes to the merge (acme/app#42)");
+  expect(s).toContain("Never ask whether to stop it");
 });

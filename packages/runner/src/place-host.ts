@@ -65,7 +65,7 @@ export function createPlaceHost(o: PlaceHostOptions): PlaceHost {
     evidence: (place, cwd, evidence) => checkEvidence(place, cwd, evidence),
     changes: (place) => branchChanges(place),
     archive: (place, how) => archiveWorktree(place, dataDir, how),
-    copyFacts: (place) => copyFacts(place, dataDir),
+    copyFacts: (place, brief) => copyFacts(place, dataDir, brief),
     copiesTidy: (a) => tidyHere(dataDir, a),
     copiesBack: (taskId) => copiesBack(dataDir, taskId),
     scratchSizes: (min) => scratchSizes(dataDir, min),

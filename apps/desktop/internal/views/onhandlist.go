@@ -264,6 +264,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		}
 		return rowStory{words: a.L.T("onhand.wait.unsaid")}
 	case protocol.Working, protocol.Queued:
+		if run := task.OwnRun(); run != "" {
+			return rowStory{words: run}
+		}
 		// D498 (D152): this turn's latest line in a sentence, never a bare
 		// command; a step that didn't work keeps the quiet ink (it went on).
 		if ss := a.saidOf(task, turnStart(task)); len(ss) > 0 {

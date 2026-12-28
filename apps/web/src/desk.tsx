@@ -11,10 +11,10 @@ import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { roundIds } from "./sidebar-model.ts";
-import { cutAtWord, GROUP_NAME_MAX, type SidebarFrame, type SidebarRef, type SidebarView, type TaskGroupView } from "@ducter/protocol";
+import { cutAtWord, GROUP_NAME_MAX, sameRef, type SidebarFrame, type SidebarRef, type SidebarView, type TaskGroupView } from "@ducter/protocol";
 import { A } from "./app.ts";
 import { FindField, IconBtn, PlusMark } from "./controls.tsx";
-import { columnsAt, deskOf, groupDesk, isLayout, landAt, moveTab, neighbour, pinRow, repins, shownCols, type Desk, type DrawnCol, type Joining, type Pair, type TabTo } from "./desk-model.ts";
+import { columnsAt, deskOf, groupDesk, isLayout, landAt, moveTab, neighbour, pinRow, pinsAfter, repins, shownCols, type Desk, type DrawnCol, type Joining, type Pair, type PinSent, type TabTo } from "./desk-model.ts";
 import { canFillNow } from "./fold.ts";
 import { K } from "./keep.tsx";
 import { keyHint } from "./keys-label.ts";
@@ -44,8 +44,21 @@ try {
   localStorage.removeItem("ducter.beside.v1"); // D685's columns of one window: a group's layout does this now
 } catch {}
 
-const view = (): Pick<SidebarView, "pins" | "layouts"> => A.S.onHand?.sidebar ?? { pins: [] };
-const sidebar = (f: Omit<SidebarFrame, "t">) => A.send({ t: "sidebar", ...f } as SidebarFrame);
+/** Pins and unpins sent a moment ago, the newest for each thing: the home's own list may not have them yet. */
+let sent: PinSent[] = [];
+const SENT_MS = 3_000;
+const view = (): Pick<SidebarView, "pins" | "layouts"> => {
+  const v = A.S.onHand?.sidebar ?? { pins: [] };
+  return sent.length ? { ...v, pins: pinsAfter(v.pins, sent) } : v;
+};
+const sidebar = (f: Omit<SidebarFrame, "t">) => {
+  if (f.ref && (f.op === "pin" || f.op === "unpin")) {
+    const s: PinSent = { on: f.op === "pin", ref: f.ref, ...(f.before ? { before: f.before } : {}) };
+    sent = [...sent.filter((x) => !sameRef(x.ref, s.ref)), s];
+    setTimeout(() => sent.includes(s) && ((sent = sent.filter((x) => x !== s)), A.changed()), SENT_MS);
+  }
+  A.send({ t: "sidebar", ...f } as SidebarFrame);
+};
 const allGroups = (): TaskGroupView[] => A.S.onHand?.groups ?? [];
 const groups = () => allGroups().filter((g) => !A.S.awayNow.has(g.id) && !(A.S.onHand?.away ?? []).includes(g.id));
 /** A layout just asked for, shown at once until the home's own says the same (or says no). */
@@ -130,7 +143,7 @@ A.deskSettle = () => {
   }
 };
 /** The home said no to a sidebar change: everything goes back to how the home has it. */
-A.deskRefused = () => (asked.clear(), (F.pair = F.joining = F.out = undefined));
+A.deskRefused = () => (asked.clear(), (sent = []), (F.pair = F.joining = F.out = undefined));
 
 const groupHolding = (id: string) => allGroups().find((g) => g.members.some((m) => "taskId" in m && m.taskId === id));
 const isPinned = (kind: SidebarRef["kind"], id: string) => view().pins.some((p) => p.kind === kind && p.id === id);

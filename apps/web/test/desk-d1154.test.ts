@@ -2,7 +2,7 @@
 // something carried lands, and the pins put back by Undo.
 import { expect, test } from "bun:test";
 import type { TaskGroupView } from "@ducter/protocol";
-import { columnsAt, deskOf, groupDesk, isLayout, landAt, moveTab, neighbour, pinRow, repins, shownCols, type DrawnCol } from "../src/desk-model.ts";
+import { columnsAt, deskOf, groupDesk, isLayout, landAt, moveTab, neighbour, pinRow, pinsAfter, repins, shownCols, type DrawnCol } from "../src/desk-model.ts";
 
 const g = (id: string, tasks: string[]) => ({ id, name: id, by: "you", persona: "default", order: "side_by_side", members: tasks.map((taskId) => ({ taskId })), createdAt: "" }) as unknown as TaskGroupView;
 
@@ -61,6 +61,18 @@ test("Undo puts each missing pin back before the one it stood before", () => {
   const was = [t("a"), t("b"), t("c"), t("d")];
   expect(repins(was, [t("a"), t("d")])).toEqual([{ ref: t("c"), before: t("d") }, { ref: t("b"), before: t("c") }]);
   expect(repins(was, was)).toEqual([]);
+});
+
+test("an Undo pressed before the home said the unpin back still puts the pin back", () => {
+  const t = (id: string) => ({ kind: "task" as const, id });
+  const g = { kind: "group" as const, id: "g" };
+  const was = [t("a"), t("b"), t("c")];
+  const made = [{ on: true, ref: g, before: t("b") }, { on: false, ref: t("b") }];
+  expect(pinsAfter(was, made)).toEqual([t("a"), g, t("c")]); // the home still says a, b, c
+  const back = [{ on: false, ref: g }, ...repins(was, pinsAfter(was, made)).map((r) => ({ on: true, ...r }))];
+  expect(back[1]).toEqual({ on: true, ref: t("b"), before: t("c") });
+  // Whatever of it the home has done so far, the row reads as it did.
+  for (const home of [was, [t("a"), g, t("b"), t("c")], [t("a"), g, t("c")], [t("a"), t("c")]]) expect(pinsAfter(home, back)).toEqual(was);
 });
 
 test("where a row or a tab let go lands", () => {

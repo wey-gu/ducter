@@ -440,6 +440,12 @@ test("what git status doesn't say: a rebase halfway, another branch, hidden chan
   expect(await copyFacts(i.p, data)).toMatchObject({ dirty: 1 });
   expect(await archiveWorktree(i.p, data)).toMatchObject({ removed: false });
   expect(existsSync(join(i.wt, "vendor", ".git"))).toBe(true);
+  // D1214: a brief look when a task stops: which commits are only here, and no walk for the size.
+  expect((await copyFacts(i.p, data, true))!.commits).toBeUndefined();
+  sh(i.wt, "commit", "-q", "--allow-empty", "-m", "Merge main, conflict solved");
+  const brief = (await copyFacts(i.p, data, true))!;
+  expect(brief).toMatchObject({ unpushed: 1, commits: [expect.stringMatching(/^\d\d:\d\d Merge main, conflict solved$/)] });
+  expect(brief.bytes).toBeUndefined();
 });
 
 test("on a worker: the facts and the removal run there over the worker protocol; an older worker that can't say keeps its copies", async () => {
@@ -478,6 +484,11 @@ test("on a worker: the facts and the removal run there over the worker protocol;
   expect(await ops.scratchTidy!("y1", undefined, DAY)).toMatchObject({ removed: [], live: 1 });
   expect(existsSync(target)).toBe(true);
   expect((await before.scratchTidy!("y1", undefined, 3600_000))!.removed).toEqual(["rs/target"]);
+  // D1214: a brief look measures no folder; an older worker refuses its name, so it never measures one either.
+  const asked: string[] = [];
+  const noBrief = remoteOps(link(async (op, args) => (asked.push(op), op === "copyBrief" ? Promise.reject(new Error(`unknown op ${op}`)) : call(op, args))));
+  expect(await noBrief.copyFacts(p, true)).toBeUndefined();
+  expect(asked).toEqual(["copyBrief"]);
   // A worker from before D514 doesn't know copyFacts: can't tell, so nothing there is tidied.
   const old = remoteOps(link(async (op) => Promise.reject(new Error(`unknown op ${op}`))));
   expect(await old.copyFacts(p)).toBeUndefined();

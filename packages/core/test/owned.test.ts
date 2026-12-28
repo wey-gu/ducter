@@ -172,6 +172,68 @@ test("another task's report naming the PR in its evidence reaches the task that 
   void gh;
 });
 
+// D1214: a reviewer wrote what was wrong with a PR's tests in its own report while the author was in one
+// long turn. The author heard it when the turn ended, 77 minutes on.
+test("another task's report about a PR reaches its owner in the middle of its turn, once, and soon; never over an open question", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  openTask(log, "maker", "open the PR");
+  openTask(log, "checker", "review the PR");
+  checkpoint(log, "maker", { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  tasks.setState("maker", "working", "hot");
+  const says = (summary: string) => log.append({ stream: "task:checker", origin: "task", kind: "report", body: { taskId: "checker", state: "progress", summary, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  gh.comments.push({ id: 9, by: "someone", at: "2026-11-22T18:50:00Z", text: "a remark that can wait" });
+  says("Two assertions look at the wrong page.");
+  clock.advance(10_000);
+  await flush();
+  expect(sent.map((x) => x.taskId)).toEqual(["maker"]);
+  expect(sent[0]!.text).toContain("Two assertions look at the wrong page.");
+  await work.owned.sweep();
+  expect(sent.length).toBe(1); // the remark still waits for the turn's end, the finding isn't said twice
+  // A second report right after goes with the next look, not as a word of its own.
+  says("And one more.");
+  clock.advance(10_000);
+  await flush();
+  expect(sent.length).toBe(1);
+  await work.owned.sweep();
+  expect(sent.length).toBe(2);
+  expect(sent[1]!.text).toContain("And one more.");
+  expect(sent[1]!.text).not.toContain("a remark that can wait");
+  tasks.setState("maker", "done", "warm");
+  await work.owned.sweep();
+  expect(sent.at(-1)!.text).toContain("a remark that can wait");
+});
+
+test("a PR that comes into conflict is news to its owner, in a turn too: once for each head", async () => {
+  const { gh, exec } = fakeGitHub();
+  let merge = "clean";
+  const exec2: Exec = async (argv, o) => {
+    const r = await exec(argv, o);
+    return /pulls\/\d+$/.test(argv[2] ?? "") ? { ...r, stdout: JSON.stringify({ ...JSON.parse(r.stdout!), merge }) } : r;
+  };
+  const { log, tasks, work, sent } = setup(exec2);
+  openTask(log, "maker", "open the PR");
+  checkpoint(log, "maker", { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  expect(sent).toEqual([]);
+  tasks.setState("maker", "working", "hot");
+  merge = "dirty";
+  await work.owned.sweep();
+  expect(sent.length).toBe(1);
+  expect(sent[0]!.text).toContain("in conflict with its base branch");
+  expect(sent[0]!.text).toContain("on its own"); // what is solved goes out first
+  merge = "unknown"; // GitHub is working it out again
+  await work.owned.sweep();
+  merge = "dirty";
+  await work.owned.sweep();
+  expect(sent.length).toBe(1);
+  gh.head = "206fa3ff6a5057d2ce69fd4022534505f1f211e2";
+  checkpoint(log, "maker", { gitRef: gh.head });
+  await work.owned.sweep();
+  expect(sent.length).toBe(2);
+});
+
 // D496: hel, 2026-11-23. Task xfnccfi7 declared PR nowledge-co/mem#10847 at 12:56Z; a reviewer had
 // requested changes at 03:17Z the day before. The first look "only learned where it stands" (the
 // review predated `since`), so the task told the person it only needed an approval and waited a
@@ -346,4 +408,90 @@ test("D1111: news for a task that couldn't be brought back rests a while, then g
   await work.owned.sweep();
   expect(sent.length).toBe(1);
   expect(sent[0]!.text).toContain("One more thing.");
+});
+
+// D1214: two tasks that look after one PR, each reporting whatever it is told: they must not keep each other awake.
+test("answers go straight back and forth; the fourth in a row with nothing pushed wakes nobody, and the partner has it once", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  const says = (taskId: string, summary: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  const answered = new Set<unknown>();
+  const answer = () => {
+    for (const m of sent) {
+      if (answered.has(m)) continue;
+      answered.add(m);
+      tasks.setState(m.taskId, "working", "hot");
+      says(m.taskId, `${m.taskId} looked again`);
+      tasks.setState(m.taskId, "blocked", "warm");
+    }
+  };
+  says("checker", "Two assertions look at the wrong page.");
+  for (let i = 0; i < 60; i++) {
+    clock.advance(60_000);
+    await flush();
+    answer();
+    if (i % 5 === 4) await work.owned.sweep(), answer();
+  }
+  expect(sent.map((x) => x.taskId)).toEqual(["maker", "checker", "maker"]);
+  const handed = () => log.read({ kinds: ["owned_news"], limit: 500 }).map((e) => e.body as Bodies["owned_news"]).filter((b) => b.stuck);
+  expect(handed()).toMatchObject([{ taskId: "checker", pr: "acme/app#42", stuck: { from: "maker", text: "maker looked again" } }]);
+  // A push: what was kept goes straight to the checker, and they may talk again.
+  gh.head = "f".repeat(40);
+  for (const id of ["maker", "checker"]) checkpoint(log, id, { gitRef: gh.head }); // no news by itself: only what was kept
+  await work.owned.sweep();
+  await work.owned.sweep();
+  expect(sent.at(-1)!.taskId).toBe("checker");
+  expect(sent.at(-1)!.text).toContain("maker looked again");
+  const n = sent.length;
+  answer();
+  await work.owned.sweep();
+  expect(sent.slice(n).find((x) => x.taskId === "maker")!.text).toContain("checker looked again");
+  expect(handed()).toHaveLength(1);
+});
+
+test("with nothing pushed for days, two tasks may start again only after longer and longer", async () => {
+  const { exec, gh } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  const says = (taskId: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary: "Looked again.", questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+  for (const id of ["maker", "checker"]) tasks.setState(id, "blocked", "warm");
+  // Both look every half hour by themselves, for three days.
+  for (let i = 0; i < 144; i++) {
+    says(i % 2 ? "maker" : "checker");
+    clock.advance(30 * 60_000);
+    await flush();
+    await work.owned.sweep();
+  }
+  expect(sent.length).toBeLessThanOrEqual(20);
+  expect(log.read({ kinds: ["owned_news"], limit: 900 }).filter((e) => (e.body as Bodies["owned_news"]).stuck).length).toBeLessThanOrEqual(5);
+});
+
+test("a line kept back between two tasks outlives a message that couldn't be sent (D1214)", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  for (const [who, what] of [["checker", "one"], ["maker", "two"], ["checker", "three"], ["maker", "four"]] as const) {
+    log.append({ stream: `task:${who}`, origin: "task", kind: "report", body: { taskId: who, state: "progress", summary: what, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+    clock.advance(5 * 60_000);
+    await flush();
+    await work.owned.sweep();
+  }
+  expect(sent.some((x) => x.taskId === "checker" && x.text.includes("four"))).toBe(false); // the fourth in a row is kept
+  gh.comments.push({ id: 1, by: "ann", at: "2026-11-23T00:00:00Z", text: "A real comment." });
+  const push = sent.push.bind(sent);
+  let failed = false;
+  sent.push = (x) => {
+    if (!failed && x.taskId === "checker") throw ((failed = true), new Error("no room"));
+    return push(x);
+  };
+  await work.owned.sweep();
+  await work.owned.sweep();
+  expect(failed).toBe(true);
+  const got = sent.filter((x) => x.taskId === "checker" && x.text.includes("A real comment"));
+  expect(got).toHaveLength(1);
+  expect(got[0]!.text).toContain("four");
 });

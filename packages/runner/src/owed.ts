@@ -79,7 +79,7 @@ export const inLineOrder = (a: Owed, b: Owed): number => (a.at ?? a.seq) - (b.at
 export const wordsOf = (batch: readonly Owed[]): string => batch.map((o) => (o.maybe && o.text.trim() ? slashKeepsFirst(o.text, MAYBE_HAD) : o.text)).filter((s) => s.trim()).join("\n\n");
 
 /** Somebody asks for it: the person, their answer to a card, or the partner's own words to the task. Not what Ducter says by itself. */
-export const asksIt = (o: { from?: string; answer?: boolean; conversation?: boolean | "once" }): boolean => o.from === "user" || !!o.answer || !!o.conversation;
+export const asksIt = (o: { from?: string; answer?: boolean; asked?: boolean; conversation?: boolean | "once" }): boolean => o.from === "user" || !!o.asked || !!o.answer || !!o.conversation;
 
 /** The keys of the lines above: what a home that starts looks for (runner RECOVERY_KEYS). */
 export const OWED_KEYS = ["owed", "carried", "handedBack", "unsent", "open", "letGo", "settled", "heard", "waits", "goOn", "stands", "line"] as const;

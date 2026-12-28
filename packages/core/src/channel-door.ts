@@ -845,7 +845,7 @@ export function createChannelDoor(d: ChannelDoorDeps): ChannelDoor {
       if (!tasks.has(taskId)) return false;
       let ask = -1;
       let answered = -1;
-      for (const e of d.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 5000 })) {
+      for (const e of d.log.read({ stream: "channel", kinds: ["bridge_msg"], text: taskId, limit: 5000 })) {
         const b = e.body as Bodies["bridge_msg"];
         if (b.taskId !== taskId) continue;
         if (b.direction === "out" && b.ask && b.state === "sent") ask = e.seq;
@@ -853,11 +853,11 @@ export function createChannelDoor(d: ChannelDoorDeps): ChannelDoor {
       }
       if (ask < 0 || answered > ask) return false;
       // The owner's answer in Ducter to a card of this run, after the ask.
+      const cards = new Set(d.log.read({ kinds: ["decision"], text: taskId, limit: 5000 }).map((e) => e.body as Bodies["decision"]).filter((q) => q.taskId === taskId).map((q) => q.decisionId));
       for (const e of d.log.read({ kinds: ["decision_resolved"], fromSeq: ask + 1, limit: 5000 })) {
         const r = e.body as Bodies["decision_resolved"];
         if (r.by !== "user" && r.by !== "standin") continue;
-        const q = d.log.read({ kinds: ["decision"], limit: 5000 }).find((x) => (x.body as Bodies["decision"]).decisionId === r.decisionId)?.body as Bodies["decision"] | undefined;
-        if ((q?.taskId ?? partnerCards.get(r.decisionId)) === taskId) return false;
+        if (cards.has(r.decisionId) || partnerCards.get(r.decisionId) === taskId) return false;
       }
       return true;
     },

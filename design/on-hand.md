@@ -308,6 +308,10 @@ row under the head line; the section heads are h2 under the page's h1.
    **「{name}」在等你 / “{name}” is waiting on you** (the task, group or Auto's name, cut at 18) and
    lands on its card in 任务 / Tasks, found and lit (D535); with more, the count as before.
    A task that stopped asks nothing, so it reads **「{name}」停下了 / “{name}” has stopped** (D1213).
+   A wait on the task's own program on its own computer (`pgrep`, `pidof`, `kill -0`) is work: **在做 / Working**, with
+   **它等的程序还在跑，等{what} / The program it waits for is still running, until {what}** (D1214).
+   Only while a look that ran saw it, not longer ago than two of its intervals; before the first look, after one that couldn't run, or
+   when the looks stop, it is a wait like any other. From three hours on the line says how long. Who started it isn't known, so it isn't said.
    **Each needs-you card carries its own before (D722).** Above the question, one quiet
    backstory line from the Log: the person's own words that started the subject, with when, cut at a
    word's end, and how many steps happened since as its own element; a press opens the short

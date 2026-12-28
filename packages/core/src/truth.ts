@@ -11,8 +11,9 @@
 // task told to wait for the person stays here until the answer is delivered to that task: the line
 // is derived from the question's own fact, not from a partner's word that it resumed (task_send
 // delivers, and only then does the next turn's state leave this one).
-import type { KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
+import type { CheckSpec, KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
 import { prGoesOn, prSaid, type PrSaid } from "@ducter/protocol/src/pr-state.ts";
+import { DEFAULT_EVERY_MS } from "@ducter/protocol/src/checks.ts";
 import { refusalSaid } from "@ducter/protocol/src/refusals.ts";
 import { detect, fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import type { SubjectState } from "@ducter/protocol/src/subject.ts";
@@ -46,6 +47,8 @@ const W = {
     keepReady: "它手上的 {pr} 可以合并了，等你合并。",
     keepYou: "它在等你的回答。",
     timer: "在等 {what}。",
+    ownRun: "它等的程序还在跑，等{what}",
+    ownRunLong: "它等的程序还在跑，已经等了 {n} 小时，等{what}",
     genericWait: "在等它自己回来。",
     nextRound: "下一轮会接着看。",
     paused: "暂停了，恢复后接着看。",
@@ -87,6 +90,8 @@ const W = {
     keepReady: "The {pr} it holds is ready to merge; the merge is yours.",
     keepYou: "It is waiting for your answer.",
     timer: "Waiting for {what}.",
+    ownRun: "The program it waits for is still running, until {what}",
+    ownRunLong: "The program it waits for is still running after {n} hours, until {what}",
     genericWait: "Waiting for it to come back by itself.",
     nextRound: "The next round will look again.",
     paused: "Paused. It goes on once you resume it.",
@@ -168,7 +173,7 @@ export interface TruthInput {
   now: number;
   card: TaskCard;
   /** D645: the armed waiter on it, if any (its reason is the named thing). */
-  waiter?: Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at">;
+  waiter?: Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at" | "everyMs" | "armedAt" | "lastLookAt" | "lastOk">;
   /** D656: the last message it sent through Bridge that is not answered yet. */
   bridge?: { who?: string };
   /** D653: the subject card's state, one fact (its line is only a fallback for a row's words). */
@@ -180,6 +185,28 @@ export interface TruthInput {
   /** D473: Ducter is mending it right now: it is at work, not the person's. */
   mending?: boolean;
 }
+
+/**
+ * D1214: a wait for a program on the task's own computer to end, by what the check runs: a look for a process
+ * (pgrep, pidof, `kill -0`) that comes true when there is none left.
+ */
+export function watchesOwnProgram(check: CheckSpec | undefined, place: TaskCard["place"]): boolean {
+  if (!check?.succeedWhen?.exitCode) return false;
+  if (check.device && check.device !== ((place as { device?: string }).device || "local")) return false;
+  const [cmd = "", ...args] = check.argv;
+  const name = cmd.split("/").at(-1);
+  return name === "pgrep" || name === "pidof" || (name === "kill" && args[0] === "-0");
+}
+
+/** Said with how long from here on: a run this long may hang. */
+const RUN_LONG_MS = 3 * 3_600_000;
+const HOUR_MS = 3_600_000;
+/** Whole hours it has been waited for, once that is long; else 0. */
+export const longRun = (armedAt: string | undefined, now: number): number => ((ms) => (ms >= RUN_LONG_MS ? Math.floor(ms / HOUR_MS) : 0))(now - Date.parse(armedAt ?? ""));
+
+/** Seen running by a look that ran, not longer ago than about two of its intervals. */
+const seenRunning = (w: NonNullable<TruthInput["waiter"]>, now: number): boolean =>
+  !!w.lastOk && now - Date.parse(w.lastLookAt ?? "") <= 2 * (w.everyMs ?? DEFAULT_EVERY_MS) + 60_000;
 
 export function truthOf(i: TruthInput): TaskTruth {
   const { card } = i;
@@ -289,7 +316,14 @@ export function truthOf(i: TruthInput): TaskTruth {
     const limit = i.waiter.limit as { harness?: string } | undefined;
     if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }) }, since };
     const named = String(i.waiter.reason ?? "").trim();
-    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), back: i.waiter.nextLookAt ?? i.waiter.at }, since };
+    const back = i.waiter.nextLookAt ?? i.waiter.at;
+    // D1214: a program on its own computer, its tests or a build, just seen still going: that is work, never a stop.
+    // Who started it isn't known, so it is said only as what the task waits for.
+    if (named && watchesOwnProgram(i.waiter.check, card.place) && seenRunning(i.waiter, i.now)) {
+      const n = longRun(i.waiter.armedAt, i.now);
+      return { state: "working", wait: { name: fill(n ? w.ownRunLong : w.ownRun, { what: named, n: String(n) }), back }, since };
+    }
+    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), back }, since };
     return { state: "waiting", wait: { name: w.genericWait }, since };
   }
 

@@ -597,10 +597,10 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       const plainDirect = body.direct && body.state === "done" && !body.questions.some((q) => q.blocking) && !opts.freshLook?.waiting?.(ctx.taskId);
       if (!plainDirect && opts.freshLook?.take(ctx.taskId, body, docAgain)) {
         const notShown = refused.length ? ` Not shown: ${refused.join("; ")}.` : "";
-        return `${docAgain && opts.freshLook.heldWithDocWords ? opts.freshLook.heldWithDocWords : opts.freshLook.heldWords}${notShown}`;
+        return `${docAgain && opts.freshLook.heldWithDocWords ? opts.freshLook.heldWithDocWords : opts.freshLook.heldWords}${notShown}${ruleNote}`; // D1222: what was answered already is said now, not lost with the look
       }
       // The look won't read it: the document's findings go back as the tool's answer (D439).
-      if (docAgain) return docAgain.words + (refused.length ? ` Not shown: ${refused.join("; ")}.` : "");
+      if (docAgain) return docAgain.words + (refused.length ? ` Not shown: ${refused.join("; ")}.` : "") + ruleNote;
       // D1222: what was settled without asking is said by Ducter in the next report the person sees, where they can answer it.
       const went = body.state === "progress" ? undefined : core.owedWords?.(ctx.taskId);
       if (went) (body.went = went), (body.summary = `${body.summary}\n\n${went}`);

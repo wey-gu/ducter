@@ -171,13 +171,13 @@ test("A7: one time for the whole report, under the most impatient agent's; its q
 });
 
 // ---- Through the core and the task's own tool.
-async function whole(read: Read, o: object = {}) {
+async function whole(read: Read | ((p: string) => Read), o: object = {}, tools: object = {}) {
   const t = tempDir();
   const clock = new FakeClock(Date.now());
   const sent: { id: string; text: string }[] = [];
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, askRead: async () => ({ text: JSON.stringify({ ...READ, ...read }) }), ...o } as never);
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, askRead: async (p: string) => ({ text: JSON.stringify({ ...READ, ...(typeof read === "function" ? read(p) : read) }) }), ...o } as never);
   cleanups.push(t.cleanup, () => core.stop());
-  registerTaskTools(core as unknown as CoreApi);
+  registerTaskTools(core as unknown as CoreApi, tools);
   core.setPartner({ onTrigger: () => {} });
   core.setRunner({ harness: { start: async () => ({}), available: async () => [] }, send: async (id: string, text: string) => (sent.push({ id, text }), { delivered: "prompted" as const }), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
   core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "acme/board 导出空看板会崩，修一下" } });
@@ -296,4 +296,12 @@ test("A6: nor in the other two readings that decide something from a card's text
   const stand = standInPrompt({ name: "Alex", question: forged, asker: "a task", grounds: [{ source: "said", text: "blue", label: `answering "${forged}"` }] });
   expect(stand.match(/^ALEX'S OWN WORDS/gm)).toHaveLength(1);
   expect(stand).toMatch(/^- blue$/m); // their words alone; what they were about stands under them
+});
+
+test("no silent stall: with one question kept back and the report held for a look, its answer still comes now", async () => {
+  const look = { take: () => true, heldWords: "Held: another agent reads this first." };
+  const h = await whole((p) => (/<question[^>]*>[^<]*第二个/.test(p) ? GO : { acts: ["spend"] }), {}, { freshLook: look });
+  const said = String(await h.core.mcp.call({ role: "task", taskId: "t1" }, "report_to_main", { state: "needs_input", summary: "x", evidence: [], questions: [{ text: "继续修第二个吗？", blocking: true, default: "修第二个", reversible: true }, { text: "买付费版吗？", blocking: true, default: "买", reversible: false }] }));
+  expect(said).toContain("Held:");
+  expect(said).toContain("Go ahead with it");
 });

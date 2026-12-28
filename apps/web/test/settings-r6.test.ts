@@ -188,7 +188,7 @@ function render(body: string, size: string): any {
     const run = spawnSync(
       browser!,
       [
-        "--headless=new",
+        "--headless=new", "--use-mock-keychain",
         "--disable-gpu",
         "--no-sandbox",
         "--disable-crash-reporter",

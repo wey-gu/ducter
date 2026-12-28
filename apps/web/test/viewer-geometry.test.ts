@@ -73,7 +73,7 @@ const run = () => {
   try {
     writeFileSync(file, page);
     const r = spawnSync(browser!, [
-      "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
+      "--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
       "--user-data-dir=" + profile, "--window-size=1400,1000",
       "--virtual-time-budget=2000", "--dump-dom", "file://" + file,
     ], { encoding: "utf8", timeout: 30000, maxBuffer: 32 * 1024 * 1024 });

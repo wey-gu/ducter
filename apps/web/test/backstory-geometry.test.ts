@@ -227,7 +227,7 @@ const page = (states: State[], widths: number[], langs: ("zh" | "en")[], paper: 
 </script></body></html>`;
 
 const run = (file: string, width: number) => {
-  const out = spawnSync(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${file}.profile`, "--virtual-time-budget=2000", `--window-size=${width},900`, "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 40000, maxBuffer: 32 * 1024 * 1024 });
+  const out = spawnSync(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${file}.profile`, "--virtual-time-budget=2000", `--window-size=${width},900`, "--dump-dom", `file://${file}`], { encoding: "utf8", timeout: 40000, maxBuffer: 32 * 1024 * 1024 });
   const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(`${out.stdout ?? ""}`);
   if (!m) throw new Error(`Chrome drew no result at ${width}: ${out.stderr?.slice(-400)}`);
   return JSON.parse(m[1]!.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) as { bad: unknown[]; covered: boolean };
@@ -241,7 +241,7 @@ function shoot(states: State[], width: number) {
     for (const paper of ["light", "dark"] as const) {
       const file = join(mkdtempSync(join(tmpdir(), "ducter-bk-shot-")), `s-${states.join("-")}-${width}-${lang}-${paper}.html`);
       writeFileSync(file, page(states, [width], [lang], paper, states[0] === "before"));
-      spawnSync(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", `--user-data-dir=${file}.p`, "--force-device-scale-factor=2", "--virtual-time-budget=2000", `--window-size=${width},900`, `--screenshot=${join(dir, `web-${states.join("-")}-${width}-${lang}-${paper}.png`)}`, `file://${file}`], { timeout: 40000 });
+      spawnSync(CHROME, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", `--user-data-dir=${file}.p`, "--force-device-scale-factor=2", "--virtual-time-budget=2000", `--window-size=${width},900`, `--screenshot=${join(dir, `web-${states.join("-")}-${width}-${lang}-${paper}.png`)}`, `file://${file}`], { timeout: 40000 });
       rmSync(join(file, ".."), { recursive: true, force: true });
     }
   }

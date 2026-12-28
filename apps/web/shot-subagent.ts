@@ -32,7 +32,7 @@ async function startDemo(lang: "zh" | "en", port: number) {
 async function session(w: number, dark: boolean, run: (s: { send: (m: string, p?: Record<string, unknown>) => Promise<any>; js: (e: string) => Promise<any> }) => Promise<void>) {
   const profile = mkdtempSync(join(tmpdir(), "subagent-cdp-"));
   const port = 9300 + Math.floor(Math.random() * 400);
-  const chrome = spawn(CHROME!, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+  const chrome = spawn(CHROME!, ["--headless=new", "--use-mock-keychain", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   let ws: WebSocket | undefined;
   try {
     let list: { webSocketDebuggerUrl: string; type: string }[] = [];

@@ -211,7 +211,7 @@ try {
   writeFileSync(page, html(layout));
   try {
     execFileSync(chrome(), [
-      "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+      "--headless=new", "--use-mock-keychain", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
       `--user-data-dir=${profile}`, "--allow-file-access-from-files", `--force-device-scale-factor=${RENDER_SCALE}`,
       `--window-size=${W},${H}`, "--virtual-time-budget=5000", `--screenshot=${raw}`, pathToFileURL(page).href,
     ], { stdio: "ignore" });

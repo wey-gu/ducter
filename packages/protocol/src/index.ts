@@ -738,6 +738,9 @@ export interface Bodies {
     // hands it; Hold tells the teammate nothing. Answered by code (core/src/team-hands.ts), never
     // by a partner turn: the record's from names the chat app and the teammate (D609).
     handFrom?: import("./handoff.ts").HandoffFromChat & { keepId: string; helper: string; auto: string; text: string };
+    // D1217: the agents' messages (ids) the turn that asked was woken by: work opened on its Go is still
+    // from them, after a restart too.
+    askedOf?: string[];
     // D1135: a question of the partner's own, asked in a turn that belongs to one goal of the person's: its id.
     goal?: string;
     // D965: the same question asked again because the person took back the answer the
@@ -1234,6 +1237,8 @@ export interface Bodies {
     // answer: hel, mem#11393). messageId starts "local-"; the claim and the outcome go into `fromTask`.
     local?: true;
     fromTask?: string;
+    // D1217, in, local: whose words it holds when they aren't the person's own (helpers.ts localHandoff).
+    outside?: import("./untrusted.ts").UntrustedFrom[];
     // D604, in: what the person wrote on its sender card as they let it through (their words for the
     // partner about it; never sent to the sender). A card answered with words is never 不理.
     told?: string;

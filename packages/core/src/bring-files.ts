@@ -37,8 +37,9 @@ export const BRING_AGAIN_MS = 20_000;
 /** A try that broke off on the way (not one that found the computer away) waits longer before the next: an
  *  older Ducter sends a file whole, and on a slow line each such try can cost it its connection. In BRING_AGAIN_MS. */
 const BROKE_WAITS = [3, 15, 45, 90];
-/** Hand-overs from one task to another within an hour: past it, they are talking, not working. */
-export const PASS_MAX_HOUR = 6;
+/** Hand-overs from one task to another within an hour: past it, they are talking, not working. 6 until D1217:
+ *  the 22 refused in four days on hel were a maker and a tester at real work, 7 or 8 in a busy hour. */
+export const PASS_MAX_HOUR = 12;
 const ENDED = new Set(["done", "failed", "dropped", "superseded"]);
 
 type Looked = { ok: true; item: BringItem } | { ok: false; path: string; why: string };

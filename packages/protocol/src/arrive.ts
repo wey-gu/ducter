@@ -26,6 +26,8 @@ export interface BackupDay {
   bytes: number;
   /** Files that aren't in it: unreadable where it was made, or bad in the place. The rest comes back whole. */
   without?: number;
+  /** Tried here, and a piece of it was missing or wrong: still listed, never offered again by itself. */
+  damaged?: true;
 }
 export interface MoveCopy {
   /** The file's name in this Ducter's folder, never a path. */
@@ -37,7 +39,7 @@ export interface MoveCopy {
 /** The new computer. */
 export type Arriving =
   /** Nothing has been said to this Ducter yet. `fresh`: the person chose to start here (and may still change that). */
-  | { at: "choose"; fresh?: boolean; copies: MoveCopy[]; /** Places on this computer a backup may be in (D1212). */ places?: PlaceOffer[] }
+  | { at: "choose"; fresh?: boolean; copies: MoveCopy[]; /** Places on this computer a backup may be in (D1212); left out when it has none. */ places?: PlaceOffer[] }
   /** From a backup: looks what is there and whether the passphrase opens it. `asks`: this Mac may be showing its own question about the folder. */
   | { at: "looking"; place: BackupPlace; asks?: boolean }
   /** The newest first, never empty. "The latest one: {time}", the others folded. `from`: the computer it was made on. */

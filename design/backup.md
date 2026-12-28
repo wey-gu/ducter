@@ -1,7 +1,7 @@
 # Backups
 
 > 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212).** Phase 1's engine, doors and command line are built and
-> tested on made-up data ("As built" below); its screens are being made. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> tested on made-up data ("As built" below); its screens for the web and the phone too; the Mac app's come after. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
@@ -30,28 +30,30 @@ no dashboard; trustworthy, locked before it leaves and quiet only while it's tru
 
 ## What the person sees
 
-One row. No history, sizes or progress there. Words are proposals; they join the glossary when agreed.
+One row. No history, sizes or progress there. The web and phone screens are built with these words (`apps/web/src/i18n-backup.ts`
+holds all of them, every reason included); the Mac's come from the same.
 
 | Where | 中文 | English |
 |---|---|---|
-| The row, its value | **备份** · **没有开** / **昨晚 3:12** / **正在传第一份** | **Backup** · **Off** / **Last night, 3:12** / **Sending the first one** |
+| The row, its value | **备份** · 没有开。开了以后，每天夜里存一份到你选的地方。 / 昨晚 3:12 / 正在传第一份 | **Backup** · Off. Turn it on, and I keep a copy every night in a place you choose. / Last night, 3:12 / Sending the first one |
+| A place this computer has | its own name · 会同步到云端 / 移动硬盘 / 在你的网络里, the account when there are two | its own name · Syncs to the cloud / External disk / On your network |
 | Opened, off | **备份放哪儿？** | **Where should backups go?** |
-| A drive, a disk, a NAS | its own name: **Google Drive** · **Dropbox** · **iCloud Drive** · **{disk}** | the same |
 | A folder | **一个文件夹** · 移动硬盘、NAS，或会同步到云端的文件夹。 | **A folder** · An external disk, a NAS, or a folder that syncs to the cloud. |
-| A bucket | **云存储** · 你自己的 Cloudflare R2，或别的兼容 S3 的。 | **Cloud storage** · Your own Cloudflare R2, or another that works like S3. |
-| Under both | 内容先锁好再送出去，放在那里谁也看不了。 | It's locked before it leaves. Nobody can read it there. |
-| A folder on this computer | 这个文件夹就在这台电脑上。电脑丢了，备份也没了。 | This folder is on this computer. If you lose one, you lose both. |
+| A bucket | **自己的云存储** · Cloudflare R2，或别的兼容 S3 的。 | **Your own cloud storage** · Cloudflare R2, or another that works like S3. |
+| Over them | 每天夜里，我把新的内容锁好再送过去，放在那里谁也看不了。 | Every night I lock what's new and send it there. Nobody can read it. |
+| Under them, and folded once it's on | **备份里有** · 我们的对话、每个任务的记录、设置、Auto，还有你存在我这里的密码和卡。 **备份里没有** · 你的代码仓库，还有没提交的改动。登录也不在里面，换了电脑要重新登录。 | **What's in a backup** · Our conversation, every task's record, settings, Autos, and the passwords and cards you keep with me. **What isn't** · Your code repositories, and changes you haven't committed. Sign-ins aren't either: on a new computer you sign in again. |
+| A folder on this computer | 这个文件夹就在 {computer} 上。电脑丢了，备份也没了。 | This folder is on {computer} itself. If you lose the computer, you lose the backup too. |
 | The bucket's fields | **地址** · **存储桶** · **Access Key ID** · **Secret Access Key** | **Address** · **Bucket** · **Access Key ID** · **Secret Access Key** |
-| Its help | 建一个只能进这一个存储桶的钥匙。 | Make a key that opens this one bucket only. |
-| Passphrase | **抄下这个口令** · 换新电脑时，要用它打开备份。没有它，谁也打不开，我也不行。 | **Write down this passphrase** · You'll need it to open the backup on a new computer. Without it nobody can, me included. |
+| Its help | 在它那边建一把只能进这一个存储桶的钥匙，把这四样贴过来。 | Over there, make a key that opens this one bucket only. Then paste these four here. |
+| Passphrase | **抄下这个口令** · 换新电脑时，要用它打开备份。 · **电脑和口令要是都丢了，谁也打不开，我也不行。** | **Write down this passphrase** · You'll need it to open the backup on a new computer. · **If the computer and the passphrase are both lost, nobody can open it, me included.** |
 | Its button | **抄好了** | **I've written it down** |
-| Opened, on | **每天夜里备份** · 放在 {place} · 上一次 {time} | **Backs up every night** · To {place} · Last one {time} |
+| Opened, on | 每天夜里备份，只传新的。 · {place} · **上一次** {time} | Every night, only what's new. · {place} · **Last one** {time} |
 | Its actions | **现在备份** · **换一个口令** · **换个地方** · **停止备份** | **Back up now** · **New passphrase** · **Change place** · **Stop backing up** |
-| Stopping | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
+| Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
+| Stopping, asked in the row under its title | 以后不再备份。已经在 {place} 的会留着。 | No more backups. What's in {place} stays there. |
 | Seven days without one, said once by the partner | 已经 7 天没备份成了：{why}。 | I haven't managed a backup for 7 days: {why}. |
 | {why} | 连不上 {place} · 找不到 {place} · 那块硬盘没接上 · {place} 不认这把钥匙了 · {place} 这个存储桶不在了 · {place} 满了 · 这台电脑的时间不对，{place} 不收 · 这台电脑不让我进 {place} · {place} 里现在是另一个 Ducter 的备份 · {place} 里有更新版本的 Ducter 做的备份，要先更新 · 往 {place} 放东西时出了错 | I can't reach {place} · I can't find {place} · the disk isn't plugged in · {place} no longer takes the key · the bucket {place} isn't there any more · {place} is full · this computer's clock is wrong, so {place} refuses it · this computer doesn't let me into {place} · {place} now holds another Ducter's backups · {place} has backups made by a newer Ducter, so this one has to be updated first · something went wrong while putting it in {place} |
 | Another Ducter's | 这里放的是另一个 Ducter 的备份。换个地方，它的不会动。 | These are another Ducter's backups. Choose another place; I won't touch them. |
-| Beside it | **放在它旁边** | **Keep mine next to them** |
 | Where something is forgotten, with backups on | 备份里的今晚也会去掉。网盘自己还会把删掉的文件留一阵。 | Tonight it leaves the backups too. A cloud drive keeps deleted files for a while longer. |
 
 **When it speaks.** Never that a backup went well. Never at the first failure: a laptop shut for a weekend or a disk in a drawer is
@@ -60,8 +62,8 @@ thing to do. The row says the same until it works again. It isn't a card: nothin
 
 ## Bringing it back
 
-The arrival page's second choice, 把我的 Ducter 搬到这里 / Bring my Ducter here, already takes a backup file. It gains one line, **从备份 / From
-a backup**: the place, the passphrase, then **最近一份：{time} / The latest one: {time}** with **用更早的 / Use an earlier one** folded.
+The arrival page's second choice, 把我的 Ducter 搬到这里 / Bring my Ducter here, already takes a backup file. It gains one line under the two
+choices, **原来的电脑不在了，我有备份 / The old computer is gone, I have a backup**: the place, the passphrase, then **最近一份：{time} / The latest one: {time}** with **用更早的 / Use an earlier one** folded.
 
 From there it's D1210 and D1211 as they are: the pieces are read into `<folder>.incoming` beside a Ducter that goes on running; every
 piece, the numbers without a hole, the count and the last entry are checked; the one question is asked (will the other one
@@ -172,7 +174,7 @@ work with it and not with ours.
 | A newer Ducter made it | The list has a version; an older one asks for an update and opens nothing |
 | The clock is wrong | Backups are ordered by number; clearing counts by their dates, and never takes the newest |
 
-## As built (phase 1 without its screens)
+## As built (phase 1)
 
 | Part | Where |
 |---|---|
@@ -184,6 +186,7 @@ work with it and not with ours.
 | Its own process | `backup-job.ts`: `ducter backup job`, what to do on stdin with its secrets, how it goes on stdout. It ends when the Ducter that started it does |
 | The door and the nights | `backup-door.ts` (`/backup`), `move-door.ts` (`/move`: looking, found) |
 | The terminal | `packages/cli/src/backup-cmd.ts` |
+| The screens, web and phone | `backup-settings.tsx` (Settings › Your devices), `move.tsx` (from a backup), `backup-places.tsx`, the words in `i18n-backup.ts` |
 
 Decided while building:
 

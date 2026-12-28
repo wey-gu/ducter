@@ -94,7 +94,7 @@ export interface Flaws {
   /** ISO: since then something that was to be forgotten is still in the place, because it can't be deleted there. */
   kept?: string;
 }
-/** Bytes looked through so far, of all there are. The first one sends most of them; a night's nearly none. */
+/** Bytes looked through so far, of all there are (`size` 0: not counted yet). The first one sends most of them; a night's nearly none. */
 export interface Going {
   done: number;
   size: number;

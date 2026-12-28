@@ -10,6 +10,7 @@
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
 import { backupDemo, offers, placeOf } from "./demo-backup.ts";
+import type { BackupPlace } from "@ducter/protocol/src/backup.ts";
 import { MOVE_PATH, type Arriving, type Leaving, type MoveBroke, type MoveVerb, type MoveView } from "@ducter/protocol/src/arrive.ts";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
@@ -40,15 +41,18 @@ const days = Array.from({ length: 14 }, (_, i) => (i < 7 ? i : i < 11 ? (i - 5) 
 const found = (n = days.length): Arriving => ({ at: "found", place, from, backups: days.slice(0, n) });
 const received = (copy?: boolean): Arriving => ({ at: "received", from, asOf, entries: 48_213, ...(copy ? { copy } : {}) });
 const gone = (taken: boolean): Leaving => ({ at: "gone", address, taken, since: new Date().toISOString(), ...(taken ? {} : { code: "H6TR-9WMX-C4PN-E8KD" }) });
-const broke = (why: MoveBroke): NonNullable<MoveView["broke"]> => ({
+const broke = (why: MoveBroke, at?: BackupPlace): NonNullable<MoveView["broke"]> => ({
   why,
   ...(why === "no_space" ? { need: SIZE * 2, free: 0.4 * GB } : {}),
   ...(why === "older" ? { version: "0.1.310" } : {}),
   ...(why === "unreachable" || why === "other_runs" || why === "not_home_network" ? { address: why === "not_home_network" ? "http://203.0.113.9:7777" : address } : {}),
+  ...(at ? { place: at } : {}),
   ...(why === "tasks_lent" ? { tasks: running.slice(0, 1) } : {}),
 });
 
 const BACKUP_WHYS: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place"];
+/** The latest was tried and is damaged, as the door says it. */
+const firstDamaged = (a: Arriving): Arriving => (a.at === "found" ? { ...a, backups: a.backups.map((x, i) => (i ? x : { ...x, damaged: true as const })) } : a);
 const WHYS: MoveBroke[] = ["wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 /** Every scene. `<side>_<why>`: the state a broken try goes back to, with its `broke`. */
 const SCENES: Record<string, () => MoveView> = {
@@ -58,11 +62,12 @@ const SCENES: Record<string, () => MoveView> = {
   waiting: () => ({ arriving: waiting() }),
   looking: () => ({ arriving: { at: "looking", place } }),
   looking_asks: () => ({ arriving: { at: "looking", place, asks: true } }),
+  look_passphrase: () => ({ arriving: choose(), broke: broke("passphrase", place) }),
   found: () => ({ arriving: found() }),
   found_one: () => ({ arriving: found(1) }),
-  found_damaged: () => ({ arriving: found(), broke: broke("damaged") }),
+  found_damaged: () => ({ arriving: firstDamaged(found()), broke: broke("damaged") }),
   receiving_copy: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE, copy: true, asOf: days[0]!.at } }),
-  ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w) })])),
+  ...Object.fromEntries(BACKUP_WHYS.map((w) => [`new_${w}`, () => ({ arriving: choose(), broke: broke(w, place) })])),
   connected: () => ({ arriving: { at: "connected" } }),
   receiving: () => ({ arriving: { at: "receiving", got: Math.round(SIZE * 0.42), size: SIZE } }),
   checking: () => ({ arriving: { at: "checking" } }),
@@ -138,7 +143,7 @@ function verb(v: MoveVerb): void {
       if (v.passphrase === "wrong") return to({ arriving: choose(), broke: broke("passphrase") });
       return to({ arriving: { at: "checking" } }), walk(() => to({ arriving: received(true) }));
     case "look":
-      if (v.passphrase === "wrong") return to({ arriving: { at: "looking", place: placeOf(v.place, zh) } }), walk(() => to({ arriving: choose(), broke: broke("passphrase") }));
+      if (v.passphrase === "wrong") return to({ arriving: { at: "looking", place: placeOf(v.place, zh) } }), walk(() => to({ arriving: choose(), broke: broke("passphrase", placeOf(v.place, zh)) }));
       return to({ arriving: { at: "looking", place: placeOf(v.place, zh) } }), walk(() => to({ arriving: found() }));
     case "bring": {
       const asOf = days.find((d) => d.id === v.id)?.at ?? days[0]!.at;

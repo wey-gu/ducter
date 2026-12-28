@@ -31277,7 +31277,57 @@ html.kb body { touch-action: none; }
 @media (max-width: 389px) {
   .mv-two, .chat-step .mv-why { margin-inline-start: -40px; }
 }
+/* D1212: backups. The row, its page, and the same places on a new Ducter's first page. One title, one line and
+   one card keep their height from the first look at a place to every night after. */
+.mv-facts.tone-bad small { color: var(--failed-ink); }
+.mv-row .grow > b { display: block; }
+.bkp-set .set-title:focus { outline: none; }
+.set-page.pushed .bkp-body .set-card, .set-page.pushed .bkp-body .set-card + .set-card { margin: 0; }
+.bkp-body { display: flex; flex-direction: column; gap: var(--s3); animation: mv-in 220ms var(--ease) both; }
+.bkp-lead { margin: 0; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
+.bkp-lead .btn { display: flex; width: fit-content; min-height: 44px; margin-inline-start: calc(-1 * var(--btn-text-in, var(--s2))); }
+.bkp-set[data-doing="use"] .bkp-places { pointer-events: none; }
+.bkp-what { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s1) var(--set-in, var(--s4)); }
+.bkp-what p { margin: 0; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); text-wrap: pretty; }
+.bkp-what p.strong { color: var(--ink); font-weight: 700; }
+.bkp-what p b { display: block; color: var(--ink-soft); font-weight: 700; }
+.bkp-what.in { padding: var(--s1) var(--set-in, var(--s4)) var(--s3); }
+.bkp-path { overflow-wrap: anywhere; user-select: text; }
+.set-page.pushed .set-card.bkp-form { padding: var(--s4) var(--set-in, var(--s4)); display: flex; flex-direction: column; gap: var(--s4); }
+.set-page.pushed .set-card.bkp-form > * { border: 0; }
+.bkp-form .acct-field { max-width: none; }
+.bkp-form .acct-field > span { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
+.bkp-form .acct-field input { width: 100%; max-width: none; min-height: 44px; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
+.bkp-form .acct-field input::placeholder { color: var(--faint); }
+.bkp-now { position: relative; }
+.bkp-now b { font-variant-numeric: tabular-nums; }
+.bkp-now small { font-variant-numeric: tabular-nums; }
+.bkp-now b .spin { display: inline-block; margin-inline-end: var(--s2); vertical-align: -1px; }
+/* While one is made, the size stands at the title's end and the bar where the line was: the row keeps its height and
+   its edges, so a backup that starts or ends moves nothing. */
+.bkp-now.going b { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.bkp-now.going b small { flex: none; font-weight: 500; }
+.bkp-now .mv-bar { width: 100%; max-width: none; height: 6px; margin: calc((1.5 * var(--sm) - 6px) / 2) 0; }
+.bkp-bad.long b { color: var(--failed-ink); }
+/* The passphrase is read off the screen: it keeps one whole line, and Copy goes under it when both do not fit. */
+@container (max-width: 300px) { .bkp-pass .otc { flex-direction: column; align-items: stretch; gap: var(--s3); } }
+.bkp-acts { --chat-col: 0px; }
+.bkp-acts > .g-confirm { flex-wrap: wrap; justify-content: flex-end; }
+.bkp-acts > .g-confirm > .grow { flex: 1 1 100%; }
+.bkp-acts > .g-confirm b { display: block; font-size: var(--md); font-weight: 700; line-height: 1.5; }
+.bkp-body .notice { margin: 0; }
+.bkp-set .dc-fold-row { padding-inline: var(--set-in, var(--s4)); }
+.mv .bkp-lead .btn { margin-inline: auto; }
+.mv .notice { margin: 0; border-radius: var(--r-md); }
+/* Many of them scroll in the card, so what uses one stays in sight. */
+.mv-copies.all > div { max-height: calc(5.5 * var(--copy-h)); overflow-y: auto; overscroll-behavior: contain; }
+.mv-copies { --copy-h: 57px; }
+.mv-copies.all .select-row { height: var(--copy-h); box-sizing: border-box; }
+.mv-copies .select-row:disabled { cursor: default; }
+.mv-copies .select-row:disabled b { color: var(--ink-muted); }
+.mv-copies small.bad { color: var(--failed-ink); }
+.bkp-heard { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) {
-  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }
+  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set, .bkp-body { animation: none; }
   .mv-bar i, .mv-heard { transition: none; }
 }

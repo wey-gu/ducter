@@ -288,6 +288,9 @@ type App struct {
 	// Move is what main does for a move to another computer, or here from one (D1211, mv.go).
 	Move MoveHands
 	mv   moveState
+	// Backup is the home's backup door (D1212, backup.go).
+	Backup BackupDoor
+	bk     backupState
 	// Backend is the Ducter this app runs itself (Ducter.app); nil when
 	// the window only connects.
 	Backend Backend
@@ -799,6 +802,7 @@ func (a *App) View(c *ui.Context) {
 	a.drainActionResults(c)
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
 	a.MoveTick()       // D1211: what the move's door said
+	a.BackupTick()     // D1212: and the backup's
 	a.shortcuts(c)
 	a.deskSettle(c) // D1154: a group two tasks just made is pinned and laid out
 	a.settleNav()   // D535: a Keep's page lives only while On hand is shown

@@ -1,7 +1,7 @@
 # Backups
 
 > 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212).** Phase 1's engine, doors and command line are built and
-> tested on made-up data ("As built" below); its screens for the web and the phone too; the Mac app's come after. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
@@ -207,6 +207,10 @@ time; a night with nothing new 7 KB in 0.4 s; 1,000 new entries 0.6 MB; Ducter's
 **Proof** (`packages/cli/test/backup-switch.test.ts`): a real process killed before each thing it asks of the place, while setting up, in a first night, in a night that forgets and clears, with a new passphrase and in a
 restore. After each kill every backup that is offered comes back whole, and the next try finishes. Also a running Ducter killed in its night, a disk pulled out, two Ducters setting up in one place at once,
 and a lost one started elsewhere from the command line.
+
+**The Mac app** says the web's words (`i18n/backup.go`, held equal by `words.test.ts`) on its own controls, with three differences. *Another folder* opens the system's folder panel when Ducter runs on this
+very Mac, so a folder's trouble stands over the places, not under a typed path; for any other computer the path is typed, and this Mac's folders are never offered. On a new Mac, *I have a backup* starts its
+Ducter first, which then says which places there are. Walked end to end against two real homes on scratch folders (`TestBackupLive`).
 
 **Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a disk that is really full (its error is made up in the tests), a real home.
 

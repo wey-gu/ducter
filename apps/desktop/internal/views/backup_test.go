@@ -1,0 +1,691 @@
+package views
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/backup"
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
+	"github.com/wey-gu/ducter/apps/desktop/internal/move"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+)
+
+// fakeBackup is /backup without a port: the view a test puts, and every verb said to it.
+type fakeBackup struct {
+	st   backup.State
+	said []protocol.BackupVerb
+}
+
+func (d *fakeBackup) State() backup.State { return d.st }
+func (d *fakeBackup) Do(v protocol.BackupVerb) {
+	d.said = append(d.said, v)
+	d.st.Doing, d.st.Missed = v.Do, ""
+}
+func (d *fakeBackup) Watch(bool) {}
+func (d *fakeBackup) Nudge()     {}
+func (d *fakeBackup) put(b protocol.Backing, w *protocol.BackupBroke) {
+	d.st = backup.State{Known: true, View: protocol.BackupView{Backup: b, Broke: w}}
+}
+func (d *fakeBackup) last() protocol.BackupVerb {
+	if len(d.said) == 0 {
+		return protocol.BackupVerb{}
+	}
+	return d.said[len(d.said)-1]
+}
+
+// Made-up places and names, the web demo's own (apps/web/demo-backup.ts).
+const testPass = "K7PM-3XQD-R9TW-B4HN"
+
+func bkOffers(a *App) []protocol.PlaceOffer {
+	cloud := "iCloud Drive"
+	if a.L.Han() {
+		cloud = "iCloud 云盘"
+	}
+	const gb = 1 << 30
+	return []protocol.PlaceOffer{
+		{ID: "icloud", Kind: "drive", App: "icloud", Name: cloud},
+		{ID: "gd-1", Kind: "drive", App: "google_drive", Name: "Google Drive", Account: "ada@example.com"},
+		{ID: "gd-2", Kind: "drive", App: "google_drive", Name: "Google Drive", Account: "studio@example.com"},
+		{ID: "dropbox", Kind: "drive", App: "dropbox", Name: "Dropbox"},
+		{ID: "disk", Kind: "disk", Name: "Backup Disk", Free: 812 * gb},
+		{ID: "nas", Kind: "share", Name: "home-nas", Free: 3400 * gb},
+	}
+}
+
+func bkPlace(kind string) *protocol.BackupPlace {
+	switch kind {
+	case "bucket":
+		return &protocol.BackupPlace{Kind: "bucket", Name: "ducter-backup", At: "https://example.r2.cloudflarestorage.com"}
+	case "folder":
+		return &protocol.BackupPlace{Kind: "folder", Name: "Backups", At: "/Users/ada/Documents/Backups", Here: true}
+	case "disk":
+		return &protocol.BackupPlace{Kind: "disk", Name: "Backup Disk", At: "/Volumes/Backup Disk/Ducter Backup"}
+	}
+	return &protocol.BackupPlace{Kind: "drive", App: "google_drive", Name: "Google Drive", Account: "ada@example.com", At: "/Users/ada/Google Drive/Ducter Backup"}
+}
+
+// bkAt is a moment some days before the test's day.
+func bkAt(now time.Time, h, m, days int) string {
+	return time.Date(now.Year(), now.Month(), now.Day()-days, h, m, 0, 0, time.Local).Format(time.RFC3339)
+}
+
+var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "failed"}
+
+func bkAbout(why string) *protocol.BackupPlace {
+	switch why {
+	case "unreachable", "key_refused", "no_bucket", "clock", "bad_place":
+		return bkPlace("bucket")
+	case "not_there", "another":
+		return bkPlace("disk")
+	}
+	return bkPlace("drive")
+}
+
+// backupScenes are the states the shots and the checks share, by the web demo's names.
+var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
+	type scene = func(*App, *fakeBackup, time.Time)
+	size := 1.31 * (1 << 30)
+	on := func(place *protocol.BackupPlace, more func(*protocol.Backing, time.Time)) scene {
+		return func(a *App, d *fakeBackup, now time.Time) {
+			b := protocol.Backing{At: "on", Place: place, Last: &protocol.Backed{At: bkAt(now, 3, 12, 0)}, Offers: bkOffers(a)}
+			if more != nil {
+				more(&b, now)
+			}
+			d.put(b, nil)
+		}
+	}
+	at := func(b protocol.Backing) scene {
+		return func(a *App, d *fakeBackup, now time.Time) { d.put(b, nil) }
+	}
+	m := map[string]scene{
+		"off":           func(a *App, d *fakeBackup, _ time.Time) { d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, nil) },
+		"off_no_places": at(protocol.Backing{At: "off"}),
+		"off_no_picker": func(a *App, d *fakeBackup, _ time.Time) {
+			a.PickFolder = nil
+			d.put(protocol.Backing{At: "off"}, nil)
+			a.bk.open = "folder"
+		},
+		"form_bucket": func(a *App, d *fakeBackup, _ time.Time) {
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, nil)
+			a.bk.open = "bucket"
+		},
+		"off_stopped": func(a *App, d *fakeBackup, now time.Time) {
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a), Left: &protocol.BackupLeft{Place: *bkPlace(""), Last: bkAt(now, 3, 12, 9)}}, nil)
+		},
+		"checking":             at(protocol.Backing{At: "checking", Place: bkPlace("")}),
+		"checking_asks":        at(protocol.Backing{At: "checking", Place: bkPlace(""), Asks: true}),
+		"checking_change":      at(protocol.Backing{At: "checking", Place: bkPlace("bucket"), Was: bkPlace("")}),
+		"passphrase":           at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: testPass}),
+		"passphrase_here":      at(protocol.Backing{At: "passphrase", Place: bkPlace("folder"), Passphrase: testPass}),
+		"passphrase_anew":      at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Anew: true}),
+		"passphrase_elsewhere": at(protocol.Backing{At: "passphrase", Place: bkPlace("")}),
+		"first_starting":       at(protocol.Backing{At: "first", Place: bkPlace("")}),
+		"first":                at(protocol.Backing{At: "first", Place: bkPlace(""), Going: &protocol.BackupGoing{Done: size * 0.42, Size: size}}),
+		"first_waiting": func(a *App, d *fakeBackup, now time.Time) {
+			d.put(protocol.Backing{At: "first", Place: bkPlace("disk"), Trouble: &protocol.BackupTrouble{Why: "not_there", Since: bkAt(now, 2, 0, 0)}}, nil)
+		},
+		"on":        on(bkPlace(""), nil),
+		"on_bucket": on(bkPlace("bucket"), nil),
+		"on_here":   on(bkPlace("folder"), nil),
+		"on_now":    on(bkPlace(""), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} }),
+		"broke_change": func(a *App, d *fakeBackup, now time.Time) {
+			on(bkPlace(""), nil)(a, d, now)
+			d.st.View.Broke = &protocol.BackupBroke{Why: "key_refused", Place: bkPlace("bucket")}
+		},
+	}
+	for _, w := range bkWhys {
+		for _, long := range []bool{false, true} {
+			name, days := "failing_"+w, 1
+			if long {
+				name, days = "failing_long_"+w, 8
+			}
+			m[name] = on(bkAbout(w), func(b *protocol.Backing, now time.Time) {
+				b.Last.At = bkAt(now, 3, 12, days+1)
+				b.Trouble = &protocol.BackupTrouble{Why: w, Since: bkAt(now, 3, 10, days), Long: long}
+			})
+		}
+		m["broke_"+w] = func(a *App, d *fakeBackup, now time.Time) {
+			x := &protocol.BackupBroke{Why: w, Place: bkAbout(w)}
+			if w == "another" {
+				x.Last = bkAt(now, 4, 2, 1)
+			}
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, x)
+		}
+	}
+	return m
+}()
+
+func sceneNames[V any](m map[string]V) []string {
+	out := []string{}
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// backupApp is the app on the backup page, on this Mac's own Ducter.
+func backupApp(t *testing.T, lang i18n.Lang) (*harness, *fakeBackup, *time.Time) {
+	h, _, now := moveApp(t, lang)
+	d := &fakeBackup{}
+	h.app.Backup = d
+	h.app.PickFolder = func(string, string) (string, error) { return "", nil }
+	d.put(protocol.Backing{At: "off", Offers: bkOffers(h.app)}, nil)
+	h.app.OpenSettings()
+	h.app.openTab(TabRun)
+	h.app.openMove("backup")
+	return h, d, now
+}
+
+func scene(h *harness, d *fakeBackup, now *time.Time, name string) {
+	h.tt.Frame()
+	backupScenes[name](h.app, d, *now)
+	for range 4 {
+		h.tt.Advance(400 * time.Millisecond)
+		h.tt.Frame()
+	}
+}
+
+// Each state's own words, in both languages, are the web's sentences with their names set in.
+func TestBackupWords(t *testing.T) {
+	for _, x := range []struct {
+		lang  i18n.Lang
+		scene string
+		says  []string
+	}{
+		{i18n.ZH, "on", []string{"备份", "昨晚 3:12", "现在备份", "已经在 Google Drive 的会留着。"}},
+		{i18n.EN, "on", []string{"Last night, 3:12", "Back up now", "What's in Google Drive stays there."}},
+		{i18n.ZH, "broke_another", []string{"这里放的是另一个 Ducter 的备份", "它最近一份是昨天 4:02 的。", "放在旁边"}},
+		{i18n.ZH, "checking_asks", []string{"去这台 Mac 上看一眼：它可能在问"}},
+		{i18n.ZH, "passphrase_here", []string{"别只留在这台 Mac 上。", "这个文件夹就在这台 Mac 上。", testPass}},
+		{i18n.EN, "passphrase", []string{"not only on this Mac.", testPass, "I've written it down"}},
+		{i18n.ZH, "failing_not_allowed", []string{"系统没让我打开 Google Drive", "在这台 Mac 上打开「系统设置 › 隐私与安全性 › 文件与文件夹」，允许 Ducter。", "从昨天 3:10 起没有成过"}},
+		{i18n.EN, "failing_long_not_there", []string{"Can't find Backup Disk", "Plug it in, and I carry on.", "Try again"}},
+		{i18n.EN, "broke_full", []string{"Google Drive is full", "Make room, or choose another place."}},
+		{i18n.EN, "first", []string{"First backup", "563 MB of 1.3 GB"}},
+		{i18n.EN, "off", []string{"External disk", "812 GB free", "Any folder on this Mac.", "ada@example.com", "What isn't"}},
+	} {
+		h, d, now := backupApp(t, x.lang)
+		scene(h, d, now, x.scene)
+		h.says(x.says...)
+	}
+}
+
+func TestBackupRow(t *testing.T) {
+	for name, want := range map[string]string{
+		"off": "Off. Turn it on, and I keep a copy every night in a place you choose.", "checking": "Checking that Google Drive works",
+		"checking_change": "Backs up every night", "passphrase": "One step left: write down the passphrase", "first": "Sending the first one",
+		"first_waiting": "The first one hasn't gone through yet", "on": "Last night, 3:12", "failing_full": "Dec 26, 3:12", "failing_long_full": "No backup for 9 days",
+	} {
+		h, d, now := backupApp(t, i18n.EN)
+		h.app.mv.sub = ""
+		backupScenes[name](h.app, d, *now)
+		h.says("Backup", want)
+		if _, bad := h.app.backupFacts(d.st.View); bad != strings.Contains(name, "long") {
+			t.Errorf("%s: red %v", name, bad)
+		}
+	}
+	// An older Ducter has no such door: no row, nothing to find.
+	h, d, _ := backupApp(t, i18n.EN)
+	d.st = backup.State{}
+	h.tt.Frame()
+	h.lacks("I keep a copy every night", "Where should backups go?")
+	if h.app.mv.sub != "" || h.app.backupKnown() {
+		t.Error("a page for a door that isn't there")
+	}
+}
+
+// From nothing to on, and every way on from there.
+func TestBackupWalk(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	a := h.app
+	h.app.mv.sub = ""
+	h.tt.Frame()
+	h.clickFound("Backup")
+	h.says("Where should backups go?")
+	h.clickFound("ada@example.com")
+	if v := d.last(); v.Do != "use" || v.Place.Offer != "gd-1" || v.Beside {
+		t.Fatalf("said %+v", v)
+	}
+	h.clickFound("Dropbox") // one at a time
+	if len(d.said) != 1 {
+		t.Fatalf("said %+v", d.said)
+	}
+	scene(h, d, now, "checking")
+	h.click("Not this place")
+	if d.last().Do != "cancel" {
+		t.Fatalf("said %+v", d.last())
+	}
+	scene(h, d, now, "passphrase")
+	h.click("I've written it down")
+	if d.last().Do != "written" {
+		t.Fatalf("said %+v", d.last())
+	}
+	scene(h, d, now, "on")
+	h.lacks(testPass)
+	h.click("Back up now")
+	if d.last().Do != "now" {
+		t.Fatalf("said %+v", d.last())
+	}
+	scene(h, d, now, "on")
+	n := len(d.said)
+	h.clickFound("New passphrase")
+	h.says("The old one stops working.")
+	h.clickFound("Keep the old one")
+	h.lacks("The old one stops working.")
+	h.clickFound("Stop backing up")
+	h.says("No more backups. What's in Google Drive stays there.")
+	if len(d.said) != n {
+		t.Fatalf("said %+v before the answer", d.last())
+	}
+	h.clickFound("Stop")
+	if d.last().Do != "stop" {
+		t.Fatalf("said %+v", d.last())
+	}
+	scene(h, d, now, "on")
+	h.clickFound("Change place")
+	h.says("Where should backups go?")
+	h.clickFound("Your own cloud storage")
+	h.says("Access Key ID")
+	for _, want := range []string{"Where should backups go?", "Last one", "Move to another computer"} { // Esc: one step each
+		h.tt.Key(0, ui.KeyEscape)
+		h.tt.Frame()
+		h.says(want)
+	}
+	if a.Route != RouteSettings || a.mv.sub != "" {
+		t.Errorf("Esc left %v %q", a.Route, a.mv.sub)
+	}
+}
+
+// Another Ducter's backups are there: asked for again, beside them, by the place the door named.
+func TestBackupBeside(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "broke_another")
+	h.click("Keep mine next to them")
+	if v := d.last(); v.Do != "use" || !v.Beside || v.Place == nil || v.Place.Offer != "disk" {
+		t.Fatalf("said %+v", v)
+	}
+}
+
+// The secret leaves its field once heard, is kept for another try, and is let go of when refused or closed.
+func TestBackupSecret(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	a := h.app
+	scene(h, d, now, "form_bucket")
+	a.bk.form = placeForm{address: "example.r2.cloudflarestorage.com/", bucket: "ducter-backup", id: "made-up-id", secret: "made-up-secret"}
+	h.tt.Frame()
+	if hasText(h.tt, "made-up-secret") {
+		t.Error("the secret can be read off the screen")
+	}
+	h.click("Use this place")
+	v := d.last()
+	if v.Place == nil || v.Place.Bucket == nil || v.Place.Bucket.Address != "https://example.r2.cloudflarestorage.com" || v.Place.Bucket.Secret != "made-up-secret" {
+		t.Fatal("the bucket was not said whole")
+	}
+	d.put(protocol.Backing{At: "off"}, &protocol.BackupBroke{Why: "no_bucket", Place: bkPlace("bucket")})
+	h.says("There's no bucket called ducter-backup. Check the name, and that it wasn't deleted.", "The one you pasted is still here.")
+	if a.bk.form.secret != "" || a.bk.form.held == "" {
+		t.Error("the secret stayed in its field, or is asked for again")
+	}
+	h.click("Use this place")
+	if d.last().Place.Bucket.Secret != "made-up-secret" {
+		t.Error("the next try went without it")
+	}
+	d.put(protocol.Backing{At: "off"}, &protocol.BackupBroke{Why: "key_refused", Place: bkPlace("bucket")})
+	h.says("ducter-backup doesn't take this key.")
+	if a.bk.form.held != "" {
+		t.Error("a refused key is kept")
+	}
+	a.bk.form.secret = "made-up-secret"
+	a.openTab(TabLook)
+	h.tt.Frame()
+	if a.bk != (backupState{}) {
+		t.Error("what was typed outlives the page")
+	}
+}
+
+// Another folder: this Mac's own panel when Ducter runs on it, a typed path for any other computer.
+func TestBackupFolder(t *testing.T) {
+	asked := 0
+	pick := func(p string, err error) func(string, string) (string, error) {
+		return func(title, button string) (string, error) {
+			asked++
+			if title != "Which folder?" || button != "Use this place" {
+				t.Errorf("the panel says %q, %q", title, button)
+			}
+			return p, err
+		}
+	}
+	h, d, _ := backupApp(t, i18n.EN)
+	a := h.app
+	a.PickFolder = pick("", nil)
+	h.tt.Frame()
+	h.clickFound("Another folder")
+	if asked != 1 || len(d.said) != 0 {
+		t.Fatalf("a panel put away said %+v", d.said)
+	}
+	a.PickFolder = pick("/Users/ada/Documents/Backups", nil)
+	h.clickFound("Another folder")
+	if v := d.last(); v.Do != "use" || v.Place.Folder != "/Users/ada/Documents/Backups" {
+		t.Fatalf("said %+v", v)
+	}
+	d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, &protocol.BackupBroke{Why: "not_there", Place: bkPlace("folder")})
+	h.says("Can't find Backups", "Another folder")
+	a.PickFolder = pick("", errors.New("no panel"))
+	h.clickFound("Another folder")
+	h.says("Its full path on this Mac.")
+
+	// The home is another computer: its folders are never this Mac's.
+	h, d, _ = backupApp(t, i18n.EN)
+	a, asked = h.app, 0
+	a.PickFolder = pick("/Users/ada", nil)
+	a.Backend, a.Move.Home, a.URL = nil, a.Move.Here, "ws://192.168.1.31:7777/ws"
+	a.S.Devices = []protocol.DeviceView{{ID: "local", Name: "studio-server", Home: true, Kind: "server", Platform: "linux-x64"}}
+	h.tt.Frame()
+	h.says("Any folder on studio-server.")
+	h.clickFound("Another folder")
+	h.says("Which folder?", "Its full path on studio-server.")
+	a.bk.form.folder = "/mnt/backup"
+	h.tt.Frame()
+	h.click("Use this place")
+	if asked != 0 || d.last().Place.Folder != "/mnt/backup" {
+		t.Errorf("asked this Mac %d times, said %+v", asked, d.last())
+	}
+}
+
+func TestBackupQuietAndMissed(t *testing.T) {
+	h, d, now := backupApp(t, i18n.EN)
+	scene(h, d, now, "on")
+	d.st.QuietSince = now.Add(-2 * time.Second)
+	h.lacks("I can't reach")
+	d.st.QuietSince = now.Add(-7 * time.Second)
+	h.says("I can't reach this Mac right now. I keep trying.", "Last night, 3:12")
+	d.st.QuietSince, d.st.Missed = time.Time{}, "now"
+	h.says("That didn't go through. Press it again.")
+}
+
+// Every state in both languages, at the narrowest window and at 1000 and 1400: no text is cut or runs out of
+// its page, none shows its key, and the passphrase stands whole beside its Copy.
+func TestBackupPagesFit(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for _, name := range sceneNames(backupScenes) {
+			h, d, now := backupApp(t, lang)
+			scene(h, d, now, name)
+			for _, w := range []int{760, 1000, 1400} {
+				h.tt.SetSize(w, 760)
+				h.tt.Frame()
+				h.tt.Frame()
+				at := fmt.Sprint(lang, " ", name, " ", w)
+				right := min(float32(w)-h.app.T.S6, railW+(float32(w)-railW)/2+410)
+				for _, s := range h.tt.Texts() {
+					if strings.HasPrefix(s, "bk.") || strings.HasPrefix(s, "arr.") || strings.Contains(s, "%!") || strings.Contains(s, "%s") {
+						t.Errorf("%s: %q", at, s)
+					}
+					if r, ok := h.tt.Find(s); ok && r.X >= railW && r.Y > ChromeH && r.X+r.W > right+1 {
+						t.Errorf("%s: %q ends at %v, past %v", at, s, r.X+r.W, right)
+					}
+				}
+				if p := d.st.View.Backup.Passphrase; p != "" {
+					code, ok := h.tt.Find(p)
+					copied, ok2 := h.tt.Find(h.app.L.T("dsi.copy"))
+					lines := float32(50) // the narrowest window breaks it once, at a dash
+					if w < 1000 {
+						lines = 80
+					}
+					if !ok || !ok2 || code.H > lines || code.X+code.W > copied.X {
+						t.Errorf("%s: the passphrase at %v, Copy at %v", at, code, copied)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The card with the place stands where it stood from the first look to every night after.
+func TestBackupCardStandsStill(t *testing.T) {
+	h, d, now := backupApp(t, i18n.ZH)
+	var was ui.Rect
+	for i, s := range []string{"checking", "first_starting", "first", "on", "on_now", "failing_full"} {
+		scene(h, d, now, s)
+		r, ok := h.tt.Find("Google Drive")
+		if !ok {
+			t.Fatalf("%s: no place in %q", s, h.tt.Texts())
+		}
+		if i == 0 {
+			was = r
+		} else if r != was {
+			t.Errorf("%s: at %v, was %v", s, r, was)
+		}
+	}
+}
+
+// ---------- back from a backup ----------
+
+func days(now time.Time, n int, damaged ...int) []protocol.BackupDay {
+	var out []protocol.BackupDay
+	for i := range n {
+		out = append(out, protocol.BackupDay{ID: fmt.Sprint("b", i), At: bkAt(now, 3, 12, i), Entries: 48213, Bytes: 1.31 * (1 << 30)})
+	}
+	for _, i := range damaged {
+		out[i].Damaged = true
+	}
+	return out
+}
+
+func init() {
+	choose := func(a *App) move.Arriving {
+		return move.Arriving{At: "choose", Places: bkOffers(a), Copies: []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}}
+	}
+	from := func(a *App) string {
+		if a.L.Han() {
+			return "小雨的 MacBook Air"
+		}
+		return "Ada's MacBook Air"
+	}
+	picks := func(a *App) { a.PickFolder = func(string, string) (string, error) { return "", nil } }
+	add := func(name string, f func(*App, *fakeDoor, time.Time)) {
+		moveScenes[name] = func(a *App, d *fakeDoor, now *time.Time) { picks(a); f(a, d, *now) }
+	}
+	add("from", func(a *App, d *fakeDoor, _ time.Time) { a.mv.from.on = true; d.arrive(choose(a), nil) })
+	add("from-starting", func(a *App, d *fakeDoor, _ time.Time) {
+		d.st, a.mv.chose, a.mv.from.on, a.setup.phase = move.State{}, "backup", true, setupStarting
+	})
+	add("from-offer", func(a *App, d *fakeDoor, _ time.Time) {
+		a.mv.from = fromState{on: true, picked: "gd-1"}
+		d.arrive(choose(a), nil)
+	})
+	add("from-folder", func(a *App, d *fakeDoor, _ time.Time) {
+		a.mv.from = fromState{on: true, picked: "folder", form: placeForm{folder: "/Volumes/Backup/Ducter Backup"}}
+		d.arrive(choose(a), nil)
+	})
+	add("from-folder-typed", func(a *App, d *fakeDoor, _ time.Time) {
+		a.PickFolder = nil
+		a.mv.from = fromState{on: true, picked: "folder"}
+		d.arrive(choose(a), nil)
+	})
+	add("from-bucket", func(a *App, d *fakeDoor, _ time.Time) {
+		a.mv.from = fromState{on: true, picked: "bucket"}
+		d.arrive(choose(a), nil)
+	})
+	add("from-wrong", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(choose(a), &move.Broke{Why: "passphrase", Place: bkPlace("")})
+	})
+	add("from-nothing", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(choose(a), &move.Broke{Why: "nothing", Place: bkPlace("")})
+	})
+	add("from-key", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(choose(a), &move.Broke{Why: "key_refused", Place: bkPlace("bucket")})
+	})
+	add("looking", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(move.Arriving{At: "looking", Place: bkPlace("")}, nil)
+	})
+	add("looking-asks", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(move.Arriving{At: "looking", Place: bkPlace(""), Asks: true}, nil)
+	})
+	found := func(n int, all bool, why string, bad ...int) func(*App, *fakeDoor, time.Time) {
+		return func(a *App, d *fakeDoor, now time.Time) {
+			a.mv.from.all = all
+			var b *move.Broke
+			if why != "" {
+				b, a.mv.from.tried = &move.Broke{Why: why}, "b0"
+			}
+			d.arrive(move.Arriving{At: "found", Place: bkPlace(""), From: from(a), Backups: days(now, n, bad...)}, b)
+		}
+	}
+	add("found", found(9, false, ""))
+	add("found-one", found(1, false, ""))
+	add("found-all", found(9, true, ""))
+	add("found-damaged", found(9, false, "damaged", 0))
+	add("found-none", found(2, false, "damaged", 0, 1))
+	add("restoring", func(a *App, d *fakeDoor, now time.Time) {
+		d.arrive(move.Arriving{At: "receiving", Got: 563 << 20, Size: 1341 << 20, Copy: true, AsOf: bkAt(now, 3, 12, 0)}, nil)
+	})
+}
+
+// A brand-new Mac, from the first page to the question only the person can answer.
+func TestBackFromABackup(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	h.tt.SetSize(1280, 1400) // every place in sight
+	a := h.app
+	a.PickFolder = func(title, button string) (string, error) {
+		if title != "Where is the backup?" || button != "Choose this folder" {
+			t.Errorf("the panel says %q, %q", title, button)
+		}
+		return "/Volumes/Backup/Ducter Backup", nil
+	}
+	d.st, a.S.Welcomed, a.Status = move.State{}, false, client.Disconnected
+	a.Move.NewHere = func() bool { return true }
+	a.StartLocal()
+	h.tt.Frame()
+	h.click("The old computer is gone, I have a backup")
+	h.says("Start from a backup", "Looking which places this Mac has…")
+	h.click("Choose again") // before its Ducter is up
+	h.says("Hi, I'm Ducter")
+	h.click("The old computer is gone, I have a backup")
+	d.arrive(move.Arriving{At: "choose", Places: bkOffers(a), Copies: []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}}, nil)
+	h.says("Where is the backup?", "home-nas", "Backup file")
+	if len(d.said) != 0 {
+		t.Fatalf("said %+v", d.said)
+	}
+	// Ducter's own folder has a file too: there and back.
+	h.click("Backup file, In Ducter's own folder")
+	h.says("Start from a backup file", "studio-mini-1227.ducter")
+	h.click("Choose again")
+	h.says("Where is the backup?")
+
+	h.click("Another folder, Any folder on this Mac.")
+	h.says("Ducter Backup", "/Volumes/Backup/Ducter Backup", "Passphrase")
+	a.mv.from.pass = " " + testPass
+	h.tt.Frame()
+	h.click("Open the backup")
+	if v := d.said[len(d.said)-1]; v.Do != "look" || v.Place.Folder != "/Volumes/Backup/Ducter Backup" || v.Passphrase != testPass {
+		t.Fatalf("said %+v", v)
+	}
+	at := protocol.BackupPlace{Kind: "folder", Name: "Ducter Backup", At: "/Volumes/Backup/Ducter Backup"}
+	d.arrive(move.Arriving{At: "looking", Place: &at}, nil)
+	h.says("Looking for backups", "Looking in Ducter Backup, and trying the passphrase.", "This is usually quick.")
+	if a.mv.from.pass != "" {
+		t.Error("the passphrase stayed in its field")
+	}
+	d.arrive(move.Arriving{At: "choose", Places: bkOffers(a)}, &move.Broke{Why: "passphrase", Place: &at})
+	h.says("That passphrase doesn't open the backups there.", "Ducter Backup")
+	a.mv.from.pass = testPass
+	h.tt.Frame()
+	h.click("Open the backup")
+	d.arrive(move.Arriving{At: "found", Place: &at, From: "Ada's MacBook Air", Backups: days(*now, 4)}, nil)
+	h.says("Found your backups", "They're from Ada's MacBook Air", "The latest one", "Today 3:12")
+	h.click("Use this one")
+	if v := d.said[len(d.said)-1]; v.Do != "bring" || v.ID != "b0" {
+		t.Fatalf("said %+v", v)
+	}
+	// It was damaged: marked, never offered again, the next earlier one chosen.
+	d.arrive(move.Arriving{At: "receiving", Copy: true, Got: 1, Size: 2}, nil)
+	h.says("Bringing it all back")
+	d.arrive(move.Arriving{At: "found", Place: &at, From: "Ada's MacBook Air", Backups: days(*now, 4)}, &move.Broke{Why: "damaged", Place: &at})
+	h.says("Which one?", "Damaged, can't be used", "Nothing has been put in place.")
+	h.clickFound("Today 3:12")
+	h.click("Use this one")
+	if v := d.said[len(d.said)-1]; v.ID != "b1" {
+		t.Fatalf("said %+v", v)
+	}
+	h.tt.Frame()
+	if a.mv.from.damaged["b1"] {
+		t.Error("the one just asked for is called damaged")
+	}
+	d.arrive(move.Arriving{At: "received", From: "Ada's MacBook Air", Copy: true, AsOf: bkAt(*now, 3, 12, 1)}, nil)
+	h.says("Will Ducter on Ada's MacBook Air ever run again?")
+	h.click("Never again. Start here")
+	d.arrive(move.Arriving{At: "starting"}, nil)
+	h.tt.Frame()
+	if f := a.mv.from; f.on || f.form != (placeForm{}) || f.pass != "" {
+		t.Error("what was typed outlives the pages")
+	}
+}
+
+// Every one there is damaged: nothing to press but another place.
+func TestFoundNoneUsable(t *testing.T) {
+	h, d, now := moveApp(t, i18n.EN)
+	moveScenes["found-none"](h.app, d, now)
+	h.says("None of them can be used", "Look somewhere else")
+	h.lacks("Use this one")
+	h.click("Look somewhere else")
+	if d.verbs() != "choose" {
+		t.Errorf("said %q", d.verbs())
+	}
+	d.arrive(move.Arriving{At: "choose"}, nil)
+	h.says("Where is the backup?", "A folder")
+	h.tt.Key(0, ui.KeyEscape)
+	h.says("Start fresh")
+}
+
+// ⌘K finds it by its name and by what people call it, where the home keeps backups.
+func TestFindBackup(t *testing.T) {
+	for _, x := range []struct {
+		lang i18n.Lang
+		q    string
+	}{{i18n.EN, "backup"}, {i18n.ZH, "备份"}} {
+		h, d, now := backupApp(t, x.lang)
+		backupScenes["on"](h.app, d, *now)
+		found := func() bool {
+			for _, r := range h.app.setFind(x.q) {
+				if r.e.id == "backup" {
+					return true
+				}
+			}
+			return false
+		}
+		if !found() {
+			t.Errorf("%q finds nothing", x.q)
+		}
+		d.st = backup.State{}
+		if found() {
+			t.Errorf("%q finds a row that isn't there", x.q)
+		}
+	}
+}
+
+// Started fresh in this same window, then thought better of it: Settings leads back to the two choices, where
+// a backup is one too.
+func TestFreshThenABackup(t *testing.T) {
+	h, d, _ := moveApp(t, i18n.EN)
+	d.arrive(move.Arriving{At: "choose"}, nil)
+	h.says("Hi, I'm Ducter")
+	h.click("Start fresh")
+	d.arrive(move.Arriving{At: "choose", Fresh: true}, nil)
+	h.app.OpenSettings()
+	h.app.openTab(TabRun)
+	h.says("Where it runs")
+	h.clickFound("Bring my Ducter here")
+	if v := d.said[len(d.said)-1]; v.Do != "choose" {
+		t.Fatalf("said %+v", v)
+	}
+	d.arrive(move.Arriving{At: "choose"}, nil)
+	h.says("Hi, I'm Ducter", "The old computer is gone, I have a backup")
+}

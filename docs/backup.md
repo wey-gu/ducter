@@ -3,7 +3,7 @@ title: Backups
 description: Let Ducter put a locked backup of itself in your cloud drive, on a disk, on a NAS or in your own bucket every night, and start again from one on a new computer.
 ---
 
-<!-- Not published yet: a page without `order` stays off the site, and it isn't in README.md. Both come with the screens. -->
+<!-- Not published yet: a page without `order` stays off the site, and it isn't in README.md. Both come with the release that has the screens. -->
 
 # Backups
 
@@ -51,7 +51,10 @@ bad is sent again from this computer. If it isn't here any more either, Ducter t
 A laptop that was asleep or a disk in a drawer is nothing to hear about. Ducter tries again, and goes on where it stopped. After seven days without a backup your
 partner tells you once, and says why. The Backup row says the same until it works again.
 
-A file Ducter can't read on this computer doesn't stop the rest. `ducter backup` names it, and if it goes on for a week your partner does too.
+A file Ducter can't read on this computer doesn't stop the rest. The Backup page and `ducter backup` say how many and which,
+and if it goes on for a week your partner tells you too.
+
+If files or older backups are lost for good, the Backup row says so, and its page says which ones.
 
 ## Lost the passphrase?
 
@@ -60,14 +63,14 @@ sent again. If both the computer and the passphrase are gone, the backup can't b
 
 A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the file `key.json`: their own copy, or
 one from the drive's or bucket's version history. With both, and a way into the folder, they can open every backup in it, also later ones.
-If that may have happened, stop backing up, delete the folder, and start in a new place.
+If that may have happened, choose **Change place**, take one they can't get into, and delete the old folder.
 
 Whenever the passphrase or the place is changed, your partner says so once in the conversation. If it wasn't you, you know.
 
 ## Bring it back
 
 On the new computer, open Ducter and choose **The old computer is gone, I have a backup**. Choose the place, type the passphrase, and take the
-latest one or an earlier one. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
+latest one or an earlier one. One that is missing files says how many. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
 read, or a file couldn't be brought back, Ducter says so.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
@@ -77,7 +80,9 @@ What happened after that backup isn't in it. The new one goes on backing up to t
 
 ## Your own bucket
 
-You need four things from your provider: the **address**, the **bucket**'s name, an **Access Key ID** and a **Secret Access Key**.
+Your provider gives you four things: the **address**, the **bucket**'s name, an **Access Key ID** and a **Secret Access Key**.
+
+If your provider names a **region** too, Ducter asks for it when the bucket can't be found without.
 
 For Cloudflare R2: make a bucket, then an API token with **Object Read & Write** for that one bucket. The address looks like
 `https://<account id>.r2.cloudflarestorage.com`.

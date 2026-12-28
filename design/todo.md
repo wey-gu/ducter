@@ -11,8 +11,12 @@ line.
 
 ## Backups (D1212, `backup.md`)
 
-- [ ] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`. With them: the line where something is forgotten, and
-  `docs/backup.md` gets its `order` and its line in `docs/README.md`.
+- [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
+- [ ] **The line where something is forgotten** (Tonight it leaves the backups too), on both clients; and with the release that has the screens, `docs/backup.md` gets its
+  `order` and its line in `docs/README.md`.
+- [ ] **A new key after a leak.** A new place, and stopping and starting, go on with the key the home has, so someone with the old passphrase and an old `key.json` who gets into the
+  new place too can open it. Then: a verb that starts over with a key of its own, and the words under New passphrase can offer it.
+- [ ] **A region the store asked for, told apart from a bucket that isn't there.** Both arrive as `no_bucket`, so the Region field comes after either. Then: a sign of its own in `broke`.
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
   addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.

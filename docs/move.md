@@ -67,14 +67,15 @@ Add `--json` for the same plan as data.
 
 ## Move it
 
-Install Ducter on the **new** computer, but don't start it. There, run:
+Install Ducter on the **new** computer. There, run:
 
 ```sh
 ducter move --receive --listen
 ```
 
-It prints one command with an address and a one-time code, and waits. The code works once and
-stops after 10 minutes.
+It prints one command with an address and a one-time code, and waits. The code is replaced every
+10 minutes, and the new one is printed. Ducter may already be running there, as long as nobody has said
+anything to it yet.
 
 If you already know the address your phone will use to reach the new computer, add it, and your devices
 follow by themselves: `ducter move --receive --listen --at https://ducter.example.com`.
@@ -82,7 +83,7 @@ follow by themselves: `ducter move --receive --listen --at https://ducter.exampl
 On the **old** computer, run the command it printed:
 
 ```sh
-ducter move --to http://192.168.1.20:51234 --code ABCD-EFGH-JKMN
+ducter move --to http://192.168.1.20:7777 --code ABCD-EFGH-JKMN
 ```
 
 Then this happens:
@@ -94,19 +95,20 @@ Then this happens:
    every entry of the Log.
 4. The old one lets go. The new one starts: your chats, Autos and tasks go on there.
 
-At the end the old computer lists what to sign in to again on the new one. On a Linux server, stop the
-command there once you have seen it run (Ctrl-C) and let the server keep it: `ducter service install`.
+Over plain `http`, both computers have to be on your own network (or your Tailscale). Anywhere else, give
+the new one an `https` address.
+
+At the end the old computer lists what to sign in to again on the new one. On a Linux server, let the server keep Ducter running:
+`ducter service install`.
 
 **Leave `ducter up` running on the old computer for a few days.** It is no longer your Ducter, but it
-tells your phone, apps and other computers where it went, the next time each one looks. If you
+tells your phone, apps and other computers where it went, the next time each one looks. It also goes on
+doing tasks for your Ducter, as one of [your computers](add-a-computer.md), with nothing to connect. If you
 gave the new computer its address only later (your own domain, or Tailscale), tell the old one:
 
 ```sh
 ducter move --at https://ducter.example.com
 ```
-
-The Mac app on the old computer itself never needed pairing there. Connect it to the new one once, as
-any other device.
 
 ## What to sign in to again
 
@@ -135,7 +137,7 @@ ducter move --receive --listen
 ```
 
 Then run what it prints on the computer Ducter is on now. Everything is sent again, with all that
-happened since. The old computer keeps its data as it was when it let go until you do
+happened since, and the old computer stops doing tasks for the other one first. The old computer keeps its data as it was when it let go until you do
 this; nothing deletes it by itself.
 
 ## Keep a backup file
@@ -168,7 +170,7 @@ again there.
 
 ## Start from a file
 
-On a computer with a fresh Ducter you haven't started, copy the file there and run:
+On a computer whose Ducter is new (nobody has said anything to it), copy the file there and run:
 
 ```sh
 ducter move --receive ~/Desktop/ducter.ducter

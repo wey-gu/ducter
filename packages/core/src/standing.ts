@@ -157,12 +157,13 @@ export function openStanding(o: {
   };
   const ownerOf = (ref: string) => ref.split("/")[0]!.toLowerCase();
   /** D499: a permission kept for one task holds while that task is open. */
-  const live = (s: StandingView) => !s.taskId || !o.alive || o.alive(s.taskId) || (s.action === "ask_first" && !!o.roundOf?.(s.taskId));
+  // "Ask me first" ends only when they take it back (D1222): their work goes on after a task says it is done.
+  const live = (s: StandingView) => !s.taskId || s.action === "ask_first" || !o.alive || o.alive(s.taskId);
 
   const asksFirst = (taskId?: string) => {
     // Said on one of a routine's rounds, it is about every round of it, and outlives that one.
     const routine = taskId ? o.roundOf?.(taskId) : undefined;
-    return st.items.find((s) => s.action === "ask_first" && (!s.taskId || (s.taskId === taskId && live(s)) || (!!routine && o.roundOf?.(s.taskId) === routine)));
+    return st.items.find((s) => s.action === "ask_first" && (!s.taskId || s.taskId === taskId || (!!routine && o.roundOf?.(s.taskId) === routine)));
   };
   const store: StandingStore = {
     list: () => st.items.filter(live),
@@ -319,7 +320,7 @@ export function openStanding(o: {
       changed();
       return kept;
     },
-    readyGoes: (keepId) => st.items.filter((x) => goodReady(x) && x.keepId === keepId),
+    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId),
     revoke(id) {
       const n = st.items.length;
       st.items = st.items.filter((x) => x.id !== id);

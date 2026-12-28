@@ -306,8 +306,8 @@ export function createDid(d: DidDeps): Did {
           // D1222: a step taken, or a question answered, without asking, on their own earlier words.
           case "ask_read": {
             const b = e.body as Bodies["ask_read"];
-            if ((b.would !== "go" && b.would !== "answer") || !inRange(e.ts)) break;
-            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip((b.would === "answer" && b.answer) || b.does || b.question)!, asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
+            if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
+            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip((b.would !== "go" && b.answer) || b.does || b.question)!, undoHow: b.undo ?? "", asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
             break;
           }
           case "report": {

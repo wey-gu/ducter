@@ -119,6 +119,8 @@ type DidItem struct {
 	TakeBack *DidTakeBack `json:"takeBack,omitempty"`
 	NoUndo   bool         `json:"noUndo,omitempty"`
 	Undone   bool         `json:"undone,omitempty"`
+	// UndoHow (D1222): settled without asking: how it is undone, in words; empty: by saying so.
+	UndoHow *string `json:"undoHow,omitempty"`
 }
 
 // DidQuery narrows the list; every field optional.

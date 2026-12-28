@@ -5693,7 +5693,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const k = core.keeps?.get(String(args?.keep ?? "").trim());
           if (!k) return { ok: false, error: "Which Auto? Pass keep: its id from keep_list. Nothing was changed." };
           if (args?.do === "take_back") {
-            const gone = (standingStore.readyGoes?.(k.keepId) ?? []).filter((g) => standingStore.revoke?.(g.id));
+            const gone = (standingStore.list?.() ?? []).filter((g) => g.action === "pr_ready" && g.keepId === k.keepId).filter((g) => standingStore.revoke?.(g.id));
             return { ok: true, note: gone.length ? "Taken back: each PR of this Auto asks before it leaves draft again. Say so in one short line." : "Nothing was standing for that; it already asks each time." };
           }
           const repos = Array.isArray(args?.owners) ? args.owners.map((x) => String(x).trim().toLowerCase()) : [];

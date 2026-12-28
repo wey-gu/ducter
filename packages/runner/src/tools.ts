@@ -511,10 +511,11 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       if (body.ruleChange && opts.ruleChange) ruleNote = ` ${await opts.ruleChange(ctx.taskId, body.ruleChange).catch((err) => `The rule change wasn't opened: ${(err as Error).message}.`)}`;
       // D1120: marking a reviewed PR ready that the person's standing words for its Auto cover: done, no card.
       const readied = body.state === "needs_input" ? await core.readyOnWords?.(ctx.taskId, body) : undefined;
-      if (readied && !readied.left.length) return readied.said;
       if (readied) {
         body.questions = readied.left;
         ruleNote += ` ${readied.said}`;
+        // D1222: every question was kept from the person: what it says it did stays on the record, and it goes on.
+        if (!readied.left.length) (body.state = "progress"), (body.spared = true);
       }
       const persona = core.tasks.get(ctx.taskId)?.persona;
       // D602: what it lets go is let go now, whatever the report's state (each PR's next owned_news).
@@ -600,10 +601,14 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       }
       // The look won't read it: the document's findings go back as the tool's answer (D439).
       if (docAgain) return docAgain.words + (refused.length ? ` Not shown: ${refused.join("; ")}.` : "");
+      // D1222: what was settled without asking is said by Ducter in the next report the person sees, where they can answer it.
+      const went = body.state === "progress" ? undefined : core.owedWords?.(ctx.taskId);
+      if (went) (body.went = went), (body.summary = `${body.summary}\n\n${went}`);
       core.log.append({ persona, stream: `task:${ctx.taskId}`, origin: "task", kind: "report", body });
       // No reason text: task_state.reason is user-facing copy (decisions.ts sets blocked/failed ones).
       core.tasks.setState(ctx.taskId, body.state === "done" && core.askedAside?.(ctx.taskId) ? "needs_you" : ATTENTION[body.state], card?.residency ?? "hot");
       const notShown = refused.length ? ` Not shown: ${refused.join("; ")}.` : "";
+      if (body.spared) return `Your report is kept; its questions were not sent.${notShown}${notLetGo}${backNote}${ruleNote}`;
       return body.state === "progress"
         ? `Reported.${notShown}${notLetGo}${backNote}${ruleNote} Keep working.`
         : `Reported.${notShown}${notLetGo}${backNote}${ruleNote} End your turn now; any answer will arrive as a new message.`;

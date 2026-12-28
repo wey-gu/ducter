@@ -144,7 +144,7 @@ function goOf(it: DidItem): string {
   if (it.go.by === "you") return t("did.go.you", it.go.at ? clock(it.go.at) : "");
   // D774 (#353): a go kept by a tap is said as a tap, never as their words.
   if (it.go.by === "said") return t(it.go.tapped ? "did.go.tapped" : "did.go.said", it.go.words ?? "");
-  if (it.go.by === "handed") return t("did.go.handed", it.go.words ?? ""); // D1222
+  if (it.go.by === "handed") return it.go.words ? t("did.go.handed", it.go.words) : t("did.go.method"); // D1222
   if (it.go.by === "standin") return it.go.words ? t("did.go.standin", it.go.words) : t("did.go.standin.default"); // D965; D967 phase 2: a default rests on no quote
   if (it.go.by === "paid") return t("did.go.paid", it.go.at ? clock(it.go.at) : ""); // D436
   if (it.go.by === "words") return t(it.undone ? "did.go.words.never" : "did.go.words", it.go.words ?? ""); // D832 (research/271 §4.1): not sent, only their words
@@ -232,6 +232,8 @@ function Card({ it }: { it: DidItem }) {
               // D774 (#353): done without asking: undone, or said plainly that it can't be undone here.
               it.undone && t("did.undone"),
               it.noUndo && t("did.noUndo"),
+              // D1222: settled without asking: how it is taken back.
+              it.undoHow !== undefined && (it.undoHow ? t("did.undoHow", it.undoHow) : t("did.undoTell")),
               whereOf(it),
               it.kind !== "read" && it.via && it.where?.kind === "home" && it.sub !== "agent" && it.sub !== "auto" && t("did.where.home", it.via),
             ]}

@@ -7,11 +7,11 @@
 export type AskWould = "ask" | "go" | "answer" | "own" | "waiting" | "elsewhere" | "asked";
 
 /** Why. After the read, code's own: they can't write there, another task's review isn't there yet, too many at
- *  once, or it was sent back before and came again. */
+ *  once, it was sent back before and came again, or while it was read they said to ask first (first) or the earlier card was closed (moved). */
 export type AskWhy =
   | "handed" | "settled" | "method" | "open" | "nobody"
   | "never" | "theirs" | "held" | "outside" | "finding" | "no_words" | "unproven" | "no_answer"
-  | "write_access" | "not_reviewed" | "failed" | "burst" | "again";
+  | "write_access" | "not_reviewed" | "failed" | "burst" | "again" | "first" | "moved";
 
 /** The `ask_read` event, on the "asks" stream: one for each question read, whatever came of it. */
 export interface AskReadBody {
@@ -32,6 +32,8 @@ export interface AskReadBody {
   /** The way taken, or their earlier answer put to this question; and how a way taken is undone. */
   answer?: string;
   undo?: string;
+  /** Their earlier answer was a no: nothing is done, and the asker is told so. */
+  no?: true;
   /** The earlier question it is the same as, and what is new since. */
   same?: string;
   changed?: string;

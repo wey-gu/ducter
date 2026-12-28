@@ -25,8 +25,7 @@ import { fill, words } from "@ducter/protocol";
 import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
-import { prNumbersIn } from "./decisions.ts";
-import { githubNames } from "./goals.ts";
+import { refsIn } from "./ask-gate.ts";
 import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep } from "./next-ask.ts";
 import type { CoreRegistry } from "./registry.ts";
 
@@ -131,6 +130,12 @@ export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; pers
   if (!ready && !own && !person && !wait) return undefined;
   return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
 }
+
+/** D1222: how a task goes on from a question that was kept from the person. */
+const GO_BY = {
+  asked: "go on within what they answered, with nothing loosened: ",
+  elsewhere: "find who can do this, or report plainly that it can't be done: ",
+} as const;
 
 /** D1222: why a question was kept from the person, for the reading. */
 const WHY_KEPT = {
@@ -247,9 +252,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const keptOf = (taskId: string) => ((k) => (k && k.seq > lastWord(taskId) ? k : undefined))(kept.get(taskId));
   /** Somebody else has this pull request in front of the person, or was told to put it there. */
   const askedBy = (taskId: string, ref: string, head: string | undefined): string | undefined => {
-    const n = ref.split("#")[1]!;
     const on = new Set(o.onPr(ref));
-    for (const c of cards.values()) if (c.taskId !== taskId && (c.taskId && on.has(c.taskId) ? prNumbersIn(c.text).includes(n) : githubNames(c.text).items.some((x) => x.toLowerCase() === ref.toLowerCase()))) return c.taskId ?? "";
+    for (const c of cards.values()) if (c.taskId !== taskId && refsIn(c.text, c.taskId && on.has(c.taskId) ? [ref] : []).includes(ref.toLowerCase())) return c.taskId ?? "";
     for (const id of on) {
       const a = id !== taskId ? acts.get(id) : undefined;
       if (a?.pr === `${ref}@${head ?? ""}` && clock.now() - a.at < DAY_MS && !OVER.has(tasks.get(id)?.attention ?? "dropped") && !stoppedByThem(id)) return id;
@@ -264,11 +268,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!r.steps.some((s) => s.who === "person" && s.pr)) return r;
     const k = keptOf(taskId);
     // "waiting" is looked up as it is now (below): what it waited for may be gone.
-    const nums = k && k.b.would !== "waiting" && k.step === askOf(taskId) ? prNumbersIn(`${k.b.question}\n${k.b.does ?? ""}`) : [];
+    const nums = k && k.b.would !== "waiting" && k.step === askOf(taskId) ? refsIn(`${k.b.question}\n${k.b.does ?? ""}`, o.prs(taskId).map((p) => p.ref)) : [];
     const steps = r.steps.flatMap((s): NextStep[] => {
       if (s.who !== "person" || !s.pr) return [s];
       const head = o.prs(taskId).find((p) => p.ref === s.pr)?.standing;
-      if (nums.includes(s.pr.split("#")[1]!)) return ["go", "answer", "own"].includes(k!.b.would) && !k!.b.ref ? [{ who: "own", what: (k!.b.does || k!.b.question).slice(0, 240) }] : [];
+      // It has its answer already, and rests all the same: that answer is what it goes on by.
+      if (nums.includes(s.pr.toLowerCase())) return k!.b.ref ? [] : [{ who: "own", what: `${GO_BY[k!.b.would as keyof typeof GO_BY] ?? ""}${(k!.b.answer || k!.b.does || k!.b.question).slice(0, 200)}` }];
       const by = askedBy(taskId, s.pr, head?.head);
       return by === undefined ? [s] : [{ who: "agent", what: s.what, pr: s.pr, ...(by ? { on: by } : {}) }];
     });

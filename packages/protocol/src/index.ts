@@ -910,6 +910,10 @@ export interface Bodies {
     /** D585: set by Ducter (never the task): made in a turn the person opened with their own words in
      *  the task. They read it there; a progress one stays out of the living message. */
     direct?: true;
+    /** D1222: set by Ducter (never the task): questions of this report were kept from the person; the task goes on. */
+    spared?: true;
+    /** D1222: set by Ducter: what was settled without asking since the last report they saw. The summary ends with it. */
+    went?: string;
     /** D602: the PRs it let go in this report (each one it owns): not where its work goes on. */
     letGo?: { pr: string; why: "duplicate" | "unneeded" }[];
     /** D830: places worth the person's own visit, as Ducter kept them (checked, one per thread, none an earlier run of the same routine picked, ranked, cut to what was asked). */

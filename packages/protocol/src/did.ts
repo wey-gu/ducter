@@ -131,6 +131,8 @@ export interface DidItem {
   undoMem?: { seq: number };
   /** D774 (#353): done without asking and nothing takes it back here: said plainly. */
   noUndo?: true;
+  /** D1222: settled without asking: how it is undone, in words; empty: by telling the task (or the partner). */
+  undoHow?: string;
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
   undone?: true;
   /** D965: an answer the stand-in gave: 撤回 / Take back while its task is open (`standin_undo`). */

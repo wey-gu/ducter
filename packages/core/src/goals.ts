@@ -16,7 +16,12 @@ export interface GoalWords {
   /** `log:<seq>`, `task:<id>` or `auto:<id>`. */
   id: string;
   at: string;
+  /** What the person typed; empty for a tap. */
   text: string;
+  /** What those words were about, in an AI's words: never theirs. */
+  on?: string;
+  /** A tap on a card: the pull requests and issues that card named, `owner/repo#n`. A yes to one never stands for another. */
+  tap?: string[];
 }
 
 /** What one task may count as its goal: the record, the repositories it reaches there, the items it is held to. */
@@ -214,10 +219,10 @@ export function createGoals(o: {
     words(goal) {
       const r = goal.root;
       if ("said" in r) return r.said.flatMap((seq) => ((e, text) => (e && text ? [{ id: `log:${seq}`, at: e.ts, text }] : []))(at(seq), ((e) => e && own(e))(at(seq))));
-      if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: `[tapped go on "${d.question}"]` }] : []))(goOn(r.go), question(r.go));
+      if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: "", on: d.question, tap: goal.items }] : []))(goOn(r.go), question(r.go));
       if ("opened" in r) return ((e) => (e ? [{ id: `task:${r.opened}`, at: e.ts, text: (e.body as Bodies["task_open"]).brief }] : []))(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]);
       const a = o.auto(r.auto);
-      return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `[the user's standing work "${a.title}"] ${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}` }] : [];
+      return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}`, on: `their standing work "${a.title}"` }] : [];
     },
   };
 }

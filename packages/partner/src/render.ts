@@ -239,6 +239,8 @@ function renderReport(r: Bodies["report"], title?: string, told?: string[], undo
   // shows it under your message (每一页都看过 / Every page checked); never call the document ready to send.
   if (r.doc?.left.length)
     lines.push(`  Ducter checked the document page by page before it reached the user, and this is still so: ${r.doc.left.map((x) => `"${clip(x, 80)}"`).join("; ")}. The app shows it under your message; don't repeat it word for word, and don't call the document ready to send. Offer to fix it in a few words if it matters.`);
+  // D1222: the person hears it once, in words they can answer ("yes, but keep it unmerged").
+  if (r.went) lines.push(`  settled without a question to the user: ${r.went} Say it once, in one short line of your message they can answer.`);
   // D206, D640 (#254): what it showed the user. With a question, the files are on the
   // question's own card; otherwise they go under the partner's message about this report.
   if (r.media?.length)

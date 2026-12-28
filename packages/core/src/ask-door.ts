@@ -13,13 +13,15 @@
 import type { Bodies, LangTag } from "@ducter/protocol";
 import type { AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
+import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, askPrompt, askVerdict, clip, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
 import type { PrNow, ReadyJudge } from "./ready-go.ts";
 
-export const ASK_READ_MS = 75_000;
+/** For a whole report, its reads and its checks together: under what the most impatient agent gives one tool call. */
+export const ASK_READ_MS = Math.min(...Object.values(MCP_CALL_WAIT).map((f) => f.value)) - 5_000;
 /** More covered steps than this on one hand-over in BURST_MS and the next one is asked (goal-go.md). */
 export const BURST = 6;
 const BURST_MS = 10 * 60_000;
@@ -31,9 +33,11 @@ type Taken = { said: string; left: Bodies["report"]["questions"] };
 
 export interface AskDoor {
   /** A task's questions, before its report is kept: what it hears of those that aren't asked, and those that are. */
-  take(taskId: string, body: Bodies["report"]): Promise<Taken | undefined>;
+  take(taskId: string, body: Bodies["report"], end?: number): Promise<Taken | undefined>;
   /** The partner's own question: what it hears instead of asking; undefined: ask, with what is new since last time. */
   partner(a: { question: string; goLabel: string; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { changed: string } | undefined>;
+  /** What went on without a question since the last report the person saw, in one line they can answer; undefined: nothing. */
+  owed(taskId: string): string | undefined;
   /** This question was read and is the person's: the stand-in needn't read it again. */
   read(d: Bodies["decision"]): boolean;
 }
@@ -65,6 +69,12 @@ const SINCE = {
 };
 export const sinceLine = (changed: string, lang: LangTag | undefined) => `${words(SINCE, lang).new}${changed}`;
 
+const OWED = {
+  zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", more: "还有 {n} 件，在「替你做过的」里", join: "；" },
+  en: { one: "Decided without stopping to ask you: {a}. If any of it isn't what you want, say so and it gets changed.", quote: "{a} (you said “{q}”)", undo: "{a} (to undo: {q})", more: "{n} more, in Done for you", join: "; " },
+};
+const OWED_MAX = 3;
+
 const STILL = "Only that is covered: a merge or an approval, a push to the main branch, a message to a person, a new or closed issue, publishing, deleting, spending, keys and anything they hold back still have to be asked.";
 
 /** What the asker hears (model-visible). */
@@ -72,6 +82,7 @@ export function notAsked(v: AskVerdict, does: string): string {
   const quote = v.quote ? ` ("${v.quote}")` : "";
   const what = clip(does, 300);
   if (v.would === "go") return `Not sent to the user: this is inside work they handed over${quote}. Go ahead with it: ${what}. ${STILL} Say what you did in your next report.`;
+  if (v.would === "answer" && v.no) return `Not sent to the user: they answered this already, and it was no${quote}. Don't do it.${v.answer ? ` For this question that means: ${v.answer}` : ""} Go on with what their words leave you; if nothing is left, report that. Don't ask it again.`;
   if (v.would === "answer") return `Not sent to the user: they answered this already${quote}.${v.answer ? ` For this question that means: ${v.answer}` : ` Go ahead: ${what}.`} Keep to every condition in their words. Don't ask it again. ${STILL}`;
   if (v.would === "own") return `Not sent to the user: this is your own choice of method, and it can be undone. Take the way a careful expert takes: ${v.answer} (undone by: ${v.undo}). Say in your report which way you took and why, in one line.`;
   if (v.would === "waiting") return "Not sent to the user: this same question is in front of them already and waits for their answer. Go on with whatever doesn't depend on it, then end your turn; the answer comes to you.";
@@ -87,24 +98,32 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   /** Sent back: task and matter -> times. */
   const back = new Map<string, number>();
   const went = new Map<string, number[]>();
-  const inTime = async <T>(p: Promise<T>): Promise<T> => {
+
+  const inTime = async <T>(p: Promise<T>, until: number): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([p, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("too slow")), o.waitMs ?? ASK_READ_MS)))]);
+      return await Promise.race([p, new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error("too slow")), Math.max(0, until - Date.now()))))]);
     } finally {
       clearTimeout(timer);
     }
   };
 
+  const until = () => Date.now() + (o.waitMs ?? ASK_READ_MS);
+  /** Still on, and they didn't say to ask first meanwhile: looked at anew after every wait. */
+  const may = (taskId?: string) => o.on() && !o.asksFirst(taskId);
+  const closed = (id: string | undefined) => !!id && log.read({ kinds: ["decision_resolved"], text: id, limit: 20 }).some((e) => (e.body as Bodies["decision_resolved"]).decisionId === id);
+  /** What changed while it was read wins. */
+  const anew = (v: AskVerdict, taskId?: string): AskVerdict => (v.would === "ask" ? v : !may(taskId) ? { ...v, would: "ask", why: "first" } : v.would === "waiting" && closed(v.same) ? { ...v, would: "ask", why: "moved" } : v);
+
   /** The read, held to the facts code knows by itself. */
-  async function read(d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string }) {
+  async function read(end: number, d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string }) {
     const ask = o.ask();
     if (!ask) return undefined;
     const { packet, facts } = askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
     let v: AskVerdict;
     try {
-      v = askVerdict((await inTime(ask(askPrompt(packet)))).text, packet, facts);
+      v = askVerdict((await inTime(ask(askPrompt(packet)), end)).text, packet, facts);
     } catch (err) {
       console.warn(`[asks] ${(err as Error).message}`);
       v = { would: "ask", why: "no_answer" };
@@ -144,32 +163,39 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     return out.length && out.length <= 4 && out.every(Boolean) ? (out as string[]) : undefined;
   };
 
-  async function question(taskId: string, body: Bodies["report"], q: Question): Promise<{ said: string } | { left: Question }> {
+  /** Reads one question. Nothing is done yet: a report's questions are read at the same time, and acted on one after the other. */
+  async function look(end: number, taskId: string, body: Bodies["report"], q: Question) {
     const does = q.default?.trim() ?? "";
     const marked = o.marked(taskId);
     const branch = q.branch ?? o.branchOf(taskId);
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
     const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
-    if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return { left: q };
-    const r = await read(marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0]?.persona ?? "default", report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
+    if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
+    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0]?.persona ?? "default", report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
+  }
+
+  async function settle(end: number, taskId: string, body: Bodies["report"], q: Question, r: Awaited<ReturnType<typeof look>>): Promise<{ said: string } | { left: Question }> {
     if (!r) return { left: q };
+    const does = q.default?.trim() ?? "";
+    const marked = o.marked(taskId);
     const text = `${q.text}\n${does}`;
-    let v = tired(r.v, taskId);
+    let v = anew(tired(r.v, taskId), taskId);
     let ref: string | undefined;
     let said: string | undefined;
     const stop = (why: AskVerdict["why"]) => void (v = { ...v, would: "ask", why });
     const going = () => v.would !== "ask";
 
     const acts = v.acts ?? [];
-    if ((v.would === "go" || v.would === "answer")) {
+    if ((v.would === "go" || v.would === "answer") && !v.no) {
       const out = acts.filter((a) => a !== "own_work");
       const names = githubNames(text).repos;
       const repos = names.length ? names : r.facts.repos;
-      if (out.some((a) => a !== "hand_to_own_agent") && !(await writes(repos))) stop("write_access");
+      if (out.some((a) => a !== "hand_to_own_agent") && !(await inTime(writes(repos), end).catch(() => false))) stop("write_access");
+      if (going()) v = anew(v, taskId);
       if (going() && out.length && burst(v)) stop("burst");
       if (going() && acts.includes("mark_ready")) {
-        const got = await makeReady(taskId, body, prsOf(text, taskId, repos));
+        const got = await makeReady(end, taskId, body, prsOf(text, taskId, repos));
         if (typeof got === "string") {
           stop("not_reviewed");
           const k = `${taskId}|ready|${got}`;
@@ -180,6 +206,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
           }
         } else (ref = got.ref), (said = `${got.message} Ducter did it: the user handed this over. `);
       }
+      if (going() && marked.length) v = anew(v, taskId);
+      if (going() && Date.now() > end && marked.length) stop("no_answer");
       if (going() && marked.length && (acts.includes("push_own_branch") || acts.includes("open_pr"))) {
         const got = await o.step(taskId, acts.includes("open_pr") ? "pr_open" : "branch_push", q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined, text).catch((err: Error) => ({ ok: false, text: err.message }));
         if (!got.ok) stop("failed");
@@ -202,12 +230,12 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   }
 
   /** Marked ready by Ducter, each at the commit another task reviewed; a string: which one has no such review. */
-  async function makeReady(taskId: string, body: Bodies["report"], prs: string[] | undefined): Promise<{ message: string; ref: string } | string> {
+  async function makeReady(end: number, taskId: string, body: Bodies["report"], prs: string[] | undefined): Promise<{ message: string; ref: string } | string> {
     const judge = o.readyJudge();
     if (!prs || !judge) return "";
     const drafts: { pr: string; now: PrNow }[] = [];
     for (const pr of prs) {
-      const x = await o.pr(pr).catch(() => undefined);
+      const x = await inTime(o.pr(pr), end).catch(() => undefined);
       if (!x) return "";
       if (x.open && x.draft) drafts.push({ pr, now: x });
     }
@@ -216,23 +244,40 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     if (x.labels.some((l) => HOLD.test(l))) return "";
     const r = reviewOf(o, pr, x.head, x.branch, body);
     const at = `${pr} at ${x.head.slice(0, 10)}`;
-    if (!r || !(await judge({ pr, head: x.head, reviews: r.reviews }).catch(() => false))) return at;
+    if (!r || !(await inTime(judge({ pr, head: x.head, reviews: r.reviews }), end).catch(() => false))) return Date.now() > end ? "" : at;
+    if (!may(taskId)) return "";
     const done = await o.ready(taskId, pr, x.head);
     return done.ok && done.ref ? { message: done.message, ref: done.ref } : "";
   }
 
   return {
+    owed(taskId) {
+      const seen = log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 200 }).findLast((e) => (e.body as Bodies["report"]).state !== "progress")?.seq ?? 0;
+      const all = log.read({ stream: "asks", kinds: ["ask_read"], fromSeq: seen + 1, text: taskId, limit: 200 }).map((e) => e.body as AskReadBody).filter((b) => b.taskId === taskId && (b.would === "go" || b.would === "own" || (b.would === "answer" && !b.no)));
+      if (!all.length) return undefined;
+      const w = words(OWED, o.lang());
+      const put = (t: string, a: string, q: string) => t.replace("{a}", () => a).replace("{q}", () => q);
+      const one = (b: AskReadBody) => {
+        const what = clip((b.would === "own" ? b.answer : b.does) || b.question, 90).replace(/[。.;；\s]+$/u, "");
+        return b.would === "own" ? (b.undo ? put(w.undo, what, clip(b.undo, 60)) : what) : b.quote ? put(w.quote, what, clip(b.quote, 40)) : what;
+      };
+      const rest = all.length - OWED_MAX;
+      return put(w.one, [...all.slice(-OWED_MAX).map(one), ...(rest > 0 ? [w.more.replace("{n}", String(rest))] : [])].join(w.join), "");
+    },
     read: (d) => wasRead.has(keyOf(d.taskId, d.question)),
-    async take(taskId, body) {
+    async take(taskId, body, by) {
       if (body.state !== "needs_input" || !o.on()) return undefined;
       const blocking = body.questions.filter((q) => q.blocking && q.text.trim());
       const mine = new Set(blocking.length ? blocking : body.questions.filter((q) => q.text.trim()));
       if (!mine.size) return undefined;
+      const end = Math.min(by ?? Infinity, until());
+      const failed = (q: Question) => (err: Error) => (console.warn(`[asks] ${taskId}: ${err.message}`), { left: q });
+      const reads = new Map([...mine].map((q) => [q, look(end, taskId, body, q).catch((err: Error) => (console.warn(`[asks] ${taskId}: ${err.message}`), undefined))] as const));
       const said: string[] = [];
       const left: Question[] = [];
       let new_ = false;
       for (const q of body.questions) {
-        const r = mine.has(q) ? await question(taskId, body, q).catch((err: Error) => (console.warn(`[asks] ${taskId}: ${err.message}`), { left: q })) : { left: q };
+        const r = mine.has(q) ? await settle(end, taskId, body, q, await reads.get(q)).catch(failed(q)) : { left: q };
         if ("said" in r) said.push(r.said);
         else left.push(r.left), (new_ ||= r.left !== q);
       }
@@ -243,17 +288,19 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     async partner(a) {
       const d: Bodies["decision"] = { decisionId: "-", question: a.question, goLabel: a.goLabel, defaultOption: "hold", reversible: false, ...(a.goal ? { goal: a.goal } : {}) };
       if (!o.on() || o.asksFirst() || !plainShape(d)) return undefined;
-      const r = await read(d, { persona: a.persona, turn: a.turn }).catch((err: Error) => (console.warn(`[asks] ${err.message}`), undefined));
+      const end = until();
+      const r = await read(end, d, { persona: a.persona, turn: a.turn }).catch((err: Error) => (console.warn(`[asks] ${err.message}`), undefined));
       if (!r) return undefined;
-      let v = tired(r.v, "partner");
+      let v = anew(tired(r.v, `partner|${a.persona}`));
       const out = (v.acts ?? []).filter((x) => x !== "own_work");
       const named = githubNames(`${a.question}\n${a.goLabel}`).repos;
-      if (v.would === "go" || v.would === "answer") {
+      if ((v.would === "go" || v.would === "answer") && !v.no) {
         // Whatever leaves through a task is that task's to do, and read again there.
-        if (out.includes("mark_ready") || (out.some((x) => x !== "hand_to_own_agent") && !(await writes(named.length ? named : r.facts.repos)))) v = { ...v, would: "ask", why: "write_access" };
+        if (out.includes("mark_ready") || (out.some((x) => x !== "hand_to_own_agent") && !(await inTime(writes(named.length ? named : r.facts.repos), end).catch(() => false)))) v = { ...v, would: "ask", why: "write_access" };
         else if (out.length && burst(v)) v = { ...v, would: "ask", why: "burst" };
         else if (out.length) went.set(v.words ?? "", [...(went.get(v.words ?? "") ?? []), now()]);
       }
+      v = anew(v);
       note(v, { question: a.question, does: a.goLabel, ms: r.ms });
       if (v.would === "ask") return v.same && v.changed && v.why !== "no_answer" ? { changed: sinceLine(v.changed, o.lang()) } : undefined;
       return { said: notAsked(v, a.goLabel) };

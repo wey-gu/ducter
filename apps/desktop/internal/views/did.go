@@ -555,7 +555,11 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 				out = append(out, l.T("did.go.said", g.Words))
 			}
 		case "handed": // D1222: inside work they handed over
-			out = append(out, l.T("did.go.handed", g.Words))
+			if g.Words != "" {
+				out = append(out, l.T("did.go.handed", g.Words))
+			} else {
+				out = append(out, l.T("did.go.method"))
+			}
 		case "standin": // D965: answered as they said, in their words
 			if g.Words == "" { // D967 phase 2: a default rests on no quote
 				out = append(out, l.T("did.go.standin.default"))
@@ -608,6 +612,12 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 		out = append(out, l.T("did.undone"))
 	} else if it.NoUndo {
 		out = append(out, l.T("did.noUndo"))
+	}
+	// D1222: settled without asking: how it is taken back.
+	if it.UndoHow != nil && *it.UndoHow != "" {
+		out = append(out, l.T("did.undoHow", *it.UndoHow))
+	} else if it.UndoHow != nil {
+		out = append(out, l.T("did.undoTell"))
 	}
 	return out
 }

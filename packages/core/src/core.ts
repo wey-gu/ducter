@@ -164,7 +164,7 @@ import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
-import { createAskDoor, type AskDoor } from "./ask-door.ts";
+import { ASK_READ_MS, createAskDoor, type AskDoor } from "./ask-door.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { createGoals } from "./goals.ts";
@@ -519,6 +519,8 @@ export interface CoreOptions {
   skillAutos?: { list?: () => Promise<string[]>; compile?: (prompt: string) => Promise<string | undefined>; everyMs?: number; me?: () => Promise<string | undefined> };
   /** D1222: the read before a question reaches the person (a fake in tests; else the partner's own model, never in a test). */
   askRead?: (prompt: string) => Promise<{ text: string }>;
+  /** D1222: how long an agent waits for one tool call (tests); default per harness (MCP_CALL_WAIT). */
+  askCallMs?: number;
   /** D1189: reads whether the person's own words lend their phone (tests: a fake; else a model turn, never in a test). */
   loanAsk?: (prompt: string) => Promise<{ text: string }>;
   /** D1120: reads whether a PR's review passed (a fake in tests). */
@@ -1019,6 +1021,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       text: `It didn't go out, and that is Ducter's to mend, not a new question for the user. Ducter tried ${list} The user's Go still stands for this step: if you can fix the cause (commit, rebase), do, then ask with the same step once more and Ducter takes it on that Go without a new card. If you can't, report blocked with what Ducter tried; never ask the user for another Go on it.`,
     };
   };
+  let standingRef: StandingStore | undefined;
   const decisions = createDecisions({
     log,
     tasks,
@@ -1026,6 +1029,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // DUCTER_DECISION_DEFAULT_MS: how long a reversible default waits (soak runs and demos use seconds).
     defaultDelayMs: opts.defaultDelayMs ?? (Number(process.env.DUCTER_DECISION_DEFAULT_MS) || undefined),
     delayMs: () => settings.defaultAfterMs(),
+    asksFirst: (taskId) => !!standingRef?.asksFirst(taskId), // D1222
     holds: (taskId) => Boolean(workRef?.untils.active(taskId)),
     rests: (taskId) => Boolean(workRef?.waiters.views().some((w) => w.taskId === taskId && w.state === "armed" && (w.check || w.event || w.watch || w.judge || w.wakes === "task"))),
     keeps: (taskId) => Boolean(workRef?.loops.keeps(taskId)),
@@ -1141,7 +1145,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D931: a go said on a routine's round binds to the routine's work (late-bound: work starts below).
   let routineOfRound: (taskId: string) => string | undefined = () => undefined;
   let liftedToRoutine: (routineId: string, action: StandingAction) => void = () => {};
-  const standing = openStanding({
+  const standing = (standingRef = openStanding({
     log,
     dataDir,
     taskOwners,
@@ -1149,7 +1153,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     alive: (id) => ((a) => !!a && !["done", "done_claimed", "superseded", "dropped", "failed"].includes(a))(tasks.get(id)?.attention),
     roundOf: (id) => routineOfRound(id),
     lifted: (routineId, action) => liftedToRoutine(routineId, action),
-  });
+  }));
   // D444: 别记这个, said right after the partner noted something, takes it back the moment it lands.
   const takeBack = takeBackAtOnce({ log, undo: (seq) => settings.undo(seq) });
   try {
@@ -2245,6 +2249,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     mark: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     judge: () => readyJudgeAsk,
     used: (id) => void standing.firstUse(id),
+    asksFirst: (id) => !!standing.asksFirst(id), // D1222
   });
   // D1135: whose words each piece of work goes back to, by record; shown nowhere and nothing acts on it yet.
   const goals = createGoals({
@@ -2726,11 +2731,16 @@ export function startCore(opts: CoreOptions = {}): Core {
     return theirs?.length ? [...theirs] : undefined;
   };
   const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
-    const ready = await readyGo.take(id, body); // D1120: one Auto's reviewed pull requests
-    if (ready && !ready.left.length) return ready;
-    const rest = await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body); // D1222
-    return rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
-  }, beforeAsking: async (a) => askDoorRef?.partner(a), goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+    const t0 = Date.now();
+    const end = t0 + ASK_READ_MS; // one budget for the whole report
+    const ready = await readyGo.take(id, body, end); // D1120: one Auto's reviewed pull requests
+    const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end); // D1222
+    const r = rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
+    // Its agent may have given up on the call by now (a push of Ducter's that took long): it hears the answer as a message too.
+    const h = tasks.get(id)?.harness;
+    if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter").catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
+    return r;
+  }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => askDoorRef?.partner(a), goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents
@@ -3038,6 +3048,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     log,
     // D1222: read already before it was asked, and found to be the person's: not read a second time.
     skip: (d) => !!askDoorRef?.read(d),
+    asksFirst: (taskId) => !!standing.asksFirst(taskId),
     decisions,
     clock,
     mcp,
@@ -5551,13 +5562,13 @@ export function startCore(opts: CoreOptions = {}): Core {
         // D1222: the read before a question reaches the person, and what is meaning in finishing a reviewed pull
         // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
         if (process.env.NODE_ENV !== "test") {
-          askReadRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ask-read", timeoutMs: 70_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
+          askReadRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ask-read", timeoutMs: ASK_READ_MS, system: "You answer with one line of JSON and nothing else. You never use tools." });
         }
         // D1189: whether the person's own words lend their phone to a task. Slow is the card, so it is short.
         if (process.env.NODE_ENV !== "test")
           loanAskRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "phone-loan", timeoutMs: 20_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
         // D1120: whether another task's review of a PR passed, before Ducter marks it ready on the person's standing words.
-        readyJudgeAsk ??= readyJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ready-go", timeoutMs: 90_000, system: "You answer with one JSON object and nothing else. You never use tools." }));
+        readyJudgeAsk ??= readyJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ready-go", timeoutMs: ASK_READ_MS, system: "You answer with one JSON object and nothing else. You never use tools." }));
         // D890: whether a failed round failed on its computer (then a Ready check).
         readyJudgeRef = createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-ready", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." });
       // D533: the person's edited words read once into the rules they change, shown as a diff before one Go.

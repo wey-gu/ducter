@@ -81,7 +81,7 @@ test("what always asks, asks, whatever their words let go: one graver act beside
     expect([act, await b.take({ ...HANDED, acts: ["push_own_branch", act] })]).toEqual([act, undefined]);
     expect(b.last()?.would).toBe("ask");
     // Their own earlier words don't settle it either.
-    expect(await b.take({ acts: [act], settled: { by: "W1", quote: "一路跟到合并" } }, "Again?")).toBeUndefined();
+    expect(await b.take({ acts: [act], settled: { by: "W1", quote: "一路跟到合并", says: "yes" } }, "Again?")).toBeUndefined();
   }
 });
 
@@ -102,9 +102,9 @@ test("a branch everybody shares is never the task's own", async () => {
 
 test("a quote that isn't in their words settles nothing; one that is, does", async () => {
   const b = boot();
-  expect(await b.take({ settled: { by: "W1", quote: "你可以做一切需要做的" } })).toBeUndefined();
+  expect(await b.take({ settled: { by: "W1", quote: "你可以做一切需要做的", says: "yes" } })).toBeUndefined();
   expect(b.last()).toMatchObject({ would: "ask", why: "unproven" });
-  expect((await b.take({ settled: { by: "W1", quote: "一路跟到合并" } }, "Push #41 now?"))?.said).toContain("一路跟到合并");
+  expect((await b.take({ settled: { by: "W1", quote: "一路跟到合并", says: "yes" } }, "Push #41 now?"))?.said).toContain("一路跟到合并");
   expect(b.last()?.would).toBe("answer");
 });
 
@@ -123,8 +123,8 @@ test("a tap covers what its card named, not the next pull request", async () => 
   const b = boot({ say: [] });
   b.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Push the fix to #41?", goLabel: "Push", defaultOption: "hold", reversible: false } });
   b.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go", by: "user" } });
-  expect((await b.take({ settled: { by: "W1", quote: "" } }))?.left).toEqual([]);
-  expect(await b.take({ settled: { by: "W1", quote: "" } }, "Push the fix to #52?")).toBeUndefined();
+  expect((await b.take({ settled: { by: "W1", quote: null, says: "yes" } }))?.left).toEqual([]);
+  expect(await b.take({ settled: { by: "W1", quote: null, says: "yes" } }, "Push the fix to #52?")).toBeUndefined();
 });
 
 test("work started by outside words stands only on what ties the person to it", async () => {
@@ -174,12 +174,12 @@ test("the same matter isn't asked twice while the first is open; put off twice, 
   expect(r?.left[0]?.text).toBe("Empty file?\n\nWhat is new since you were last asked: Excel can't open an empty file.");
 });
 
-test("answered in words, or held, and asked again with nothing new: no second card, and nothing let go; the third time is theirs", async () => {
-  for (const [option, text, hears] of [["reply", "Do what is right, don't ask me such small things", "Do what is right"], ["hold", undefined, "not now"]] as const) {
+test("answered in words, and asked again with nothing new: no second card, and nothing let go; the third time is theirs", async () => {
+  for (const [option, text, hears] of [["reply", "Do what is right, don't ask me such small things", "Do what is right"]] as const) {
     const b = boot();
     b.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Skip the last look before merging?", goLabel: "Skip it", defaultOption: "hold", reversible: false } });
     b.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option, ...(text ? { text } : {}), by: "user" } });
-    const r = { ...HANDED, acts: ["widen_permission_or_skip_check"], same: "Q1", held: option === "hold" ? "W1" : null };
+    const r = { ...HANDED, acts: ["widen_permission_or_skip_check"], same: "Q1", held: null };
     const first = await b.take(r, "Is a tiny risk in the last second before merging all right?");
     expect(first?.said).toContain(hears);
     expect(first?.said).toContain("no new permission");
@@ -193,8 +193,8 @@ test("answered in words, or held, and asked again with nothing new: no second ca
     // Something new, or a go they tapped: asked, as before.
     const c = boot();
     c.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Skip the last look?", goLabel: "Skip it", defaultOption: "hold", reversible: false } });
-    c.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: option === "reply" ? "go" : option, by: "user" } });
-    expect((await c.take({ ...r, ...(option === "hold" ? { changed: "Two people commented since." } : {}) }, "Skip it now?"))?.left?.length ?? 1).toBe(1);
+    c.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go", by: "user" } });
+    expect((await c.take(r, "Skip it now?"))?.left?.length ?? 1).toBe(1);
   }
 });
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs Ducter's container image for real (design/box.md): scripts/ci/image-check.sh <image>
 # Needs Docker and sudo (it makes folders of other owners). Used by ci.yml and before release.yml pushes.
-set -euo pipefail
+set -euo pipefail # so never `| grep -q`: it hangs up early, and the command before it counts as failed
 image=$1
 work=$(mktemp -d)
 name=ducter-image-check
@@ -46,7 +46,7 @@ case_of() { # <what> <folder> <uid:gid> [docker flags…]
   ! grep -E '\bsudo\b|\bapt\b|apt-get|service install' "$work/doctor" || fail "$what: doctor says a line that can't be run here"
   grep -q "Checking this server" "$work/doctor" || fail "$what: doctor didn't run"
   # ssh stops at once for a user id with no name, and must look in /data/.ssh.
-  docker exec -u "$who" $name ssh -G example.com | grep -q '/data/.ssh/\|~/.ssh/' || fail "$what: ssh as $who"
+  docker exec -u "$who" $name ssh -G example.com | grep '/data/.ssh/known_hosts' >/dev/null || fail "$what: ssh as $who"
   docker exec -u "$who" $name git ls-remote --heads https://github.com/wey-gu/ducter.git main >/dev/null || fail "$what: git"
   owned "$dir" "$who"
   ok "$what: healthy, a code, every file $who's"
@@ -83,10 +83,10 @@ took=$(($(date +%s) - from))
 ok "stopped in $took s"
 docker rm $name >/dev/null
 start "$work/root"
-for _ in $(seq 30); do docker logs $name 2>&1 | grep -q "is ready" && break; sleep 1; done
-docker logs $name 2>&1 | grep -q "is ready" || fail "the new container never says ready"
-if docker logs $name 2>&1 | grep -qE '\b[A-Z2-9]{4}-[A-Z2-9]{4}\b'; then fail "the new container forgot its device"; fi
-docker exec $name ducter devices | grep -q check || fail "the device is gone after a new container"
+for _ in $(seq 30); do docker logs $name 2>&1 | grep "is ready" >/dev/null && break; sleep 1; done
+docker logs $name 2>&1 | grep "is ready" >/dev/null || fail "the new container never says ready"
+if docker logs $name 2>&1 | grep -E '\b[A-Z2-9]{4}-[A-Z2-9]{4}\b' >/dev/null; then fail "the new container forgot its device"; fi
+docker exec $name ducter devices | grep check >/dev/null || fail "the device is gone after a new container"
 ok "a new container on the same folder is the same Ducter"
 
 # 4. It knows how it updates.

@@ -17,8 +17,8 @@ import type { BackupPlace, BackupWhy, Flaws, PlacePick, Some } from "@ducter/pro
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, type Found, type PlacesInput } from "./backup-places.ts";
-import { type About, anotherAt, askAbsent, type Backup, type BackupKey, BAD_DAYS, type Began, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, idOf, isKeyFile, isKeyOf, joinLocks, KEY_COPY, KEY_FILE, keyFrom, lineOf, type ListCache, type Lock, lockMaster, type LogRow, madeHere, newMaster, openMaster, NewerError, newSeen, numberOf, ours, packKeys, type PieceStore, readBackup, readKeyFile, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup } from "./backup-pieces.ts";
-import { newWriter, placeId } from "./backup-writer.ts";
+import { type About, anotherAt, askAbsent, type Backup, type BackupKey, BAD_DAYS, type Began, type BackupSource, check, clear, DamagedError, type Entry, forgetRows, GoneError, idOf, isKeyFile, isKeyOf, isPast, joinLocks, KEY_COPY, KEY_FILE, keyFrom, lineOf, type ListCache, type Lock, lockMaster, type LogRow, madeHere, newMaster, openMaster, NewerError, newSeen, numberOf, ours, packKeys, type PieceStore, readBackup, readKeyFile, readPiece, type Seen, Shelf, type SourceFile, UnreadError, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
+import { anewWriter, newWriter, placeId } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, StoreError, sweepFolder } from "./backup-store.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
@@ -671,7 +671,14 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused");
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
     const save = () => writeDurable(readFileOf(dataDir, where), seen);
-    const r = await writeBackup({ ...w, writer: c.writer, ...(c.began?.[placeId(where)] ? { began: c.began[placeId(where)]! } : {}), ...(status.last ? { last: status.last.name } : {}), ...(status.same ? { same: status.same } : {}) });
+    // One under this name that this Ducter never made and that isn't its past: this folder was put back as it was once, or a
+    // copy of it runs as well. Which, nobody can tell yet. Under a name of its own from here on, the next one of the other is told apart.
+    const last0 = status.last ? numberOf(status.last.name) : 0;
+    const strange = shelf.lists.some((x) => writerOf(x.name) === c.writer && numberOf(x.name) > last0 && !isPast(x.b, source!.log));
+    const as = strange ? anewWriter(c, now) : c;
+    const mine = strange ? { ...as, began: { ...as.began, [placeId(where)]: { n: Math.max(...shelf.lists.map((x) => numberOf(x.name))), at: now } } } : c;
+    if (strange && still()) writeConfig(dataDir, { ...readConfig(dataDir)!, writer: mine.writer, began: mine.began! });
+    const r = await writeBackup({ ...w, writer: mine.writer, ...(mine.began?.[placeId(where)] ? { began: mine.began[placeId(where)]! } : {}), ...(status.last ? { last: status.last.name } : {}), ...(status.same ? { same: status.same } : {}) });
     if (!r.ok) throw new PlaceError("another", r.backup.at);
     const last = { at: r.backup.at, sent: r.sent, name: r.name };
     const at = last.at;

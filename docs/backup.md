@@ -75,7 +75,8 @@ choose the place. In a terminal:
 ducter backup to <place> --new-passphrase
 ```
 
-Backups go there once you have written the new passphrase down, and everything is sent again. The old folder still opens with the old passphrase, so delete it.
+Backups go there once you have written the new passphrase down, and everything is sent again. The old folder still opens with the old passphrase, so delete it once
+the new place has its first backup.
 
 Whenever the passphrase or the place is changed, your partner says so once in the conversation. If it wasn't you, you know.
 

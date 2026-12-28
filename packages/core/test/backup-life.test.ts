@@ -1,5 +1,5 @@
 // D1212: whole made-up lives over the real backup engine (backup-life.ts says what must hold). In every run: the short
-// lives that once broke something, and a few at random from fixed seeds. About ten seconds in all, and worth it: what
+// lives that once broke something, and a few at random from fixed seeds. About fifteen seconds in all, and worth it: what
 // they catch (a good backup deleted, forgotten words back in one, a folder two Ducters write in) needs several nights in
 // a row, each with its own trouble, which no single test sets up.
 // The long run: `scripts/backup-lives.sh`, or DUCTER_LIVES="<first seed>+<how many>" for one part of it.
@@ -120,6 +120,23 @@ const ONCE: Record<string, Step[]> = {
     { do: "night", hours: 27, look: 0.6 },
     { do: "say", n: 8 },
     { do: "night", hours: 26 },
+  ],
+  "an old passphrase that one key file brought back still opens: whoever comes back with it can go on using it": [
+    { do: "night", hours: 24 },
+    { do: "relock" },
+    { do: "night", hours: 24 },
+    { do: "hurt", what: "swap", of: "key", r: 0.9 },
+    { do: "restore", r: 0.1 },
+    { do: "night", hours: 24 },
+    { do: "look", r: 0.5 },
+  ],
+  "a stretch of the Log that went bad: the rest still comes back": [
+    { do: "say", n: 60 },
+    { do: "night", hours: 24 },
+    { do: "hurt", what: "cut", of: "log", r: 0.4 },
+    { do: "look", r: 0.5 },
+    { do: "restore", r: 0.2 },
+    { do: "night", hours: 24, look: 0.5 },
   ],
   // What docs/backup.md tells people to do, or says they may, sentence by sentence, in a bucket and in a folder.
   ...Object.fromEntries(

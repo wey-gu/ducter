@@ -256,7 +256,7 @@ const LIST = /^m\/\d{8}-[0-9a-f]{12}$/;
 const PIECE = /^p\/[0-9a-f]{64}$/;
 export const ours = (name: string) => LIST.test(name) || PIECE.test(name);
 export const numberOf = (list: string) => Number(list.slice(2, 10));
-const writerOf = (list: string) => list.slice(11);
+export const writerOf = (list: string) => list.slice(11);
 const DAY = 86_400_000;
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 
@@ -512,7 +512,7 @@ export class Shelf {
 }
 const piecesOf = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
 const logOf = (b: Backup): string[] => b.log.parts.map((p) => p.piece);
-const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
+export const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
 /** The Log's small tables, as a person is told of them. */
 export const TABLES = "ducter.db";
 

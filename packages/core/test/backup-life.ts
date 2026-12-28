@@ -56,7 +56,9 @@ export type Step =
   | { do: "night"; hours: number; look?: number; fault?: Fault }
   | { do: "off"; days: number }
   /** What the place does to itself between two nights. */
-  | { do: "hurt"; what: "cut" | "flip" | "lose" | "swap"; of: "p" | "m" | "key"; r: number }
+  | { do: "hurt"; what: "cut" | "flip" | "lose" | "swap"; of: "p" | "log" | "m" | "key"; r: number }
+  /** Somebody looks from another computer, and brings one back there to see. */
+  | { do: "look"; r: number }
   | { do: "cache"; how: "gone" | "bad" }
   /** The last entries are lost with the power; or the whole folder is as it was some days ago. */
   | { do: "powercut"; n: number }
@@ -79,8 +81,8 @@ export type Step =
   | { do: "hand"; what: "rename" | "copy" | "delete" | "prune"; r: number }
   /** The old folder is deleted once there is a new one, as docs/backup.md says to. */
   | { do: "oldgone" }
-  /** One bundle of this home is carried to another computer by hand, and both run. */
-  | { do: "twin" }
+  /** One bundle of this home is carried to another computer by hand, or its folder is simply copied, and both run. */
+  | { do: "twin"; copied?: boolean }
   /** Turned off; the next night begins again somewhere. */
   | { do: "stop" }
   /** The bucket keeps everything but its key files for 90 days. */
@@ -117,6 +119,7 @@ export function lifeOf(seed: number, nights = 60): Step[] {
     return { fault: kind === "late" || kind === "full" ? { kind } : { kind, at: 1 + Math.floor(d() ** 2 * 60) } };
   };
   const out: Step[] = [{ do: "say", n: 5 + n(30) }];
+  if (d() < 0.5) out.push({ do: "place", r: 0.9 }); // the bucket, where a lie can be told
   for (let i = 0; i < nights; i++) {
     if (d() < 0.8) out.push({ do: "say", n: 1 + n(d() < 0.1 ? 60 : 8) });
     if (d() < 0.4) out.push({ do: "file", r: d(), size: [0, 300, 1500, 1501, 4000, 7000][n(6)]! + n(3), ...(d() < 0.1 ? { same: true } : {}) });
@@ -124,11 +127,13 @@ export function lifeOf(seed: number, nights = 60): Step[] {
     if (d() < 0.15) out.push({ do: "unfile", r: d() });
     if (d() < odd) out.push({ do: "unread", r: d() });
     if (d() < odd) out.push({ do: "forget", r: d() });
-    if (d() < rough / 2) out.push({ do: "hurt", what: (["cut", "flip", "lose", "swap"] as const)[n(4)]!, of: (["p", "p", "p", "m", "m", "key"] as const)[n(6)]!, r: d() });
+    if (d() < rough / 2) out.push({ do: "hurt", what: (["cut", "flip", "lose", "swap"] as const)[n(4)]!, of: (["p", "p", "log", "m", "m", "key"] as const)[n(6)]!, r: d() }, ...(d() < 0.4 ? [{ do: "look", r: d() } as const] : []));
     if (d() < rough / 4) out.push({ do: "cache", how: !stays && d() < 0.5 ? "gone" : "bad" });
     if (d() < odd / 3) out.push({ do: "powercut", n: 1 + n(12) });
     if (d() < odd / 2) out.push({ do: "keep" });
     if (d() < big / 4) out.push({ do: "rollback" });
+    if (d() < big / 6) out.push({ do: "relock" }, { do: "hurt", what: "swap", of: "key", r: d() }, { do: "restore", r: d() }, { do: "night", hours: 24 }, { do: "look", r: d() });
+    if (d() < big / 6) out.push({ do: "hurt", what: (["cut", "flip", "lose"] as const)[n(3)]!, of: "log", r: d() }, { do: "restore", r: d() }, { do: "night", hours: 24 }, { do: "look", r: d() });
     if (d() < odd / 2) out.push({ do: "relock", ...(d() < 0.3 ? { keeps: true } : {}), ...fault() });
     if (d() < big / 3) out.push({ do: "place", r: d(), ...(d() < 0.3 ? { fresh: true, ...(d() < 0.3 ? { keeps: true } : {}) } : {}), ...fault() });
     if (d() < big / 3) out.push({ do: "move", stale: d() < 0.5 });
@@ -138,7 +143,7 @@ export function lifeOf(seed: number, nights = 60): Step[] {
     if (clocks && d() < (off ? 0.3 : 0.06)) out.push({ do: "clock", hours: (off = !off) ? [24 * 365, 24 * 40, 30, -30, -24 * 40, -24 * 900][n(6)]! : 0 });
     if (d() < big / 2) out.push({ do: "hand", what: (["rename", "copy", "delete", "prune"] as const)[n(4)]!, r: d() });
     if (d() < big / 3) out.push({ do: "place", r: d() < 0.5 ? 0.9 : d(), fresh: true }, { do: "night", hours: 24 }, { do: "oldgone" });
-    if (d() < big / 6) out.push({ do: "twin" });
+    if (d() < big / 6) out.push({ do: "twin", ...(d() < 0.4 ? { copied: true } : {}) });
     if (d() < big / 6) out.push({ do: "stop" });
     if (d() < big / 8) out.push({ do: "lock" });
     if (d() < odd / 6) out.push({ do: "stuck", nights: 1 + n(4) });
@@ -162,7 +167,7 @@ class Folder {
   /** There, and not shown until then. */
   hidden = { names: new Set<string>(), until: 0 };
   /** What a key file was before: a drive can bring back an older version of one. */
-  readonly before = new Map<string, Uint8Array>();
+  readonly before = new Map<string, Uint8Array[]>();
   /** Who had good nights here, one after the other. */
   turns: number[] = [];
   /** Lists a person deleted, by when each was made: so many days of good nights ago. */
@@ -178,7 +183,7 @@ class Folder {
   set(name: string, bytes: Uint8Array, at: number) {
     this.hidden.names.delete(name);
     const was = this.all.get(name)?.bytes;
-    if (was && name.startsWith("key") && !Buffer.from(was).equals(bytes)) this.before.set(name, was);
+    if (was && name.startsWith("key") && !Buffer.from(was).equals(bytes)) this.before.set(name, [...(this.before.get(name) ?? []), was]);
     this.all.set(name, { bytes, at, v: ++Folder.n });
     // On the real disk too, as far as whoever looks for a folder of backups looks.
     if (!this.bucket && (name.startsWith("key") || LIST.test(name))) mkdirSync(join(this.root, "m"), { recursive: true }), writeFileSync(join(this.root, name), name.startsWith("key") ? bytes : "");
@@ -219,6 +224,8 @@ interface Home {
   /** Others' lists that were in a place when this one began there. */
   begun: Map<string, Set<string>>;
   refused: number;
+  /** Its folder was copied and both run under one name: who goes on is found out one night later. */
+  copied?: true;
   /** How far off its computer's clock is. */
   off: number;
   stuck: number;
@@ -254,6 +261,8 @@ export class Life {
   private readonly truths = new Map<string, Truth>();
   /** By folder: the passphrase the person last said they wrote down for it. */
   private readonly passwords = new Map<string, string>();
+  /** Every passphrase that ever was written down: an old one still opens a place whose key file is an old one. */
+  private readonly olds: string[] = [];
   private readonly tried = new Map<string, boolean>();
   private readonly everForgot = new Set<string>();
   /** Days of good nights over the same hurt thing; and over words that were to go. */
@@ -699,13 +708,13 @@ export class Life {
     log.close();
   }
   private disk(r: number): string {
-    const d = join(this.root, ["disk0", "disk1", "disk2", "bucket"][Math.floor(r * 4)]!);
+    const d = join(this.root, ["disk0", "disk1", "bucket", "bucket"][Math.floor(r * 4)]!);
     mkdirSync(d, { recursive: true });
     return d;
   }
   /** The person writes the passphrase down. */
   private knows(h: Home, passphrase: string | undefined): void {
-    if (passphrase) confirmLock(h.dir), (h.words = passphrase);
+    if (passphrase) confirmLock(h.dir), (h.words = passphrase), this.olds.push(passphrase);
     const f = this.at(h)!;
     this.passwords.set(f.root, h.words!);
     f.turns = f.turns.filter((x) => x !== h.id);
@@ -745,7 +754,7 @@ export class Life {
       }
       if (r.ok) {
         const f = this.at(h)!;
-        must(!others.includes(f), 5, "it took a folder another Ducter goes on in");
+        must(!others.includes(f) || this.odd || h.copied, 5, "it took a folder another Ducter goes on in");
         must(own.includes(f) || beside || own.every((x) => others.includes(x)), 5, "its own backups are there, and it began anew beside them");
         if (!h.begun.has(f.root)) h.begun.set(f.root, new Set([...f.all.keys()].filter((n) => LIST.test(n))));
         this.knows(h, r.passphrase);
@@ -754,7 +763,7 @@ export class Life {
       }
       must(WHYS.includes(r.why), 5, `setting up ended with ${r.why}`);
       if (r.why !== "another") return must(fault, 5, `setting up ended with ${r.why}, and nothing was in its way`);
-      must(!beside && (others.length || fault), 5, `${beside ? "beside another one's" : "nobody else's folder"} is called another one's`);
+      must(!beside && (others.length || fault || this.back), 5, `${beside ? "beside another one's" : "nobody else's folder"} is called another one's`);
       this.count("another's place");
     }
   }
@@ -783,6 +792,8 @@ export class Life {
     }
     const key = this.keyOf(h)!;
     const others = this.taken(h, f);
+    // What the other one made last this one went through as well: nothing tells the two apart yet.
+    const alike = ((key) => ((top) => Boolean(top && this.isPast(h, f, top)))(key && this.lists(f, key)[0]?.name))(this.keyOf(h));
     const truth = { rows: h.rows.map((r) => ({ ...r })), files: new Map(h.files), unread: new Set(h.unread), before: new Map(h.before), by: h.id };
     for (const p of h.unread) chmodSync(join(h.dir, p), 0);
     this.deleting = { home: h, key };
@@ -814,9 +825,10 @@ export class Life {
       if (++h.refused > 1) (h.refused = 0), await this.setUp(h, dirname(f.root));
       return false;
     }
-    must(!others || fault || this.odd, 5, "it went on where another Ducter does");
-    must(!f.turns.includes(h.id) || f.turns.at(-1) === h.id || this.odd || this.late, 5, "two go on in one folder, turn by turn");
+    must(!others || fault || this.odd || h.copied, 5, "it went on where another Ducter does");
+    must(!f.turns.includes(h.id) || f.turns.at(-1) === h.id || this.odd || this.late || h.copied || alike, 5, "two go on in one folder, turn by turn");
     if (f.turns.at(-1) !== h.id) f.turns.push(h.id);
+    if (!this.late) delete h.copied;
     const made = this.open(f, r.name, key)?.list;
     must(made && allOf(made).every((p) => this.good(f, p, key) || (f.touched.has(p) && (had.has(p) || this.late))), 5, "a night is called good, and it isn't in the place");
     h.refused = 0;
@@ -831,6 +843,8 @@ export class Life {
   }
   /** Some clock was wrong at some time: whose turn it is can't always be told at once then, only soon (turns). */
   private odd = false;
+  /** An older copy of the home knows nothing of a place it chose after that, and takes what is there for somebody else's: safe, and rare. */
+  private back = false;
   private readonly halves = new Map<string, Omit<Truth, "first">>();
 
   async step(s: Step): Promise<void> {
@@ -895,7 +909,8 @@ export class Life {
         break;
       case "hurt": {
         const f = this.at(h);
-        const names = [...(f?.all.keys() ?? [])].filter((x) => (s.of === "key" ? x.startsWith("key") : OURS.test(x) && x.startsWith(s.of)));
+        const logs = new Set(s.of === "log" && f && this.keyOf(h) ? this.lists(f, this.keyOf(h)!).flatMap(({ b }) => b.log.parts.map((p) => p.piece)) : []);
+        const names = [...(f?.all.keys() ?? [])].filter((x) => (s.of === "key" ? x.startsWith("key") : s.of === "log" ? logs.has(x) : OURS.test(x) && x.startsWith(s.of)));
         const at = Math.floor(s.r * names.length);
         if (!f || !names[at] || (this.locked && f.bucket)) break;
         const [name, x] = [names[at]!, f.all.get(names[at]!)!];
@@ -904,9 +919,12 @@ export class Life {
         if (s.what === "lose") f.del(name);
         else if (s.what === "cut") f.set(name, x.bytes.subarray(0, Math.floor(x.bytes.length * s.r)), x.at);
         else if (s.what === "flip") f.set(name, Uint8Array.from(x.bytes, (b, i) => (i === x.bytes.length >> 1 ? b ^ 4 : b)), x.at);
-        else f.set(name, f.before.get(name) ?? f.all.get(names[(at + 1) % names.length]!)!.bytes, x.at);
+        else f.set(name, ((olds) => olds?.[Math.floor(((s.r * 97) % 1) * olds.length)])(f.before.get(name)) ?? f.all.get(names[(at + 1) % names.length]!)!.bytes, x.at);
         break;
       }
+      case "look":
+        await this.offered(s.r);
+        break;
       case "cache": {
         const work = join(h.dir, "backup-work");
         if (!existsSync(work)) break;
@@ -942,6 +960,7 @@ export class Life {
         h.unread.clear();
         this.say(h, 2);
         this.anew();
+        this.back = true;
         this.count("rolled back");
         break;
       case "relock":
@@ -994,6 +1013,8 @@ export class Life {
         this.off = g.off;
         if (s.picks) stopBackups(g.dir), await this.setUp(g, dirname(f.root));
         else await this.night(g);
+        // Written down there last: whoever wakes it has that one, and it may take out the older one the other came back with.
+        if (g.words && g.words !== this.passwords.get(f.root) && this.opens(f, g.words)) this.passwords.set(f.root, g.words);
         this.count("ghosts");
         break;
       }
@@ -1032,7 +1053,7 @@ export class Life {
         this.hand(h, s.what, s.r);
         break;
       case "twin":
-        await this.twin(h);
+        await this.twin(h, s.copied);
         break;
     }
     this.check(clean);
@@ -1079,27 +1100,34 @@ export class Life {
     return new Set(existsSync(work) ? readdirSync(work).filter((x) => x.startsWith("read-")).flatMap(of) : []);
   }
   /** One bundle, by hand, to another computer: a new Ducter there while the old one goes on. */
-  private async twin(h: Home): Promise<void> {
+  private async twin(h: Home, copied?: boolean): Promise<void> {
     if (!this.at(h)) return;
     const [file, dir] = [join(this.root, `one${++this.n}.ducter`), join(this.root, `home${++this.n}`)];
-    const w = await writeBundle({ dataDir: h.dir, out: file, passphrase: "made-up-passphrase", from: { computer: "made-up", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false });
-    must(w.ok, 5, `no bundle: ${!w.ok && w.error}`);
-    const r = await readBundle({ dataDir: dir, file, passphrase: "made-up-passphrase", machine: "another" });
-    must(r.ok, 5, `the bundle doesn't open: ${!r.ok && r.error}`);
-    must(arrive(dir, this.now), 5, "it can't be let in");
-    settleMove(dir);
+    if (copied) cpSync(h.dir, dir, { recursive: true });
+    else await this.carried(h, file, dir);
     for (const d of ["media", "big", "apps/d"]) mkdirSync(join(dir, d), { recursive: true });
     const files = new Map([...h.files].filter(([p]) => existsSync(join(dir, p))));
+    if (copied) h.copied = true;
     this.ghost = { id: ++this.n, dir, rows: h.rows.map((x) => ({ ...x })), files, before: new Map(h.before), unread: new Set(), forgot: new Set(h.forgot), linked: false, begun: new Map([...this.folders].map(([root, f]) => [root, new Set([...f.all.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0, ...(h.words ? { words: h.words } : {}) };
     this.say(this.ghost, 1);
     await this.night(this.ghost);
     this.count("twins");
   }
 
+  /** As a bundle, let in over there. */
+  private async carried(h: Home, file: string, dir: string): Promise<void> {
+    const w = await writeBundle({ dataDir: h.dir, out: file, passphrase: "made-up-passphrase", from: { computer: "made-up", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false });
+    must(w.ok, 5, `no bundle: ${!w.ok && w.error}`);
+    const r = await readBundle({ dataDir: dir, file, passphrase: "made-up-passphrase", machine: "another" });
+    must(r.ok, 5, `the bundle doesn't open: ${!r.ok && r.error}`);
+    must(arrive(dir, this.now), 5, "it can't be let in");
+    settleMove(dir);
+  }
   private async restore(r: number, hides?: number, fault?: Fault): Promise<void> {
-    const old = this.home;
-    const [f, key] = [this.at(old), this.keyOf(old)];
-    const pass = f && this.passOf(f);
+    const was = this.home;
+    const [f, key] = [this.at(was), this.keyOf(was)];
+    const old = f && this.passOf(f);
+    const pass = old && (this.olds.find((x) => x !== old && (r * 50) % 1 < 0.5 && this.opens(f, x)) ?? old);
     if (!f || !key || !pass) return; // its page asks for a new one first
     const dir = join(this.root, `home${++this.n}`);
     if (hides) {
@@ -1128,12 +1156,14 @@ export class Life {
     must(arrive(dir, this.now), 5, "it can't be let in");
     settleMove(dir);
     for (const d of ["media", "big", "apps/d"]) mkdirSync(join(dir, d), { recursive: true });
-    this.ghost = old;
+    this.ghost = was;
     // What the place had heard was forgotten stays so.
     const forgot = new Set(got.rows.filter((x) => x.text === "" && !x.hole).map(is));
-    this.home = { id: ++this.n, dir, ...got, before: new Map(old.before), unread: new Set(), forgot, linked: false, words: pass, begun: new Map([[f.root, new Set([...f.all.keys()].filter((n) => LIST.test(n)))]]), refused: 0, off: 0, stuck: 0 };
-    for (const [p, x] of old.files) this.home.before.set(p, [...(old.before.get(p) ?? []), x]);
+    this.home = { id: ++this.n, dir, ...got, before: new Map(was.before), unread: new Set(), forgot, linked: false, words: pass, begun: new Map([[f.root, new Set([...f.all.keys()].filter((n) => LIST.test(n)))]]), refused: 0, off: 0, stuck: 0 };
+    for (const [p, x] of was.files) this.home.before.set(p, [...(was.before.get(p) ?? []), x]);
     for (const [p, x] of got.files) this.home.before.set(p, [...(this.home.before.get(p) ?? []), x]);
+    this.passwords.set(f.root, pass);
+    if (pass !== old) this.count("back with an old passphrase");
     this.say(this.home, 2); // it says that it is back
     this.anew();
     this.count("restored");

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, type Looked, lookBack } from "../src/backup-back.ts";
@@ -1270,6 +1270,23 @@ test("one bundle on two computers: only one of them goes on in the place, and th
   expect((await nightOf(two[0]!, 1)).ok).toBe(true);
   expect(await nightOf(two[1]!, 1.1)).toEqual({ ok: false, why: "another" });
   expect((await nightOf(two[0]!, 2)).ok).toBe(true);
+});
+
+test("the folder of a home simply copied to another computer: both have one name, and from the next night on only one goes on", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  for (const day of [0, 1, 2]) say(data, `day ${day}`), await nightOf(data, day);
+  const copy = join(dir, "copied");
+  cpSync(data, copy, { recursive: true });
+  const went: string[] = [];
+  for (let day = 3; day < 7; day++)
+    for (const at of [data, copy]) {
+      say(at, `${basename(at)} ${day}`);
+      const r = await nightOf(at, day + (at === copy ? 0.1 : 0));
+      went.push(r.ok ? basename(at) : (r as { why: string }).why);
+    }
+  expect(went).toEqual(["home", "copied", "another", "copied", "another", "copied", "another", "copied"]);
+  expect(ls("m").length).toBeGreaterThan(7); // and none of the days of the one that stopped went for the other's
 });
 
 test("a clock that was a year ahead when it began doesn't let two go on in one place", async () => {

@@ -198,7 +198,7 @@ test("a move and the way back: the new one runs, the old one says where, a compu
 
   // The same process, now the one that says where it went. It proves nothing and starts nothing.
   expect(old.exitCode).toBeNull();
-  expect(await isAway("old", "gone")).toBe(true);
+  await until("the old one says where it went", () => isAway("old", "gone"));
   // A task's own folder never travels: the way back keeps it, and whatever else was in the old folder.
   mkdirSync(join(data("old"), "scratch", "made"), { recursive: true });
   writeFileSync(join(data("old"), "scratch", "made", "letter.md"), "hello");
@@ -228,7 +228,7 @@ more("the sender is killed at every step: before letting go it can be taken back
     const s = send("old", l, step);
     await reached(step);
     await kill(s);
-    expect(await isAway("old", "held")).toBe(true);
+    await until("the old one says it is held", () => isAway("old", "held")); // it starts over as that one
     expect((await run("old")).out).toContain("ducter move --unfreeze");
     await kill(l.p);
     if (step === "sent") {
@@ -294,7 +294,7 @@ more("the new one is killed: while it receives, after it received, and right aft
   go();
   const said = await done(s);
   const release = /ducter move --code (\S+)/.exec(said)![1]!;
-  expect(await isAway("old", "gone")).toBe(true);
+  await until("the old one says where it went", () => isAway("old", "gone"));
   // Nobody runs, and the old one doesn't take over by itself.
   expect((await run("old")).out).toContain(release);
 

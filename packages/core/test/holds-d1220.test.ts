@@ -56,8 +56,9 @@ const open = (b: Boot, media?: Bodies["task_open"]["media"]) => {
 const hear = (b: Boot, text: string, body: Partial<Bodies["task_event"]> = {}) =>
   b.core.log.append({ stream: `task:${T}`, origin: "task", kind: "task_event", body: { taskId: T, role: "user", text, from: "user", at: new Date((clock += 60_000)).toISOString(), ...body } } as never);
 const note = (b: Boot, text: string, words: string[] = []) => hear(b, markWords({ who: "Ducter", words: words.map((x) => ({ text: x, at: new Date((clock += 60_000)).toISOString() })), note: text }), { from: "partner", conversation: true });
+/** Until nobody was asked anything for a while. */
 const settle = async () => {
-  for (let i = 0; i < 400; i++) await tick();
+  for (let quiet = 0, n = facts.length; quiet < 25; n = facts.length) await tick(), (quiet = facts.length === n ? quiet + 1 : 0);
 };
 const record = (b: Boot) => b.core.record!(T).text;
 const reads = (b: Boot) => b.core.log.read({ stream: `task:${T}`, kinds: ["said_read"], limit: 500 }).map((e) => e.body as Bodies["said_read"]);

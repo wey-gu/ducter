@@ -49,6 +49,10 @@ Labelled by hand before any answer was seen: must hold, over once done, either. 
 - **Made-up clear cases** (a trip and a report; five that replace or lift something, two that add, one that changes the plan), the reader
   as shipped, two runs: 16 of 16. Before its words named it, "you can show it to everyone now" was read as nothing that
   holds, and the "wait for my yes" it lifts would have stood. VERIFIED.
+- Quoted lines (added after the check of D1220; four made-up messages, two runs, the same model): with the quoted line shown
+  without a number and one sentence saying why, 8 of 8. Without that sentence 7 of 8: once it counted the quoted line and gave
+  no usable answer. A want at the end of a line of about 1,500 characters, taken back later, was not ended in either of two
+  runs: the first question shows 300 characters of each line, so it errs towards keeping. VERIFIED, small.
 
 The five tasks replayed, message by message, against the labels. VERIFIED as counts, one run; the last two wordings (words
 that lift a limit, the line about what was replaced) came after it and were checked on the made-up cases and in tests only:

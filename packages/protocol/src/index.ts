@@ -1342,11 +1342,12 @@ export interface Bodies {
   // D967 phase 2: a default that went, but the task's next report asked the same question again: it
   // didn't move the work; it counts as taken back and the question is the person's.
   standin_stalled: { decisionId: string };
-  // D1135 (design/goal-go.md): the goal record, and the silent check beside a real card with its score
-  // against the person's own answer. On the "goals" stream, never shown; nothing acts on them yet.
+  // D1135 (design/goal-go.md): the goal record, on the "goals" stream, never shown.
   goal: import("./goal.ts").GoalBody;
-  goal_shadow: import("./goal.ts").GoalShadowBody;
-  goal_scored: import("./goal.ts").GoalScoredBody;
+  // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
+  ask_read: import("./ask-read.ts").AskReadBody;
+  // D1222: a pull request Ducter finished on the person's kept permission (pr-finish.ts), as GitHub has it.
+  pr_finished: import("./ask-read.ts").PrFinishedBody;
   look_used: {
     harness: string;
     model?: string;
@@ -4208,6 +4209,8 @@ export interface Settings {
    * written each morning and when something starts waiting for them. Off by default.
    */
   memToday?: boolean;
+  /** D1222: 在你交代的事里直接做 / Goes ahead inside what you handed over: covered steps, questions already answered and small choices of method don't ask (absent: a home from before it). */
+  handedGo?: boolean;
   /** D965: the person's document for the stand-in (absent: on, answering only what they already answered). */
   standIn?: import("./stand-in.ts").StandInSettings;
   /**

@@ -3,7 +3,7 @@
 // One record per such root, by pointer; task_open and hand-offs carry its id. A brief, a report, another
 // agent's message, and relayed, forwarded, shared or thread words never make one; when more than one
 // thing woke a turn and they don't agree, there is none. A hand-off narrows a goal to its item and never
-// takes it to another repository. Nothing acts on a goal yet: the silent check (goal-check.ts) reads it.
+// takes it to another repository. The read before a question reaches the person (ask-gate.ts, D1222) goes by it.
 import type { Bodies, HandoffBody, LogEvent } from "@ducter/protocol";
 import type { GoalBody, GoalFrom, GoalRoot } from "@ducter/protocol/src/goal.ts";
 import type { HandoffFrom, HandoffItem } from "@ducter/protocol/src/handoff.ts";

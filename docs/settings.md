@@ -246,6 +246,11 @@ own behind **More** — shown only once an AI agent is signed in.
   names, folders, times and your first and last words, with keys hidden. Turn it off and nothing is
   read, and what was read is forgotten. If you chose **Don't show {agent} here** or **Leave this
   folder out**, each is listed here with **Show again**.
+- **Goes ahead inside what you handed over.** Inside work you gave it, your partner doesn't stop for the
+  routine steps (pushing the work's own branch, opening its pull request, comments and checks on it), for a
+  question you answered already, or for a small choice of method it can undo. Each step is in
+  [Done for you](done-for-you.md) with your own words. Merging, messages to people, publishing, deleting,
+  spending and keys still ask. Say "ask me first" about one task or everything and it holds at once.
 - **On my own, or ask you first.** Two short lists. On its own: it edits a copy (never your
   originals), reads your files, looks things up, and goes with defaults that can be undone if you
   don't answer. Asks you first: anything sent to people, anything it can't undo, signing in, and
@@ -258,7 +263,9 @@ own behind **More** — shown only once an AI agent is signed in.
   your accounts that stays in your own data (adding a to-do to your own list, say) works the same way, one
   action in one account at a time: it is then done, and one line afterwards tells you what was done. The row
   says whether **Done for you** can undo it. Anything that reaches other people (a mail, a message, a post)
-  keeps asking, and so does anything your partner was asked to do by something it read. You can also say
+  keeps asking, and so does anything your partner was asked to do by something it read. You can also let
+  your partner finish your own pull requests ("my own pull requests in acme, once another task reviewed them and the checks are
+  green, merge them without asking me"): it holds only where you named, never for a draft or somebody else's. You can also say
   an action should never run ("never share my lists"): it shows as **“…” never runs**, with **Take back**. **Bring a task files from another computer without asking** comes from the same button, on the question that asks
   to bring files, and covers that computer; keys and sign-ins are never brought. The same works for the steps a task takes on its own pull request: rerunning its checks,
   commenting on it, pushing its own branch. Say it about one task ("get this PR to mergeable, don't

@@ -162,7 +162,12 @@ import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
-import { createGoalCheck, type GoalCheck } from "./goal-check.ts";
+import { createAskDoor, type AskDoor } from "./ask-door.ts";
+import { createPrFinish, finishJudge, type FinishJudge, type PrFinish } from "./pr-finish.ts";
+import { ownWordsAbout } from "./ask-gate.ts";
+import { approvePr, finishFacts, mergeWay } from "@ducter/protocol/src/pr-finish.ts";
+import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
+import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { createGoals } from "./goals.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
@@ -513,10 +518,12 @@ export interface CoreOptions {
   decide?: { backend: () => DecideBackend | undefined };
   /** D910: Autos written as skills: where they are, the wake prompt's model, how often to look (fakes in tests; off under test without them). */
   skillAutos?: { list?: () => Promise<string[]>; compile?: (prompt: string) => Promise<string | undefined>; everyMs?: number; me?: () => Promise<string | undefined> };
-  /** D1135: the silent goal check's model turn (a fake in tests; else the partner's own model, never in a test). */
-  goalAsk?: (prompt: string) => Promise<{ text: string }>;
+  /** D1222: the read before a question reaches the person (a fake in tests; else the partner's own model, never in a test). */
+  askRead?: (prompt: string) => Promise<{ text: string }>;
   /** D1189: reads whether the person's own words lend their phone (tests: a fake; else a model turn, never in a test). */
   loanAsk?: (prompt: string) => Promise<{ text: string }>;
+  /** D1222: finishing a reviewed pull request: what it reads and does on GitHub, and its model turn (fakes in tests). */
+  prFinish?: { gh?: GhRun; judge?: FinishJudge };
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
   keeps?: { endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; goOnAsk?: import("./keeps.ts").KeepGoOnAsk; overAsk?: import("./keeps.ts").KeepOverAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
@@ -959,6 +966,57 @@ export function startCore(opts: CoreOptions = {}): Core {
   let workRef: Work | undefined; // set below: until loops hold their tries' done reports (D113)
   let channelDoorRef: ChannelDoor | undefined; // D883: set once the door is made (below); decisions asks it (D939 H)
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
+  // D780, D939, D1065: a step Ducter takes for a task through its own git and gh, read back.
+  const takeStep: NonNullable<Parameters<typeof createDecisions>[0]["takeStep"]> = async (taskId, step, at, words) => {
+    // D1065, D1118: ready for review: the open PRs of the task's own that the card named, by Ducter's gh, read back from GitHub.
+    if (step === "pr_ready") {
+      const owned = workRef?.owned.of(taskId) ?? [];
+      const prs = readyOnGo(owned, words);
+      const ready = runner?.markReady?.bind(runner);
+      if (!ready) return { ok: false, text: "Ducter couldn't mark the PR ready from here right now: nothing changed. Say so in your report." };
+      if (owned.length && !prs.length) return { ok: false, text: `This task owns ${owned.length} open PRs (${owned.join(", ")}) and the question named none of them, so nothing was marked ready. Ask with step pr_ready again, naming the PR by its number in the question.` };
+      if (!prs.length) return { ok: false, text: "Ducter knows of no open PR this task owns, so nothing was marked ready. Declare it in your checkpoint's owns (owner/repo#123), then ask with step pr_ready once more; the user's Go stands for it." };
+      const res = await Promise.all(prs.map((pr) => ready(taskId, pr).catch((err: Error) => ({ ok: false, message: err.message, ref: undefined as string | undefined }))));
+      const done = res.filter((r) => r.ok && r.ref);
+      for (const r of done) log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `ready_${taskId}`, taskId, state: "done", text: `Ducter marked this task's PR ready for review on the user's Go: ${r.ref}`, ref: r.ref } });
+      const failed = res.filter((r) => !(r.ok && r.ref)).map((r) => r.message);
+      if (!failed.length) return { ok: true, text: `Done on the user's Go: ${done.map((r) => r.message).join(" ")} Carry on: its review and CI are yours to follow; merging stays the user's.` };
+      log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `ready_${taskId}`, taskId, state: "failed", text: `On the user's Go, Ducter couldn't mark this task's PR ready: ${failed.join(" ")}` } });
+      return { ok: false, text: `${done.length ? `${done.map((r) => r.message).join(" ")} But ` : ""}Ducter couldn't mark it ready: ${failed.join(" ")} That is Ducter's to mend, not a new question for the user: if you can fix the cause, ask with step pr_ready once more and Ducter takes it on the same Go; else report blocked with this.` };
+    }
+    if (!runner?.pushBranch || !runner.openPr) return { ok: false, text: "Ducter couldn't push from here right now: nothing went out. Say so in your report." };
+    const rn = runner as Required<Pick<Runner, "pushBranch" | "openPr">>;
+    // A PR on the Go always goes through openPr when the task has its own branch (whatever clone its
+    // question also named); only a task with no branch of Ducter's pushes and opens it from its clone.
+    const place = tasks.get(taskId)?.place;
+    const own = place?.kind === "repo" && !!place.branch;
+    type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string }> };
+    const branchWay: Way | undefined = own || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId) }) : undefined;
+    const cloneWay: Way | undefined = at ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }) } : undefined;
+    // D973: done only with what came back (the PR's link, the commit the remote holds).
+    const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
+    // The ladder before anyone is asked again (self-repair.md, D473): the way once more (an open PR
+    // for the head is found, a branch already there isn't pushed twice), then the other way.
+    const ladder = [branchWay, branchWay, cloneWay].filter((w): w is Way => !!w);
+    const tried: { what: string; said: string }[] = [];
+    for (const way of ladder) {
+      const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as { ok: boolean; message: string; ref?: string; sha?: string });
+      const got = back(r);
+      if (got) {
+        if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR on the user's Go: ${got}`, act: "open_pr", ref: got } });
+        const again = tried.length ? ` (Ducter's first try didn't go: ${tried[tried.length - 1]!.said} It tried again by itself.)` : "";
+        return { ok: true, text: `Done on the user's Go: ${r.message}${step === "pr_open" ? ` ${got}` : ""}${again} Carry on; anything else that goes out still asks the same way.` };
+      }
+      tried.push({ what: way.what, said: r.ok ? `${r.message} No ${step === "pr_open" ? "PR link" : "commit"} came back from GitHub.` : r.message });
+    }
+    // Nothing went out after every way: one honest line, Ducter's own, never a success.
+    const list = tried.map((t) => `${t.what}: ${t.said}`).join(" Then ");
+    log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `${step === "pr_open" ? "pr" : "push"}_${taskId}`, taskId, state: "failed", text: `On the user's Go, Ducter couldn't ${step === "pr_open" ? "open this task's PR" : "push this task's branch"}. It tried ${list}` } });
+    return {
+      ok: false,
+      text: `It didn't go out, and that is Ducter's to mend, not a new question for the user. Ducter tried ${list} The user's Go still stands for this step: if you can fix the cause (commit, rebase), do, then ask with the same step once more and Ducter takes it on that Go without a new card. If you can't, report blocked with what Ducter tried; never ask the user for another Go on it.`,
+    };
+  };
   const decisions = createDecisions({
     log,
     tasks,
@@ -975,56 +1033,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
     // D939 (research/304 row 6): from the task's own clone in its scratch folder, when its question named one.
-    takeStep: async (taskId, step, at, words) => {
-      // D1065, D1118: ready for review: the open PRs of the task's own that the card named, by Ducter's gh, read back from GitHub.
-      if (step === "pr_ready") {
-        const owned = workRef?.owned.of(taskId) ?? [];
-        const prs = readyOnGo(owned, words);
-        const ready = runner?.markReady?.bind(runner);
-        if (!ready) return { ok: false, text: "Ducter couldn't mark the PR ready from here right now: nothing changed. Say so in your report." };
-        if (owned.length && !prs.length) return { ok: false, text: `This task owns ${owned.length} open PRs (${owned.join(", ")}) and the question named none of them, so nothing was marked ready. Ask with step pr_ready again, naming the PR by its number in the question.` };
-        if (!prs.length) return { ok: false, text: "Ducter knows of no open PR this task owns, so nothing was marked ready. Declare it in your checkpoint's owns (owner/repo#123), then ask with step pr_ready once more; the user's Go stands for it." };
-        const res = await Promise.all(prs.map((pr) => ready(taskId, pr).catch((err: Error) => ({ ok: false, message: err.message, ref: undefined as string | undefined }))));
-        const done = res.filter((r) => r.ok && r.ref);
-        for (const r of done) log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `ready_${taskId}`, taskId, state: "done", text: `Ducter marked this task's PR ready for review on the user's Go: ${r.ref}`, ref: r.ref } });
-        const failed = res.filter((r) => !(r.ok && r.ref)).map((r) => r.message);
-        if (!failed.length) return { ok: true, text: `Done on the user's Go: ${done.map((r) => r.message).join(" ")} Carry on: its review and CI are yours to follow; merging stays the user's.` };
-        log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `ready_${taskId}`, taskId, state: "failed", text: `On the user's Go, Ducter couldn't mark this task's PR ready: ${failed.join(" ")}` } });
-        return { ok: false, text: `${done.length ? `${done.map((r) => r.message).join(" ")} But ` : ""}Ducter couldn't mark it ready: ${failed.join(" ")} That is Ducter's to mend, not a new question for the user: if you can fix the cause, ask with step pr_ready once more and Ducter takes it on the same Go; else report blocked with this.` };
-      }
-      if (!runner?.pushBranch || !runner.openPr) return { ok: false, text: "Ducter couldn't push from here right now: nothing went out. Say so in your report." };
-      const rn = runner as Required<Pick<Runner, "pushBranch" | "openPr">>;
-      // A PR on the Go always goes through openPr when the task has its own branch (whatever clone its
-      // question also named); only a task with no branch of Ducter's pushes and opens it from its clone.
-      const place = tasks.get(taskId)?.place;
-      const own = place?.kind === "repo" && !!place.branch;
-      type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string }> };
-      const branchWay: Way | undefined = own || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId) }) : undefined;
-      const cloneWay: Way | undefined = at ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }) } : undefined;
-      // D973: done only with what came back (the PR's link, the commit the remote holds).
-      const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
-      // The ladder before anyone is asked again (self-repair.md, D473): the way once more (an open PR
-      // for the head is found, a branch already there isn't pushed twice), then the other way.
-      const ladder = [branchWay, branchWay, cloneWay].filter((w): w is Way => !!w);
-      const tried: { what: string; said: string }[] = [];
-      for (const way of ladder) {
-        const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as { ok: boolean; message: string; ref?: string; sha?: string });
-        const got = back(r);
-        if (got) {
-          if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR on the user's Go: ${got}`, act: "open_pr", ref: got } });
-          const again = tried.length ? ` (Ducter's first try didn't go: ${tried[tried.length - 1]!.said} It tried again by itself.)` : "";
-          return { ok: true, text: `Done on the user's Go: ${r.message}${step === "pr_open" ? ` ${got}` : ""}${again} Carry on; anything else that goes out still asks the same way.` };
-        }
-        tried.push({ what: way.what, said: r.ok ? `${r.message} No ${step === "pr_open" ? "PR link" : "commit"} came back from GitHub.` : r.message });
-      }
-      // Nothing went out after every way: one honest line, Ducter's own, never a success.
-      const list = tried.map((t) => `${t.what}: ${t.said}`).join(" Then ");
-      log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `${step === "pr_open" ? "pr" : "push"}_${taskId}`, taskId, state: "failed", text: `On the user's Go, Ducter couldn't ${step === "pr_open" ? "open this task's PR" : "push this task's branch"}. It tried ${list}` } });
-      return {
-        ok: false,
-        text: `It didn't go out, and that is Ducter's to mend, not a new question for the user. Ducter tried ${list} The user's Go still stands for this step: if you can fix the cause (commit, rebase), do, then ask with the same step once more and Ducter takes it on that Go without a new card. If you can't, report blocked with what Ducter tried; never ask the user for another Go on it.`,
-      };
-    },
+    takeStep: (taskId, step, at, words) => takeStep(taskId, step, at, words),
     // D939 (H): an Auto's run (a bound channel's item) hears that a card's answer never narrows its file.
     autoRun: (taskId) => !!channelDoorRef?.taskOf(taskId),
     onDecision: async (taskId, text, r) => {
@@ -2239,8 +2248,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     return clone ?? /^github\.com\/([\w.-]+\/[\w.-]+)$/.exec(c?.projectKey ?? "")?.[1] ?? workRef?.owned.of(id)[0]?.split("#")[0]?.toLowerCase();
   };
   const goalTurns = new Map<string, number[]>();
-  let goalAskRef = opts.goalAsk;
-  let goalCheck: GoalCheck | undefined;
+  // D1222: the one door a question goes through before it reaches the person, and finishing reviewed pull requests.
+  let askReadRef = opts.askRead;
+  let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
+  let finishRef: PrFinish | undefined;
+  let askDoorRef: AskDoor | undefined;
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
     goalOf: (a) => goals.forHandoff(a),
@@ -2703,7 +2715,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     const theirs = auto && auto.keepId !== id ? runtimeOf(keepsRef?.get(auto.keepId)).push : undefined;
     return theirs?.length ? [...theirs] : undefined;
   };
-  const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: (id: string, body: Bodies["report"]) => readyGo.take(id, body), goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
+    const ready = await readyGo.take(id, body); // D1120: one Auto's reviewed pull requests
+    if (ready && !ready.left.length) return ready;
+    const rest = await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body); // D1222
+    return rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
+  }, beforeAsking: async (a) => askDoorRef?.partner(a), goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents
@@ -3009,6 +3026,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   const standInAgent = createStandInAgent({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), mcp, dataDir, timeoutMs: 240_000 }); // D1003: quality over speed
   const standIn = createStandIn({
     log,
+    // D1222: read already before it was asked, and found to be the person's: not read a second time.
+    skip: (d) => !!askDoorRef?.read(d),
     decisions,
     clock,
     mcp,
@@ -3060,8 +3079,69 @@ export function startCore(opts: CoreOptions = {}): Core {
     needsYou: (taskId) => ((c) => c && tasks.setState(taskId, "needs_you", c.residency))(tasks.get(taskId)),
   });
   api.standIn = standIn;
-  // D1135: what the goal check would have done, kept beside each real card and scored on the person's answer.
-  goalCheck = createGoalCheck({ log, goals, ask: () => goalAskRef, handoffs: () => handoffs.all(), owned: (id) => work.owned.of(id), repoOf: goalRepoOf, someoneElse: (p) => !!p && partners.get(p)?.talks === "other" });
+  // D1222: whether the person can write to a repository, read from GitHub and kept an hour.
+  const finishGh = opts.prFinish?.gh ?? opts.prMergeGh?.run ?? (process.env.NODE_ENV === "test" ? async () => ({ code: 127, out: "", err: "", missing: true as const }) : realGhRun);
+  const ghText = async (args: string[]) => ((r) => (r.code === 0 ? r.out : undefined))(await finishGh(args, { env: ghRunEnv(undefined, true), timeoutMs: 60_000 }));
+  const hourly = <T>(read: (key: string) => Promise<T | undefined>) => {
+    const had = new Map<string, { at: number; v: T }>();
+    return async (key: string) => {
+      const h = had.get(key);
+      if (h && clock.now() - h.at < 3_600_000) return h.v;
+      const v = await read(key);
+      if (v !== undefined) had.set(key, { at: clock.now(), v });
+      return v;
+    };
+  };
+  const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
+  // What the repository's own files ask of a change, at its base: read whole, or not trusted to be read.
+  const RULE_FILES = ["AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", ".github/CODEOWNERS", "CODEOWNERS"];
+  const repoRules = hourly(async (key) => {
+    const [repo, base] = key.split("@") as [string, string];
+    const out: string[] = [];
+    for (const f of RULE_FILES) {
+      const r = await finishGh(["api", `repos/${repo}/contents/${f}?ref=${encodeURIComponent(base)}`, "-H", "Accept: application/vnd.github.raw+json"], { env: ghRunEnv(undefined, true), timeoutMs: 60_000 });
+      if (r.code === 0) out.push(`== ${f}\n${r.out}`);
+      else if (!/HTTP 404/.test(`${r.err}${r.out}`)) return undefined;
+    }
+    const text = out.join("\n\n");
+    return text.length > 90_000 ? undefined : text || "(no such files)";
+  });
+  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: (p: string | undefined) => !!p && partners.get(p)?.talks === "other" };
+  const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
+  // D1222: their kept permission to finish their own reviewed pull requests: Ducter does it, on the record.
+  finishRef = createPrFinish({
+    log,
+    handoffs: () => handoffs.all(),
+    branchOf: branchOfTask,
+    from: (id) => tasks.get(id)?.untrusted?.from ?? [],
+    goFor: (pr) => (tasks.list().some((c) => c.prs?.some((x) => x.pr === pr) && standing.asksFirst(c.taskId)) ? undefined : standing.allows("pr_finish", pr)),
+    used: (id) => void standing.firstUse(id),
+    facts: (pr) => finishFacts(pr, finishGh),
+    way: hourly((repo) => mergeWay(repo, finishGh)),
+    rules: (repo, base) => repoRules(`${repo}@${base}`),
+    own: (pr, title) => ownWordsAbout(askWords, `${pr}\n${title}`, new Date(clock.now()).toISOString()),
+    judge: () => finishJudgeRef,
+    approve: (pr) => approvePr(pr, finishGh),
+    merge: (a) => mergePr(a, { run: finishGh }),
+    open: () => [...new Map(tasks.list().flatMap((c) => c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => [p.pr, { pr: p.pr, ...(p.standing?.head ? { head: p.standing.head } : {}), ...(p.standing?.draft ? { draft: true } : {}) }])).values()],
+  });
+  askDoorRef = createAskDoor({
+    ...askWords,
+    on: () => settings.get().handedGo === true,
+    asksFirst: (id) => !!standing.asksFirst(id),
+    ask: () => askReadRef,
+    covered: (id, step) => !!standing.covers(step as StandingAction, { taskId: id, ...whereOf(id) }),
+    marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
+    branchOf: branchOfTask,
+    canWrite,
+    step: (id, step, at, words) => takeStep(id, step, at, words),
+    pr: async (pr) => runner?.readPr?.(pr),
+    ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
+    readyJudge: () => readyJudgeAsk,
+    finish: () => finishRef,
+    lang: () => langNow(),
+    now: () => clock.now(),
+  });
   // D478, D479, D747 (#338): a task_open that records `replaces` retires that task (replaces.ts):
   // by its id, never by title, whatever the open's origin (the runner's real opens are origin system).
   retireOnOpen({
@@ -5473,10 +5553,12 @@ export function startCore(opts: CoreOptions = {}): Core {
         // D1115: whether a round that ended left work to go on with now.
         if (!opts.keeps?.goOnAsk && process.env.NODE_ENV !== "test")
           keepsRef?.setGoOnAsk(keepGoOnAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-go-on", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
-        // D1135: the acts a question asks for, the words that handed the work over, any that hold it (the cheapest tier missed a third: research/321).
-        // A trial, and it costs a model turn a question: only on a home whose data folder holds the file `goal-trial`.
-        if (process.env.NODE_ENV !== "test" && existsSync(join(dataDir, "goal-trial")))
-          goalAskRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "goal-go", timeoutMs: 90_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
+        // D1222: the read before a question reaches the person, and what is meaning in finishing a reviewed pull
+        // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
+        if (process.env.NODE_ENV !== "test") {
+          askReadRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ask-read", timeoutMs: 70_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
+          finishJudgeRef ??= finishJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "pr-finish", timeoutMs: 90_000, system: "You answer with one line of JSON and nothing else. You never use tools." }));
+        }
         // D1189: whether the person's own words lend their phone to a task. Slow is the card, so it is short.
         if (process.env.NODE_ENV !== "test")
           loanAskRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "phone-loan", timeoutMs: 20_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
@@ -5580,7 +5662,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       await connectors.stop().catch(() => {}); // D991: plugin servers that stay
       wmSection.stop(); // D905: its morning look and debounce
       moveIn.stop(); // D869 phase 2: the card's Go listener
-      goalCheck?.stop(); // D1135
+      finishRef?.stop(); // D1222
       api.standIn?.stop(); // D965: nothing answered after the home stops
       keepsRef?.stop(); // D519: its rounds' reading stops with the home
       keepSpecsRef?.stop();

@@ -75,6 +75,7 @@ export const SET_INDEX: SetEntry[] = [
   { id: "records", page: "partner", key: "records.look", near: "records.title" },
   { id: "trust", page: "partner", key: "partner.trust.title" },
   // D965: 按你说过的答 / Answered as you said, under the trust lists (the Mac's switch is owed: phase 1b).
+  { id: "handed", page: "partner", key: "handed.row", near: "partner.trust.title", value: () => (S()?.handedGo !== undefined ? onOff(S()!.handedGo) : "") },
   { id: "standin", page: "partner", key: "standin.row", near: "partner.trust.title", value: () => (S() ? onOff(!S()!.standIn?.off) : "") },
   { id: "nightasks", page: "partner", key: "nightasks.row", near: "partner.more", value: () => (S() ? onOff(!!S()!.peers?.knowledgeAsks) : ""), shown: () => colleaguesShown() },
   { id: "partners", page: "partner", key: "partners.add", alt: ["partners.title"] },

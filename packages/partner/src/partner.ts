@@ -5296,6 +5296,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const askedOf = (turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [(e.body as Bodies["bridge_msg"]).messageId] : []));
       const about = [...new Set([...askedOf, ...(turn?.goneFor ?? []).map((m) => m.messageId)])]; // a second question about it is still about it
       if (about.length) body.askedOf = about;
+      // D1222: read before it is asked: answered already, theirs to decide or not, and could a yes be carried
+      // out. What another person's agent, a teammate or an app asks for is always asked.
+      if (!asker && !body.forApp && !(turn && teammateTurnOf(turn)) && !(turn?.triggers ?? []).some((e) => e.kind === "bridge_msg" && !(e.body as Bodies["bridge_msg"]).mine)) {
+        const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
+        if (r && "said" in r) return { ok: false, error: r.said };
+        if (r) body.question = `${body.question}\n\n${r.changed}`;
+      }
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
       if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
       // D939 (2026-12-09): a run lives in its thread: the partner's question about it is said there too.
@@ -5644,16 +5651,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     tools.register(
       "partner",
       "without_asking",
-      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes it back (\"先问我\"). answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting, merging never.",
+      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes it back (\"先问我\"). answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting never; merging only as pr_finish.",
       {
         type: "object",
         properties: {
           do: { type: "string", enum: ["keep", "take_back", "answer", "never"] },
-          action: { type: "string", enum: [...STANDING_ACTIONS, "pr_ready"], description: "pr_ready: one Auto's reviewed PRs leave draft (pass keep and owner/repo); pr_review: post PR reviews; issue_comment: comment on issues handed over; ci_rerun: rerun a task's PR checks (/test); pr_comment: comment on its PR; branch_push: push its own branch; pr_open: verified dev work pushed, its PR opened and handed on; bring_files: files a task needs from another computer; connection_write: one connection action" },
+          action: { type: "string", enum: [...STANDING_ACTIONS, "pr_ready"], description: "pr_ready: one Auto's reviewed PRs leave draft (pass keep and owner/repo); pr_review: post PR reviews; issue_comment: comment on issues handed over; ci_rerun: rerun a task's PR checks (/test); pr_comment: comment on its PR; branch_push: push its own branch; pr_open: verified dev work pushed, its PR opened and handed on; bring_files: files a task needs from another computer; connection_write: one connection action; pr_finish: Ducter merges (or /lgtm) the user's own PRs once another task's review passed, in the owners they named; ask_first: ask before everything (or this task's everything)" },
           owners: { type: "array", items: { type: "string" }, description: "GitHub owners or owner/repo (bring_files: computer), if named" },
           task: { type: "string", description: "Only this task's id, when said about one task" },
           keep: { type: "string", description: "pr_ready: the Auto's id" },
-          ask: { type: "string", description: "answer: the ask's id (ask d_…)" },
+          ask: { type: "string", description: "answer: the ask's id (ask d_…); keep pr_finish: your card they said Go to" },
           said: { type: "string", description: "Their own words, copied exactly (answer: when no go is kept yet)" },
           connection: { type: "string", description: "connection_write: the connection" },
           write: { type: "string", description: "connection_write: its action id" },
@@ -5692,6 +5699,24 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (!kept) return { ok: false, error: "Name the repositories as owner/repo in owners: it never covers all of an owner. Nothing was kept." };
           return { ok: true, kept: { action, keep: k.keepId, owners: kept.orgs }, note: `Kept for the Auto "${k.title}" on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking): once another task than the writer has reviewed a PR's present commit and nothing is left to fix, Ducter marks it ready with no card; anything short of that still asks. Merging stays with the repository. Say it back in one short line, no card.` };
         }
+        // D1222: finishing their own reviewed pull requests: whole owners or repositories they named, in their own
+        // words or by their Go on a card that said it. Never one task's to do, never everywhere.
+        if (action === "pr_finish" && args?.do !== "take_back") {
+          if (args?.do !== "keep") return { ok: false, error: "Finishing a pull request is Ducter's own step, never an answer to a task's ask. Nothing was answered." };
+          const card = String(args?.ask ?? "").trim();
+          const went = card ? core.log.read({ stream: "channel", kinds: ["decision_resolved"], text: card, limit: 5 }).find((e) => { const b = e.body as Bodies["decision_resolved"]; return b.decisionId === card && b.by === "user" && b.option === "go" && !b.relayed && e.origin !== "partner"; }) : undefined;
+          const asked = went ? (core.log.read({ stream: "channel", kinds: ["decision"], text: card, limit: 5 }).find((e) => (e.body as Bodies["decision"]).decisionId === card)?.body as Bodies["decision"] | undefined) : undefined;
+          if (!(asked && !asked.taskId) && !theirs()) return notTheirs;
+          if (args?.task) return { ok: false, error: "This holds for whole owners or repositories, never one task. Nothing was kept." };
+          const orgs = Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")))] : [];
+          // Said, or on the card they said Go to: never an owner the model adds.
+          const words = asked ? `${asked.question}\n${asked.goLabel}` : said;
+          const quoted = asked ? ((q) => ([...q].length <= 300 ? q : `${[...q].slice(0, 299).join("")}…`))(asked.question.trim()) : said;
+          if (!orgs.length || !orgs.every((x) => words.toLowerCase().includes(x))) return { ok: false, error: "Which GitHub owner or repositories? They have to be named in the user's own words (or on the card they said Go to): ask them that in one line. Nothing was kept." };
+          const kept = standingStore.hear(key, { kind: "grant", action, orgs, quote: quoted }, at, seq)?.kept;
+          if (!kept) return { ok: false, error: "Nothing was kept." };
+          return { ok: true, kept: { action, owners: kept.orgs }, note: `Kept on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking). It holds for pull requests the user or their tasks opened there, once another task than the writer reviewed the present commit and it passed, every check is green, nobody asks to wait, and it isn't a draft: Ducter then approves it where the repository's bot merges, else merges it, each one in Done for you. Drafts, other people's pull requests, other owners, publishing and deploying still ask. No task merges or approves by itself. Say it back in one or two short lines, with where it holds. No card.` };
+        }
         // D499: a task's ask about a step the person already allowed: Go for them (code checks the rest).
         if (args?.do === "answer") {
           const askId = String(args?.ask ?? "").trim();
@@ -5714,11 +5739,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const r = standingStore.hear(key, { kind: "revoke", action, quote, ...(card ? { taskId } : {}) }, at, seq);
           return r?.revoked?.length ? { ok: true, note: "Taken back: Ducter asks before each one again. Say so in one short line." } : { ok: true, note: "Nothing was standing for that; it already asks each time." };
         }
-        const owners = Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
+        const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
         const r = standingStore.hear(key, { kind: "grant", action, ...(owners.length && !card ? { orgs: owners } : {}), quote, ...(card ? { taskId, taskTitle: card.title } : {}) }, at, seq);
         const kept = r?.kept;
         if (!kept) return { ok: false, error: "Nothing was kept." };
         const where = kept.taskId ? ` for task ${kept.taskId} only` : kept.orgs?.length ? ` on ${kept.orgs.join(", ")}` : "";
+        if (action === "ask_first") return { ok: true, kept: { action, ...(kept.taskId ? { task: kept.taskId } : {}) }, note: `From now on every step ${kept.taskId ? "of that task" : "of every task"} that leaves their computers asks them first, whatever they let go before. It stays until they say otherwise (take_back ask_first; Settings › Partner, Without asking).${kept.taskId ? " Tell the task (task_send) so it asks before its next step." : ""} Say so in one short line.` };
         return {
           ok: true,
           kept: { action, ...(kept.orgs?.length ? { owners: kept.orgs } : {}), ...(kept.taskId ? { task: kept.taskId } : {}) },

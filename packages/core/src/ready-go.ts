@@ -11,12 +11,15 @@
 import type { Bodies, HandoffBody, StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
+import { HOLD, wordsOnPr } from "./pr-reviewed.ts";
 
 export interface PrNow {
   open: boolean;
   draft: boolean;
   head: string;
   labels: string[];
+  /** Its branch. */
+  branch?: string;
 }
 export type ReadyJudge = (w: { pr: string; head: string; reviews: string[] }) => Promise<boolean>;
 
@@ -36,9 +39,6 @@ export function readyJudge(ask: (prompt: string) => Promise<{ text: string }>): 
     return j.passed;
   };
 }
-
-/** Someone put it on hold: theirs to lift, so the person is asked. */
-const HOLD = /(^|\/)hold$/i;
 
 /** D1125: one hand-off often gives several PRs; its record's item is only the first. Named with the
  *  repository (`mem#12`, `o/mem#12`, its link): a bare number could be another repository's. */
@@ -74,16 +74,6 @@ export function createReadyGo(o: {
 }): ReadyGo {
   /** Told once that no passing review names the present commit; asked again, it is the person's card. */
   const told = new Set<string>();
-
-  const wordsOf = (taskId: string, n: string, now?: Bodies["report"]): string[] => {
-    const say = (b: Bodies["report"]) => [b.summary, ...b.questions.map((q) => q.text), ...(b.evidence ?? []).map((e) => `${e.label} ${e.ref}`), ...(b.ui ?? []).map((u) => JSON.stringify(u))].join("\n");
-    const past = o.log
-      .read({ stream: `task:${taskId}`, fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["report", "checkpoint"] })
-      .map((e) => (e.kind === "report" ? say(e.body as Bodies["report"]) : (e.body as Bodies["checkpoint"]).text));
-    // A task that was handed only this PR needn't name it each time.
-    const only = o.handoffs().filter((h) => h.taskId === taskId).every((h) => h.item.ref.endsWith(`#${n}`));
-    return [...past, ...(now ? [say(now)] : [])].filter((x) => only || prNumbersIn(x).includes(n)).slice(-6);
-  };
 
   /** The PR and its Auto: handed to this task by one of the Auto's rounds, or this round's own. */
   const covered = (taskId: string, n: string) => {
@@ -121,7 +111,7 @@ export function createReadyGo(o: {
     try {
       const now = seen.get(n);
       if (!now?.open || !now.draft || !/^[0-9a-f]{40}$/.test(now.head) || now.labels.some((l) => HOLD.test(l))) return undefined;
-      const reviews = reviewer ? wordsOf(reviewer, n, reviewer === taskId ? body : undefined) : [];
+      const reviews = reviewer ? wordsOnPr(o, reviewer, n, reviewer === taskId ? body : undefined) : [];
       const named = reviews.some((x) => x.toLowerCase().includes(now.head.slice(0, 7)));
       if (!named || !(await judge({ pr, head: now.head, reviews }))) {
         const key = `${taskId} ${pr} ${now.head}`;

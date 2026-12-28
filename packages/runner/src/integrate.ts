@@ -642,16 +642,17 @@ export interface PrNow {
   draft: boolean;
   head: string;
   labels: string[];
+  branch?: string;
 }
 
 /** D1120: a PR (owner/repo#n) as GitHub has it now; undefined when it can't be read. */
 export async function readPrNow(pr: string, opts: { gh?: string; cwd?: string } = {}): Promise<PrNow | undefined> {
   const m = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(pr.trim());
   if (!m) return undefined;
-  const r = await run([opts.gh ?? "gh", "pr", "view", m[2]!, "-R", m[1]!, "--json", "state,isDraft,headRefOid,labels"], opts.cwd ?? process.cwd());
+  const r = await run([opts.gh ?? "gh", "pr", "view", m[2]!, "-R", m[1]!, "--json", "state,isDraft,headRefOid,headRefName,labels"], opts.cwd ?? process.cwd());
   try {
-    const j = JSON.parse(r.out) as { state: string; isDraft: boolean; headRefOid: string; labels?: { name: string }[] };
-    return r.ok ? { open: j.state === "OPEN", draft: j.isDraft === true, head: String(j.headRefOid), labels: (j.labels ?? []).map((l) => l.name) } : undefined;
+    const j = JSON.parse(r.out) as { state: string; isDraft: boolean; headRefOid: string; headRefName?: string; labels?: { name: string }[] };
+    return r.ok ? { open: j.state === "OPEN", draft: j.isDraft === true, head: String(j.headRefOid), labels: (j.labels ?? []).map((l) => l.name), ...(j.headRefName ? { branch: j.headRefName } : {}) } : undefined;
   } catch {
     return undefined;
   }

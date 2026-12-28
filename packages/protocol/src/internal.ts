@@ -219,6 +219,8 @@ export interface CoreApi {
   askedAside?(taskId: string): boolean;
   /** D1120: a task asks to mark PRs ready: done on the person's standing words for its Auto (`said`, back to the task; `left`, the questions still theirs), or undefined: all are their cards. */
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
+  /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
+  beforeAsking?(a: { question: string; goLabel: string; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { changed: string } | undefined>;
   /**
    * D763 phase 2 (Option A): the partner's tools may name a task agent that is an installed &
    * consented custom ACP agent, not only a built-in harness. Absent in tests and stubs (then:
@@ -1486,7 +1488,7 @@ export interface Runner {
   /** D780: push the task's own branch to origin (never the base, never --force), as Ducter, in its own environment. D939: `clone`, the task's own clone in its scratch folder its question named (and, with pr, a draft PR too). */
   pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; sha?: string }>;
   /** D1120: a PR as GitHub has it now. */
-  readPr?(pr: string): Promise<{ open: boolean; draft: boolean; head: string; labels: string[] } | undefined>;
+  readPr?(pr: string): Promise<{ open: boolean; draft: boolean; head: string; labels: string[]; branch?: string } | undefined>;
   /** D1065: mark a PR the task owns (owner/repo#n) ready for review, as Ducter, on the person's Go. */
   markReady?(taskId: string, pr: string, head?: string): Promise<{ ok: boolean; message: string; ref?: string }>;
   // Optional (D89): move a task to another AI agent. A running task is handed off: its session

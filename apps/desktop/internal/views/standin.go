@@ -287,7 +287,7 @@ func (a *App) standInSwitch(c *ui.Context) {
 		return
 	}
 	on := st.StandIn == nil || !st.StandIn.Off
-	ui.Column(c.Key("standin-switch")).Padding(0, a.T.S5).Children(func() {
+	ui.Column(c.Key("standin-switch")).Padding(0, a.T.S5, a.T.S4, a.T.S5).Children(func() {
 		if v, ch := a.switchRow(c, "standin", a.L.T("standin.row"), a.L.T("standin.row.line"), on); ch {
 			a.send(protocol.SettingsSet{T: "settings_set", Patch: protocol.SettingsPatch{StandIn: &protocol.StandInSettings{Off: !v}}})
 			key := "said.standin.off"
@@ -295,6 +295,25 @@ func (a *App) standInSwitch(c *ui.Context) {
 				key = "said.standin.on"
 			}
 			a.sayAfter("trust", a.L.T(key), func(s *protocol.Settings) bool { return (s.StandIn == nil || !s.StandIn.Off) == v })
+		}
+	})
+}
+
+// handedSwitch is 在你交代的事里直接做 / Goes ahead inside what you handed over (D1222): the
+// person's own switch; a home from before it shows nothing. The web's HandedRow.
+func (a *App) handedSwitch(c *ui.Context) {
+	st := a.S.Settings
+	if st == nil || st.HandedGo == nil {
+		return
+	}
+	ui.Column(c.Key("handed-switch")).Padding(0, a.T.S5, a.T.S4, a.T.S5).Children(func() {
+		if v, ch := a.switchRow(c, "handed", a.L.T("handed.row"), a.L.T("handed.row.line"), *st.HandedGo); ch {
+			a.send(protocol.SettingsSet{T: "settings_set", Patch: protocol.SettingsPatch{HandedGo: &v}})
+			key := "said.handed.off"
+			if v {
+				key = "said.handed.on"
+			}
+			a.sayAfter("trust", a.L.T(key), func(s *protocol.Settings) bool { return s.HandedGo != nil && *s.HandedGo == v })
 		}
 	})
 }

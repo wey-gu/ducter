@@ -5605,6 +5605,16 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
 - **自动更新 / Automatic updates on a Ducter in a container** (D1208). The row says a new version waits for 更新; for a home in the image it is the image that changes. Say so, or leave the row out when no other computer uses it. Trigger: the first person who asks why it doesn't.
 
+## Fewer questions, after D1222
+
+- **One week on the author's server, counted:** questions that reach them a day, `ask_read` by what came of it, and
+  every spared one they undid or complained of. *Trigger:* seven days after the release that carries it.
+- **A question asked in plain prose** (the partner's own words, not `ask`) isn't read. *Trigger:* one shows up in that week.
+- **The three permissions beside it** (D1120's per-Auto ready, D1004's later pushes, D596's opening) could go once the
+  read has covered them for a month; what people kept stays valid. *Trigger:* that month without a wrong pass.
+- **A reply that would have added something** ("yes, but keep it unmerged") is lost when nothing is asked. *Trigger:* one
+  real case; then the task's next report asks for such conditions once, together.
+
 ## An agent kept to some computers, after D1218
 
 - **By talk, the other half.** `rule_save` turns "don't use Claude Code on my MacBook" into the switch

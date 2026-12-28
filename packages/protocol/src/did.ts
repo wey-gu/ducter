@@ -23,7 +23,9 @@ export type DidKind = (typeof DID_KINDS)[number];
  *     account (a sign-in tap in an app);
  *   changed: calendar, merge (merged into its base), pr (a draft PR opened), files (a folder
  *     task's changes), setting (a setting in an app or on a phone), install, write (any other
- *     write to an account), memory (two memories the partner settled, D961);
+ *     write to an account), approve (a reviewed PR approved for its repository's bot to merge, D1222),
+ *     auto (an act whose own words are its title: an Auto's for a teammate, a step inside handed-over
+ *     work, D1222), memory (two memories the partner settled, D961);
  *   deleted: calendar (an event cancelled), item (anything else deleted);
  *   read: account (one account looked at, counted per day).
  */
@@ -32,7 +34,7 @@ export type DidSub =
   | "card" | "buy" | "checkout"
   | "call"
   | "signin" | "detail" | "key" | "account"
-  | "calendar" | "merge" | "pr" | "files" | "setting" | "install" | "write" | "auto" | "memory"
+  | "calendar" | "merge" | "pr" | "files" | "setting" | "install" | "write" | "approve" | "auto" | "memory"
   | "item";
 
 /** Who asked for it. you: the person, in the conversation (or their own tap); task; routine. */
@@ -58,7 +60,7 @@ export interface DidGo {
   /** D413: said = under a standing permission the person said (不用问我的), with their words.
    *  words (D832, research/271 §4.1): the person said what to send and to whom in this turn,
    *  so those words were the Go for one send; `words` is their quote. */
-  by: "you" | "default" | "before" | "said" | "paid" | "words" | "standin"; // paid (D436): the person paid it themselves and said so at `at`; standin: 代你答 answered from their earlier words (`words`, said at `saidAt`)
+  by: "you" | "default" | "before" | "said" | "paid" | "words" | "standin" | "handed"; // handed (D1222): inside work they handed over, or answered already: `words` is their quote; paid (D436): the person paid it themselves and said so at `at`; standin: 代你答 answered from their earlier words (`words`, said at `saidAt`)
   at?: string;
   /** said: the person's own words that allowed it. words: the quote they grounded the send on. */
   words?: string;

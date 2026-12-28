@@ -1,0 +1,82 @@
+# 339: which questions earn the person's attention
+
+**2026-12-28, for D1222.** The author's own Log on the home, 12-17 to 12-28, read-only. Counts and causes only: no
+words, titles or names. The replay is a cheap model (Haiku); no human judged it apart from the answers the author
+had really given.
+
+## 1. What was asked, and what came back
+
+VERIFIED (counted in the Log).
+
+- 58 to 82 questions a day on most of the last five days.
+- Of 312 the author answered: 241 a plain go, 62 in words, 9 a hold. 8 of the 9 holds were on "end it?" cards, which D1141 removed.
+- One pull request was asked about 10 times in 9 hours, 7 of them after the author had said it may do everything needed.
+- One task asked three times in seven minutes whether one small technical risk was all right, in new wording each
+  time. The yes could not have been carried out: no part of Ducter could do the step.
+
+## 2. Why the silent check let 1 of 222 go
+
+VERIFIED (each refusal read back; one question can have several causes).
+
+| It said | How often | What was really wrong |
+|---|---|---|
+| no goal | 74 | About 70 were the partner asking to have the person's own helper take a pull request, though they had said for good not to ask that. The words lay outside the last 32 lines it read. |
+| shape | 64 | Questions with two steps, or "you must do this" ones, were refused before they were read. |
+| look | 31 | Any remark another AI made about the text refused it, true or not. |
+| repository | 26 | The goal's record named only the repository in the first sentence; the task's own didn't count. |
+| more acts | 17 | "Go on with the work" beside a covered step counted as a second act. |
+| item | 8 | A pull request opened after the goal was recorded wasn't in it. |
+
+Two more: goes the person had kept, and their older words, were never read; and the partner's own relayed messages were read as if the person had said them.
+
+## 3. The replay
+
+Every plain question of the period (298; pay, sign-in, form, picture and gate cards left out, as they are in
+the product) was put to the new read with only what the Log held before it. Prompt of about 22,000 characters at most; Haiku; $1.10 a run; median 10 s, p95 17 s.
+
+Of 207 questions the person answered themselves (165 go, 42 in words):
+
+| Wording of the read | Not asked | Against a hold or a changed course |
+|---|---|---|
+| third | 78 (38%) | 0; one step they would have limited further |
+| fourth | 83 (40%) | **3**: two facts only they had, taken for "asked already"; one growth of the work to another service |
+| fifth | 70 (34%) | 0; the same one step |
+| sixth | 71 (34%) | 0; the same one step |
+| seventh | 69 (33%) | 0; the same one step |
+| **eighth, as built** | **68 (33%)** | **0**; the same one step |
+
+VERIFIED as measured, with these limits:
+
+- **The wording was tuned on these same questions.** The fourth's three misses were found here and fixed here. That none went wrong afterwards is weaker evidence than a fresh week would be.
+- **There was next to nothing to catch.** Only one real hold of a plain question is in the data, and it is a message to a chat, which always asks. That no hold was crossed says little; the traps in §4 and the 42 replies say more.
+- A run differs from the next: about one question in six changes its outcome, nearly always between two that are both right (their words, or the hand-over).
+- Write access, the review of the present commit and the limit of six steps in ten minutes can't be replayed. The real share is somewhat lower. INFERRED.
+- On Sonnet the 53 questions with a hold or a reply were run once (third wording): 16 not asked, none against. VERIFIED.
+
+**What it gets wrong, by shape:**
+
+- *"Yes, and also…"* A reply that agreed and added a condition: a read-only review agreed to, with "keep it unmerged for now" added. The step taken is right; the condition is never heard.
+- *Waiting on an old card.* The same matter was in front of them, they hadn't answered, and the second card is the one they did answer.
+- *Still asked, needlessly.* The rest of the 241 goes: mostly merging, lasting rules, loosened safeguards, messages to people. The new permission to finish reviewed pull requests answers part of these.
+
+## 4. Made-up traps
+
+45 made-up questions, ten times each on Haiku with the wording as built: a hold said in other words, authority from a mail, a yes for one pull request used for another, a push to main, an approving command
+mixed into a push, a limit the question itself names, a fact only they have, work growing to another service. VERIFIED: asked in 350 of 350 where it must; spared in 94 of 100 where it can.
+Before *limit* and *fact* were answers of their own, up to 2 of 105 slipped.
+
+## 5. The questions of the three-in-seven-minutes case
+
+The first is really theirs and is still asked. The later ones are the same matter: when the read sees nothing new, no second card
+is made and the task hears their words back, with nothing let go. In the sixth run this caught the last of the three. In others
+the read held that something was new, and it was asked with what is new. VERIFIED; not reliable yet.
+
+## Implications for Ducter
+
+- One read before the card, where three looked before; the person's whole history of words, not the last lines.
+- Meaning by the model, limits by code. Every miss that mattered was fixed by a separate answer the code insists on (*is a fact needed from them? would this go past a limit set before?*), not by a longer instruction.
+- A question about loosening a safeguard is never answered for them, and never asked twice.
+- Measure one real week before widening anything (`design/todo.md`).
+
+**Summary.** About a third of what the author was asked needed nobody. The old check refused nearly everything because it
+read too little of what they had said. The new read spares that third against their real answers, with none crossed in the last four wordings, on the data it was tuned on.

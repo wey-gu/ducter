@@ -29,7 +29,8 @@ changed. Then one card per action, newest first:
 - **Who asked**: you (in the conversation, or your own tap), a task by its name, or something
   that runs on its own (an Auto).
 - **The Go**: when you said Go, or that nobody answered and the card went ahead as it said it
-  would, or that you allowed it there before.
+  would, or that you allowed it there before, or, for a routine step inside work you gave it, your
+  own words that gave it.
 - **Where**: which computer or phone, Ducter's browser, a phone line or your own number, or
   through which account.
 - **Open the task** takes you to the task it belongs to; **See it** opens the result (the event,

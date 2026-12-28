@@ -725,6 +725,7 @@ func (a *App) trustRows(c *ui.Context) {
 		list(a.L.T("partner.trust.asks"), "partner.trust.asks.", drawAsk)
 	})
 	a.standingList(c)
+	a.handedSwitch(c)  // D1222: 在你交代的事里直接做 / Goes ahead inside what you handed over
 	a.standInSwitch(c) // D965: 按你说过的答 / Answered as you said, the person's own switch
 	a.standInKinds(c)  // D967: 你交给它的 / What you've handed it
 	a.saidLine(c, "trust")
@@ -789,7 +790,13 @@ func (a *App) moreGroup(c *ui.Context, st *protocol.Settings) {
 		handoffLine = a.L.T("handoff.row")
 	}
 	trustLine := a.L.T("partner.trust.state")
-	if n := len(a.S.Standing); n > 0 {
+	waived := 0
+	for _, x := range a.S.Standing {
+		if x.Action != "ask_first" { // D1222: the other way round
+			waived++
+		}
+	}
+	if n := waived; n > 0 {
 		trustLine += "\n" + a.L.T("partner.trust.state.waived", n)
 	}
 	// Settings sweep 2: one order on both clients (moreOrder; the web's MoreTier). The three rows
@@ -939,7 +946,11 @@ func (a *App) standingList(c *ui.Context) {
 				})
 				if a.quietDanger(c, "standing:"+x.ID, a.L.T("standing.revoke"), title) {
 					a.send(protocol.StandingRevoke{T: "standing_revoke", ID: x.ID})
-					a.say("trust", a.L.T("standing.revoked"))
+					back := "standing.revoked"
+					if x.Action == "ask_first" { // D1222: what they let go goes ahead again
+						back = "standing.revoked.ask_first"
+					}
+					a.say("trust", a.L.T(back))
 				}
 			})
 		}

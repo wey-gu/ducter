@@ -692,6 +692,17 @@ function RecordsRows() {
   );
 }
 
+/** D1222: 在你交代的事里直接做 / Goes ahead inside what you handed over; a home from before it shows nothing. */
+function HandedRow() {
+  const s = A.settings;
+  if (!s || s.handedGo === undefined) return null;
+  return (
+    <GRow cls="handed-row" title={t("handed.row")} line={t("handed.row.line")}>
+      <Switch label={t("handed.row")} on={s.handedGo} onChange={(v) => (A.setSettings({ handedGo: v }), say("trust", t(v ? "said.handed.on" : "said.handed.off")))} />
+    </GRow>
+  );
+}
+
 /** D965: 按你说过的答 / Answered as you said: the person's own switch, on by default. */
 function StandInRow() {
   const s = A.settings;
@@ -775,7 +786,7 @@ function StandingList() {
                 <small>{t("standing.said", x.text)}</small>
               )}
             </span>
-            <DangerButton quiet label={t("standing.revoke")} about={t(`standing.${x.action}`)} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t("standing.revoked")))} />
+            <DangerButton quiet label={t("standing.revoke")} about={t(`standing.${x.action}`)} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t(x.action === "ask_first" ? "standing.revoked.ask_first" : "standing.revoked")))} />
           </li>
           ),
         )}
@@ -874,6 +885,7 @@ function TrustRows() {
         {list("partner.trust.asks", "partner.trust.asks", "asks")}
         <StandingList />
       </div>
+      <HandedRow />
       <StandInRow />
       <StandInKinds />
       <Said k="trust" />
@@ -908,7 +920,7 @@ export function MoreTier(p: { peers?: boolean }) {
   const rulesLine = rulesFold(defaultLines.length ? defaultLines : ruleLines);
   const ready = (A.agents ?? []).filter((h) => h.installed && h.loggedIn).length;
   // The settings sweep: every row of 更多 says where it stands while closed (the Mac's moreGroup).
-  const trustLine = t("partner.trust.state") + (A.standing.length ? "\n" + t("partner.trust.state.waived", A.standing.length) : "");
+  const trustLine = t("partner.trust.state") + ((n) => (n ? "\n" + t("partner.trust.state.waived", n) : ""))(A.standing.filter((x) => x.action !== "ask_first").length);
   const recordsLine = f && f.looks !== false && !(f.outsideHidden ?? []).length && !(f.outsideFolders ?? []).length ? t("records.past.note") : "";
   // Like the Mac's `a.open` map: more than one row can be open (the rules and the trust lists
   // are read together), and a tap on one never closes another.

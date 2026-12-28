@@ -37,7 +37,7 @@ export interface Did {
 }
 
 const WEEK = 7 * 24 * 3600_000;
-const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled"];
+const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled", "ask_read", "pr_finished"];
 
 const clip = (s: string | undefined, n = DID_LINE): string | undefined => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
@@ -301,6 +301,19 @@ export function createDid(d: DidDeps): Did {
             // D596: a PR Ducter opened under the person's standing go: the task did it, on their words.
             const rule = b.by === "rule";
             items.push({ id: `e${e.seq}`, kind: "changed", sub: b.act === "merge" ? "merge" : "pr", at: e.ts, ...(branch ? { to: branch } : {}), who: rule ? who(b.taskId) : { by: "you", ...(b.taskId ? { taskId: b.taskId } : {}), ...(c?.title ? { title: c.title } : {}) }, go: rule ? { by: "said", at: e.ts, ...(b.said ? { words: b.said } : {}) } : { by: "you", at: e.ts }, ...(rule ? { via: "GitHub" } : {}), ...(deviceOf(b.taskId) ? { where: deviceOf(b.taskId)! } : {}), ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.act === "open_pr" && b.ref && /^https:\/\//.test(b.ref) ? { link: b.ref } : {}) });
+            break;
+          }
+          // D1222: a step taken, or a question answered, without asking, on their own earlier words.
+          case "ask_read": {
+            const b = e.body as Bodies["ask_read"];
+            // One Ducter finished is its pr_finished, below.
+            if ((b.would !== "go" && b.would !== "answer") || b.acts?.includes("approve_or_merge_by_hand") || !inRange(e.ts)) break;
+            items.push({ id: `e${e.seq}`, kind: "changed", sub: "auto", at: e.ts, line: clip((b.would === "answer" && b.answer) || b.does || b.question)!, asked: clip(b.question)!, who: who(b.taskId), go: { by: "handed", at: e.ts, ...(b.quote ? { words: b.quote } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.ref && /^https:/.test(b.ref) ? { link: b.ref } : {}) });
+            break;
+          }
+          case "pr_finished": {
+            const b = e.body as Bodies["pr_finished"];
+            if (inRange(e.ts)) items.push({ id: `e${e.seq}`, kind: "changed", sub: b.how === "merged" ? "merge" : "approve", at: e.ts, to: b.pr, who: who(b.review), go: { by: "said", at: e.ts, words: b.words }, taskId: b.review, link: b.how === "merged" ? b.url : b.ref });
             break;
           }
           case "report": {

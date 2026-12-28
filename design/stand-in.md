@@ -17,6 +17,11 @@ Pebble's. Prototypes: the author's canvas (`design/ui.md` lists it).
 model turn of the partner (PR #645, not merged). This design makes the stand-in its own agent. The branch's guards, words, UI
 and replay carry over, and only its engine changes.
 
+**Since D1222** most questions are read once before a card exists ([`goal-go.md`](goal-go.md)): what the
+person answered already never becomes a card, and a question found to be theirs is not read again here. The
+stand-in still answers what that read doesn't take: another person's agent, an Auto's thread, a question
+whose read was slow or failed, and every question while that switch is off.
+
 ## The person first
 
 - **The heavy developer** hands a release to an Auto and goes to dinner. At 21:40 the run asks:

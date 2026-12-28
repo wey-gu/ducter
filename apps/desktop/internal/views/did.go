@@ -554,6 +554,8 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 			} else {
 				out = append(out, l.T("did.go.said", g.Words))
 			}
+		case "handed": // D1222: inside work they handed over
+			out = append(out, l.T("did.go.handed", g.Words))
 		case "standin": // D965: answered as they said, in their words
 			if g.Words == "" { // D967 phase 2: a default rests on no quote
 				out = append(out, l.T("did.go.standin.default"))

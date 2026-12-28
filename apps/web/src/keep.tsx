@@ -10,7 +10,9 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import { A } from "./app.ts";
-import { Btn, Chev, DangerButton, EditRow, Facts, Field, MoreButton, NumberField, SectionHead, Seg, Tag, TextBox, TextLink, TimeCol, WorkHead } from "./controls.tsx";
+import { Btn, ChangeBox, Chev, DangerButton, EditRow, Facts, Field, MoreButton, NumberField, SectionHead, Seg, Tag, TextBox, TextLink, TimeCol, WorkHead } from "./controls.tsx";
+import type { Change } from "./controls.tsx";
+import { autoAskLead, autoAskWords, cutLine, openLines, type AskLine } from "./auto-ask.ts";
 import { ComposerBox, echoed } from "./composer.tsx";
 import { CopyLine } from "./lend.tsx";
 import { ReadyCard } from "./keep-ready.tsx";
@@ -22,7 +24,7 @@ import { AutoRosterView } from "./auto-roster.tsx";
 import { DecisionCard } from "./views.tsx";
 import { GConfirm } from "./set-grid.tsx";
 import { handoffGroups } from "./handoff.ts";
-import { finished } from "./store.ts";
+import { finished, type DecisionState } from "./store.ts";
 import { Menu, MenuItem, Select } from "./menu.tsx";
 import { PartnerMark } from "./partners.tsx";
 import { SEG_MAX, taskAgents, taskComputers } from "./partner-story.tsx";
@@ -232,6 +234,45 @@ export function fieldWords(field: KeepField, v?: string): string {
   if (field === "until") return v || t("keep.until.none");
   if (field === "limits") return v || t("keep.limits.none");
   return v ?? "";
+}
+
+/**
+ * D1221: what a Go changes in an Auto, on its card in the conversation, on its page and on the task that
+ * wrote the words: what lets it do more first and open, the rest behind its count. Undefined for any
+ * other ask, and for words this can't account for whole (they stand as the home wrote them).
+ */
+export function autoAskOf(d: DecisionState): { lead: string; box: ComponentChildren } | undefined {
+  const k = `chg${d.decisionId}`;
+  const set = d.keep?.ask === "set" ? d.keep.set?.edits : undefined;
+  const w = autoAskWords(d);
+  const lead = autoAskLead(d);
+  if (!lead || (!w && !set?.length)) return undefined;
+  const line = (l: AskLine): Change => {
+    // A list's own mark is not words; a number is.
+    const text = l.line.replace(/^[-*+]\s+/, "");
+    const short = cutLine(text);
+    return { label: t(l.removed ? "keep.chg.removed" : "keep.chg.added"), ...(l.under ? { place: t("keep.chg.under", l.under) } : {}), text, ...(short ? { short } : {}), ...(l.removed ? { gone: true } : {}) };
+  };
+  const all = w ? [...w.wide, ...w.rest].map(line) : set!.map((e) => ({ label: t(RULE_OF[e.field]), ...(e.from ? { from: fieldWords(e.field, e.from) } : {}), text: fieldWords(e.field, e.to) }));
+  const n = !w ? all.length : openLines(w.wide.length ? w.wide : w.rest);
+  const left = all.length - n;
+  const wide = (w?.wide.length ?? 0) - n;
+  return {
+    lead,
+    box: (
+      <ChangeBox
+        shown={all.slice(0, n)}
+        folded={all.slice(n)}
+        more={wide > 0 ? t("keep.chg.moreWide", left, wide) : t(left === 1 ? "keep.chg.more.n1" : "keep.chg.more", left)}
+        less={t("keep.chg.less")}
+        whole={t("keep.chg.whole")}
+        about={d.keep!.title}
+        notes={w?.notes}
+        open={A.detailsOpen(k)}
+        onToggle={() => A.toggleDetails(k)}
+      />
+    ),
+  };
 }
 
 /** A value inside a sentence (D533): a rhythm as people say it (每 45 分钟一轮, every 45 minutes); a rule's
@@ -1465,6 +1506,19 @@ function KeepPageOf({ room }: { room: string }) {
     const d = taskId ? A.S.pendingDecision(taskId) : undefined;
     return d && taskId ? [{ d, taskId }] : [];
   });
+  // D1221: a change to what it is told, or to how it runs, has no task: it is asked here too.
+  const own = A.S.openDecisions().filter((d) => d.keep?.id === k.id && (d.keep.ask === "words" || d.keep.ask === "set"));
+  const waiting = (
+    <>
+      <SectionHead label={t("keep.waiting")} />
+      {own.map((d) => (
+        <DecisionCard key={d.decisionId} d={d} />
+      ))}
+      {decisions.map(({ d, taskId }) => (
+        <DecisionCard key={d.decisionId} d={d} taskId={taskId} />
+      ))}
+    </>
+  );
   const endWords = keepEndWords(k);
   const chips: { text: string; tone: "on" | "needs" | "" }[] = [
     { text: t(`keep.life.${k.life}`), tone: k.life === "on" ? "on" : "" },
@@ -1491,17 +1545,12 @@ function KeepPageOf({ room }: { room: string }) {
             </p>
           </div>
         </header>
+        {/* D1221: a change to the Auto itself is asked before what it is told now: its choices in reach on a phone. */}
+        {own.length > 0 && waiting}
         <Said k={k} />
         {/* D890: 准备好了吗 / Ready check. */}
         <ReadyCard k={k} />
-        {decisions.length > 0 && (
-          <>
-            <SectionHead label={t("keep.waiting")} />
-            {decisions.map(({ d, taskId }) => (
-              <DecisionCard key={d.decisionId} d={d} taskId={taskId} />
-            ))}
-          </>
-        )}
+        {!own.length && decisions.length > 0 && waiting}
         {/* A Keep in rounds is its one task, never an item: it holds something only when that task keeps a PR open (D519). */}
         {(k.run !== "same" || k.items.length > 0 || k.handoffs !== undefined) && <SectionHead label={t("keep.holding")} />}
         {(k.run !== "same" || k.items.length > 0 || k.handoffs !== undefined) && (k.handoffs !== undefined ? <HandoffGroups k={k} /> : <Items k={k} />)}

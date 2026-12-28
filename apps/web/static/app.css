@@ -30509,6 +30509,37 @@ button.sb-name:hover {
 .goes p { margin: 0; white-space: pre-wrap; }
 .goes dl + p { padding-top: var(--s3); border-top: 1px solid var(--line-soft); }
 
+/* ---------- D1221: what a Go changes, line by line (ChangeBox) ---------- */
+/* The box is the goes box's: under the question, above the buttons. What comes in is strong; what goes
+   is struck but as easy to read, for a limit that goes is what lets it do more. */
+.chg { display: flex; flex-direction: column; gap: var(--s3); margin: var(--s2) 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font-size: var(--sm); font-weight: 400; line-height: var(--lh-read); overflow-wrap: anywhere; }
+.askq > .chg { max-width: min(88%, var(--bubble-measure)); margin: 0; border: 1px solid var(--line-soft); }
+.askq > .tray > .chg { width: 100%; box-sizing: border-box; margin: 0; padding: var(--s1) 0 var(--s2); }
+.chg ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.chg ul.quiet { padding-top: var(--s3); border-top: 1px solid var(--line-soft); }
+.chg li { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.chg small { display: flex; flex-wrap: wrap; gap: 0 var(--s2); font-size: var(--xs); line-height: 1.5; color: var(--ink-muted); }
+.chg li + li > small { margin-top: var(--s1); }
+.chg small b { font-weight: 700; color: var(--ink-soft); }
+.chg .to { font-weight: 600; color: var(--ink); }
+.chg del { color: var(--ink); text-decoration-color: var(--ink-muted); }
+.chg ul.quiet del, .chg del:has(+ .to) { color: var(--ink-soft); }
+.chg ul.quiet .to { font-weight: 400; }
+.chg-note { margin: 0; color: var(--ink-soft); }
+.chg .tlink { font-size: var(--sm); }
+.chg-more { align-self: flex-start; }
+/* Over a task's composer the card scrolls inside itself; its choices stay in reach at its foot. */
+.ask-dock .decision:has(> .chg) > .dk { position: sticky; bottom: calc(-1 * var(--s1)); padding-block: var(--s2); background: var(--needs-surface); }
+.ask-dock:has(.chg) { max-height: 62vh; }
+.kp-main .decision:has(> .chg) + .kp-said { margin-top: var(--s4); }
+@media (max-width: 599px) {
+  :is(.ask-dock, .kp-main) .decision:has(> .chg) .dk-acts { flex-wrap: nowrap; }
+  :is(.ask-dock, .kp-main) .decision:has(> .chg) .dk-acts > .btn.primary { flex: 1; width: auto; margin-inline-end: var(--s5); }
+  :is(.ask-dock, .kp-main) .decision:has(> .chg) .dk-default { margin-top: var(--s2); }
+  /* On an Auto's page the talk box floats over the foot: the choices stop above it. */
+  .kp-main .decision:has(> .chg) > .dk { position: sticky; bottom: 76px; padding-block: var(--s2); background: var(--needs-surface); box-shadow: 0 var(--s4) 0 var(--needs-surface); }
+}
+
 /* ---------- D1136: a message's Markdown, all of it (the partner's words, a task's, a result's) ---------- */
 /* One renderer with the file viewer (markdown-doc.ts), so its marks are the viewer's (.md-table,
    .md-check, .md-pic); here is how they sit at a message's size. --md-ground: what the words lie on

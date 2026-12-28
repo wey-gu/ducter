@@ -3,6 +3,7 @@
 // says is one budget, decided in row-says.ts (D1152): one mark, one title, one time, one sentence and
 // at most three facts. Density grows with use: the find field from ten tasks, by project from two projects,
 // keys and selection only where a keyboard and a pointer are.
+import { autoAskLead } from "./auto-ask.ts";
 import { mergeOffer } from "./refusal.tsx";
 import { copyKeyTitle } from "./autofill.tsx";
 import { handsetAskLine } from "./handset.tsx";
@@ -544,7 +545,7 @@ function OwnAskRow({ d }: { d: DecisionState }) {
     A.flash = d.decisionId;
     A.go({ name: "conv" });
   };
-  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || d.question} d={d} onOpen={onOpen} />;
+  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || autoAskLead(d) || d.question} d={d} onOpen={onOpen} />;
 }
 
 /** Another partner's question: opened in its conversation. */

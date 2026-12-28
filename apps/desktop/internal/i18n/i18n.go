@@ -1352,7 +1352,7 @@ var en = Table{
 	"activity.checking_task":         "Checking on that task…",
 	"activity.opening_task":          "Setting up a task…",
 	"activity.messaging_task":        "Passing it on…",
-	"activity.planning":              "Working out the timing…",
+	"activity.planning":              "Working out how to set it up…",
 	"activity.looking":               "Looking into it…",
 	"activity.web":                   "Looking it up on the web…",
 	"activity.checking_task.about":   "Checking how “%s” is going…",

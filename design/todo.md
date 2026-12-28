@@ -23,6 +23,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   the words and settings cards only, not on a drafted rule's or the one that lets its rounds change code; and an ask for one
   round (`once`, `look_now`) reaches a task in rounds from any turn with no reading. Trigger: before either is
   used by a program on its own, or the first one seen.
+- [ ] **The wait while a change to its words is read (5 to 12 s) says only 在想怎么安排… / Working out how to set it up….** The
+  partner's step for `keep_change` carries no name; send the Auto's title with it (`activityObject`) and let the line say
+  在对「…」要怎么改… / Checking the change to “…”…. Trigger: D1221's independent check is in.
 - [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
   the reading's answers over the first ten changes (asked for nothing, or let a line through).
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.

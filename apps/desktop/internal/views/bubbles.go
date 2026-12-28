@@ -236,7 +236,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
-		if d.Stalled != nil && d.HoldLabel != "" {
+		if (d.Stalled != nil || d.Keep != nil) && d.HoldLabel != "" {
 			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
 		}
 	}
@@ -282,6 +282,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 					detAbout = task.Title()
 				}
 				foot = func() { a.detailsToggle(c, key, detAbout) }
+			}
+			if autoAskLead(d) != "" {
+				ui.Column(c.Key("chg")).Padding(t.S1, 0, t.S2, 0).Children(func() { a.autoAskBox(c, d) }) // D1221
 			}
 			a.decideRow(c, d, about, t.ControlSM, t.Surface, nil, func() {
 				if d.Cal == nil {

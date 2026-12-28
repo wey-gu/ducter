@@ -91,6 +91,9 @@ func (a *App) signInButtons(c *ui.Context, d *store.DecisionState, st decisionSt
 // questionOf is a decision's question as the user reads it: a sign-in
 // card's own words (the task's are English), else the task's question.
 func (a *App) questionOf(d *store.DecisionState) string {
+	if lead := autoAskLead(d); lead != "" {
+		return lead // D1221: its lines stand in their own box
+	}
 	if d.Checkout != nil {
 		return a.checkoutTitle(d.Checkout.Site) // D436
 	}

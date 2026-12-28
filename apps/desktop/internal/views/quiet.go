@@ -614,6 +614,10 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			return
 		}
 		if !openAsk(d) {
+			if autoAskLead(d) != "" {
+				ui.Column(c.Key("chg")).MaxWidth(t.BubbleMeasure).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).Border(1, t.LineSoft).AlignSelf(ui.Start).
+					Children(func() { a.autoAskBox(c, d) }) // D1221: what was asked stays under its question
+			}
 			a.answeredLine(c, d)
 			return
 		}

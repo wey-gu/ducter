@@ -5336,10 +5336,25 @@ type OpenTask struct {
 type KeepAsk struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	Ask   string `json:"ask"` // stall | paused
+	Ask   string `json:"ask"` // stall | paused | … | words | set
+	// Words (D1221): what the card's Go puts in: the lines read as letting it
+	// do more, and the task that wrote the text. Set: how its Go has it run.
+	Words *KeepAskWords `json:"words,omitempty"`
+	Set   *KeepAskSet   `json:"set,omitempty"`
 	// Round is the round a stall ask is about (#379): what it did in one
 	// line, its report and evidence behind Details, and its task.
 	Round *KeepAskRound `json:"round,omitempty"`
+}
+
+// KeepAskWords is a change to what an Auto is told, waiting for a Go (D1221).
+type KeepAskWords struct {
+	Wide []string `json:"wide,omitempty"`
+	Task string   `json:"task,omitempty"`
+}
+
+// KeepAskSet is a change to how an Auto runs, waiting for a Go (D1221).
+type KeepAskSet struct {
+	Edits []KeepEdit `json:"edits"`
 }
 
 // KeepAskRound is the round a Keep's stall ask is about, as it stood when

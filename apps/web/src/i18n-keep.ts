@@ -59,6 +59,15 @@ export const keepWords: { zh: Record<string, string>; en: Record<string, string>
     // #379: what the round the ask is about did, one line under the question.
     "keep.ask.round.done": "这一轮：%s",
     "keep.ask.round.stall": "最近一轮：%s",
+    // D1221: what a Go changes in what an Auto is told, on its card.
+    "keep.chg.added": "加上",
+    "keep.chg.removed": "去掉",
+    "keep.chg.under": "在“%s”下面",
+    "keep.chg.more": "一起改的还有 %d 行",
+    "keep.chg.more.n1": "一起改的还有 1 行",
+    "keep.chg.moreWide": "还有 %d 行，其中 %d 行也会让它多做",
+    "keep.chg.less": "收起",
+    "keep.chg.whole": "看全句",
     "keep.beat.arrives": "随叫随到",
     "keep.beat.next": "下一轮 %s",
     // D1069: an Auto that wakes on a change, resting: it looked, and nothing new was there.
@@ -360,6 +369,15 @@ export const keepWords: { zh: Record<string, string>; en: Record<string, string>
     "keep.ask.changeEnd": "Change the end",
     "keep.ask.round.done": "This round: %s",
     "keep.ask.round.stall": "The latest round: %s",
+    // D1221: what a Go changes in what an Auto is told, on its card.
+    "keep.chg.added": "Added",
+    "keep.chg.removed": "Removed",
+    "keep.chg.under": "under “%s”",
+    "keep.chg.more": "%d more lines change",
+    "keep.chg.more.n1": "1 more line changes",
+    "keep.chg.moreWide": "%d more lines, %d of them also let it do more",
+    "keep.chg.less": "Show fewer",
+    "keep.chg.whole": "Show it whole",
     "keep.beat.arrives": "On call",
     "keep.beat.next": "Next round %s",
     "keep.beat.looked": "Looked at %s, nothing new",

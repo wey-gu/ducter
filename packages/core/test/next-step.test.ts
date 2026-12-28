@@ -5,7 +5,7 @@ import type { Bodies, OwnedSeen, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { nextAsk, nextPrompt, parseNext, prStands, type NextFacts, type NextRead } from "../src/next-ask.ts";
-import { AGAIN_MS, HEARD_FOR_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
+import { AGAIN_MS, HEARD_FOR_MS, HOUR_MAX, READ_MAX_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
 import { openLog } from "../src/log.ts";
 import { join } from "node:path";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
@@ -115,14 +115,14 @@ test("a finished piece that isn't out goes first, also while something else is w
   expect(told[0]!.text).toContain("ask the user where you may not"); // no permission comes with it
 });
 
-test("its own next step is said when nothing wakes it soon, twice at most; then the partner looks", async () => {
+test("its own next step is said unless its timer comes at once, twice at most; then the partner looks", async () => {
   const h = boot(() => own("cover the empty list"));
   h.open("t1");
   await h.stands();
-  // Its own four-minute timer comes too; only what Ducter read is counted.
+  // Its own two-minute timer comes too; only what Ducter read is counted.
   const told = () => h.sent.filter((m) => m.text.includes("cover the empty list")).length;
   const every = (min: number) => h.core.work.waiters.arm({ taskId: "t1", wakes: "task", reason: "look again", at: new Date(h.clock.now() + min * 60_000).toISOString() } as never);
-  every(4);
+  every(2);
   await h.turn("t1", "progress", "Half of it is done.");
   expect(told()).toBe(0);
   for (const s of ["a", "b", "c", "d"]) every(600), await h.turn("t1", "progress", s, AGAIN_MS);
@@ -158,16 +158,11 @@ test("read only when work is open and nothing else holds it, and once for the sa
   h.clock.advance(AGAIN_MS);
   await flush();
   expect(h.facts).toHaveLength(1);
-  // New reports within ten minutes are read together, when the ten are over.
+  // A new report is read at its own stop.
   await h.turn("t2", "done", "one");
-  expect(h.facts).toHaveLength(2);
   await h.turn("t2", "done", "two");
-  await h.turn("t2", "done", "three");
-  expect(h.facts).toHaveLength(2);
-  h.clock.advance(AGAIN_MS);
-  await flush();
   expect(h.facts).toHaveLength(3);
-  expect(h.facts[2]!.reports.at(-1)!.text).toBe("three");
+  expect(h.facts[2]!.reports.at(-1)!.text).toBe("two");
   expect(h.sent).toHaveLength(0);
 });
 
@@ -350,7 +345,7 @@ test("work without a pull request moves too: a commit in its copy, a result in i
   expect([told(b).length, stuck(b)]).toEqual([6, 0]);
 });
 
-test("the same reports over again: twice, then the partner once; after some hours it counts again", async () => {
+test("the same reports over again: twice, then the partner once a day; after some hours it counts again", async () => {
   const h = boot(() => own("the next part"));
   trip(h);
   const go = async (n: number) => {
@@ -361,7 +356,7 @@ test("the same reports over again: twice, then the partner once; after some hour
   h.clock.advance(HEARD_FOR_MS);
   await flush();
   await go(8);
-  expect([told(h).length, stuck(h)]).toEqual([4, 2]);
+  expect([told(h).length, stuck(h)]).toEqual([4, 1]);
 });
 
 test("it can't be told: the partner has it, once", async () => {
@@ -463,4 +458,136 @@ test("an Auto's round the person stopped starts no next one by itself; not stopp
     await h.turn("r1", "done", "Fixed one of the bugs.", 2 * MIN);
     expect([stop, sent.filter((x) => x.includes("go on now") || x.includes("接着做")).length]).toEqual([stop, stop ? 0 : 1]);
   }
+});
+
+test("Run now and How often on a task in rounds are no stop", async () => {
+  for (const press of ["run now", "how often"] as const) {
+    const a = boot(() => person("your yes to merge #42"));
+    a.open("t1");
+    await a.stands();
+    a.core.log.append({ stream: "task:t1", origin: "system", kind: "task_loop", body: { taskId: "t1", state: "on", reason: "watch #42", everyMs: 60 * MIN, rhythmBy: "task", since: new Date(a.clock.now()).toISOString(), by: "brief" } } as never);
+    await flush();
+    await a.stop();
+    const b = boot(() => person("your yes to merge #42"), { dir: a.dir, clock: new FakeClock(a.clock.now()) });
+    b.core.tasks.setState("t1", "blocked", "warm");
+    await flush();
+    timer(b, "t1", "watch #42", 60);
+    await flush();
+    press === "run now" ? b.core.work.loops.runNow("t1") : b.core.work.loops.every("t1", 90, "user");
+    await flush();
+    expect(b.core.log.read({ kinds: ["waiter"], limit: 50 }).filter((e) => e.origin === "user" && (e.body as Bodies["waiter"]).replacedBy).length).toBeGreaterThan(0);
+    b.clock.advance(3000);
+    await flush();
+    await b.turn("t1", "progress", "Ready, not merged.");
+    expect([press, told(b).length]).toEqual([press, 1]);
+  }
+});
+
+test("readings that never answer give their places back after two minutes, and a late answer counts for nothing", async () => {
+  let hang = true;
+  const late: ((r: NextRead) => void)[] = [];
+  const h = boot(() => (hang ? new Promise<NextRead>((r) => late.push(r)) : own("go on")));
+  const ids = ["t1", "t2", "t3", "t4"];
+  for (const id of ids) h.open(id);
+  await h.stands();
+  for (const id of ids.slice(0, READS_MAX)) await h.turn(id, "progress", "x", id === "t3" ? SETTLE_MS : 0);
+  h.clock.advance(SETTLE_MS);
+  await flush();
+  expect(late).toHaveLength(READS_MAX);
+  hang = false;
+  await h.turn("t4", "progress", "x");
+  expect(told(h)).toHaveLength(0);
+  h.clock.advance(READ_MAX_MS);
+  await flush();
+  expect(told(h).map((m) => m.taskId)).toEqual(["t4"]);
+  for (const r of late) r(own("said too late"));
+  await flush();
+  h.clock.advance(AGAIN_MS);
+  await flush();
+  expect(told(h).map((m) => m.taskId).sort()).toEqual(ids);
+  expect(told(h).some((m) => m.text.includes("said too late"))).toBe(false);
+});
+
+test("two days of rounds that move nothing: told less and less, the partner once a day", async () => {
+  const h = boot(() => own("the rest"));
+  h.open("t1");
+  await h.stands();
+  for (let i = 0; i < 48; i++) await h.turn("t1", "progress", "Still at it.", 60 * MIN);
+  expect(told(h)).toHaveLength(8); // from hour 0, 4, 12 and 28: two each
+  expect(stuck(h)).toBe(2);
+  // A restart keeps the count.
+  await h.stop();
+  const b = boot(() => own("the rest"), { dir: h.dir, clock: new FakeClock(h.clock.now()) });
+  await b.stands();
+  await b.turn("t1", "progress", "Still at it.", 60 * MIN);
+  expect(told(b)).toHaveLength(0);
+});
+
+// ---- The stop of 2026-12-28 12:03: work it could do, put off to its own ten-minute timer.
+const check = (h: ReturnType<typeof boot>, id: string, reason: string) => h.core.work.waiters.arm({ taskId: id, wakes: "task", reason, check: { argv: ["gh", "run", "view", "1"], succeedWhen: { exitCode: 9 } }, everyMs: HEARD_FOR_MS } as never);
+
+test("a timer it set for itself is no reason to rest: its own step goes on at that stop, not when the timer comes", async () => {
+  const h = boot(() => own("find why the service answers 401"));
+  h.open("t1");
+  await h.stands();
+  timer(h, "t1", "carry on finding why the service answers 401", 10);
+  await h.turn("t1", "progress", "The service answers 401; still have to find why.");
+  expect(told(h)).toHaveLength(1);
+  expect(told(h)[0]!.text).toContain("find why the service answers 401");
+  // A minute later it stops again with a new report: read at that stop, not ten minutes on.
+  timer(h, "t1", "look again", 10);
+  await h.turn("t1", "progress", "Found one cause; one more path to try.");
+  expect(told(h)).toHaveLength(2);
+});
+
+test("a step that needs the check it set waits for it; work beside it doesn't", async () => {
+  let r: NextRead = { steps: [{ who: "own", what: "push what the build tests", after: true }] };
+  const h = boot(() => r);
+  h.open("t1");
+  await h.stands();
+  check(h, "t1", "the build ends");
+  await h.turn("t1", "progress", "The build runs.");
+  expect(told(h)).toHaveLength(0);
+  r = { steps: [...r.steps, { who: "own", what: "write the second page" }] };
+  await h.turn("t1", "progress", "The build still runs; the second page is left.");
+  expect(told(h)).toHaveLength(1);
+  expect(told(h)[0]!.text).toContain("write the second page");
+  expect(told(h)[0]!.text).not.toContain("push what the build tests");
+  // A finished piece goes first, and what is left of its own is said with it.
+  r = { steps: [{ who: "own", what: "push the first page", ready: true }, { who: "own", what: "write the third page" }] };
+  await h.turn("t1", "progress", "The second page is written.");
+  expect(told(h)[1]!.text).toMatch(/push the first page[\s\S]*write the third page/);
+});
+
+test("each stop with a new report is read, so many an hour; with nothing new, ten minutes apart", async () => {
+  const h = boot(() => ({ steps: [] }));
+  h.open("t1");
+  await h.stands();
+  for (let i = 0; i < HOUR_MAX + 6; i++) await h.turn("t1", "progress", `part ${i}`, MIN);
+  expect(h.facts).toHaveLength(HOUR_MAX);
+  // What it stopped with last is read once the hour lets it.
+  h.clock.advance(60 * MIN);
+  await flush();
+  expect(h.facts).toHaveLength(HOUR_MAX + 1);
+  expect(h.facts.at(-1)!.reports.at(-1)!.text).toBe(`part ${HOUR_MAX + 5}`);
+  // It stops again with the same report and a new wait.
+  h.core.tasks.setState("t1", "working", "hot");
+  timer(h, "t1", "look again", 60);
+  h.core.tasks.setState("t1", "blocked", "warm");
+  h.clock.advance(MIN);
+  await flush();
+  expect(h.facts).toHaveLength(HOUR_MAX + 1);
+  h.clock.advance(AGAIN_MS);
+  await flush();
+  expect(h.facts).toHaveLength(HOUR_MAX + 2);
+});
+
+test("the question says a timer holds nothing, and what a check holds", () => {
+  const f: NextFacts = { title: "t", asked: "fix it", said: [], reports: [{ at: "08:10", state: "progress", text: "on it" }], prs: [], waits: ["timer: go on with it"] };
+  const a = '{"steps":[{"who":"own","what":"go on","after":true}]}';
+  expect(nextPrompt(f)).toContain("it holds nothing back");
+  expect(parseNext(a, f).steps).toEqual([{ who: "own", what: "go on" }]);
+  const g = { ...f, waits: ["check: the build ends"] };
+  expect(nextPrompt(g)).toContain("holds only the step that needs it");
+  expect(parseNext(a, g).steps).toEqual([{ who: "own", what: "go on", after: true }]);
 });

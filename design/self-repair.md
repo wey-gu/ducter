@@ -264,7 +264,7 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | Whose | What happens |
 |---|---|
 | its own, finished and only not out | told to send that piece first, on its own, within what it may already do; where it may not, to ask |
-| its own | told to carry on, when nothing but its own timer more than ten minutes off would wake it; not a round of an Auto's clock (that clock asks the same reading) |
+| its own | told to carry on at that stop, whatever timer it set for itself, unless it comes within two minutes; a step that needs a check or an event it set (`after`) waits for it, work beside it doesn't; not a round of an Auto's clock (that clock asks the same reading) |
 | the person's | told to ask them now, one question: what is done, what Go does, the link |
 | another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
 | another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
@@ -272,16 +272,20 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 
 **Guards, in code** (`next-step.ts`). That the facts were read and that something was done about them are kept apart, both in the Log
 (`next_step`), so an Auto's reading of its end never hides a step. The same facts are read once; the waits are part of them, so a timer set
-later is never held by an older reading. One reading per task in ten minutes, three side by side. A reading that fails is tried again after ten
-minutes, three times at most. After a restart, a newest report under an hour old that nobody read is read then, 20 seconds apart.
+later is never held by an older reading. A stop with a new report is read at that stop, twelve an hour for one task; with nothing new, one in ten minutes. Three side by side. A reading that fails is tried again after ten
+minutes, three times at most; one that hasn't answered in two minutes has failed and gives its place back. After a restart, a newest report under an hour old that nobody read is read then, 20 seconds apart.
 What happens while it is read wins. The person's step is told once for the same heads and words of theirs: a check or a conflict that comes and
-goes asks nothing again. Two messages while nothing moved, counted anew after four hours; a pull request, a commit in its copy, a new result
-or file in a report, and the person's words are moves, a new report of the same thing is none. Then the partner looks, once, and also when the
+goes asks nothing again. Two messages while nothing moved, counted anew after four hours, then eight, sixteen, and once a day while still nothing moves; a pull request, a commit in its copy, a new result
+or file in a report, and the person's words are moves, a new report of the same thing is none. Then the partner looks, at most once a day for the same, and also when the
 message can't reach the task. Every message says it may be wrong.
 
-**Between two tasks on one pull request** (`owned.ts`). The 5 seconds are for an owner in the middle of its turn. A report from a turn that
-only another task's finding opened wakes nobody: it is kept and goes with the next real news. Two tasks that answer each other stop after one
-message; before, they went on without end.
+**Between two tasks on one pull request** (`owned.ts`). The 5 seconds are for an owner in the middle of its turn. A finding, the answer to it and
+the answer to that go straight through. The fourth answer in a row with nothing pushed wakes nobody: it is kept for the next real news, and the
+partner looks at both once. A push, a review or a comment, or the person's words start the count again and send what was kept; else it
+starts again after four hours, then eight, sixteen, a day. A task that had been told nothing of it always gets through.
+
+**The person's Run now is their word.** On a task in rounds they had stopped, it starts the round and ends the Stop. The clock's own rounds
+start nothing there: they come again at their rhythm, with no retry and no card. Run now and How often are never read as a stop.
 
 **What it never does.** Give a permission or loosen a gate or a mark (a marked task still can't push or pass its words on: D780); ask to
 end or pause anything (D1141, D1182); end an Auto on an empty list (only on a plain "over"); write the person's card itself, since the task's own question already goes through every gate.

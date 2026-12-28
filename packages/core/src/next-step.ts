@@ -6,7 +6,8 @@
 //
 // When a task that still holds open work stops, one cheap reading (next-ask.ts) says what comes next and
 // whose step it is, once for the same facts. Then:
-//   its own      it is told to carry on; a finished piece that only has to go out goes first, alone
+//   its own      it is told to carry on now, whatever timer it set for itself (only a check or an event the step
+//                needs holds it); a finished piece that only has to go out goes first, alone
 //   the person's it is told to ask them now (its own question, so every card, gate and mark stays as it is)
 //   another's    nothing is said when news of a pull request Ducter watches will wake it, and its own timer
 //                that would only look again is held (quiet-wait.ts); with nothing to wake it, it is told once
@@ -29,12 +30,21 @@ import type { CoreRegistry } from "./registry.ts";
 
 /** Most stops go on by themselves within seconds (words that waited, a check that came): those are never read. */
 export const SETTLE_MS = 30_000;
-/** One task is read at most this often; what changed meanwhile is read then. A reading that failed is tried again after it. */
+/** With no new report since the last reading, one task is read at most this often. A reading that failed is tried again after it. */
 export const AGAIN_MS = 10 * 60_000;
+/** A stop with a new report is read at that stop, up to so many in an hour for one task. */
+export const HOUR_MAX = 12;
+const HOUR_MS = 3_600_000;
+/** A timer it set for itself holds nothing: only one that comes within this is left to come. */
+export const SOON_MS = 2 * 60_000;
 /** Told this often with nothing moved: the partner looks. */
 export const HEARD_MAX = 2;
-/** The count starts again after this. */
+/** The count starts again after this, and each time nothing moved in between after twice as long: 4, 8, 16 hours, then a day. */
 export const HEARD_FOR_MS = 4 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+export const quietFor = (times: number) => Math.min(DAY_MS, HEARD_FOR_MS * 2 ** Math.min(times, 8));
+/** A reading that hasn't answered by then has failed: its place is free again, and what it says later counts for nothing. */
+export const READ_MAX_MS = 2 * 60_000;
 /** Readings of the same facts, failed ones included. */
 export const TRIES_MAX = 3;
 /** Readings side by side, over all tasks. */
@@ -85,6 +95,7 @@ const W = {
     head: "Ducter 看了一遍这件事的记录：还没到用户要的结果。",
     ready: "有一块已经做完、只差送出去：{what}。先单独把它送出去，别等其他改动；在你本来就能做的范围内做，不让你做的就问用户。",
     own: "下一步在你手里，也没有别的在等：{what}。现在接着做。",
+    then: "送出去以后接着做：{what}。这一步也在你手里。",
     person: "有一步只有用户能做，现在就可以做了：{what}。还没问过的话，现在用 report_to_main 报 needs_input 问一个问题：说清已经做好了什么、点了 Go 会发生什么，带上链接。其他能做的照常做。",
     wait: "剩下的在别人手里：{what}。可现在没有什么会在它来的时候叫醒你。用 wait_for 或 wait_until 等它；已经有人接着看的话，在报告里写明是谁。",
     tail: "这是照记录读出来的，可能不准。要是用户已经答过或说过先放着，或者事情不是这样，就照实际情况来，不用解释。",
@@ -93,6 +104,7 @@ const W = {
     head: "Ducter read the record of this work: it hasn't reached what the user asked for.",
     ready: "One piece is finished and only has to go out: {what}. Send it on its own first, before your other changes; do it within what you may already do, and ask the user where you may not.",
     own: "The next step is yours and nothing is being waited for: {what}. Carry on with it now.",
+    then: "Once it is out, go on with this, which is yours too: {what}.",
     person: "One step only the user can take, and it is ready for them: {what}. If you haven't asked, ask now with report_to_main needs_input, one question: what is done, what Go will do, and the link. Go on with whatever else you can do.",
     wait: "What is left is someone else's: {what}. But nothing is set to wake you when it comes. Set a wait for it (wait_for or wait_until); if someone else has it from here, say who in your report.",
     tail: "This was read from the record and may be off. If the user already answered or said to leave it, or things stand otherwise, go by how they stand; no need to explain.",
@@ -100,14 +112,15 @@ const W = {
 };
 
 /** What the task hears, or undefined when nothing is left to say to it. */
-export function nextWords(r: NextRead, may: { own: boolean; person: boolean; wait?: boolean }, lang: LangTag): string | undefined {
+export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; person: boolean; wait?: boolean }, lang: LangTag): string | undefined {
   const w = words(W, lang);
-  const ready = r.steps.find((s) => s.who === "own" && s.ready);
-  const own = ready ?? (may.own ? r.steps.find((s) => s.who === "own") : undefined);
+  const now = r.steps.filter((s) => s.who === "own" && !s.after);
+  const ready = may.ready ? now.find((s) => s.ready) : undefined;
+  const own = may.own ? now.find((s) => !s.ready) : undefined;
   const person = may.person ? r.steps.find((s) => s.who === "person") : undefined;
   const wait = may.wait ? r.steps[0] : undefined;
-  if (!own && !person && !wait) return undefined;
-  return [w.head, ...(own ? [fill(own.ready ? w.ready : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
+  if (!ready && !own && !person && !wait) return undefined;
+  return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
 }
 
 /** A turn runs or is about to (truth.ts, D661): "working" kept by a session that is only warm is a rest. */
@@ -123,11 +136,13 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   let stopped = false;
   /** Each task's last reading. over: it was asked whether it is finished too. */
   const reads = new Map<string, { key: string; read: NextRead; over: boolean }>();
-  /** What was done about it. moved: how the work stood; told, since: how often it was told while it stood so; asked: the person's step it was told to ask for; stuck: what the partner was told of. */
-  interface Act { key: string; at: number; moved: string; told: number; since: number; asked?: string; stuck?: string }
+  /** What was done about it. moved: how the work stood; told, since: how often it was told while it stood so; asked: the person's step it was told to ask for; times: how often that count started again; handed: what the partner was told of, and when. */
+  type Act = Bodies["next_step"]["act"];
   const acts = new Map<string, Act>();
   const reading = new Map<string, { key: string; over: boolean; got: Promise<NextRead | undefined> }>();
   const tries = new Map<string, { key: string; n: number }>();
+  /** When each task was read in the last hour. */
+  const lately = new Map<string, number[]>();
   const timers = new Map<string, unknown>();
   const wasAtWork = new Map<string, boolean>();
   /** Its newest commit that is only in its own copy, as last seen: a computer that is away says nothing about it. */
@@ -165,7 +180,9 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       off ? ofRoutine.has(b.routineId) || ofRoutine.set(b.routineId, e.seq) : ofRoutine.delete(b.routineId);
     } else if (e.kind === "waiter") {
       // The person paused what it waits for (ongoing.ts), or told it not to wait. A limit's wait has its own two ways on.
+      // One that another took the place of (Run now, How often) goes on: that is no stop.
       const b = e.body as Bodies["waiter"];
+      if (b.state === "cancelled" && b.replacedBy) return;
       if (!b.taskId || b.limit || b.wakes === undefined && b.routineId) return;
       if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? e.seq : undefined);
     } else if (e.kind === "task_event") {
@@ -247,9 +264,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!a) throw new Error("no reader");
     if (going >= READS_MAX) await new Promise<void>((go) => line.push(go));
     else going++;
+    let late: unknown;
     try {
-      return await a(f);
+      return await Promise.race([a(f), new Promise<never>((_, no) => (late = clock.setTimeout(() => no(new Error("no answer in time")), READ_MAX_MS)))]);
     } finally {
+      clock.clearTimeout(late);
       const next = line.shift();
       next ? next() : going--;
     }
@@ -303,12 +322,14 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const key = keyOf(taskId);
     const report = lastReport(taskId).at(-1);
     if (!report || act?.key === key) return;
-    const due = act ? act.at + AGAIN_MS - clock.now() : 0;
+    const read1h = (lately.get(taskId) ?? []).filter((at) => clock.now() - at < HOUR_MS);
+    const due = Math.max(act && report.seq <= (act.report ?? 0) ? act.at + AGAIN_MS - clock.now() : 0, read1h.length >= HOUR_MAX ? read1h[0]! + HOUR_MS - clock.now() : 0);
     if (due > 0) return plan(taskId, due);
     const waits = o.waits(taskId);
     const f = await facts(taskId);
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
     if (!f || !(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done")) return;
+    lately.set(taskId, [...read1h, clock.now()]);
     const r = await read(taskId, f);
     if (stopped || !rests(taskId)) return; // whatever happened while it was read wins
     if (!r) {
@@ -320,23 +341,26 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (keyOf(taskId) !== key) return plan(taskId, AGAIN_MS); // what is new is read, not what it was
     const moved = movedOf(taskId);
     const now = clock.now();
-    const same = act?.moved === moved && now - act.since < HEARD_FOR_MS;
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, ...(act?.asked ? { asked: act.asked } : {}), ...(act?.stuck ? { stuck: act.stuck } : {}) };
+    const still = act?.moved === moved;
+    const same = still && now - act.since < quietFor(act.times ?? 0);
+    const times = !still ? 0 : same ? (act.times ?? 0) : (act.times ?? 0) + 1;
+    const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), handed };
     acts.set(taskId, next);
-    // Nothing wakes it soon: only its own timer, a while off. A check or an event it set is a wait of its own making.
-    const free = waits.every((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now > AGAIN_MS);
+    const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
     const step = askOf(taskId);
     const person = r.steps.some((s) => s.who === "person");
     const again = person && next.asked === step; // told to ask, and it stopped without asking
     const alone = !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
-    const text = nextWords(r, { own: free && !r.standing && !round, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
-    const what = !text && again ? `ask ${step}` : `${moved} ${next.since}`;
-    const tell = (text ? next.told >= HEARD_MAX : again) && next.stuck !== what;
+    const text = nextWords(r, { own: !soon && !r.standing && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
+    const heard = () => !!handed[moved] || (again && !!handed[step]);
+    const hand = () => ((handed[moved] = now), again && (handed[step] = now));
+    const tell = (text ? next.told >= HEARD_MAX : again) && !heard();
     const said = text && next.told < HEARD_MAX ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.told++;
     if (said === "person") next.asked = step;
-    if (tell) next.stuck = what;
+    if (tell) hand();
     const note = (more: Partial<Bodies["next_step"]>) => {
       const c = tasks.get(taskId);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "next_step", body: { taskId, key, steps: r.steps, ...(r.standing ? { standing: true } : {}), act: next, ...more }, ...(c?.persona ? { persona: c.persona } : {}) } as never);
@@ -348,8 +372,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     } catch (err) {
       // It can't hear it: the partner has it, once.
       console.warn(`[next] could not tell ${taskId}: ${(err as Error).message}`);
-      if (stopped || next.stuck === what || !rests(taskId)) return;
-      next.stuck = what;
+      if (stopped || heard() || !rests(taskId)) return;
+      hand();
       note({ stuck: true });
     }
   }
@@ -377,6 +401,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const b = e.body as Bodies["next_step"];
     reads.set(b.taskId, { key: b.key, read: { steps: b.steps, ...(b.standing ? { standing: true } : {}) }, over: false });
     acts.set(b.taskId, { ...b.act });
+    if (clock.now() - b.act.at < HOUR_MS) lately.set(b.taskId, [...(lately.get(b.taskId) ?? []), b.act.at]);
   }
   /** What stopped shortly before this start and wasn't read: planned again, one after the other. */
   const left = () => {

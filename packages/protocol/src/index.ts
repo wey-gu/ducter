@@ -941,7 +941,7 @@ export interface Bodies {
    * more (`refusal`), or the person took it back.
    */
   pr_merge: { taskId: string; pr: string; state: "waiting" | "merged" | "stopped"; at: string; since?: string; head?: string; base?: string; queued?: true; ours?: true; updating?: true; ref?: string; refusal?: import("./refusals.ts").Refusal };
-  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[] };
+  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[]; /** D1214: two tasks answered each other about it several times with nothing pushed: what the last one said wakes nobody, the partner looks once. */ stuck?: { from: string; text: string } };
   // D341: a task bound to one outside to-do (item null: unbound). by: who bound it (the person in
   // New task, the partner when it took one, or a standing go).
   task_bound: { taskId: string; item: SourceItemRef | null; by: "you" | "partner" | "rule" };
@@ -1100,11 +1100,11 @@ export interface Bodies {
   next_step: {
     taskId: string;
     key: string;
-    steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; on?: string; pr?: string }[];
+    steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string }[];
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; asked?: string; stuck?: string };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; handed?: Record<string, number> };
   };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
@@ -1940,7 +1940,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account

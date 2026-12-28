@@ -228,7 +228,7 @@ func TestWaitingShots(t *testing.T) {
 
 // D1214: its own program still runs while it rests: at work, said by what runs, its wait block kept.
 func TestOwnRunIsWork(t *testing.T) {
-	const run = "What it started is still running, until the browser tests end"
+	const run = "The program it waits for is still running, until the browser tests end"
 	app, _ := waitingAlone(t, i18n.EN, nil)
 	oh := *app.S.OnHand
 	oh.Tasks = append([]protocol.TaskCard{}, oh.Tasks...)

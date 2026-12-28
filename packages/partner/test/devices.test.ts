@@ -90,12 +90,12 @@ test("a place on another device is taken as given: its paths live on that disk",
 
 test("D1214: a task resting on its own wait, or while its own program runs, is never said to wait on the user", () => {
   const c = (truth: object, over: object = {}) => ({ taskId: "a1", title: "Login page", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "warm", openedAt: "2026-12-28T08:00:00Z", updatedAt: "2026-12-28T08:00:00Z", truth, ...over }) as never;
-  const run = { state: "working", wait: { name: "What it started is still running, until the browser tests end" } };
-  expect(renderLive([c(run)], undefined, undefined)).toContain("at work: What it started is still running, until the browser tests end");
+  const run = { state: "working", wait: { name: "The program it waits for is still running, until the browser tests end", back: "2026-12-28T09:30:00.000Z" } };
+  expect(renderLive([c(run)], undefined, undefined)).toContain("at work: The program it waits for is still running, until the browser tests end (next look 09:30 UTC)");
   expect(renderLive([c({ state: "waiting", wait: { name: "Waiting for the review." } })], undefined, undefined)).toContain("resting on its own wait: Waiting for the review.");
   expect(renderLive([c({ state: "needs_you" }, { attention: "needs_you" })], undefined, undefined)).toContain("waiting on the user");
   const tasks = renderTasks([c(run)]);
-  expect(tasks).toContain("· working · What it started is still running, until the browser tests end");
+  expect(tasks).toContain("· working · The program it waits for is still running, until the browser tests end");
 });
 
 // D1216: load beside memory, in words, so the line stays the same while it is so.

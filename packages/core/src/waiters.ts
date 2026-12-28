@@ -112,6 +112,8 @@ export interface WaiterDeps {
   /** D982: a timer that is due: how long to hold it first (its task waits on a person),
    *  or undefined to fire it now. A timer is held once; when the hold ends it fires (the safety wake), unless the task is paused (D1164): it waits as long as that. */
   hold?: (w: Bodies["waiter"], again?: boolean) => number | undefined;
+  /** A look that ran and found it not over yet; since: when the wait began. */
+  looked?: (w: Bodies["waiter"], since?: string) => void;
 }
 
 const newId = () => "w_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
@@ -129,6 +131,7 @@ interface Entry {
   busy?: boolean;
   backoff: number;
   lastLookAt?: number;
+  lastOk?: boolean;
   lastSummary?: string;
   lastReadable?: string; // D483: what the last look that could be evaluated saw
   lastKey?: string; // ok|met|summary of the last logged look
@@ -351,6 +354,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (!armed.has(w.waiterId)) return; // cancelled while it looked
       a.looks++;
       a.lastLookAt = clock.now();
+      a.lastOk = got.ok;
       if (!got.ok) {
         a.lastSummary = got.summary;
         record(a, { ok: false, met: false, summary: clip(got.summary), ...(got.error ? { error: clip(got.error) } : {}) });
@@ -404,7 +408,9 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       // D145: it can no longer come true (a check failed): end it unmet, never look on in vain.
       if (got.failed && !met && !w.routineId) return close(w.waiterId, "cancelled", summary, { unmet: w.unmetSays ?? summary });
       scheduleLook(a, deferMs ?? every(w));
+      opts.looked?.(w, a.armedAt);
     } catch (err) {
+      a.lastOk = false;
       a.lastSummary = (err as Error).message;
       record(a, { ok: false, met: false, summary: clip((err as Error).message), error: clip((err as Error).message) });
       a.backoff = Math.min(MAX_BACKOFF_MS, a.backoff ? a.backoff * 2 : every(w) * 2);
@@ -463,7 +469,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   // Rebuild from the Log, then re-arm (side effects only for what is still armed).
   const open = new Map<string, Bodies["waiter"]>();
   const armedTs = new Map<string, string>();
-  const lastLook = new Map<string, { at: number; summary: string; checkpoint?: unknown; key: string; changes: number }>();
+  const lastLook = new Map<string, { at: number; ok: boolean; summary: string; checkpoint?: unknown; key: string; changes: number }>();
   const finished = new Map<string, Attention>();
   const answered = new Set<string>();
   /** Set by a task that had finished already (D1213). */
@@ -482,6 +488,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       const prev = lastLook.get(l.waiterId);
       lastLook.set(l.waiterId, {
         at: Date.parse(e.ts),
+        ok: l.ok,
         summary: l.summary,
         checkpoint: l.checkpoint !== undefined ? l.checkpoint : prev?.checkpoint,
         key: `${l.ok}|${l.met}|${l.summary}`,
@@ -499,7 +506,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   for (const w of open.values()) {
     const a = w.taskId ? finished.get(w.taskId) : undefined;
     const l = lastLook.get(w.waiterId);
-    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, changes: l.changes } : {};
+    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastOk: l.ok, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, changes: l.changes } : {};
     // D245: a change watch picks up from what it saw last, across a restart.
     if (kindOf(w) === "change" && l?.checkpoint) seen.baseline = l.checkpoint as WatchBaseline;
     schedule(w, (opts.restartLookMs ?? 2000) * ++stagger, { ...seen, armedAt: armedTs.get(w.waiterId) });
@@ -613,6 +620,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         const v: WaiterView = { ...a.w };
         if (a.armedAt) v.armedAt = a.armedAt;
         if (a.lastLookAt !== undefined) v.lastLookAt = new Date(a.lastLookAt).toISOString();
+        if (a.lastOk !== undefined) v.lastOk = a.lastOk;
         if (a.lastSummary) v.lastSummary = a.lastSummary;
         if (a.looks) v.looks = a.looks;
         if (a.changes) v.changes = a.changes;

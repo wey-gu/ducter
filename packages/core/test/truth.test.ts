@@ -208,16 +208,27 @@ describe("D661: one state per task, derived once", () => {
 });
 
 // D1214: a task rested on its own test run, on its own computer, and was said to have stopped.
-test("a wait for its own program to end is work under way, said by what still runs", () => {
+test("a wait for a program on its own computer is work under way while a recent look saw it run", () => {
   const card = { ...TM, attention: "blocked" as const, prs: undefined, lastReport: undefined, title: "Fix the login page", place: { kind: "repo", device: "w1", repoPath: "/w/app" } } as never;
-  const of = (argv: string[], exitCode?: number, device?: string) => truthOf({ now, card, waiter: { reason: "the browser tests end", check: { argv, ...(device ? { device } : {}), succeedWhen: exitCode === undefined ? {} : { exitCode } } } });
-  for (const argv of [["pgrep", "-f", "run-tests.sh"], ["/usr/bin/pgrep", "x"], ["pidof", "node"], ["kill", "-0", "4242"]]) expect(of(argv, 1)).toMatchObject({ state: "working", wait: { name: "What it started is still running, until the browser tests end" } });
+  const MIN = 60_000;
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const next = ago(-MIN);
+  const seen = { everyMs: 2 * MIN, armedAt: ago(10 * MIN), lastLookAt: ago(MIN), lastOk: true, nextLookAt: next };
+  const of = (argv: string[], exitCode?: number, device?: string, more: object = {}) => truthOf({ now, card, waiter: { reason: "the browser tests end", check: { argv, ...(device ? { device } : {}), succeedWhen: exitCode === undefined ? {} : { exitCode } }, ...seen, ...more } });
+  for (const argv of [["pgrep", "-f", "run-tests.sh"], ["/usr/bin/pgrep", "x"], ["pidof", "node"], ["kill", "-0", "4242"]]) expect(of(argv, 1)).toMatchObject({ state: "working", wait: { name: "The program it waits for is still running, until the browser tests end", back: next } });
   // One that waits for a program to start, a program elsewhere, or anything else: a wait, as before.
   expect(of(["pgrep", "-f", "server"], 0).state).toBe("waiting");
   expect(of(["pgrep", "-f", "server"]).state).toBe("waiting");
   expect(of(["pgrep", "-f", "x"], 1, "local").state).toBe("waiting");
   expect(of(["pgrep", "-f", "x"], 1, "w1").state).toBe("working");
   expect(of(["gh", "pr", "view"], 1).state).toBe("waiting");
+  // Not seen: no look yet, the last one couldn't run, or it is long ago.
+  const plain = { state: "waiting", wait: { name: "Waiting for the browser tests end.", back: next } };
+  expect(of(["pgrep", "x"], 1, undefined, { lastLookAt: undefined, lastOk: undefined })).toMatchObject(plain);
+  expect(of(["pgrep", "x"], 1, undefined, { lastOk: false })).toMatchObject(plain);
+  expect(of(["pgrep", "x"], 1, undefined, { lastLookAt: ago(6 * MIN) })).toMatchObject(plain);
+  // One that runs for hours says so.
+  expect(of(["pgrep", "x"], 1, undefined, { armedAt: ago(5.5 * 60 * MIN) }).wait!.name).toBe("The program it waits for is still running after 5 hours, until the browser tests end");
   // A question it asked is still the person's.
-  expect(truthOf({ now, card: { ...(card as object), attention: "needs_you", waitsFor: "Which login page, the old or the new one?" } as never, waiter: { reason: "x", check: { argv: ["pgrep", "x"], succeedWhen: { exitCode: 1 } } } }).state).toBe("needs_you");
+  expect(truthOf({ now, card: { ...(card as object), attention: "needs_you", waitsFor: "Which login page, the old or the new one?" } as never, waiter: { reason: "x", check: { argv: ["pgrep", "x"], succeedWhen: { exitCode: 1 } }, ...seen } }).state).toBe("needs_you");
 });

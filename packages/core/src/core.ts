@@ -224,7 +224,7 @@ import { createInTerminal, sessionLook, type SessionLook } from "./in-terminal.t
 import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
-import { countsOfTruth, onHandTruth, truthOf } from "./truth.ts";
+import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -803,6 +803,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "keep_stuck") return true;
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
+  if (e.kind === "owned_news") return !!(e.body as Bodies["owned_news"]).stuck;
   // D473: a failure Ducter couldn't mend by itself goes to the partner to rethink, with what was tried.
   if (e.kind === "mend") return (e.body as Bodies["mend"]).rung === "rethink";
   // An incoming Bridge message wakes the partner, unless it was set aside or predates Bridge (D170).
@@ -1221,6 +1222,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
   };
   let nextSteps: NextSteps | undefined;
+  const ranFor = new Map<string, number>();
   const work = createWork({
     log,
     tasks,
@@ -1230,6 +1232,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
+    stoppedByThem: (taskId) => !!nextSteps?.stoppedByThem(taskId),
+    // D1214: a program that runs on for hours is said with how long: the list hears each hour, though the look saw nothing new.
+    looked: (w, since) => {
+      const n = w.taskId && watchesOwnProgram(w.check, tasks.get(w.taskId)?.place ?? { kind: "none" }) ? longRun(since, clock.now()) : 0;
+      if (n && ranFor.get(w.waiterId) !== n) ranFor.set(w.waiterId, n), onHandChanged();
+    },
     stalls: { paused: (id) => !!stallsRef?.paused(id), asked: (id) => stallsRef?.asked(id) },
     runner: () => runner,
     workers: () => workersRef,

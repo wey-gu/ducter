@@ -234,7 +234,9 @@ on the conversation records who has it. The task's first words after it has read
 `ai_msg` with `by: {taskId}` and `replyTo`; the partner gets both sides as background with its next turn, and has none for
 this. A message it does get may come after newer things it has finished, so it keeps which ones wait (`late` in its state). While the read runs the clients show the partner thinking, and the partner's own turn takes that over when the
 message is its own. Under the message is one line with the task's name and whether it has seen it, which opens the task or
-moves the message; of several answered ones in a row only the last keeps it. Walked end to end in `one-work.md` §12.
+moves the message; of several answered ones in a row only the last keeps it. A message that comes back because it never
+reached the task is no word to that task any more. Where its agent may have got it all the same (its computer went as it was
+sent), it stays the task's too, and the partner hears that beside it and looks there before anything is done twice. Walked end to end in `one-work.md` §12.
 
 ## Several things in one message (D426)
 

@@ -11,7 +11,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useResting } from "./alive.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { KeepPageView, K, openKeep } from "./keep.tsx";
+import { autoAskLead, KeepPageView, K, openKeep } from "./keep.tsx";
 import { still } from "./nav.ts";
 import { wideNow } from "./fold.ts";
 import { autosOnDuty, bgRunning, callEnded, cutAtWord, helperGlance, isLent, looseMatch, type Bodies, type HelperWork, type LogEvent, type PartnerAsk, type Place, type ProjectChange, type TruthAttr, type TruthItem } from "@ducter/protocol";
@@ -544,7 +544,7 @@ function OwnAskRow({ d }: { d: DecisionState }) {
     A.flash = d.decisionId;
     A.go({ name: "conv" });
   };
-  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || d.question} d={d} onOpen={onOpen} />;
+  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || autoAskLead(d) || d.question} d={d} onOpen={onOpen} />;
 }
 
 /** Another partner's question: opened in its conversation. */

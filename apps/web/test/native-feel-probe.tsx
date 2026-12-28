@@ -5,7 +5,7 @@
 import { render } from "preact";
 import {
   AddRow, AppTile, AskText, BackRow, BackstoryLine, BackstoryStep, Btn, CalLeaf, Chev, Chip, ChipButton, Choice, ChoiceMark, CodeChip, CodeToCopy,
-  CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, FileChip, FindField, Fold, How, IconBtn, KeyCaps,
+  CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, FileChip, FindField, Fold, ChangeBox, How, IconBtn, KeyCaps,
   DragGrip, KeyHint, KindMark, LinkBtn, ListRow, MenuRow, MoreButton, NavBtn, NeedsDoor, Notice, NumberField, OpenRow, OptionRow, RowAct, Pill, PlaceSeg, PlacesMenu,
   PluginCard, RailTab, RenameTitle, SectionHead, Seg, SelectionBar, SelectRow, SetupStep, SocketButton, StepNumber, StepRow, Switch, TableRow, Tag, TaskLink, TextBox,
   TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow,
@@ -65,6 +65,7 @@ const controls = (
     {C("Tag", <Tag text="Auto" />)}
     {C("ChipButton", <ChipButton label="hel" onClick={no} />)}
     {C("GoesOutBox", <GoesOutBox goes={{ facts: [{ label: "收件人 To", value: "a@example.com" }], text: "你好 Hello" }} />)}
+    {C("ChangeBox", <ChangeBox shown={[{ label: "加上 Added", text: "给客人退款 Refund a customer" }]} folded={[]} more="" less="" whole="" about="书店订单" open={false} onToggle={() => {}} />)}
     {C("BackstoryLine", <BackstoryLine quote="修好 CI" open={false} label="来龙去脉" onToggle={no} />)}
     {C("BackstoryStep", <BackstoryStep lead="你说" words="把 CI 修好" onClick={no} />)}
     {C("TimeCol", <TimeCol at="2026-11-30T21:00:00Z" text="21:00" />)}

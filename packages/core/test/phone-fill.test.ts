@@ -90,7 +90,9 @@ beforeEach(() => {
 afterEach(async () => {
   const all = JSON.stringify(core.log.read({ fromSeq: 0, limit: 100_000 })) + answers.join("\n");
   for (const x of [PAN, PASSWORD, "E12345678", "4242 4242"]) expect(all).not.toContain(x);
-  expect(all).not.toMatch(new RegExp(`(^|[^0-9.])${CVC}([^0-9Z]|$)`));
+  // Made-up ids (d_737e66d060) hold any three digits now and then: they are taken out first.
+  const noIds = all.replace(/\b[a-z]+_[0-9a-f]{8,}\b|\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g, "");
+  expect(noIds).not.toMatch(new RegExp(`(^|[^0-9.])${CVC}([^0-9Z]|$)`));
   await core.stop();
   td.cleanup();
 });

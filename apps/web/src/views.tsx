@@ -142,7 +142,7 @@ import { PinsSheet, PinStrip } from "./pins.tsx";
 import { ConvFindSheet } from "./conv-find.tsx";
 import { AppCardView, AppRefGlyph, appNameNow, AppSheet, openApp, openShelf, ShelfCard } from "./apps.tsx";
 import { FollowStrip } from "./auto-roster.tsx";
-import { AutoPlaceMark, K, KeepReceipt, keepUp, openKeep } from "./keep.tsx";
+import { AutoPlaceMark, autoAskOf, K, KeepReceipt, keepUp, openKeep } from "./keep.tsx";
 import { AppsShelf, PinnedApps } from "./apps-shelf.tsx";
 import { PileSheet } from "./pile.tsx";
 import { HandSheet, PlanCard, ReviewSheet, SetCard } from "./handover.tsx";
@@ -535,7 +535,7 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = d.stalled && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
@@ -627,7 +627,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     const words = r ? (r.text ?? "") : (d.pendingText ?? "");
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
-  if (opt === "hold") return { words: (d.stalled && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 
@@ -854,6 +854,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
   // D157: wait for a computer (the default) or do it now on another; built in the user's words.
   const wa = d.where ? whereAsk(d.where) : undefined;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
+  const chg = autoAskOf(d); // D1221
   // D382: put off: the question, when it asks again, and Decide now; nothing else until it is back.
   if (open && d.later)
     return (
@@ -866,7 +867,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
   return (
     <>
       {/* D650: a Keep's own ask names the Keep and links to its page (a question stands alone). */}
-      {d.keep && (
+      {d.keep && K.open !== d.keep.id && (
         <button class="asker keep-ask" title={d.keep.title} onClick={() => openKeep(d.keep!.id)}>
           <span>{d.keep.title}</span>
           <Chev />
@@ -878,8 +879,9 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {/* D599: a task's own words keep their links and codes real (AskText); the card's own words are plain. */}
       <div class="q">
         {!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}
-        {wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
+        {chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
       </div>
+      {chg?.box}
       {/* D1164: quieter than the question. Its last words stand right above the card on its own page. */}
       {d.stalled && !d.said && stalledWords(d, inTask).under.map((x) => <p class="q-said">{x}</p>)}
       <AskFiles d={d} inTask={inTask} />
@@ -1679,6 +1681,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // #379: Details is the asking task's, or the round a Keep's ask is about.
   const details = !!(task && title(task)) || (!task && keepRoundDetails(d));
   const draft = A.replyDraft.get(d.decisionId) ?? "";
+  const chg = autoAskOf(d); // D1221
   const wait = open ? relayDueIn(d) : 0;
   useEffect(() => {
     if (wait <= 0) return;
@@ -1858,11 +1861,13 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       <div class={askLine(d)} dir="auto">
         <AskHeadMark d={d} />
         <span class="ask-words">
-          <AskText text={q} />
+          {chg ? chg.lead : <AskText text={q} />}
         </span>
         {/* #364: the hover pebble beside the question, as beside any of the partner's words. */}
         <HoverReply k={rk} />
       </div>
+      {/* D1221: with its choices in one card while it asks; by itself once answered. */}
+      {!(open && buttons && !d.later) && chg?.box}
       {/* D640 (#254): what the task showed with its question, on the card under its words. */}
       <AskFiles d={d} />
       {/* D222: a calendar change: what, when, where and who hears, before one Go. */}
@@ -1902,6 +1907,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
             <div class="tray dk-card">
               {/* D967: its kind is at Prepared: the answer it has ready, first. */}
               <StandInReady d={d} />
+              {chg?.box}
               <DecideRow d={d} about={about} sm dflt={!d.cal} foot={details ? <DetailsToggle k={k} about={about} /> : undefined} lead={d.rulePr ? <Btn kind="primary" size="sm" two label={d.goLabel} about={about} onClick={() => (window.open(d.rulePr!.url, "_blank", "noopener"), A.decide(d.decisionId, "go"))} /> : undefined} />
             </div>
           ) : (
@@ -4017,10 +4023,20 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         <>
           <TaskFoot task={task} blocks={blocks} />
           {/* A pending ask sits over the composer, where the answer is typed (D152). */}
-          {d && !d.resolved && (
+          {d && !d.resolved ? (
             <div class="ask-dock">
               <DecisionCard d={d} taskId={id} inTask />
             </div>
+          ) : (
+            // D1221: the words this task wrote for an Auto wait for a Go: asked here too, where they came from.
+            A.S.openDecisions()
+              .filter((x) => x.keep?.words?.task === id)
+              .slice(0, 1)
+              .map((x) => (
+                <div key={x.decisionId} class="ask-dock">
+                  <DecisionCard d={x} inTask />
+                </div>
+              ))
           )}
           <Composer taskId={id} />
         </>

@@ -302,6 +302,10 @@ export interface KeepEditLine {
   /** D831: `note` is a line the file itself caused and the page says verbatim (a pause, a move
    *  away, a closed pull request put back). */
   file?: { commit?: string; bound?: { repo: string; path: string }; gone?: true; note?: string };
+  /** D1221: the task whose reported file its words were taken from, whole. */
+  task?: string;
+  /** D1221: where in the Log the words this change replaced stand (the Keep's own record just before it): what an Undo puts back. */
+  was?: number;
 }
 
 /** D533: the cap a person may set on a Keep with an address: pieces of work a day before it asks. */
@@ -607,6 +611,8 @@ export interface KeepMakeInput {
   /** The first round now (the model's call: a fare has a value today, a weekly report doesn't); a watch always looks once. */
   lookNow?: boolean;
   persona?: string;
+  /** D1221: facts about the partner turn that calls it: whether their own message opened it, and what it read from outside. */
+  turn?: { personSaid?: boolean; outside?: readonly import("./untrusted.ts").UntrustedFrom[] };
   /** D676: the one pull request or issue it is about (`owner/repo#n` or its link), when it is. */
   pr?: string;
   /** D887: with an address, the name the person gave it (收件地址 expense-claims, a
@@ -665,6 +671,32 @@ export interface KeepChange {
   bell?: "on" | "off" | "new";
 }
 
+/** D1221: a change to what an Auto is told that waits for the person's Go, and the words it was made from. */
+export interface KeepWordsWait extends Pick<KeepChange, "said" | "also" | "title" | "until" | "speaks" | "limits"> {
+  was: { said: string; title?: string; until?: string; speaks?: string; limits?: string };
+  /** The task that wrote it. */
+  task?: string;
+  /** It puts back what was there before its last change; ofFile: a change its file had made. */
+  undo?: true;
+  ofFile?: true;
+  /** The lines read as letting it do more (auto-words.ts lineKey), for the gate; a client reads `lines`. */
+  wide?: string[];
+  /** Every line that changes, in the order a card draws them; empty: only the layout differs. Absent: the card stands as its question is written. */
+  lines?: KeepWordsLine[];
+  /** The file changed after the task handed it in; the lines are the file as it is now. */
+  fileMoved?: true;
+}
+/** D1221: one line a change to an Auto's words adds or takes out, as a card shows it. */
+export interface KeepWordsLine {
+  /** Its words, without a list's or a heading's mark. */
+  text: string;
+  /** The heading it stands under. */
+  under?: string;
+  removed?: true;
+  /** It lets the Auto do more by itself. */
+  wide?: true;
+}
+
 /** D620: what a doorbell changes: the URL, only in the frame that made it (a page's own
  *  turn-on or regenerate). Never in a sheet, a list or a partner tool's answer. */
 export interface KeepBellUrl {
@@ -672,7 +704,7 @@ export interface KeepBellUrl {
 }
 
 /** D533: what a change did: each field from and to, and the change that puts it back (Undo). */
-export type KeepChanged = { ok: true; keep: KeepBody; edits: KeepEdit[]; undo?: KeepChange; bell?: KeepBellUrl; /** D837: the hand-off wasn't made: the teammate's ask went to the person's decision card (its id). */ asked?: string } | { ok: false; error: string; /** D829: refused because this rule lives in the Keep's file. */ file?: import("./keep-spec.ts").KeepSpecBinding; /** Experiment (research/277): not applied, because it would break these examples (keep_anyway applies it). */ breaks?: KeepExampleBreak[]; /** How many examples were replayed, and how many were left out by the cap. */ replayed?: { n: number; capped: number } };
+export type KeepChanged = { ok: true; keep: KeepBody; edits: KeepEdit[]; undo?: KeepChange; bell?: KeepBellUrl; /** D837: the hand-off wasn't made: the teammate's ask went to the person's decision card (its id). */ asked?: string } | { ok: false; error: string; /** D829: refused because this rule lives in the Keep's file. */ file?: import("./keep-spec.ts").KeepSpecBinding; /** Experiment (research/277): not applied, because it would break these examples (keep_anyway applies it). */ breaks?: KeepExampleBreak[]; /** How many examples were replayed, and how many were left out by the cap. */ replayed?: { n: number; capped: number }; /** D1221: not applied: its words are no longer the ones this change was made from. */ moved?: true };
 
 /** D533: the rules the cheap model read from the person's edited words, shown as a diff before one Go. */
 export type KeepProposal = { ok: true; said: string; change: KeepChange; edits: KeepEdit[]; /** Experiment (research/277): examples the edit would break, said before its Go. */ breaks?: KeepExampleBreak[] } |{ ok: false; said: string; error: string };
@@ -692,9 +724,9 @@ export interface KeepsApi {
   page(id: string): KeepPage | undefined;
   act(id: string, a: KeepAction): Promise<{ ok: boolean; message?: string }>;
   /** `already`: a Keep stood on the same `pr` and is returned (extended), not a second (D676). */
-  make(input: KeepMakeInput): Promise<{ ok: true; keep: KeepBody; card: KeepCard; already?: true } | { ok: false; error: string }>;
+  make(input: KeepMakeInput): Promise<{ ok: true; keep: KeepBody; card: KeepCard; already?: true; /** D1221: what it lacked was not added yet: a card asks the person, or why it can't be. */ asked?: true; notAdded?: string } | { ok: false; error: string }>;
   /** One path for the partner's keep_change and the person's edit on the page (D533): checked in code, recorded as a line among its rounds. */
-  change(id: string, c: KeepChange, o?: { by?: "you" | "partner" | "file"; undo?: boolean; /** by file: the commit it came from. */ commit?: string; /** D831: a partner turn that answers the person's own message. */ personSaid?: boolean; /** Experiment (research/277): the keeper heard which examples it breaks and keeps the change anyway. */ keepAnyway?: boolean; /** D837: a hand that came from a teammate in a chat-app thread (the partner's keep_change, or the mention read's pick, D969). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }): Promise<KeepChanged>;
+  change(id: string, c: KeepChange, o?: { by?: "you" | "partner" | "file"; undo?: boolean; /** D1221: the words this change was made from; others there now, nothing changes. */ was?: Pick<KeepBody, "said" | "until" | "speaks">; /** D1221: the task whose file they came from. */ task?: string; /** by file: the commit it came from. */ commit?: string; /** D831: a partner turn that answers the person's own message. */ personSaid?: boolean; /** Experiment (research/277): the keeper heard which examples it breaks and keeps the change anyway. */ keepAnyway?: boolean; /** D837: a hand that came from a teammate in a chat-app thread (the partner's keep_change, or the mention read's pick, D969). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }): Promise<KeepChanged>;
   /**
    * D620: a ring from outside, by its secret token (a hash in the home's 0600 doorbells
    * file). It never reads a body: at most `label`, the caller's declared "about", is kept on the

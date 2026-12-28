@@ -526,7 +526,9 @@ is **held** while its pull request is open: a newer file doesn't move it.
    (D533's rows, editable again). Code checks that the turn answers the person's own message (the
    partner turn's triggers include one from the person, in their own conversation or on a paired
    client). A relayed message, a hand-off, Bridge mail or someone else's words in a chat app never
-   changes a bound Auto's rules; they get D829's answer, that the rule lives in the file.
+   changes a bound Auto's rules; they get D829's answer, that the rule lives in the file. D1221: the same for its
+   words rewritten whole (`keep_change words`, `standing-work.md`), where the person's recorded answer to the task
+   that wrote the text counts as their own message.
 2. It applies at once, through the same `keeps.change` and with the same receipt and Undo as an Auto with
    no file. The changed fields join `pending`.
 3. Within two minutes (changes in that window go together), Ducter writes the pull request with its own

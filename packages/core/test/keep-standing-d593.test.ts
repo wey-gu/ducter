@@ -14,7 +14,6 @@ import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { cutEdit } from "../src/keeps.ts";
 import type { StandingSaying } from "../src/standing.ts";
-import { afterCompaction } from "../../runner/src/brief.ts";
 import { fakeGh, type FakeIssue } from "./fake-gh-issues.ts";
 import { tempDir, tick } from "./helpers.ts";
 
@@ -96,6 +95,8 @@ test("hel's sequence: from now on, then a round's ask with run now, then the nex
   await rounds(b);
 
   // 「这个 loop 只需要看 review，不用看 100gle 的工作」 and later the /lgtm line: from now on, every round.
+  b.core.keeps!.setWordsAsk(async () => ({ theirs: true, wider: [] }));
+  for (const text of [ONLY_REVIEWS, LGTM]) b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
   expect(await partner(b, "keep_change", { id: "swj3zc4w", also: ONLY_REVIEWS })).toMatchObject({ ok: true });
   expect(await partner(b, "keep_change", { id: "swj3zc4w", also: LGTM })).toMatchObject({ ok: true });
   let k = keep(b);
@@ -115,36 +116,38 @@ test("hel's sequence: from now on, then a round's ask with run now, then the nex
   k = keep(b);
   expect(k.until).toBeUndefined();
   expect(k.life).toBe("on");
-  const now = b.woke.at(-1)!.text;
+  // D1220: a session that has none of it hears the record, then the wake (runner/src/told.ts).
+  const wake = b.woke.at(-1)!.text;
+  const now = `${b.core.record!("swj3zc4w").text}\n\n${wake}`;
   // The Keep first, verbatim: their words with what they added, then the round's own ask.
-  expect(now.startsWith("到时间了：「持续评审 nowledge-co 的 PR」。接着做。\n\n「持续评审 nowledge-co 的 PR」现在的要求（每一轮都以这里为准）：")).toBe(true);
+  expect(wake.startsWith("到时间了：「持续评审 nowledge-co 的 PR」。接着做。\n\n「持续评审 nowledge-co 的 PR」现在的要求：Ducter 给过你的那一份")).toBe(true);
   // D1192: what holds now, newest first, then the brief as how it began.
   expect(now).toContain(`「${LGTM}」`);
   expect(now.indexOf(LGTM)).toBeLessThan(now.indexOf(ONLY_REVIEWS));
-  expect(now.indexOf(ONLY_REVIEWS)).toBeLessThan(now.indexOf(BRIEF));
-  expect(now).toContain("这件事最初是这样交代的");
+  // The brief is in its instructions: no round says it again, nor the list.
+  expect(now).not.toContain(BRIEF);
+  expect(wake).not.toContain(LGTM);
   expect(now).toContain(`这一轮对方交代先做（只限这一轮）：「${STEER}」`);
   // The agent's own note from last round comes after the person's words, as its note.
   expect(now.indexOf(NOTE)).toBeGreaterThan(now.indexOf(LGTM));
   expect(now).toContain(`上一轮你给自己记下要查的：「${NOTE}」。那是你的笔记`);
-  expect(now).toContain("上面没要求的事不再做");
+  expect(now).toContain("对方没要的事不再做");
   // A round in a Keep with no end reports progress; it may report done only with evidence the whole thing is over.
   expect(now).toContain("整件事确实已经做完时，报 done，并在第一句写明凭什么");
   // The permission and the review requests the sources see come with it (hel's #11196 was waiting).
   expect(now).toContain("对方说过 PR 评审不用问");
   expect(now).toContain("https://github.com/nowledge-co/mem/pull/11196");
   // Its context compacted mid-round: the Keep and the round's ask are said again, first.
-  const again = afterCompaction(BRIEF, "第349轮…", b.core.saidNow!("swj3zc4w"));
-  expect(again.indexOf("现在的要求")).toBeLessThan(again.indexOf("<brief>"));
-  expect(again).toContain(STEER);
+  expect(b.core.record!("swj3zc4w").text).toContain(STEER);
 
   // The next scheduled round: the ask is over; what they said from now on still stands first.
   const next = await nextRound(b);
   expect(next).not.toContain(STEER);
   expect(next).not.toContain("只限这一轮");
   expect(next.startsWith("到时间了：「持续评审 nowledge-co 的 PR」。接着做。\n\n「持续评审 nowledge-co 的 PR」现在的要求")).toBe(true);
-  expect(next).toContain(ONLY_REVIEWS);
-  expect(next).toContain(LGTM);
+  expect(b.core.record!("swj3zc4w").text).toContain(ONLY_REVIEWS);
+  expect(b.core.record!("swj3zc4w").text).toContain(LGTM);
+  expect(b.core.record!("swj3zc4w").text).not.toContain(STEER);
   expect(keep(b).now).toBeUndefined();
 
   // A new review request arrives (hel's mem#11320): the round after the sources saw it is handed it.
@@ -186,6 +189,8 @@ test("the goal edited by hand is said as what changed, never both full texts", a
   expect(stored.at(-1)!.from!.length).toBeLessThan(40);
   // The round now hears the end as the whole thing's end: done stops it for good.
   const wake = await nextRound(b);
-  expect(wake).toContain(`整件事做到：${edited}`);
-  expect(wake).toContain("报 done 这件事就彻底停了");
+  const rules = b.core.record!("swj3zc4w").text;
+  expect(rules).toContain(`整件事做到：${edited}`);
+  expect(rules).toContain("报 done 这件事就彻底停了");
+  expect(wake).toContain("现在的要求");
 });

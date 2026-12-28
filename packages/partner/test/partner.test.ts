@@ -646,6 +646,7 @@ describe("activity while the user waits (D104)", () => {
     expect(activityObject("mcp__ducter__task_read", { taskId: "t404" }, title)).toEqual({});
     expect(activityObject("mcp__ducter__task_open", { title: "Compare the movers' quotes", brief: "/Users/w/x" }, title)).toEqual({ about: "Compare the movers' quotes" });
     expect(activityObject("mcp__ducter__web_look", { question: "明天上海会下雨吗" }, title)).toEqual({ about: "明天上海会下雨吗" });
+    expect(activityObject("mcp__ducter__keep_change", { id: "k1", also: "周末也看" }, title, (id) => (id === "k1" ? "书店订单" : undefined))).toEqual({ about: "书店订单" });
     expect(activityObject("mcp__ducter__log_search", { query: "secret plans" }, title)).toEqual({});
     expect(activityObject("mcp__ducter__connection_call", { app: "gmail" }, title)).toEqual({ source: "accounts" });
     expect(activityObject("mcp__ducter__todos", {}, title)).toEqual({ source: "todos" });

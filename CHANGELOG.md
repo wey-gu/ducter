@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.1.333 - 2026-12-29
+
+<!-- whats-new
+zh: 要改 Auto 的规则，跟 Ducter 说一句就行，不用再复制粘贴
+en: Change an Auto's rules by telling Ducter; no more copying and pasting
+-->
+
+**Change an Auto by saying so**
+- Tell your partner what should change and it goes in at once. When a task writes the new text, Ducter puts it in from
+  the file. "Put it back" brings the earlier words back whole.
+- If a change would let the Auto do more by itself than you asked for, you get a card first. It starts with what the
+  Auto may now do, then the limits that go, struck through; the rest is one tap away. If you don't answer, nothing
+  changes.
+- The card stands in the conversation, on the Auto's page and on the task that wrote the text. If the Auto was changed
+  after the card was shown, your yes never overwrites the newer words.
+- Running more often, taking more a day, or moving to another computer or agent asks the same way when you didn't ask
+  for it yourself.
+- **In your words** on an Auto's page now shows headings and lists as they are meant to look.
+
+## 0.1.332 - 2026-12-29
+
+<!-- whats-new
+zh: 从 Auto 里拿掉的规则，它不会再照着做
+en: A rule you take out of an Auto is out for its agent too
+-->
+
+**A rule you take out is really out**
+- When you took a line out of what an Auto started with, such as "you may merge typo fixes yourself", its page was
+  right but its agent was never told, and could go on by the old line. Now it hears that the line no longer holds, and
+  a fresh start hears it too. Autos changed this way before the update are told the next time they work.
+
+## 0.1.331 - 2026-12-28
+
+<!-- whats-new
+zh: 你对任务提过的要求，聊再久它也记着
+en: A task keeps to everything you asked of it, however much is said after
+-->
+
+**A task keeps what you asked for**
+- What you want of a piece of work now stays with it until you change it, in your own words, however many messages
+  come after. Before, older wishes could be pushed out by newer questions.
+- When you change your mind, the newer words count. A message you take back no longer changes anything.
+- It hears your wishes once, not again at every step, so a long piece of work has more room for the work itself.
+- An Auto you paused or ended keeps its limits.
+- After `/clear`, or after Ducter restarts, a task still knows its brief and your wishes.
+- If a computer drops out just as your message is sent, your partner knows the task may already have it and looks
+  before doing it a second time.
+
 ## 0.1.330 - 2026-12-28
 
 <!-- whats-new

@@ -247,18 +247,18 @@ model, and its harness compacts it at 160K (`Settings.windows.tasks`, env `DUCTE
    call `checkpoint` now (steered into the running turn, else first in the next one). On
    Claude Code a `PreCompact` hook (through `--settings`, so the worktree stays clean) adds
    compact instructions: keep the ask, the latest checkpoint, files and commits, the next step.
-2. **After.** On `compaction_ended` the runner sends what the person has said since (below), the
-   brief again as how the task began, and the latest checkpoint (steered, else as the next turn's
-   prefix, logged as the runner's own input).
+2. **After.** On `compaction_ended` the runner sends the latest checkpoint (steered, else as the next turn's prefix,
+   logged as the runner's own input), and only what the agent no longer has: the brief where its instructions are gone,
+   what the person has said since where the message holding it is (D1220, "Said once per memory" below).
 3. **Logged.** Each compaction is a `task_event` (`raw.kind: "compaction_ended"`,
    `compactions: n`, `before`, and `after` when the agent says it: Claude Code's
    `pre_tokens`/`post_tokens`, pi's `tokensBefore`); otherwise the first reading after it is a
    `context` line with `after: true` (D288). The transcript's hairline says
    **压缩了上下文 · 152k → 31k / Context compacted · 152k → 31k**.
 
-**What the person has said so far (D1192, `core/src/said-so-far.ts`, research/331).** A task is held to
-what the person has said, not to its first brief. One reading of its Log gives what still holds, newest
-first, each with its time:
+**What the person has said that still holds (D1192, D1220; `core/src/said-so-far.ts`, `holds.ts`, `holds-ask.ts`;
+research/331, research/338).** A task is held to what the person has said, not to its first brief and not to whatever was
+said last. The words are read from its Log, each with its time:
 - their own words in the task (typed there, or a reply on its card);
 - their words that the partner passed on whole (D1198), as their own, by when they said them;
 - what the partner or a teammate thread's owner said for them (before D1198, every `task_send`), marked **passed on**:
@@ -270,19 +270,80 @@ first, each with its time:
 Never in it: Ducter's own wakes, tries, news and notes, a command to the agent, and the opening brief. Words
 sent with `once` count only until that turn of work ends (a report that isn't progress, or a rest).
 
-As an agent hears it (`saidText`): the rule in one paragraph (the newer holds, all hold over the brief, what
-is done stays done), then the newest whole, older ones cut at 600 characters with the `log_read` that gives
-the rest, 6,000 characters for them together, and one line counting any that don't fit and where they are.
-What came from an Auto is never cut: a task can't read that stream, and an Auto's words have a ceiling of
-their own. With nothing said since the brief, nothing is added.
+*Each message is read once, as it comes.* The cheapest model gets the message alone, as numbered sentences, and answers
+with numbers: which ones the work is still held to after this step. Only when some are, it is asked with the list so far
+which earlier ones they take back, and then, of those alone, whether both can be kept, by two readings that must agree. Code cuts those sentences out of
+the message, so nothing is ever retold. A line that quotes ("> ") is shown to the reader without a number: it is somebody
+else's words, never picked, and stays above an answer to it, as quoted. The answer is one line in the
+task's Log (`said_read`: where the pieces are, and what they end); a restart, a move and every reader have it, and a run
+can be replayed. Rules that keep a wrong answer cheap:
+- "nothing holds" is asked twice before it is believed; an answer that can't be read leaves the message whole and
+  holding, and it is tried again with the next one, three times in all;
+- a piece is shown whole to the two readings that may end it, and one over 4,000 characters is never put up;
+- a message taken back (it was meant for other work, D1194, or its agent never had it and the partner has it now) ends
+  nothing any more, and a session that was told of the end is told that the words hold again;
+- only words that themselves hold can end an earlier piece, the piece alone and not its message, only on a clear "both
+  can't be kept", and the person's own words are ended only by their own. An old want kept too long costs a line, and the
+  list says the newer one holds; one ended wrongly is what the work then forgets;
+- the same words by two doors are read once; said again later, they are read again and hold again;
+- `once` words, notes and an Auto's words are never read: their end is known already.
 
-| Who hears it | Where |
+*One reader for the whole home*, one message at a time, whatever the number of tasks. Only a task under way is read. What was
+said outside Ducter (a conversation brought in, their own terminal) is on the record whole and is read only once the
+record no longer fits. A start reads at most 40 messages from before it. When the agent itself can't be had, all reading
+stops and tries again after a minute, then two, up to an hour; the words stay whole meanwhile.
+
+*As an agent hears it* (`saidText`): the rule in one paragraph; the newest three messages whole, whatever they are, up to 16,000
+characters for the newest and 4,000 for the second and third; a longer one is its start, its end and what holds between them.
+Of every older one the pieces that hold, "……" where something is left out, cut at 1,200
+characters, at a sentence's end, with the `log_read` that gives the rest; 6,000 tokens for them together, each line's date and
+marks counted, of which the second and third newest take a third at most. Measured on made-up messages (research/338): 3,000
+short ones are 6,100 tokens, 400 of 300 characters 6,300, 400 of 4,000 characters 13,200, nearly all of it the newest three. Where they don't all fit, the longest are cut shorter
+first, all to one length and never under 240 characters, before any is left out. After that, the read ones go before the unread,
+the person's own before what was passed on, and then the oldest first (what was said lately is the likeliest to be in the
+agent's memory still); the rest is counted, with the numbers to read them by. One closing line says of
+how many messages something, or all of it, was left out because a quick reading took it to be over or replaced, that the
+reading can be wrong, and where they are: a want it missed can still be found. Notes have 1,200
+characters of their own, newest first, and one falls out once its step is over and the words it came with don't hold.
+What came from an Auto is never cut: a task can't read that stream, and an Auto's words have a ceiling of their own.
+An Auto's end, limits and when it speaks, and a changed brief of a goal's work, are part of the record. One that is paused or
+over keeps its words and its limits there; "no longer there" is said only of a rule the person took away: what a session
+was told is kept by what the rule is, whatever language the app speaks, and one that was also said to the task holds from there.
+A line of the opening brief that was taken out of its Auto is said to be out, line by line, in the list and as news, and said to
+hold again when it is put back: that brief stays in the Log as it was, so silence would leave a permission standing (0.1.332).
+Messages are read as they were said, up to 60,000 characters; a longer one is a pasted file and is never read.
+
+*The pictures they gave* (with the opening, or with words that hold) are named with the list, by a path on the
+computer the agent works on (a worker's session gets the bytes, as for files, D259): at most 6 and 12 MB. One that is no
+longer there is left out.
+
+**Said once per memory (D1220, `runner/src/told.ts`).** The record goes into a session whole once for as long as the
+session remembers it, and one place decides: every input goes through the runner's `deliver`, which puts it first
+when the session lacks it.
+- *Another session object* (a restart, a drop, a park, a move, another model, account or agent) has not heard it.
+- *A compaction* loses it where the agent keeps no messages, or once more has been said since than it keeps
+  (`harness-facts.ts` `afterCompaction`): Claude Code keeps none, Codex the newest 20,000 tokens at least, relied on to three
+  quarters; an agent nothing is known of is told again each time.
+- *An input that may not have arrived* (its send failed, or the agent dropped it at a Stop) counts as not told, and what
+  Ducter itself had put into it (the saved progress after a compaction) goes with the next one.
+- *A conversation that was emptied*: `/clear` and the commands like it, or a context that shrank by half with no
+  compaction said. The list, and the brief where the instructions don't hold it or may have been its first message, come
+  with the next words.
+- *Another home taking up the same process* knows only what the one that opened it noted down in its link: whether the
+  instructions hold the brief, and whether the words that follow a compaction (the saved progress, and the brief where it was
+  lost) were still waiting: then it says them. The list is told again.
+- A list that can't be built never keeps the words themselves from the agent: it comes with the next.
+- Otherwise an input carries only what no message of its own brought: a rule added or gone, words that ended others.
+
+A round's wake says that the list holds and names this round's ask; it repeats neither the list nor the brief. The
+brief is in the session's instructions, which both agents keep through a compaction; it is sent again only where they
+don't, or where the session began before its brief was written.
+
+| Who hears the record | Where |
 |---|---|
-| each round of a task in rounds | `keeps.standingFor`, before the brief as how it began |
-| after a compaction, any task | `core.saidNow`, `afterCompaction` |
-| a new session, another agent, another computer | `carryOver`, `carryLines`, `startedAfresh`, `carriedOn` |
-| the goal's judge, after each try | `until.ts`, `judge.ts` |
-| the fresh look, and the readings of an Auto's rounds | `fresh-look.ts`, `keeps.ts` |
+| the task's own agent, any session | `told.ts`, `runner.ts` `deliver` |
+| the goal's judge, after each try | `until.ts`, `judge.ts` (`whatHolds`) |
+| the fresh look, the next step's reading, the readings of an Auto's rounds | `fresh-look.ts`, `next-step.ts`, `keeps.ts` |
 
 A reader of a report still counts the `once` words that turn was asked. Each word names its task, so the
 words of several tasks can be read as one record (`newestFirst`; `one-work.md`, D1193, phase 2: not built).

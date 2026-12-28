@@ -42,7 +42,7 @@ function setup(goal: string | undefined, o: { takesMs?: number; goOn?: (reports:
     async openTask(input: { title: string; brief: string }) {
       const taskId = `wr_${++n}`;
       briefs.push(input.brief);
-      openTask(log, taskId, input.title);
+      openTask(log, taskId, input.title, input.brief);
       tasks.setState(taskId, "working", "hot");
       if (!o.takesMs) done(taskId);
       else clock.setTimeout(() => done(taskId), o.takesMs);
@@ -134,14 +134,14 @@ test("D1113: a round may send out what the person's words ask for; the going-on 
   expect(briefs[0]).toContain("send out what the user's words above ask for");
   expect(briefs[0]).not.toContain("send nothing out");
   await round();
-  expect(sent.at(-1)!.text).not.toContain("This replaces the brief");
+  const taskId = sent.at(-1)!.taskId;
+  expect(work.routines.standingOf(taskId)).toEqual([]);
   const id = (v as { routineId: string }).routineId;
   expect(work.routines.rebrief(id, "Open the pull request first, then verify.")).toBe(true);
   await round();
-  expect(sent.at(-1)!.text).toContain("This replaces the brief");
-  expect(sent.at(-1)!.text).toContain("Open the pull request first, then verify.");
-  await round();
+  // D1220: part of what its session is told once (runner/src/told.ts), never of each round.
   expect(sent.at(-1)!.text).not.toContain("This replaces the brief");
+  expect(work.routines.standingOf(taskId)).toMatchObject([{ text: expect.stringContaining("This replaces the brief it began with:\n\nOpen the pull request first, then verify.") }]);
 });
 
 test("D1113: work with no testable end is still work; the rewrite sees rules said as when it speaks", async () => {

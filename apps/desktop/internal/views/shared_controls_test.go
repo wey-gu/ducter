@@ -81,6 +81,8 @@ var sharedControls = map[string]bool{
 	"backstoryLine": true, "backstoryStep": true, "chipButtonClose": true,
 	// D1134: what goes out on a Go, exactly
 	"goesOutBox": true,
+	// D1221: what a Go changes, line by line
+	"changeBox": true,
 	// D704, D706, D737: the numbered chips in a composer (a pin, a quote) and their number bead
 	"pointChips": true,
 	// D1092: a task as a tab over a column of its group

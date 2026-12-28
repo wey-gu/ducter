@@ -76,7 +76,9 @@ import { createNextSteps, type NextSteps } from "./next-step.ts";
 import { createWork, type Work } from "./work.ts";
 import { WORK_SYSTEM } from "./straight-read.ts";
 import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
-import { openingOf, saidSoFar } from "./said-so-far.ts";
+import { openingOf, picturesOf, saidSoFar, whatHolds, type RecordMark } from "./said-so-far.ts";
+import { createHolds } from "./holds.ts";
+import { holdsAsk, type HoldsAsk } from "./holds-ask.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { createHarnessAsk, createHarnessJudge, judgeModel, type HarnessAsk, type LookUsed } from "./judge.ts";
 import { appTaskRows } from "./app-tasks.ts";
@@ -140,6 +142,7 @@ import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts"
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
 import { helperQuestions } from "@ducter/protocol/src/handoff.ts";
+import { keepWordsAsk } from "./auto-words.ts";
 import { createKeeps, dutyOf, keepBriefAsk, keepEndAsk, keepMovingAsk, keepRoundAsk, keepRulesAsk, nextRoundLine, registerKeepTools, type Keeps } from "./keeps.ts";
 import { keepExampleJudge, keepExamplePicker } from "./keep-examples.ts";
 import { createKeepSpecs, ghSpecReader } from "./keep-specs.ts";
@@ -336,6 +339,13 @@ const REVIEW_ROUND_SCHEMA = {
 const BUILD = typeof DUCTER_COMMIT === "string" ? DUCTER_COMMIT : "dev";
 
 /** D228: the Go card for a tunnel in the person's own Cloudflare account (D292: zh and en; ko → en). */
+/** D1220: the pictures a task is told of: what it can look at again, never a gallery. */
+const PICTURES_MAX = 6;
+const PICTURES_BYTES = 12 * 1024 * 1024;
+const PICTURES = {
+  zh: { head: "对方给过的图都在这台电脑上，新的在后，做到相关的地方就重新打开看，别凭记忆：" },
+  en: { head: "The pictures the person gave are on this computer. Open them again when the work touches what they show; don't go by memory:" },
+};
 const ANYWHERE_ASK = {
   zh: {
     question: "在你的 Cloudflare 账号里建一条通道，把 {hostname} 指到 {name}？以后在哪儿打开 {hostname}，都是这台电脑上的 Ducter。想用别的名字，直接回我。",
@@ -527,7 +537,9 @@ export interface CoreOptions {
   readyJudge?: ReadyJudge;
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
-  keeps?: { endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
+  /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
+  holdsAsk?: HoldsAsk;
+  keeps?: { /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
   /** D661 (private research, 2026-11-27 §3.3 rule 4): the cheap model's one line per report (tests and demos pass a fake). */
   gists?: { ask?: import("./gists.ts").TaskGistAsk };
   /** D661 demo/test seam: false leaves the old board (no derived truth, no gists), for a before shot. */
@@ -759,7 +771,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "decision_resolved") {
     const r = e.body as Bodies["decision_resolved"];
     if (r.write) return false; // the write's outcome (the connection_call) is the wake
-    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId));
+    return !r.msgSeq && !r.inTask && r.by !== "ended" && r.by !== "said" && answerWakesPartner(decisionFor?.(r.decisionId), r);
   }
   // D341: new to-dos in a source the person wants told (or taken under the standing go); a write
   // they said Go to that didn't go through. A to-do closed by someone else while its task runs is a
@@ -805,6 +817,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "report") return reportMayWake(e.body as Bodies["report"]);
   // D1182: an Auto whose rounds stay at one place: the partner looks into it before the person hears anything.
   if (e.kind === "keep_stuck") return true;
+  if (e.kind === "keep_words_failed") return true; // D1221
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "owned_news") return !!(e.body as Bodies["owned_news"]).stuck;
@@ -1669,7 +1682,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     return opts.truth === false ? final : truthDecorate(final);
   });
   if (opts.work?.judge) work.setJudge(opts.work.judge);
-  work.untils.setSaid((taskId) => keepsRef?.wordsOf(taskId, { atReport: true }).filter((x) => !x.note) ?? []); // D1198: a note asks nothing
+  work.untils.setSaid((taskId) => whatHolds(keepsRef?.wordsOf(taskId, { atReport: true }) ?? [])); // D1198: a note asks nothing; D1220: what still holds
 
   let proactiveRef: Proactive | undefined;
   // D388: `ducter proactive replay`, one at a time (set once the engine and its sources exist).
@@ -2660,7 +2673,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const freshLook = createFreshLook({
     log,
     tasks,
-    said: (id) => keepsRef?.wordsOf(id, { atReport: true }),
+    said: (id) => ((said) => said && whatHolds(said, true))(keepsRef?.wordsOf(id, { atReport: true })),
     rules: () => rules.list(),
     home: () => devicesView?.harnessesNow(),
     tasksOff: (h) => !tasksOn(settings.get().taskAccounts, h, undefined, "local"),
@@ -3298,6 +3311,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); } }));
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
   // migration: their own records stay as they are), and whatever becomes one later is kept at once.
+  /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
+  const tellTask = (taskId: string, text: string): Promise<boolean> => (runner ? runner.send(taskId, text, undefined, "ducter").then(() => true) : Promise.resolve(false));
   const keeps = (keepsRef = createKeeps({
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
@@ -3354,6 +3369,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     onChange: () => (onHandChanged(), wsUp && ws.ongoingChanged()),
     // D540: a one-off ask while a round is under way reaches it now.
     tell: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "partner", undefined, undefined, { keep: true }).then(() => true) : Promise.resolve(false)),
+    tellTask,
     // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
     hand: ({ keep, helper, text, from, partner, outside }) => {
       // D837: a teammate's ask in a chat-app thread is never a Go: code guards it (a rule for
@@ -3384,13 +3400,20 @@ export function startCore(opts: CoreOptions = {}): Core {
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
-    said: (id) => keeps.wordsOf(id, { atReport: true }).filter((x) => !x.note).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
+    said: (id) => whatHolds(keeps.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
     local: async (id) => runner?.onlyHere?.(id),
     // A question in its chat thread (D982) has no card, and is a question all the same.
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
   }));
+  // D1220: each thing the person says to a task is read once for what of it still holds after its step.
+  const holds = createHolds({
+    log,
+    title: (id) => tasks.get(id)?.title,
+    live: () => tasks.list().filter((c) => !["done", "dropped", "failed"].includes(c.attention)).map((c) => c.taskId),
+    said: (id) => keeps.wordsOf(id),
+  });
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
   const syncKeeps = () => {
@@ -3820,12 +3843,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   if (opts.keeps?.roundAsk) keeps.setRoundAsk(opts.keeps.roundAsk);
   if (opts.keeps?.movingAsk) keeps.setMovingAsk(opts.keeps.movingAsk);
   if (opts.nextAsk) setNextAsk(opts.nextAsk);
+  if (opts.holdsAsk) holds.setAsk(opts.holdsAsk);
   if (opts.keeps?.rulesAsk) keeps.setRulesAsk(opts.keeps.rulesAsk);
   if (opts.keeps?.briefAsk) keeps.setBriefAsk(opts.keeps.briefAsk);
+  if (opts.keeps?.wordsAsk) keeps.setWordsAsk(opts.keeps.wordsAsk);
   if (opts.keeps?.exampleJudge) keeps.setExampleJudge(opts.keeps.exampleJudge);
   // D533: a round of a Keep the person changed hears its rules as they are now.
   // D1120: an Auto whose reviewed PRs may leave draft: its rounds hear it with their rules, edited or not.
-  work.setKeepRules((of) => [keeps.rulesFor(of), "routineId" in of ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
+  work.setKeepRules((of, part, lang) => [keeps.rulesFor(of, part, lang), "routineId" in of && part !== "ring" ? ((id) => id && readyGo.line(id))(keepOfClock(of.routineId)) : undefined].filter(Boolean).join("\n") || undefined);
   work.setKeepGoal((routineId) => keeps.goalFor({ routineId }));
   work.setKeepGoOn(async (routineId, reports) => {
     const last = work.routines.get(routineId)?.lastRun?.taskId;
@@ -3851,8 +3876,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     }, 0);
   });
   api.inRounds = (taskId) => keeps.standingFor(taskId) !== undefined;
-  // D1192: any task, in rounds or not, hears what the person has said since its brief.
-  api.saidNow = (taskId) => keeps.saidFor(taskId);
+  // D1192, D1220: any task, in rounds or not, is held to what the person has said since its brief, and to the pictures they gave.
+  api.record = (taskId, r) => {
+    const got = keeps.recordFor(taskId, { ...((also) => (also ? { also } : {}))(work.routines.standingOf(taskId)), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}), ...(r?.saying ? { saying: r.saying } : {}) });
+    const pics = picturesOf(log, taskId, got.said).flatMap(({ at, ref }) => ((path) => (path ? [{ at, bytes: ref.bytes, file: { path, name: ref.name ?? basename(path) } }] : []))(media.named(ref.id) ?? media.path(ref.id)));
+    let room = PICTURES_BYTES;
+    const shown = pics.slice(0, PICTURES_MAX).filter((x) => (room -= x.bytes) >= 0).sort((a, b) => a.at.localeCompare(b.at));
+    return { text: got.text, news: got.news, mark: got.mark, files: shown.map((x) => x.file), pictures: shown.length ? `${words(PICTURES, langNow()).head}\n${shown.map((x) => `- ${x.at.slice(0, 16).replace("T", " ")} UTC: ${x.file.path}`).join("\n")}` : "" };
+  };
   api.taskSaid = (taskId, text, end) => straight.said(taskId, text, end);
   api.straightMove = (msgSeq, taskId) => straight.move(msgSeq, taskId);
   api.straightHeld = (msgSeq) => straight.held(msgSeq);
@@ -3889,6 +3920,20 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D837: 以后 {name} 交来的都接 / Whatever {name} hands it (one rule per teammate + Auto).
     // D893: 把 #报销 交给报销核对 (the person's own words only).
     connectChannel: (keepId, channel) => chatGroups.connect(keepId, { name: channel }),
+    disconnectChannel: (keepId, channel) => chatGroups.removeNamed(keepId, channel),
+    // D1221: what an Auto is told, changed by their word (auto-words.ts).
+    words: {
+      log,
+      lang: () => langNow(),
+      task: (id) => tasks.get(id),
+      mineStream: (s) => {
+        const p = partnerOfStream(s);
+        return p !== undefined && isOf(p, actingPersona() ?? persona.id);
+      },
+      open: (path, taskId) => (runner?.fileOpen ? runner.fileOpen(path, taskId, true) : Promise.reject(new Error("files can't be read here"))),
+      path: (id) => mediaRef.store?.path(id),
+      tell: tellTask,
+    },
     takesFrom: {
       list: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],
       add: (keepId, chat, who) => teamHandsRef?.addRule(keepId, chat, who) ?? { error: "not available here." },
@@ -5560,6 +5605,9 @@ export function startCore(opts: CoreOptions = {}): Core {
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
           setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        // D1220: what of a message a task is still held to after its step.
+        if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
+          holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1222: the read before a question reaches the person, and what is meaning in finishing a reviewed pull
         // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
         if (process.env.NODE_ENV !== "test") {
@@ -5579,6 +5627,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       // the next round does what the new words say (a file's words are code's, never here).
       if (!opts.keeps?.briefAsk)
         keepsRef?.setBriefAsk(keepBriefAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-brief", timeoutMs: 30_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+      // D1221: whether their words are about a change to what an Auto is told, and what in it lets it do more.
+      if (!opts.keeps?.wordsAsk && process.env.NODE_ENV !== "test")
+        keepsRef?.setWordsAsk(keepWordsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-words", timeoutMs: 45_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
       // D846 §7: a Keep's examples replayed against a rule change, dry, on the cheapest model; past 8
       // examples one cheap picker call chooses the relevant ones (research/277 round 3). autos.examples only.
       if (!opts.keeps?.exampleJudge && process.env.NODE_ENV !== "test" && settings.get().autos?.examples === true) {
@@ -5669,6 +5720,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       wmSection.stop(); // D905: its morning look and debounce
       moveIn.stop(); // D869 phase 2: the card's Go listener
       api.standIn?.stop(); // D965: nothing answered after the home stops
+      holds.stop(); // D1220
       keepsRef?.stop(); // D519: its rounds' reading stops with the home
       keepSpecsRef?.stop();
       skillAutosRef?.stop();

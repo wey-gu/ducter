@@ -350,8 +350,9 @@ type App struct {
 	// D599: an ask's words as Markdown, by size and weight; a code clicked in them, to copy.
 	askMd     map[askOptKey]*markdown.Options
 	askCopy   string
-	mdHan     markdown.Options // D1167: the partner's words when they hold Chinese
-	mdTaskHan markdown.Options // D268: the task's words when they hold Chinese
+	mdHan     markdown.Options    // D1167: the partner's words when they hold Chinese
+	mdTaskHan markdown.Options    // D268: the task's words when they hold Chinese
+	mdSaid    [2]markdown.Options // D1221: an Auto's words on its page; [1] when they hold Chinese
 	// tp is the opened task's page (D271): its transcript made once per
 	// change of its events, the locator's state, the turn being drawn.
 	tpage taskPage
@@ -792,6 +793,14 @@ func (a *App) View(c *ui.Context) {
 			return ""
 		})
 		a.mdTaskHan.OnLink = a.mdTask.OnLink
+		for i, lead := range []float32{1.6, 1.75} {
+			th := a.taskMarkdownTheme(lead)
+			th.FontSize, th.Text = a.T.SM, a.T.InkSoft
+			for j := range th.Headings {
+				th.Headings[j].Size, th.Headings[j].Weight, th.Headings[j].Color = 1, 700, a.T.Ink
+			}
+			a.mdSaid[i] = markdown.Options{Theme: th, ShareSelection: true, OnLink: a.md.OnLink}
+		}
 	}
 	c.SetTheme(a.uiTheme)
 	a.winW, a.winH = c.Size()

@@ -386,7 +386,7 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
     const e = openOf(id);
     if (e) {
       const b = e.body as Bodies["task_open"];
-      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${b.origin === "you" ? "the user" : "Ducter"}: ${clip(b.brief, depth ? 500 : 1300)}`);
+      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${!b.own?.trim() ? "Ducter" : b.own.trim() === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${clip(b.brief, depth ? 500 : 1300)}`);
     }
     for (const h of o.handoffs().filter((x) => x.taskId === id && x.givenAt <= q.at).slice(-2)) {
       chain.push(`- handed over by ${h.from.task ? `the user's own task "${h.from.taskTitle ?? h.from.name ?? h.from.task}"` : `"${h.from.name ?? h.from.agent ?? "an agent"}" (outside Ducter)`}: ${h.item.ref}: ${clip(h.said, 450)}`);

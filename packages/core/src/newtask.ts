@@ -383,6 +383,8 @@ export const WORKER_BRANCHES_MS = 3_000;
 
 export interface NewTaskInput {
   words: string;
+  /** D1221: they typed these words themselves: not a to-do's title, a step's text, or a program's through the CLI. */
+  typed?: true;
   place?: Place;
   harness?: import("@ducter/protocol").TaskAgentId;
   model?: string;
@@ -621,6 +623,7 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
       ...(input.effort ? { effort: input.effort } : {}),
       language,
       origin: "you",
+      ...(input.typed ? { own: words } : {}),
       ...(input.media?.length ? { media: input.media } : {}),
       ...(input.from && input.brief ? { from: input.from } : {}),
       ...(input.from && input.brief && input.fromStep ? { fromStep: input.fromStep, ...(input.fromCommit ? { fromCommit: input.fromCommit } : {}) } : {}),

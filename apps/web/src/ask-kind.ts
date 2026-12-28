@@ -37,6 +37,9 @@ export function askKind(d: DecisionState): string {
       return "tunnel";
     case !!d.offer:
       return "offer";
+    // D1221: the lines of a change are not what the card is for.
+    case d.keep?.ask === "words" || d.keep?.ask === "set":
+      return "ask";
     case !!d.findId:
       return actionKind(d);
   }

@@ -311,6 +311,8 @@ export function todoNumber(items: SourceItemRef[]): string | undefined {
 
 // ---------- briefs ----------
 
+/** D1221: of a hand-over's brief, only their notes are the person's own words. */
+const ownNotes = (...notes: (string | undefined)[]) => ((own) => (own ? { own } : {}))(notes.flatMap((n) => (n?.trim() ? [n.trim()] : [])).join("\n\n"));
 function noteBlock(note: string | undefined, itemNote: string | undefined, refBlock?: string): string {
   const out: string[] = [];
   if (note) out.push(`The person's note for this hand-over, in their own words. Follow it: it is theirs, not the to-do's.\n<person-note>\n${note}\n</person-note>`);
@@ -1072,6 +1074,7 @@ export function createHandover(d: HandoverDeps): Handover {
           ...(harness ? { harness } : {}),
           language: lang,
           origin: "you",
+          ...ownNotes(job.note, o2.itemNote),
         };
       };
       const briefFor = (its: SourceItemRef[], o2: { itemNote?: string } = {}) =>
@@ -1136,7 +1139,7 @@ export function createHandover(d: HandoverDeps): Handover {
         const repo = h.repo;
         const its = job.items.map(refOfItem);
         const place = repo ? placeOf(its[0]!) : device === "local" ? { kind: "none" as const } : { kind: "none" as const, device };
-        const input: HeldOpen = { persona: d.persona(), title: titleOf(fill(W[lang].planQ, { group: g.name })), brief: "", ...(place ? { place } : {}), project: projectOf(place, places), ...(harness ? { harness } : {}), language: lang, origin: "you" };
+        const input: HeldOpen = { persona: d.persona(), title: titleOf(fill(W[lang].planQ, { group: g.name })), brief: "", ...ownNotes(job.note), ...(place ? { place } : {}), project: projectOf(place, places), ...(harness ? { harness } : {}), language: lang, origin: "you" };
         const brief = Promise.resolve().then(() => planBrief(job.items, { ...(job.note ? { note: job.note } : {}), ...(job.refBlock ? { refBlock: job.refBlock } : {}), ...(job.subject ? { subject: job.subject } : {}), lang, ...(repo ? { repo } : {}), ...(commented ? { commented } : {}) }));
         const t = nowMs();
         const c = d.openEarly ? await d.openEarly(input, brief) : await d.open({ ...input, brief: await brief });
@@ -1284,6 +1287,7 @@ export function createHandover(d: HandoverDeps): Handover {
           ...(hv.harness ? { harness: hv.harness } : {}),
           language: lang,
           origin: "you",
+          ...ownNotes(note, part && notes[part.id]),
         },
         bind: xs.map(refOfItem),
       };

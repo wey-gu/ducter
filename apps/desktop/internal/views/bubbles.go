@@ -236,7 +236,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
-		if d.Stalled != nil && d.HoldLabel != "" {
+		if (d.Stalled != nil || d.Keep != nil) && d.HoldLabel != "" {
 			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
 		}
 	}
@@ -273,6 +273,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 		a.laterBack(c, d)
 		card := ui.Column(c).Gap(t.S2).Padding(t.S2, t.S2, t.S2+2, t.S2).Radius(t.RadiusMD).Background(t.Surface).
 			Border(1, t.Line).Shadow(0, t.Raised.Y-1, 0, 0, t.Raised.Color)
+		if a.autoAskLead(d) != "" {
+			card.Padding(t.S2, t.S4, t.S2+2, a.askInset())
+		}
 		card.Children(func() {
 			var foot func()
 			if details {
@@ -282,6 +285,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 					detAbout = task.Title()
 				}
 				foot = func() { a.detailsToggle(c, key, detAbout) }
+			}
+			if a.autoAskLead(d) != "" {
+				ui.Column(c.Key("chg")).Padding(t.S1, 0, t.S2, 0).Children(func() { a.autoAskBox(c, d) }) // D1221
 			}
 			a.decideRow(c, d, about, t.ControlSM, t.Surface, nil, func() {
 				if d.Cal == nil {

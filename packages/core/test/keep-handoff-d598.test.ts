@@ -79,6 +79,12 @@ describe("D598: what counts as work handed to a helper", () => {
     expect(a.ok).toBe(true);
     expect(told).toEqual([{ taskId: "t_pr11030", text: expect.stringContaining("Babysitter 负责到底") }]);
 
+    // D1221: words put in the old ones' place reach it the same way, whole, once.
+    told.length = 0;
+    expect((await keeps.change(h.keepId, { said: "接手交来的 PR，一直跟到能合并，绝不手动合并。" }, { by: "you" })).ok).toBe(true);
+    expect(told).toEqual([{ taskId: "t_pr11030", text: expect.stringContaining("一直跟到能合并") }]);
+    told.length = 0;
+
     // The person hands it over through the partner: mail at its address on this home, never an edit.
     const before = core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 9999 }).length;
     const r = await keeps.change(h.keepId, { hand: "接手 mem#11393：独立评审，OK 就 /lgtm" }, { by: "partner" });

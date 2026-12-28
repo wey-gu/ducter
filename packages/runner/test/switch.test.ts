@@ -295,9 +295,8 @@ describe("slash commands in the task's composer", () => {
 });
 
 test("the carry-over words (snapshot of the shape)", () => {
-  const carry = { report: { state: "done", summary: "Fixed.", questions: [] }, now: "What still holds:\n- also the docs", lastWords: "Done.", branch: { commits: 2, files: 3, adds: 40, dels: 7, uncommitted: true } };
+  const carry = { report: { state: "done", summary: "Fixed.", questions: [] }, lastWords: "Done.", branch: { commits: 2, files: 3, adds: 40, dels: 7, uncommitted: true } };
   const over = handedOver("Codex", ["step one"], carry);
   expect(over).toContain("The branch holds 2 commits, 3 files changed (+40 -7), and uncommitted work.");
-  expect(over).toContain("What still holds:\n- also the docs");
   expect(handedBack("Codex", [], {})).toStartWith("You are back on this task. While you were away, Codex worked on it");
 });

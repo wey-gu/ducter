@@ -19,6 +19,7 @@
 // 这类不用复查 keeps a rule (D165's notice rules, kind "fresh_look"; "second_look" before D443) that skips it for that kind of
 // work. A ceiling per day, one look and one check per result, and every failure fails open: the
 // report goes on as the task wrote it, never held up by the look.
+import { cutAt } from "./holds-ask.ts";
 import { createHash } from "node:crypto";
 import type { RunThreadWord } from "@ducter/protocol";
 import { HARNESS_IDS, HARNESSES, OUTWARD_ASK, TASK_STEP_ACTIONS, harnessName, LOOK_ASK_OPENING, LOOK_FINDING_CHARS, LOOK_FINDINGS_MAX, isNoLookKind, lookStepOf, type Attention, type Bodies, type HarnessId, type LangTag, type RuleView, type FreshLook, type WorkKind } from "@ducter/protocol";
@@ -95,14 +96,18 @@ export function pickLooker(worker: string, home: { harness: string; loggedIn?: b
 
 const fence = (tag: string, s: string) => `<${tag}>\n${s.replace(new RegExp(`</?${tag}>`, "gi"), "")}\n</${tag}>`;
 /** The last six, oldest first: the newest at length, the others by their start; what isn't here is said (D1192). */
+const TOLD_ROOM = 14_000;
+const TOLD_CHARS = 1_200;
 const toldLines = (i: LookInput) => {
   const all = i.told ?? [];
-  const last = all.slice(-6);
-  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n).trimEnd()}… (cut)` : s);
+  const cut = (s: string, n: number) => (s.length > n ? `${cutAt(s, n)}… (cut)` : s);
+  // D1220: all of it still holds, so all of it is here as far as there is room, the newest first in line for it.
+  let room = TOLD_ROOM;
+  const last = all.slice(all.findLastIndex((t, n) => (room -= Math.min((typeof t === "string" ? t : "note" in t ? t.note : t.relayed).length, n === all.length - 1 ? 3000 : TOLD_CHARS)) < 0) + 1);
   return [
     ...(all.length > last.length ? [`(${all.length - last.length} earlier things they said later than the request are not shown: never count something as missing or unasked because of them.)`] : []),
     ...last.map((t, n) => {
-      const max = n === last.length - 1 ? 3000 : 600;
+      const max = n === last.length - 1 ? 3000 : TOLD_CHARS;
       return typeof t === "string" ? `Later, the person said: ${cut(t, max)}` : "note" in t ? `Later, the person's assistant added a note of its own (it asks nothing for them: what is only in it is not part of what was asked): ${cut(t.note, max)}` : `Later, the person's assistant told the agent, for them: ${cut(t.relayed, max)}`;
     }),
   ];

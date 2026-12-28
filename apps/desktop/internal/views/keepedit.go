@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
@@ -871,7 +872,7 @@ func (a *App) keepSaid(c *ui.Context, k *protocol.KeepPage, w float32) {
 		switch {
 		case e.proposal != nil && e.proposal.Proposal != nil:
 			p := e.proposal.Proposal
-			uiText(c.Key("v"), keepWords(autospace(p.Said))).FontSize(t.SM).LineHeight(a.leading(1.6)).TextColor(t.Ink)
+			a.saidWords(c, p.Said, false)
 			var rules []protocol.KeepEdit
 			for _, x := range p.Edits {
 				if x.Field != "said" {
@@ -961,9 +962,19 @@ func (a *App) keepSaid(c *ui.Context, k *protocol.KeepPage, w float32) {
 				}
 			})
 		default:
-			uiText(c.Key("v"), keepWords(autospace(k.Said))).FontSize(t.SM).LineHeight(a.leading(1.6)).TextColor(t.InkSoft).AccessHidden(opens)
+			a.saidWords(c, k.Said, opens)
 		}
 	})
+}
+
+// saidWords is what an Auto is told, set as a message's words are: headings and
+// lists, never their marks (D1221). hidden: its well's name already reads it.
+func (a *App) saidWords(c *ui.Context, said string, hidden bool) {
+	md := &a.mdSaid[0]
+	if hasHan(said) {
+		md = &a.mdSaid[1]
+	}
+	ui.Column(c.Key("v")).MinWidth(0).AccessHidden(hidden).Children(func() { markdown.View(c, mdBreaks(mdSpace(said)), md) })
 }
 
 // keepBreath is a small dot that breathes while the words are read (1.6 s;

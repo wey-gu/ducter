@@ -20,7 +20,7 @@ import type { Bodies } from "./index.ts";
  * Whether a decision_resolved must reach the partner at all, besides the rule `triggersPartner` /
  * `isTrigger` already keep (write, ended, said, inTask, a reply's own wake).
  */
-export function answerWakesPartner(d: Bodies["decision"] | undefined): boolean {
+export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<Bodies["decision_resolved"], "option">): boolean {
   // Unknown (an older Log, a decision this home didn't project): keep today's rule.
   if (!d) return true;
   // D808: a drawn partner's Add it / Not now: Ducter carries it out by code (the new partner
@@ -35,6 +35,8 @@ export function answerWakesPartner(d: Bodies["decision"] | undefined): boolean {
   // doesn't read, writing to its repository) is carried out by code where the file is read. A
   // partner woken by its Go once sent 再读一次 as a steer into an unrelated running task.
   if (d.auto || d.keep?.ask === "file" || d.keep?.ask === "fileBroken") return false;
+  // D1221: so is a change to what an Auto is told: its Go puts the text in. Words typed on that card are the partner's to act on.
+  if (d.keep?.ask === "words" || d.keep?.ask === "set") return r?.option === "reply";
   // The partner's own ask: the answer is for the partner to act on.
   if (!d.taskId) return true;
   // Answers Ducter carries out itself, by code, in the partner: they must still reach it.

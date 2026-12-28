@@ -727,6 +727,14 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 			extra = 120
 		}
 		a.aboveComposerAt(c, readMeasure, func() { a.decisionCardBox(c, d, task.ID, a.dockedAskMaxH(extra)) })
+	} else {
+		// D1221: the words this task wrote for an Auto wait for a Go: asked here too, where they came from.
+		for _, d := range a.S.OpenDecisions() {
+			if d.Keep != nil && d.Keep.Words != nil && d.Keep.Words.Task == task.ID {
+				a.aboveComposerAt(c, readMeasure, func() { a.decisionCardBox(c, d, "", a.dockedAskMaxH(0)) })
+				break
+			}
+		}
 	}
 	if task.Attention() == protocol.Dropped {
 		a.droppedBar(c, task) // D1092 (4)

@@ -219,6 +219,10 @@ export interface EvidenceRef {
   kind: "ci" | "diff" | "file" | "url" | "log" | "test";
   label: string;
   ref: string;
+  /** D1221: this file is the whole new text of what that Auto is told (its title or id, as the task named it). */
+  auto?: string;
+  /** D1221: that file's bytes when it was reported (sha256, hex), set by Ducter: one changed since is said to be. */
+  sha?: string;
   /**
    * Set by Ducter when a done report lands, never by the task (focus-window-states done? -> done):
    * verified: the commit is on the task branch, or the file is in its place; missing: it isn't;
@@ -543,7 +547,7 @@ export interface Bodies {
    * does that work, and that task answers it. Latest per msgSeq wins. `taskId` absent: Ducter took it
    * back to answer itself. `by`: read (which work it is about), or you (the person changed it).
    */
-  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true };
+  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true; /** Taken back from this task, whose agent may have got the words all the same (its computer went as they were sent). */ mayHave?: { taskId: string; title: string } };
   ai_msg: { text: string; replyTo?: number; /** D1194: the task whose own words these are: it answered the person itself. */ by?: { taskId: string }; /** D1021 (4): the one task whose report alone woke this turn: the line about it carries its action row, as a reply carries its tasks'. Code sets it, never the model. */ aboutTask?: string; decisionId?: string; media?: MediaRef[]; cal?: CalGlance; /** D830: a task's picks under the words about its report; `text` ends with their plain form. */ picks?: import("./picks.ts").PicksView; first?: FirstWords; ui?: RichUi[]; uiDropped?: number; app?: AppCard; appAnswer?: AppAnswer; shelf?: true; pings?: string[]; /** D511: the Keep this turn made: its receipt card under these words. */ keep?: import("./keeps.ts").KeepCard; /** D598: the hand-off (its message id) no task of the helper took in time: said once. */ stalled?: string; /** D623: the day after the first run: the true facts, each a link, under these words. */ dayAfter?: DayAfter; /** D628: a wait that re-armed with nothing new: this line is said once per task and reason. */ waitSlow?: { taskId: string; reason: string }; /** D824 (research/264 finding 5): the partner's line the first time the home can think: said once, ever. */ canThink?: true; /** D825 (the hello in the viewer's language): words the home's code wrote, rendered in every language with a table; a client shows its interface's (`shownIn`), else `text`. */ inLang?: Record<string, import("./said-in.ts").SaidIn>; /** D967 (the shadow reveal): the week's silent verdicts, with an offer per kind that earned one. */ standinReveal?: import("./stand-in.ts").StandInReveal; /** D633: the one quiet summary of outside things that just ended (counts, for tests and clients that want the facts). */ settled?: { prs: number; issues: number; refs: string[]; /** research/244 rule 4: each one named in words, by its title when Ducter holds one. */ names?: { ref: string; title?: string }[] } };
   // D623: the day after the first run. Code logs the true facts it found; the partner is
   // woken by it and says one short recap in its own words, carrying the same items as links. A
@@ -631,7 +635,7 @@ export interface Bodies {
     // (a budget, a sign-in). Go is the first choice, Hold the second; the Keep's page is the third.
     // D788 (#379): a stall ask carries the round it is about (`round`): what that round did in
     // one line, its report and evidence behind Details, and its task, so End is never chosen blind.
-    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule"; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
+    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set"; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
     // D831: an Auto file's ask (keep-specs.ts): what its Go means, carried out by code where the file
     // is read (D891: it wakes no partner turn).
     auto?: { kind: string; [k: string]: unknown };
@@ -809,6 +813,9 @@ export interface Bodies {
     // D128: "you" = the user opened it themselves (开一个任务 / New task, `ducter task`); the brief
     // is their words as they are. Absent = the partner opened it.
     origin?: "you";
+    // D1221: the person's own words in that brief (what they typed, their note), when code knows them. The rest
+    // of a brief may be a to-do's text, a routine's or Ducter's own: it is never read as the person speaking.
+    own?: string;
     // D285: opened with 带着它开新任务 / New task from this: the task its brief carries findings from.
     from?: string;
     // D391: opened with 从这一步重来 / Redo from here: the step of `from` it redoes, and the commit its code started from.
@@ -1096,6 +1103,8 @@ export interface Bodies {
   // D1182: an Auto's rounds stay at one place and no rule would free it. To the partner, which looks into it: `held`,
   // `end` (why its wait can never come) and `told` (their words its rounds already heard) are a small model's reading.
   keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[] };
+  // D1221: a change to what an Auto is told that the person said Go to and that couldn't be made: the partner says so.
+  keep_words_failed: { keepId: string; title: string; why: "moved" | "failed"; error?: string; taskId?: string };
   /**
    * D1214: what comes next for a task's work and whose step it is, as read once when it stopped
    * (core/src/next-step.ts). key: the facts it was read under; the same facts are never read twice.
@@ -1111,6 +1120,12 @@ export interface Bodies {
     stuck?: true;
     act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
   };
+  /**
+   * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
+   * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
+   * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
+   */
+  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

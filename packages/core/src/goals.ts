@@ -41,7 +41,7 @@ export interface GoalAuto {
 export interface Goals {
   get(goalId: string): GoalBody | undefined;
   /** The goal of a task about to open, from the facts its door knows. */
-  forOpen(taskId: string, input: { brief: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: GoalFrom }): string | undefined;
+  forOpen(taskId: string, input: { own?: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: GoalFrom }): string | undefined;
   /** The one goal the events that woke a turn belong to. */
   ofEvents(seqs: readonly number[]): string | undefined;
   /** The goal a new hand-off carries. */
@@ -192,8 +192,8 @@ export function createGoals(o: {
       const keepId = f?.routine ? o.autoOfRoutine(f.routine) : undefined;
       const auto = keepId ? o.auto(keepId) : undefined;
       if (keepId && auto) return make({ auto: keepId }, `${auto.said}\n${auto.limits ?? ""}`);
-      // A task they opened themselves: its brief is their words, unless it carries another task's or session's.
-      if (!f && input.origin === "you" && !input.from && !input.adopt && !input.untrusted && input.brief.trim()) return make({ opened: taskId }, input.brief);
+      // A task they opened themselves: what they typed in it is their words (D1221: `own`, never the rest of the brief), unless it carries another task's or session's.
+      if (!f && input.origin === "you" && !input.from && !input.adopt && !input.untrusted && input.own?.trim()) return make({ opened: taskId }, input.own);
       return undefined;
     }),
     forHandoff: safe(({ from, messageId, item, goal }) => {
@@ -220,7 +220,7 @@ export function createGoals(o: {
       const r = goal.root;
       if ("said" in r) return r.said.flatMap((seq) => ((e, text) => (e && text ? [{ id: `log:${seq}`, at: e.ts, text }] : []))(at(seq), ((e) => e && own(e))(at(seq))));
       if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: "", on: d.question, tap: goal.items }] : []))(goOn(r.go), question(r.go));
-      if ("opened" in r) return ((e) => (e ? [{ id: `task:${r.opened}`, at: e.ts, text: (e.body as Bodies["task_open"]).brief }] : []))(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]);
+      if ("opened" in r) return ((e, text) => (e && text ? [{ id: `task:${r.opened}`, at: e.ts, text }] : []))(...((e) => [e, e && personLine(e)?.text] as const)(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]));
       const a = o.auto(r.auto);
       return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}`, on: `their standing work "${a.title}"` }] : [];
     },

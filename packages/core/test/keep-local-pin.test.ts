@@ -20,7 +20,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { DeviceHarness, DeviceView, RuleView, Settings } from "@ducter/protocol";
 import { createLoadout, pinOf } from "../src/loadout.ts";
 import { createKeeps, registerKeepTools } from "../src/keeps.ts";
-import { createMcpHub } from "../src/mcp.ts";
+import { createMcpHub, type CoreMcpHub } from "../src/mcp.ts";
 import { createRoutines } from "../src/routines.ts";
 import { startCore } from "../src/core.ts";
 import { createRunner } from "../../runner/src/runner.ts";
@@ -448,6 +448,8 @@ describe("Keep local-device pin regression", () => {
     expect(made.ok).toBe(true);
     if (!made.ok) return;
 
+    // Their own message asks for it: from any other turn another computer is a card (D1221).
+    (core.mcp as CoreMcpHub).setTurnPersonSaid("", true);
     const r1 = (await core.mcp.call({ role: "partner" }, "keep_change", { id: made.keep.keepId, computer: HOME_ALIAS, agent: "pi" })) as { ok: boolean; error?: string };
     expect(r1.ok).toBe(true);
     const routineId = (made.keep.from as { routineId: string }).routineId;

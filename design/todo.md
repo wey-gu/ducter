@@ -9,6 +9,20 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Still only a page's to do, after D1221
+
+What the partner can still only answer with "open it and press". Each needs a door of its own.
+
+- [ ] **An Auto's limits** (绝不做): adding one by talking works (`also`); dropping or loosening one is the page's. It lets
+  the Auto do more, so it needs D1221's one card.
+- [ ] **Undo a partner's change from its line** on the Auto's page: by talking it works; the page's Undo is for its own.
+- [ ] **A task's folder changes undone** (Changes in the task), **a dropped task put back**, **a task reopened**, **a merge's
+  tap**, **a start moved or a lock cleared**, **a background command stopped**: `task_action` has them, no partner
+  tool does. Trigger: the first person told to go and press one; putting a task back comes first.
+- [ ] **D1221 live** (the first release with it): a real merge of two texts on the author's server, words to brief, and
+  the reading's answers over the first ten changes (asked for nothing, or let a line through).
+- Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
+
 ## Words straight to the task, after D1194
 
 - [ ] **Count a week after it is out** (about 2027-01-05, on the author's server): how long until a task has the words and until

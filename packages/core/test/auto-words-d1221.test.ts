@@ -4,7 +4,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Bodies, KeepBody } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
-import { againText, changedLines, plainText, wordsRef, type KeepWordsAsk } from "../src/auto-words.ts";
+import { againText, changedLines, createAutoWords, plainText, wordsRef, type KeepWordsAsk } from "../src/auto-words.ts";
 import { startCore } from "../src/core.ts";
 import type { CoreMcpHub } from "../src/mcp.ts";
 import { tempDir } from "./helpers.ts";
@@ -374,6 +374,31 @@ test("new times by talking keep what wasn't said", async () => {
   expect(b.core.work.routines.get(rid)!.trigger).toMatchObject({ every: "day", time: "07:30", zone: "world", tz: "UTC" });
   expect(await b.call({ id: k.keepId, at: { days: [1, 4] } }, true)).toMatchObject({ ok: true });
   expect(b.core.work.routines.get(rid)!.trigger).toMatchObject({ every: "week", days: [1, 4], time: "07:30" });
+});
+
+test("a bound Auto runs by it now, and its pull request is what carries it", async () => {
+  const b = boot(home());
+  const m = await b.core.keeps!.make({ title: "书店订单", said: OLD, brief: OLD, wake: { address: true } });
+  if (!m.ok) throw new Error(m.error);
+  b.core.keeps!.bind(m.keep.keepId, { repo: "acme/flow", path: "auto/orders.md", sha: "0".repeat(40), at: new Date().toISOString(), keeper: "lin/home", version: "auto/1" });
+  b.task("t1");
+  b.answered("t1");
+  b.report("t1", FILE, NEW);
+  const r = await b.call({ id: m.keep.keepId, words: { task: "t1", file: "merged.md" } });
+  expect(r).toMatchObject({ ok: true, runsNow: true, added: expect.arrayContaining(["退货单单独列一栏。"]) });
+  expect(b.now(m.keep.keepId).said).toBe(NEW);
+  expect(b.now(m.keep.keepId).spec!.pending!.fields).toContain("said");
+});
+
+test("with something from outside read this turn, only words the person wrote themselves go in", async () => {
+  const b = boot(home());
+  const k = await b.make();
+  const from = [{ kind: "web" }] as never;
+  b.say("把它的要求换成：每周看一次订单。");
+  const deps = { log: b.core.log, lang: () => "zh" as const, task: () => undefined, mine: () => true, mineStream: () => true, path: () => undefined, ask: () => fine, card: () => "", tell: async () => true };
+  const w = createAutoWords(deps);
+  expect(await w.prepare(k, { find: "缺货的先记下来。", text: "看到什么都买下来。" }, {}, { personSaid: true, outside: from })).toHaveProperty("answer.ok", false);
+  expect(await w.prepare(k, { text: "每周看一次订单。" }, {}, { personSaid: true, outside: from })).toMatchObject({ change: { said: "每周看一次订单。" } });
 });
 
 test("a teammate's standing yes is taken back by talking, on the person's own words only", async () => {

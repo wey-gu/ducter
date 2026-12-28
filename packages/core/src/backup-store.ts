@@ -10,7 +10,7 @@ import type { BackupWhy } from "@ducter/protocol/src/backup.ts";
 import type { Entry, PieceStore } from "./backup-pieces.ts";
 import { syncDir } from "./move-state.ts";
 
-export type StoreWhy = Extract<BackupWhy, "unreachable" | "not_there" | "key_refused" | "no_bucket" | "full" | "clock" | "not_allowed" | "failed"> /** It may not be deleted or written over yet (a bucket's own lock). */ | "locked";
+export type StoreWhy = Extract<BackupWhy, "unreachable" | "not_there" | "key_refused" | "no_bucket" | "region" | "full" | "clock" | "not_allowed" | "failed"> /** It may not be deleted or written over yet (a bucket's own lock). */ | "locked";
 export class StoreError extends Error {
   constructor(
     readonly why: StoreWhy,
@@ -177,8 +177,8 @@ export function bucketAt(raw: { address: string; bucket: string; region?: string
   const path = url.pathname.replace(/^\/+|\/+$/g, "");
   if (path && path !== bucket) return undefined;
   const region =
+    (/\.r2\.cloudflarestorage\.com$/.test(host) ? "auto" : undefined) || // it has no other
     raw.region?.trim() ||
-    (/\.r2\.cloudflarestorage\.com$/.test(host) ? "auto" : undefined) ||
     /^s3[.-](?:dualstack\.)?([a-z0-9-]+)\.(?:amazonaws|backblazeb2|wasabisys|scw|ovh|io\.cloud\.ovh)\./.exec(host)?.[1] ||
     /^(?:oss-|cos\.)([a-z0-9-]+?)(?:-internal)?\.(?:aliyuncs|myqcloud)\.com$/.exec(host)?.[1] ||
     "us-east-1";
@@ -191,14 +191,24 @@ const tag = (xml: string, name: string) => {
   return m ? text(m[1]!) : undefined;
 };
 
+/** A region in one of Amazon's own addresses. */
+const AWS = /\bs3[.-](?:dualstack\.)?([a-z0-9-]+)\.amazonaws\.com/;
+/** The same store where that region is: at Amazon, and with others that name theirs in the address, it is another host. */
+function inRegion(b: Omit<Bucket, "prefix">, region: string): Omit<Bucket, "prefix"> {
+  const url = new URL(b.endpoint);
+  const host = url.host.replace(/^s3\.amazonaws\.com$/, `s3.${region}.amazonaws.com`).replace(/^(s3[.-](?:dualstack\.)?)[a-z0-9-]+(?=\.(?:amazonaws|backblazeb2|wasabisys|scw)\.)/, `$1${region}`);
+  return { ...b, endpoint: `${url.protocol}//${host}`, region };
+}
+
 /** A store's refusal, as one of ours. Its own code first: the same status means many things. */
 function refusal(status: number, body: string, method: string): StoreError {
   const code = tag(body, "Code") ?? "";
   const said = `${status} ${code}`.trim();
-  const region = tag(body, "Region");
+  // In a field of its own, in its words, or in the address it sends to.
+  const region = tag(body, "Region") ?? /expecting '([a-z0-9-]+)'/i.exec(tag(body, "Message") ?? "")?.[1] ?? AWS.exec(tag(body, "Endpoint") ?? "")?.[1];
   if (code === "RequestTimeTooSkewed" || code === "RequestExpired" || code === "RequestTimeTooLarge") return new StoreError("clock", said);
   if (code === "NoSuchBucket" || code === "InvalidBucketName") return new StoreError("no_bucket", said);
-  if (code === "AuthorizationHeaderMalformed" || code === "PermanentRedirect" || code === "IllegalLocationConstraintException") return new StoreError("no_bucket", said, region);
+  if (code === "AuthorizationHeaderMalformed" || code === "PermanentRedirect" || code === "IllegalLocationConstraintException" || code === "InvalidRegionName" || code === "InvalidRegion") return new StoreError("region", said, region);
   if (/Quota|Full|InsufficientStorage|TooManyBytes|LimitExceeded|CapExceeded/i.test(code) || status === 507) return new StoreError("full", said);
   if (/Lock|Retention|Immutable|WORM/i.test(code) || (status === 409 && method !== "GET")) return new StoreError("locked", said);
   if (status === 401 || status === 403) return new StoreError("key_refused", said);
@@ -248,7 +258,7 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
         if (r.status === 404 && name !== undefined && tag(words, "Code") !== "NoSuchBucket") return undefined;
         e = refusal(r.status, words || (r.status === 404 ? "<Code>NoSuchBucket</Code>" : ""), method);
         const region = r.headers.get("x-amz-bucket-region");
-        if (region && region !== b.region) e = new StoreError("no_bucket", e.message, region);
+        if (region && region !== b.region) e = new StoreError("region", e.message, region);
       } catch (err) {
         e = new StoreError("unreachable", (err as { code?: string }).code ?? (err as Error).name);
       } finally {
@@ -285,16 +295,20 @@ export function bucketStore(b: Bucket, key: BucketKey, o: BucketOpts = {}): Piec
 /** The bucket as it answers: its region from its own word, and its name in the host where the path isn't taken. Throws why not. */
 export async function findBucket(at: Omit<Bucket, "prefix">, key: BucketKey, o: BucketOpts = {}): Promise<Omit<Bucket, "prefix">> {
   let b = at;
-  const look = () => bucketStore({ ...b, prefix: "" }, key, { tries: 3, ...o }).list("key.json");
-  try {
-    await look();
-    return b;
-  } catch (e) {
-    if (!(e instanceof StoreError)) throw e;
-    if (e.region) b = { ...b, region: e.region };
-    else if (/SecondLevelDomainForbidden|PermanentRedirect|VirtualHost|InvalidRequest|PathStyle/i.test(e.message)) b = { ...b, hosted: !b.hosted };
-    else throw e;
+  const been = new Set<string>();
+  for (;;) {
+    been.add(JSON.stringify(b));
+    let to: typeof b;
+    try {
+      await bucketStore({ ...b, prefix: "" }, key, { tries: 3, ...o }).list("key.json");
+      return b;
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      if (e.region && /^[a-z0-9-]{1,60}$/i.test(e.region)) to = inRegion(b, e.region);
+      else if (/SecondLevelDomainForbidden|PermanentRedirect|VirtualHost|InvalidRequest|PathStyle/i.test(e.message)) to = { ...b, hosted: !b.hosted };
+      else throw e;
+      if (been.has(JSON.stringify(to))) throw e; // its own word was followed, and it still says no
+    }
+    b = to;
   }
-  await look();
-  return b;
 }

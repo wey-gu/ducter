@@ -197,6 +197,7 @@ export const NOT_CARRIED = new Set([
   "accounts",
   "agents-seen.json",
   "alive.json",
+  "backup-next.json", // a new place nobody has said yes to (backup-home.ts): the one there is goes on
   "backup-work", // what a backup keeps on this computer for itself (backup-home.ts)
   "bin",
   "browser",
@@ -226,7 +227,7 @@ export const NOT_CARRIED = new Set([
   "worktrees",
 ]);
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
-const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-work"].includes(n);
+const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-next.json", "backup-work"].includes(n);
 /** This computer's own, whoever runs on it. */
 const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */

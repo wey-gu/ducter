@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type EngineOpts, newLock } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, newLock, setUpBackup } from "@ducter/core/src/backup-home.ts";
 import { jobStarter } from "@ducter/core/src/backup-job.ts";
 import { openLog } from "@ducter/core/src/log.ts";
 import { arrive } from "@ducter/core/src/move-state.ts";
@@ -33,10 +33,10 @@ const mac = (...folders: string[]) => {
   for (const f of folders) mkdirSync(join(dir, "person", "Library", "CloudStorage", f), { recursive: true });
   return { home: join(dir, "person"), platform: "darwin" as const, env: {}, mounts: "" };
 };
-async function ducter(words: string[], o: { stdin?: string; to?: string; json?: boolean; at?: string; beside?: boolean; places?: ReturnType<typeof mac>; zh?: boolean; tty?: boolean; engine?: EngineOpts } = {}) {
+async function ducter(words: string[], o: { stdin?: string; to?: string; json?: boolean; at?: string; beside?: boolean; places?: ReturnType<typeof mac>; zh?: boolean; tty?: boolean; fresh?: boolean; engine?: EngineOpts } = {}) {
   const out: string[] = [];
   const places = o.places ?? mac();
-  const code = await cmdBackup({ t: translator(o.zh ? "zh" : "en"), dataDir: join(dir, o.to ?? "home"), port: 1, json: Boolean(o.json), rest: words, self: [], running: async () => false, start: async () => 0, print: (s) => void out.push(s), stdin: async () => o.stdin ?? "", tty: Boolean(o.tty), places, job: jobStarter([], { places, store: { timeoutMs: 2000, tries: 1 }, ...o.engine }), ...(o.at ? { at: o.at } : {}), ...(o.beside ? { beside: true } : {}) });
+  const code = await cmdBackup({ t: translator(o.zh ? "zh" : "en"), dataDir: join(dir, o.to ?? "home"), port: 1, json: Boolean(o.json), rest: words, self: [], running: async () => false, start: async () => 0, print: (s) => void out.push(s), stdin: async () => o.stdin ?? "", tty: Boolean(o.tty), places, job: jobStarter([], { places, store: { timeoutMs: 2000, tries: 1 }, ...o.engine }), ...(o.at ? { at: o.at } : {}), ...(o.beside ? { beside: true } : {}), ...(o.fresh ? { fresh: true } : {}) });
   return { code, out: out.join("\n") };
 }
 const passphraseIn = (out: string) => /^ {2}((?:[A-Z0-9]{4}-){3}[A-Z0-9]{4})$/m.exec(out)![1]!;
@@ -152,4 +152,22 @@ test("two folders there that the passphrase opens: both are named, and naming on
   arrive(join(dir, "new"));
   const again = await ducter(["restore", join(dir, "disk")], { to: "new", stdin: words });
   expect([again.code, again.out]).toEqual([1, expect.stringContaining("already brought here")]);
+});
+
+test("somebody else may have the passphrase: a new place with one of its own, unchanged until it is said, and what a bucket's region is", async () => {
+  for (const d of ["disk", "disk2"]) mkdirSync(join(dir, d));
+  const had = passphraseIn((await ducter(["to", join(dir, "disk")])).out);
+  await ducter(["now"]);
+  const to = await ducter(["to", join(dir, "disk2")], { fresh: true });
+  const anew = passphraseIn(to.out);
+  expect([to.code, anew === had]).toEqual([0, false]);
+  expect(to.out).toContain("with a passphrase of its own");
+  await ducter(["now"]);
+  const restore = async (from: string, words: string) => (await ducter(["restore", join(dir, from)], { to: `new-${from}-${words === had}`, stdin: words })).code;
+  expect([await restore("disk2", anew), await restore("disk2", had), await restore("disk", had)]).toEqual([0, 1, 0]);
+  // Made, and cut off before anybody could write it down.
+  expect((await setUpBackup(join(dir, "home"), { folder: join(dir, "disk") }, { places: mac(), fresh: true, beside: true })).ok).toBe(true);
+  const said = await ducter([]);
+  expect([said.code, said.out]).toEqual([1, expect.stringContaining("everything is as it was")]);
+  expect(JSON.parse((await ducter([], { json: true })).out)).toMatchObject({ unconfirmed: true, place: { name: "disk2" }, next: { name: "disk" } });
 });

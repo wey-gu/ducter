@@ -904,7 +904,7 @@ export const SPARE = 7 * DAY;
  * What only isn't there is another matter: it may be on its way still, so nothing goes for it, nor any piece whose list
  * could be, until nothing has gone from sight for a month (isSure). `out` and `lost`: said meanwhile.
  */
-export async function clear(o: Work & { later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[]; out: string[]; lost: string[] }> {
+export async function clear(o: Work & { later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[]; out: string[]; lost: string[]; again: { files: string[]; backups: string[] } }> {
   const { shelf, seen, now } = o;
   await shelf.look(seen.sure?.lists); // another may have written since, and this night's own is read from the place too
   await writeHealed(shelf);
@@ -920,9 +920,15 @@ export async function clear(o: Work & { later?: Later; save?: () => void; many?:
     for (const name of names) (await gone(shelf, name, o.later)) ? n++ : seen.sure!.lists.push(name), await o.rest?.();
     return n;
   };
+  // Bad, and not on enough days yet to say so for good.
+  const looks = (name: string) => Boolean(seen.bad[name] && !said(name));
+  const again = {
+    files: [...new Set(shelf.lists.flatMap(({ b }) => b.files.filter((f) => f.pieces.some(looks)).map((f) => f.path)))],
+    backups: [...shelf.damaged.filter((e) => looks(e.name)).map((e) => new Date(e.at).toISOString()), ...shelf.lists.filter(({ b }) => vital(b).some(looks) && !vital(b).some(said)).map(({ b }) => b.at)],
+  };
   const lost: string[] = [];
   for (const e of [...shelf.damaged]) if (forGood(e.name) && (await drop([e.name]))) lost.push(new Date(e.at).toISOString());
-  if (shelf.damaged.length) return o.save?.(), { backups: 0, pieces: 0, gone: lost, out: [], lost: [] };
+  if (shelf.damaged.length) return o.save?.(), { backups: 0, pieces: 0, gone: lost, out: [], lost: [], again };
 
   const top = shelf.lists[0]?.name;
   const out: string[] = [];
@@ -965,5 +971,5 @@ export async function clear(o: Work & { later?: Later; save?: () => void; many?:
   const old = new Set(shelf.lists.flatMap(({ b }) => b.log.parts.flatMap((p) => p.was ?? [])));
   for (const x of [...shelf.pieces.values()]) if (!used.has(x.name) && (old.has(x.name) || (sure && (x.at < now - SPARE || seen.bad[x.name]))) && (await gone(shelf, x.name, o.later))) n++, await o.rest?.();
   o.save?.();
-  return { backups, pieces: n, gone: lost, out, lost: [...files] };
+  return { backups, pieces: n, gone: lost, out, lost: [...files], again };
 }

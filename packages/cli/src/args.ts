@@ -55,6 +55,7 @@ export interface Args {
   listen?: boolean; // move --receive --listen: wait once for the old home (D627)
   unfreeze?: boolean; // move --unfreeze: lift a frozen home (D627)
   otherIsGone?: boolean; // move --other-is-gone: the other computer's Ducter is gone or will never run (D1210)
+  fresh?: boolean; // backup to <place> --new-passphrase (D1212): with a key of its own
   beside?: boolean; // backup to <place> --beside (D1212): next to another Ducter's backups
   at?: string; // backup restore --at <day>; move --at <address>: where devices reach the new one (D1210)
   stream?: string | true; // plugin check <dir> --stream [<folder>]: run the reader against its fixture or a folder
@@ -299,6 +300,9 @@ export function parseArgs(argv: string[]): ParseResult {
       case "--unfreeze":
         args.unfreeze = true;
         continue;
+      case "--new-passphrase":
+        args.fresh = true;
+        break;
       case "--beside":
         args.beside = true;
         continue;

@@ -11,8 +11,8 @@ export interface FakeS3 {
   refuse?: (method: string, key: string) => [number, string] | "hang" | undefined;
   stop(): void;
 }
-/** `hosted`: only takes the bucket in the host, as Aliyun does. `region`: refuses another and says its own. */
-export function fakeS3(o: { bucket?: string; id?: string; secret?: string; region?: string; hosted?: boolean; page?: number } = {}): FakeS3 {
+/** `region` with `mute`: refuses another and doesn't say which it wants. `hosted`: only takes the bucket in the host, as Aliyun does. `region`: refuses another and says its own. */
+export function fakeS3(o: { bucket?: string; id?: string; secret?: string; region?: string; hosted?: boolean; mute?: boolean; page?: number } = {}): FakeS3 {
   const { bucket = "bk", id = "made-up-id", secret = "made-up-secret", region = "auto", page = 1000 } = o;
   const all: FakeS3["all"] = new Map();
   const count: Record<string, number> = {};
@@ -37,7 +37,7 @@ export function fakeS3(o: { bucket?: string; id?: string; secret?: string; regio
       if (how) return no(...how);
       if (o.hosted && !inHost) return no(403, "SecondLevelDomainForbidden");
       if (!inHost && parts[0] !== bucket) return no(404, "NoSuchBucket");
-      if (got) return no(400, "AuthorizationHeaderMalformed", `<Region>${region}</Region>`);
+      if (got) return no(400, "AuthorizationHeaderMalformed", o.mute ? "" : `<Region>${region}</Region>`);
       const signed = new URL(url);
       signed.host = host;
       if (sign({ method: req.method, url: signed, hash: h.get("x-amz-content-sha256")!, date: h.get("x-amz-date")!, region, id, secret }) !== h.get("authorization")) return no(403, h.get("authorization")?.includes(id) ? "SignatureDoesNotMatch" : "InvalidAccessKeyId");

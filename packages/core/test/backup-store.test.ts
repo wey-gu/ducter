@@ -59,6 +59,41 @@ test("a store that wants the bucket in the host, or another region, is found by 
   expect(await findBucket({ endpoint: fake({ region: "eu-made-1" }).url, bucket: "bk", region: "us-east-1" }, KEY, quick)).toMatchObject({ region: "eu-made-1" });
 });
 
+test("a region: taken from whatever the store says, and asked for only when it says none; never called a missing bucket", async () => {
+  const look = (f: FakeS3, region = "us-east-1") => findBucket({ endpoint: f.url, bucket: "bk", region }, KEY, quick);
+  expect(await why(look(fake({ region: "eu-made-1", mute: true })))).toBe("region");
+  expect(await look(fake({ region: "eu-made-1", mute: true }), "eu-made-1")).toMatchObject({ region: "eu-made-1" });
+  const f = fake({ region: "eu-made-1", mute: true });
+  f.refuse = (m) => (f.count[m] === 1 ? [400, "AuthorizationHeaderMalformed</Code><Message>The region 'us-east-1' is wrong; expecting 'eu-made-1'</Message><Code>"] : undefined);
+  expect(await look(f)).toMatchObject({ region: "eu-made-1" });
+  // Its own word, followed, and still no: said once, not for ever.
+  const round = fake();
+  round.refuse = () => [301, "PermanentRedirect</Code><Region>eu-made-1</Region><Code>"];
+  expect(await why(look(round))).toBe("region");
+  expect(round.count.GET).toBeLessThan(5);
+  expect(await why(findBucket({ endpoint: fake({ region: "eu-made-1", mute: true }).url, bucket: "other", region: "us-east-1" }, KEY, quick))).toBe("no_bucket");
+});
+
+test("at a store whose address has the region in it, another region is another address", async () => {
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  // Amazon's own two refusals: a redirect that names an address, and a header.
+  globalThis.fetch = (async (u: URL) => {
+    asked.push(u.host);
+    if (u.host.includes("us-made-2")) return new Response("<ListBucketResult></ListBucketResult>");
+    return u.host === "s3.amazonaws.com" ? new Response("<Error><Code>PermanentRedirect</Code><Endpoint>bk.s3.us-made-2.amazonaws.com</Endpoint></Error>", { status: 301 }) : new Response("", { status: 301, headers: { "x-amz-bucket-region": "us-made-2" } });
+  }) as unknown as typeof fetch;
+  try {
+    for (const host of ["s3.amazonaws.com", "s3.eu-made-1.amazonaws.com", "s3.dualstack.eu-made-1.amazonaws.com", "s3.eu-made-1.backblazeb2.com"]) {
+      const b = await findBucket(bucketAt({ address: host, bucket: "bk" })!, KEY, quick);
+      expect([b.region, new URL(b.endpoint).host]).toEqual(["us-made-2", host.includes("eu-made-1") ? host.replace("eu-made-1", "us-made-2") : "s3.us-made-2.amazonaws.com"]);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+  expect(asked).toHaveLength(8);
+});
+
 test("what the person pastes: the address with the bucket in it, without https, and each store's region", () => {
   const b = (address: string, bucket = "my-backups", region?: string) => bucketAt({ address, bucket, ...(region ? { region } : {}) });
   expect(b("https://abc123.r2.cloudflarestorage.com/my-backups")).toEqual({ endpoint: "https://abc123.r2.cloudflarestorage.com", bucket: "my-backups", region: "auto" });

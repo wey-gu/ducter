@@ -877,6 +877,7 @@ export async function run(argv: string[]): Promise<number | "running"> {
       self: selfCommand(host.compiled),
       ...(args.at ? { at: args.at } : {}),
       ...(args.beside ? { beside: true } : {}),
+      ...(args.fresh ? { fresh: true } : {}),
       ...(args.otherIsGone ? { otherGone: true } : {}),
       running: async () => (await host.port(port)) === "ducter" && pidAlive((readAlive(dataDir) as { pid?: number } | undefined)?.pid),
       start: () => moving({ otherGone: true }),

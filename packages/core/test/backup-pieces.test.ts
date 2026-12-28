@@ -158,7 +158,7 @@ test("a bucket that keeps for ninety days: clearing leaves for later what may no
   const [m, h] = [memory(), home(5)];
   for (let d = 0; d < 12; d++) (m.clock.at = d * DAY), h.rows.push(row(h.rows.length + 1)), await write(m, h, { now: d * DAY });
   m.store.del = () => Promise.reject(new Error("locked"));
-  expect(await sweep(m, h, 40 * DAY, (e) => (e as Error).message === "locked")).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [] });
+  expect(await sweep(m, h, 40 * DAY, (e) => (e as Error).message === "locked")).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [], again: { files: [], backups: [] } });
 });
 
 test("a store that changes, swaps, loses or shortens something is noticed", async () => {
@@ -237,11 +237,18 @@ test("pieces that aren't there yet cost no backup: said after three days, whole 
   const away = [piece, photo].map((n) => [n, m.all.get(n)!] as const);
   for (const [n] of away) m.all.delete(n);
   let r;
-  for (let d = 31; d < 55; d++) (m.clock.at = d * DAY), await write(m, h), (r = await sweep(m, h, d * DAY));
+  for (let d = 31; d < 55; d++) {
+    m.clock.at = d * DAY;
+    await write(m, h);
+    r = await sweep(m, h, d * DAY);
+    // From the first night on it says that it looks again; on the third it is no longer that.
+    const before = d < 33;
+    expect(r).toMatchObject({ again: { files: before ? ["media/a.jpg"] : [], backups: before ? [first.backup.at] : [] }, out: before ? [] : [first.backup.at], lost: before ? [] : ["media/a.jpg"] });
+  }
   expect(r).toMatchObject({ gone: [], out: [first.backup.at] });
   expect(m.all.has(first.name)).toBe(true);
   for (const [n, x] of away) m.all.set(n, x);
-  expect(await sweep(m, h, 55 * DAY)).toMatchObject({ gone: [], out: [], lost: [] });
+  expect(await sweep(m, h, 55 * DAY)).toMatchObject({ gone: [], out: [], lost: [], again: { files: [], backups: [] } });
   await back(m, first.name);
 });
 
@@ -281,7 +288,7 @@ test("old backups go, and only the pieces nobody needs, never a fresh one", asyn
   const bad = left[0]!.name;
   m.all.set(bad, { bytes: new Uint8Array(50), at: 1 });
   for (const day of [60, 60.5, 61]) {
-    expect(await sweep(m, h, day * DAY)).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [] });
+    expect(await sweep(m, h, day * DAY)).toEqual({ backups: 0, pieces: 0, gone: [], out: [], lost: [], again: { files: [], backups: [new Date(1).toISOString()] } });
     expect(m.all.has(bad)).toBe(true);
   }
   expect((await sweep(m, h, 62 * DAY)).gone).toHaveLength(1);

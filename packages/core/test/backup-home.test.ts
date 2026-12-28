@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, type Looked, lookBack } from "../src/backup-back.ts";
-import { type EngineOpts, flawsOf, confirmLock, newLock, openWhere, readConfig, readMaster, readSaid, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { type EngineOpts, flawsOf, confirmLock, dropNext, newLock, openWhere, readConfig, readMaster, readSaid, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
 import { type Backup, keyFrom, numberOf, readPiece, Shelf } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 import { openLog } from "../src/log.ts";
@@ -889,4 +889,120 @@ test("one that was let in and hasn't started yet is never replaced by another", 
   expect((await writeBundle({ dataDir: data, out: file, passphrase: "made-up-passphrase", from: { computer: "a", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false })).ok).toBe(true);
   expect(await readBundle({ dataDir: to, file, passphrase: "made-up-passphrase", machine: "another" })).toMatchObject({ ok: false, error: "not_empty" });
   expect([incomingStand(to), existsSync(join(incomingOf(to), "mine.txt"))]).toEqual(["arrived", true]);
+});
+
+/** What a change of place writes. */
+const files = (at: string) => ["backup.json", "backup.key", "backup-status.json", "backup-said.json", "keys.env"].map((f) => (existsSync(join(at, f)) ? readFileSync(join(at, f), "utf8") : ""));
+const NEXT = "backup-next.json";
+
+test("a new place with a key of its own: nothing changes until its passphrase is written down, then the old passphrase and the old key.json open nothing there", async () => {
+  const data = home();
+  const had = await passphrase(data, folder());
+  confirmLock(data);
+  await run(data);
+  const oldKey = readFileSync(join(root(), "key.json"));
+  const said = () => files(data).map((x) => x.replace(/,\s*"undone": \[[^\]]*\]/, ""));
+  const [was, on] = [said(), readConfig(data)!.on!];
+  mkdirSync(join(dir, "disk2"));
+  const to: PlacePick = { folder: join(dir, "disk2") };
+  // Not there, refused half way, or its answer lost: all is as it was.
+  for (let at = 0; at < 4; at++) {
+    let n = 0;
+    const over: EngineOpts["over"] = (st) => ({ ...st, get: async (x) => (await st.get(x), n++ === at ? Promise.reject(new StoreError("unreachable")) : st.get(x)), put: async (x, b) => (await st.put(x, b), n++ === at ? Promise.reject(new StoreError("unreachable")) : undefined) });
+    expect(await setUpBackup(data, to, { ...fast, over, fresh: true })).toMatchObject({ ok: false });
+    expect([said(), existsSync(join(data, NEXT))]).toEqual([was, false]);
+  }
+  // Made and proven, and nobody has said that it is written down.
+  const first = await setUpBackup(data, to, { ...fast, fresh: true });
+  if (!first.ok) throw new Error(first.why);
+  expect([first.next, said()]).toEqual([true, was]);
+  expect(statSync(join(data, NEXT)).mode & 0o777).toBe(0o600);
+  const there = (first.place as { at: string }).at;
+  say(data, "still to the old place", 2);
+  await run(data);
+  expect((await listsOf(data))[0]!.b.log.events).toBe(42);
+  expect(readdirSync(there).sort()).toEqual(["README.txt", "key-copy.json", "key.json"]);
+  expect(await allComeBack(had)).toBe(2);
+  // Another one, as the answer got lost. Then it is said.
+  const second = await newLock(data, fast);
+  if (!second.ok) throw new Error(second.why);
+  confirmLock(data);
+  expect(readConfig(data)).toMatchObject({ on: { place: { at: there } }, written: true });
+  expect([existsSync(join(data, NEXT)), readSaid(data).tell]).toEqual([false, { what: "place", place: "disk2", was: "disk" }]);
+  await run(data);
+  expect(await opens(second.passphrase, to)).toBe(true);
+  for (const x of [had, first.passphrase!]) expect(await opens(x, to)).toBe(false);
+  // The old key.json put beside the new backups: the old passphrase opens a key that isn't theirs.
+  for (const f of KEYS) writeFileSync(join(there, f), oldKey);
+  const thief = await lookBack(join(dir, "thief"), to, had, fast);
+  expect(thief.ok && thief.backups.length > 0).toBe(false);
+  await run(data).catch(() => {});
+  // And the old place still opens, with the passphrase it had.
+  expect(await opens(had, { folder: (on.where as { root: string }).root })).toBe(true);
+});
+
+test("the change to a new key is cut off anywhere: whoever comes next finishes it, and a night under way says nothing of the old place", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  confirmLock(data);
+  await run(data);
+  mkdirSync(join(dir, "disk2"));
+  const r = await setUpBackup(data, { folder: join(dir, "disk2") }, { ...fast, fresh: true });
+  if (!r.ok) throw new Error(r.why);
+  const before = join(dir, "before");
+  cpSync(data, before, { recursive: true });
+  confirmLock(data);
+  const done = files(data);
+  // Said, and then each number of its files already changed.
+  for (let n = 0; n <= done.length; n++) {
+    const at = join(dir, `cut${n}`);
+    cpSync(before, at, { recursive: true });
+    writeFileSync(join(at, NEXT), JSON.stringify({ ...JSON.parse(readFileSync(join(at, NEXT), "utf8")), ready: true }));
+    for (const f of ["backup-said.json", "backup.key", "keys.env", "backup-status.json", "backup.json"].slice(0, n)) if (existsSync(join(data, f))) writeFileSync(join(at, f), readFileSync(join(data, f)));
+    expect(await runBackup(at, { ...fast, now: () => Date.parse("2026-12-02T03:00:00Z") })).toMatchObject({ ok: n === 0 || expect.any(Boolean) });
+    expect([readConfig(at)!.on!.place.at, existsSync(join(at, NEXT)), readFileSync(join(at, "backup.key"), "utf8")]).toEqual([r.place.at, false, done[1]!]);
+  }
+  // Written down in the middle of a night: that night ends without a word, and never puts the new key in the old place.
+  rmSync(data, { recursive: true });
+  cpSync(before, data, { recursive: true });
+  const old = readFileSync(join(root(), "key.json"));
+  let steps = 0;
+  const end = await nightOf(data, 3, { step: () => void (++steps === 1 && confirmLock(data)) });
+  expect(end).toEqual({ ok: false, quiet: true });
+  expect(readStatus(data).last).toBeUndefined();
+  expect(readFileSync(join(root(), "key.json"))).toEqual(old);
+});
+
+test("a new key at the same place, in a bucket, or where another Ducter is; and one that is thought better of", async () => {
+  const data = home();
+  const b = fakeS3();
+  const pick: PlacePick = { bucket: { address: b.url, bucket: "bk", id: "made-up-id", secret: "made-up-secret", region: "auto" } };
+  try {
+    const had = await passphrase(data, pick);
+    confirmLock(data);
+    await run(data);
+    const r = await setUpBackup(data, pick, { ...fast, fresh: true });
+    if (!r.ok) throw new Error(r.why);
+    // Not after all, and then without a new key: the one there is goes on.
+    dropNext(data);
+    expect(await setUpBackup(data, pick, fast)).toEqual({ ok: true, place: r.place });
+    const again = await setUpBackup(data, pick, { ...fast, fresh: true });
+    if (!again.ok) throw new Error(again.why);
+    confirmLock(data);
+    expect(readSaid(data).tell).toEqual({ what: "passphrase" });
+    await run(data);
+    const l = looked(await lookBack(join(dir, "x"), pick, again.passphrase!, fast));
+    expect([l.backups.length, l.more]).toEqual([1, undefined]);
+    expect(await opens(had, pick)).toBe(true); // what was there before
+    // Another Ducter's: asked first, as always.
+    const other = home("other");
+    await passphrase(other, folder());
+    await run(other);
+    expect(await setUpBackup(data, folder(), { ...fast, fresh: true })).toMatchObject({ ok: false, why: "another" });
+    expect(await setUpBackup(data, folder(), { ...fast, fresh: true, beside: true })).toMatchObject({ ok: true, next: true });
+    stopBackups(data);
+    expect(existsSync(join(data, NEXT))).toBe(false);
+  } finally {
+    b.stop();
+  }
 });

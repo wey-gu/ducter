@@ -11,6 +11,8 @@ export type BackupWhy =
   | "not_there"
   | "key_refused"
   | "no_bucket"
+  /** The store wants its region named and didn't say which one (when it says, Ducter uses that by itself). */
+  | "region"
   | "full"
   /** This computer's clock is more than a few minutes off, and the store refuses its keys for it. */
   | "clock"
@@ -91,6 +93,9 @@ export interface Flaws {
   lost?: Some;
   /** ISO, each an earlier backup that went bad there for good. */
   gone?: string[];
+  /** What didn't come back right at the last look, and is looked at again every night: a drive may only be on its way still.
+   *  No loss yet. Either it is well again, or after three days it is in `lost` or `gone`. `backups`: ISO, the earlier ones it would cost. */
+  again?: { files?: Some; backups?: string[] };
   /** ISO: since then something that was to be forgotten is still in the place, because it can't be deleted there. */
   kept?: string;
 }
@@ -113,8 +118,10 @@ export type Backing =
    *  `was`: backups go on there until the new place is good. */
   | { at: "checking"; place: BackupPlace; asks?: boolean; was?: BackupPlace }
   /** Shown once, until `written`. `passphrase` is only in the answer to the device that asked for it: without it (another
-   *  device, or Ducter started over) the page offers a new one. `anew`: a new one for backups that already go on. The first backup is under way meanwhile. */
-  | { at: "passphrase"; place: BackupPlace; passphrase?: string; anew?: boolean }
+   *  device, or Ducter started over) the page offers a new one. `anew`: a new one for backups that already go on. The first backup is under way meanwhile.
+   *  `fresh`: `place` is a new place with a key of its own, and nothing has changed yet: until `written`, backups go on to `was`
+   *  (absent: they were off). What is there goes on opening with the passphrase it has. `cancel` leaves it at that. */
+  | { at: "passphrase"; place: BackupPlace; passphrase?: string; anew?: boolean; fresh?: boolean; was?: BackupPlace }
   /** No backup is there yet. `going` absent: about to start, or waiting for the next try (`trouble`). */
   | { at: "first"; place: BackupPlace; going?: Going; trouble?: Trouble; /** As while off, for a change of place. */ offers?: PlaceOffer[] }
   /** `trouble`: since the last one. `going`: one is being made now. */
@@ -130,11 +137,11 @@ export interface BackupView {
 export type BackupVerb =
   /** Use this place: the first one, or another instead of the one now. The bucket there is now with a new key: only the key changes.
    *  `beside`: next to another Ducter's backups, in a folder of its own; without `place` it is the one that was just refused as `another`. */
-  | { do: "use"; place: PlacePick; beside?: boolean }
+  | { do: "use"; place: PlacePick; beside?: boolean; /** With a new key and a passphrase of its own: nobody who had the old one opens anything there. Everything is sent again. */ fresh?: boolean }
   | { do: "use"; beside: true; place?: undefined }
-  /** Not that place after all (while `checking`). */
+  /** Not that place after all (while `checking`, or at a `passphrase` that is `fresh`). */
   | { do: "cancel" }
-  /** "I've written it down." */
+  /** "I've written it down." Only from the device it was shown to. */
   | { do: "written" }
   /** Another passphrase: the one before opens nothing new. Nothing is sent again. */
   | { do: "new_passphrase" }

@@ -9,7 +9,7 @@ import { type EngineOpts, newLock, runBackup, type RunResult, settlePlace, type 
 
 export type Job =
   | { do: "run" }
-  | { do: "use"; pick: PlacePick; beside?: boolean }
+  | { do: "use"; pick: PlacePick; beside?: boolean; fresh?: boolean }
   | { do: "relock" }
   /** key.json as it has to be now that a new passphrase is written down. */
   | { do: "settle" }
@@ -39,7 +39,7 @@ export async function doJob<J extends Job>(dataDir: string, job: J, said: (s: St
       case "run":
         return runBackup(dataDir, { ...o, said: (done, size) => said({ done, size }) });
       case "use":
-        return setUpBackup(dataDir, j.pick, { ...o, ...(j.beside ? { beside: true } : {}) });
+        return setUpBackup(dataDir, j.pick, { ...o, ...(j.beside ? { beside: true } : {}), ...(j.fresh ? { fresh: true } : {}) });
       case "relock":
         return newLock(dataDir, o);
       case "settle":

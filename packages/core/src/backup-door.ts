@@ -6,7 +6,7 @@ import { fill, type LangTag, words } from "@ducter/protocol";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
-import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, flawsOf, readConfig, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
+import { type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, dropNext, flawsOf, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { type Found, findPlaces, offerOf, type PlacesInput } from "./backup-places.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -41,6 +41,7 @@ const WORDS = {
       disk: "那块硬盘没接上",
       key_refused: "{place} 不认这把钥匙了",
       no_bucket: "{place} 这个存储桶不在了",
+      region: "{place} 这个存储桶的区域不对",
       full: "{place} 满了",
       clock: "这台电脑的时间不对，{place} 不收",
       not_allowed: "这台电脑不让我进 {place}",
@@ -63,6 +64,7 @@ const WORDS = {
       disk: "the disk isn't plugged in",
       key_refused: "{place} no longer takes the key",
       no_bucket: "the bucket {place} isn't there any more",
+      region: "the bucket {place} is in another region",
       full: "{place} is full",
       clock: "this computer's clock is wrong, so {place} refuses it",
       not_allowed: "this computer doesn't let me into {place}",
@@ -173,7 +175,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   let broke: BackupView["broke"];
   let stopped = false;
   /** The place that was just refused as another Ducter's: `beside` means that one. */
-  let pending: PlacePick | undefined;
+  let pending: { pick: PlacePick; fresh: boolean } | undefined;
   let notBefore = 0;
   /** A failure is kept here too: with this computer's disk full its file can't be. */
   let kept: BackupStatus | undefined;
@@ -193,13 +195,16 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   const may = () => !stopped && !o.frozen() && moveStand(dataDir) === "home" && !sending(dataDir);
 
   async function view(who: string): Promise<BackupView> {
+    const next = readNext(dataDir);
     const c = readConfig(dataDir);
     const said = broke ? { broke } : {};
+    const words = shown?.who === who ? { passphrase: shown.passphrase } : {};
     if (checking) return { backup: { at: "checking", place: checking.place, ...(mayAsk(checking.pick, checking.since, o.platform) ? { asks: true } : {}), ...(c?.on ? { was: c.on.place } : {}) }, ...said };
+    if (next) return { backup: { at: "passphrase", place: next.place, ...words, fresh: true, ...(c?.on ? { was: c.on.place } : {}) }, ...said };
     if (!c?.on) return { backup: { at: "off", offers: await places.offers(), ...(c?.left ? { left: { place: c.left.place, ...(c.left.last ? { last: c.left.last } : {}) } } : {}) }, ...said };
     const place = c.on.place;
     const s = status();
-    if (!c.written) return { backup: { at: "passphrase", place, ...(shown?.who === who ? { passphrase: shown.passphrase } : {}), ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
+    if (!c.written) return { backup: { at: "passphrase", place, ...words, ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
     const more = { ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
     const offers = await places.offers();
     const flaws = flawsOf(s, clock.now());
@@ -231,11 +236,11 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     running = undefined;
   }
 
-  async function use(pick: PlacePick, beside: boolean, who: string): Promise<void> {
+  async function use(pick: PlacePick, beside: boolean, fresh: boolean, who: string): Promise<void> {
     checking?.job.kill();
     await places.offers();
     const mine = { pick, place: guess(pick, places.known()), since: Date.now(), quiet: 0 } as NonNullable<typeof checking>;
-    const job = (mine.job = o.start(dataDir, { do: "use", pick, ...(beside ? { beside } : {}) }, () => void (mine.quiet = 0)));
+    const job = (mine.job = o.start(dataDir, { do: "use", pick, ...(beside ? { beside } : {}), ...(fresh ? { fresh } : {}) }, () => void (mine.quiet = 0)));
     checking = mine;
     pending = undefined;
     const on = Boolean(readConfig(dataDir)?.on);
@@ -243,7 +248,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const ended = job.end.then((r) => {
       if (checking !== mine) return;
       checking = undefined;
-      if (r && !r.ok && r.why === "another") pending = pick;
+      if (r && !r.ok && r.why === "another") pending = { pick, fresh };
       if (!r?.ok) broke = { why: r?.why ?? "failed", place: mine.place, ...(r?.last ? { last: r.last } : {}) };
       else shown = r.passphrase ? { passphrase: r.passphrase, who, anew: false } : on ? shown : undefined;
       make();
@@ -265,38 +270,50 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     broke = undefined;
     switch (v.do) {
       case "use": {
-        const pick = v.place === undefined && v.beside === true ? (pending ?? thisPlace()) : pickOf(v.place);
+        const again = v.place === undefined && v.beside === true;
+        const pick = again ? (pending?.pick ?? thisPlace()) : pickOf(v.place);
+        const fresh = again ? Boolean(pending?.fresh) : v.place !== undefined && v.fresh === true;
         if (!pick) return json({ error: "bad_request" }, 400);
         if (!may()) broke = { why: "failed" };
         else if ("folder" in pick && !isAbsolute(pick.folder)) broke = { why: "bad_place", place: guess(pick, []) };
-        else await use(pick, v.beside === true, who);
+        else await use(pick, v.beside === true, fresh, who);
         break;
       }
       case "cancel":
         checking?.job.kill();
         checking = undefined;
+        if (readNext(dataDir)) dropNext(dataDir), (shown = undefined);
         make();
         break;
       case "written": {
+        // Whoever had an older one on their screen can't say it of a newer one.
+        if (shown?.who !== who) break;
+        const change = Boolean(readNext(dataDir));
+        if (change) rest(); // a night to the old place would say its end of the new one
         // The one before opens nothing any more from here on; if the place isn't there now, the next night takes it out.
         if (confirmLock(dataDir) && may())
           try {
             void o.start(dataDir, { do: "settle" }, () => {}).end;
           } catch {}
         shown = undefined;
+        if (change) make();
         break;
       }
       case "new_passphrase": {
+        const next = readNext(dataDir);
         const c = readConfig(dataDir);
-        if (!c?.on || checking || !may()) break;
-        const anew = Boolean(readStatus(dataDir).last);
+        const place = next?.place ?? c?.on?.place;
+        if (!place || checking || !may()) break;
+        const anew = !next && Boolean(readStatus(dataDir).last);
+        // Killed half way, the one on the screen may be the one that opens nothing.
+        if (next || !(c!.written || c!.before)) shown = undefined;
         const job = o.start(dataDir, { do: "relock" }, () => {});
         // Given up on, it is stopped: a passphrase nobody was shown must not come to be later.
         let r = await Promise.race([job.end, Bun.sleep(o.giveUpMs ?? 50_000).then(() => job.kill())]);
         if (!r) r = await Promise.race([job.end, Bun.sleep(1000).then(() => undefined)]);
         if (!r?.ok) dropNewLock(dataDir);
         if (r?.ok) shown = { passphrase: r.passphrase, who, anew };
-        else broke = { why: r?.why ?? "unreachable", place: c.on.place };
+        else broke = { why: r?.why ?? "unreachable", place };
         break;
       }
       case "now":

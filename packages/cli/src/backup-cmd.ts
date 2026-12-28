@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Going, type PlaceOffer, type PlacePick, type Some } from "@ducter/protocol/src/backup.ts";
 import type { BackupDay, MoveView } from "@ducter/protocol/src/arrive.ts";
 import { offersOf, pickOf } from "@ducter/core/src/backup-door.ts";
-import { type EngineOpts, confirmLock, flawsOf, readConfig, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, confirmLock, flawsOf, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
 import { jobStarter, serveJob, type StartJob } from "@ducter/core/src/backup-job.ts";
 import type { PlacesInput } from "@ducter/core/src/backup-places.ts";
 import { incomingStand, isNewHome, moveStand } from "@ducter/core/src/move-state.ts";
@@ -31,6 +31,8 @@ export interface BackupCtx {
   at?: string;
   /** to … --beside: next to another Ducter's. */
   beside?: boolean;
+  /** to … --new-passphrase: a key of its own, for when somebody else may have the one there is. */
+  fresh?: boolean;
   /** Whether a Ducter answers on the port and it is this folder's. */
   running(): Promise<boolean>;
   /** The one question after a restore, and the start (`ducter move --other-is-gone`). */
@@ -46,7 +48,7 @@ export interface BackupCtx {
   job?: StartJob;
 }
 
-const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "no_space", "failed"]);
+const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_bucket", "region", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "no_space", "failed"]);
 export const whyWords = (why: string, place: string, t: T) => t(`backup.why.${WHYS.has(why as BackupWhy) ? why : "failed"}` as MsgKey, { place });
 
 export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
@@ -194,29 +196,35 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     }
   };
   const silent = () => fail("no_answer", t("backup.noAnswer"));
-  const passphraseSaid = (at: BackupPlace, passphrase: string | undefined) => {
+  const passphraseSaid = (at: BackupPlace, passphrase: string | undefined, next?: boolean) => {
     if (c.json) return gave(JSON.stringify({ ok: true, place: at, ...(passphrase ? { passphrase } : {}) }));
-    print(t("backup.set", { place: at.name, at: at.at }));
+    print(t(next ? "backup.next" : "backup.set", { place: at.name, at: at.at }));
     if (at.here) print(t("backup.here"));
     return !passphrase || gave(`\n  ${passphrase}\n\n${t("backup.passphrase.keep")}`);
   };
   /** Not said to be written down: what holds now, and what to do. */
-  const unwritten = () => t(readConfig(dataDir)?.before ? "backup.unwritten.before" : "backup.unwritten");
+  const unwritten = () => {
+    const next = readNext(dataDir);
+    if (!next) return t(readConfig(dataDir)?.before ? "backup.unwritten.before" : "backup.unwritten");
+    return t("backup.unwritten.next", { place: next.place.name });
+  };
 
   switch (verb) {
     case "status": {
+      const next = readNext(dataDir);
       const s = readStatus(dataDir);
       const on = readConfig(dataDir)?.on;
       const going = running ? await door() : undefined;
       const flaws = flawsOf(s, Date.now());
-      const open = Boolean(on && !readConfig(dataDir)!.written);
+      const open = Boolean(next || (on && !readConfig(dataDir)!.written));
       const g = going && (going.backup.at === "first" || going.backup.at === "on") ? going.backup.going : undefined;
       if (c.json) {
-        print(JSON.stringify({ ok: true, on: Boolean(on), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}) }, null, 2));
+        print(JSON.stringify({ ok: true, on: Boolean(on), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}) }, null, 2));
         return s.trouble || open ? 1 : 0;
       }
       if (!on) {
         print(t("backup.off"));
+        if (next) return print(unwritten()), 1;
         const offers = await offersOf(dataDir, c.places).offers();
         if (offers.length) print(t("backup.offers", { places: offers.map((o) => `  ducter backup to "${o.account ? `${o.name} ${o.account}` : o.name}"`).join("\n") }));
         print(t("backup.how"));
@@ -230,6 +238,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.skipped) print(t("backup.flaw.skipped", { n: String(flaws.skipped.n), names: namesOf(flaws.skipped) }));
       if (flaws?.lost) print(t("backup.flaw.lost", { n: String(flaws.lost.n), names: namesOf(flaws.lost), place: on.place.name }));
       if (flaws?.gone) print(t("backup.flaw.gone", { times: flaws.gone.map(local).join(", "), place: on.place.name }));
+      if (flaws?.again) print(t("backup.flaw.again", { n: String((flaws.again.files?.n ?? 0) + (flaws.again.backups?.length ?? 0)), place: on.place.name }));
       if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
       if (!running) print(t("backup.notRunning"));
       return s.trouble || open ? 1 : 0;
@@ -241,20 +250,20 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const name = nameOf(pick, rest);
       const no = (why: BackupWhy) => fail(why, why === "another" ? t("backup.another") : whyWords(why, name, t));
       if (running) {
-        let v = await door({ do: "use", place: pick, ...(c.beside ? { beside: true } : {}) });
+        let v = await door({ do: "use", place: pick, ...(c.beside ? { beside: true } : {}), ...(c.fresh ? { fresh: true } : {}) });
         for (; v?.backup.at === "checking"; v = await door()) await Bun.sleep(300);
         if (!v) return silent();
         if (v.broke) return no(v.broke.why);
         const b = v.backup;
         if (b.at === "off") return no("failed");
-        const given = passphraseSaid(b.place, b.at === "passphrase" ? b.passphrase : undefined);
+        const given = passphraseSaid(b.place, b.at === "passphrase" ? b.passphrase : undefined, b.at === "passphrase" && b.fresh);
         if (b.at === "passphrase" && !(b.passphrase && (await has(given)) && (await door({ do: "written" })))) return fail("unconfirmed", unwritten());
         if (!c.json) print(t("backup.started"));
         return 0;
       }
-      const r = await startJob(dataDir, { do: "use", pick, ...(c.beside ? { beside: true } : {}) }, () => {}).end;
+      const r = await startJob(dataDir, { do: "use", pick, ...(c.beside ? { beside: true } : {}), ...(c.fresh ? { fresh: true } : {}) }, () => {}).end;
       if (!r?.ok) return no(r?.why ?? "failed");
-      const given = passphraseSaid(r.place, r.passphrase);
+      const given = passphraseSaid(r.place, r.passphrase, r.next);
       if (r.passphrase) {
         if (!(await has(given))) return fail("unconfirmed", unwritten());
         if (confirmLock(dataDir)) await startJob(dataDir, { do: "settle" }, () => {}).end;
@@ -263,8 +272,8 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       return 0;
     }
     case "passphrase": {
-      const on = readConfig(dataDir)?.on;
-      if (!on) return fail("off", t("backup.off"));
+      const at = readNext(dataDir)?.place ?? readConfig(dataDir)?.on?.place;
+      if (!at) return fail("off", t("backup.off"));
       let passphrase: string | undefined;
       let why: BackupWhy = "failed";
       if (running) {
@@ -277,7 +286,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
         if (r?.ok) passphrase = r.passphrase;
         else why = r?.why ?? why;
       }
-      if (!passphrase) return fail(why, whyWords(why, on.place.name, t));
+      if (!passphrase) return fail(why, whyWords(why, at.name, t));
       const given = gave(c.json ? JSON.stringify({ ok: true, passphrase }) : `${t("backup.passphrase.new")}\n\n  ${passphrase}\n\n${t("backup.passphrase.keep")}`);
       if (!(await has(given))) return fail("unconfirmed", unwritten());
       if (running) return (await door({ do: "written" })) ? 0 : fail("unconfirmed", unwritten());

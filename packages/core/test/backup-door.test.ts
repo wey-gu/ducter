@@ -359,3 +359,27 @@ test("a computer that slept isn't stuck; a night that says nothing for twenty mi
   }
   expect(readStatus(x.dataDir).trouble).toMatchObject({ why: "not_there" });
 });
+
+test("a new place with a new key on the page: backups go on to the old one until the device it was shown to says that it is written down", async () => {
+  const { j, door, ask } = core();
+  await door({ do: "use", place: disk() });
+  await door({ do: "written" });
+  await until(async () => (await door()).backup.at === "on");
+  mkdirSync(join(root, "disk2"));
+  const use = { do: "use", place: { folder: join(root, "disk2") }, fresh: true } as const;
+  const b = (await door(use)).backup;
+  expect(b).toMatchObject({ at: "passphrase", fresh: true, place: { name: "disk2" }, was: { name: "disk" }, passphrase: expect.any(String) });
+  // Another device doesn't have it, so it can't say it either.
+  const phone = newPlace();
+  addDevice(join(root, "home"), phone, { name: "phone", kind: "client", platform: "ios", computer: "phone" });
+  const from = { "x-forwarded-for": "192.168.1.9", authorization: `Bearer ${phone.token}` };
+  expect((await ask<BackupView>("/backup", { do: "written" }, from)).body.backup).toEqual({ at: "passphrase", fresh: true, place: (b as { place: object }).place, was: (b as { was: object }).was } as never);
+  expect((await door({ do: "cancel" })).backup).toMatchObject({ at: "on", place: { name: "disk" } });
+  await door(use);
+  await until(() => !existsSync(join(root, "home", "backup.lock"))); // these jobs aren't really stopped by a kill
+  j.hold(true);
+  expect((await door({ do: "written" })).backup).toMatchObject({ at: "first", place: { name: "disk2" } });
+  j.all.at(-1)!.go();
+  await until(async () => (await door()).backup.at === "on");
+  expect(readStatus(join(root, "home")).last!.name).toMatch(/^m\/00000001-/);
+});

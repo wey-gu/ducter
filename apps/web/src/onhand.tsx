@@ -2802,12 +2802,14 @@ export function doorLineWords(items: NeedItem[]): string {
   const g = it.groupId ? A.S.onHand?.groups?.find((x) => x.id === it.groupId) : undefined;
   const name = (task ? title(task) : k?.title ?? g?.name ?? "").trim();
   if (!name) return t("door.line", 1);
+  // D1213: waiting is a question they owe. A task that stopped says that.
+  const say = task && attention(task) === "blocked" ? "door.line.stopped" : "door.line.one";
   const chars = [...name];
-  if (chars.length <= 18) return t("door.line.one", name);
+  if (chars.length <= 18) return t(say, name);
   let cut = chars.slice(0, 17).join("");
   const sp = cut.lastIndexOf(" ");
   if (sp > 10 && !/[⺀-鿿]/.test(cut[sp - 1] ?? "")) cut = cut.slice(0, sp);
-  return t("door.line.one", `${cut.replace(/[ ,，:：;；\-—]+$/, "")}…`);
+  return t(say, `${cut.replace(/[ ,，:：;；\-—]+$/, "")}…`);
 }
 
 /** D535: the item after the one last opened; the first when that one is gone or was the last. */

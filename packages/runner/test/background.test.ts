@@ -183,6 +183,31 @@ describe("runner (D266)", () => {
     await runner.dispose();
   });
 
+  test("D1213: a turn no send of ours began is work: the card leaves \"stopped\" with the agent's first step, and stops again at its end", async () => {
+    const fake = new FakePort();
+    const runner = createRunner(core, { harness: fake, newId: nextId, backgroundSettleMs: 20 });
+    const card = await runner.openTask({ persona: "p1", title: "t", brief: "b" });
+    await runner.whenStarted(card.taskId);
+    const s = fake.sessions[0]!;
+    const at = () => core.tasks.get(card.taskId)?.attention;
+    // A resumed session ends the turn it was cut off in first (hel, 2026-12-28), then does what it was told.
+    s.emit(turnEnd);
+    await waitFor(() => s.sent.some((x) => x.text === NUDGE), "asked once for its report");
+    s.emit(turnEnd);
+    await waitFor(() => at() === "blocked", "stopped at that end");
+    s.isBusy = true;
+    s.emit({ role: "tool", tool: { name: "Bash", input: { command: "ls" }, output: "a", ok: true } } as HarnessEvent);
+    await waitFor(() => at() === "working", "at work again");
+    s.isBusy = false;
+    s.emit(turnEnd);
+    await waitFor(() => at() === "blocked", "stopped at its own end");
+    // What it still says after the end is no turn.
+    s.emit({ role: "assistant", text: "late words" } as HarnessEvent);
+    await waitFor(() => taskEvents(card.taskId).some((e) => e.text === "late words"), "the late words");
+    expect(at()).toBe("blocked");
+    await runner.dispose();
+  });
+
   test("the ceiling: a background job the harness says nothing of for that long stops holding the session", async () => {
     const fake = new FakePort();
     let t = Date.parse("2026-11-16T08:00:00Z");

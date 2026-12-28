@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.327 - 2026-12-28
+
+<!-- whats-new
+zh: 任务在做就显示在做，不会再被旧的 PR 提前收尾
+en: A task at work says so, and an old pull request no longer ends new work
+-->
+
+**Tasks say what they really do**
+- New work on a task goes on even if a pull request it made earlier was merged or closed long ago. Before, that old
+  pull request could end the task and cancel what it was waiting for, so it stood still until you asked.
+- A task you wake up again shows as working while it works, not as waiting on you.
+- When a task has stopped, the line above the message box says it stopped. "Waiting on you" is only for a question.
+
+**Moving**
+- A backup file is finished even while Ducter is busy.
+
 ## 0.1.326 - 2026-12-28
 
 <!-- whats-new

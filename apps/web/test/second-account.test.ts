@@ -42,7 +42,7 @@ describe("two accounts of one agent", () => {
     const p = src("partner-story.tsx");
     const tasks = p.slice(p.indexOf("export function TasksSection"), p.indexOf("export function MoreTier"));
     expect(tasks).toContain("const key = accountKey(h.harness, h.slot);");
-    expect(tasks).toContain("[key]: { enabled: v }");
+    expect(tasks).toContain("[key]: { enabled: v, everywhere: true }");
     expect(tasks).toContain('slot: "new"');
     expect(tasks).toContain("<AddRow");
     // The allowance stays one account per line (D817), each named.

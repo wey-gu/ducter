@@ -1028,7 +1028,8 @@ is next asked. Codex asks again while its shell runs (research/116). Claude Code
 to two minutes, or the ten it may ask for. A task's Claude Code is started with
 `CLAUDE_CODE_AUTO_BACKGROUND_TIMEOUT_MS` at one minute, so a longer command goes on in the background, as it
 already did at its own timeout, and words are read then. Its end wakes the task as any background job's does
-(D266, D515). The person's own value stands. Documented by Claude Code; not run live here yet.
+(D266, D515). The person's own value stands. Checked live on 2026-12-28 with a 10-second value:
+words sent at 14 s were answered while the command ran, and only at its end without the setting.
 
 **Said.** The reason on a task: **为什么在 haswell 上：hel 内存不够。**, **MacBook 现在很忙。** or **按你的规则「验证的活多放
 haswell」**. The card's row: **等它腾出内存再做 / Waits until it has room**.

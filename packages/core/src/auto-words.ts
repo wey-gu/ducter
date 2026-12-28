@@ -7,7 +7,7 @@
 // plainly theirs is one card whose Go does it. Nothing here ever sends them to a page to paste.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { fill, KEEP_SAID_MAX, words, type Bodies, type KeepBody, type KeepChange, type KeepEdit, type KeepWordsWait, type LangTag, type LogEvent, type TaskCard } from "@ducter/protocol";
+import { fill, KEEP_SAID_MAX, words, type Bodies, type KeepBody, type KeepChange, type KeepEdit, type KeepWordsLine, type KeepWordsWait, type LangTag, type LogEvent, type TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
@@ -494,11 +494,11 @@ const W = {
     wider: "「{title}」的要求这样改，会让它自己多做一些事：",
     plain: "「{title}」的要求要这样改：",
     added: "加上：{line}",
-    addedIn: "加上（在“{under}”下面）：{line}",
+    addedIn: "加上（在「{under}」下面）：{line}",
     removed: "去掉：{line}",
-    removedIn: "去掉（在“{under}”下面）：{line}",
+    removedIn: "去掉（在「{under}」下面）：{line}",
     rest: "这次一起改的还有：",
-    set: "“{title}”要改成这样来做：",
+    set: "「{title}」要改成这样来做：",
     setOne: "{name}：从 {from} 改成 {to}",
     unset: "没有定过",
     auto: "由 Ducter 挑",
@@ -567,6 +567,23 @@ export function wordsCard(k: { title: string }, c: WordsAsked, lang: LangTag): {
     goLabel: w.go,
     holdLabel: w.hold,
   };
+}
+/** A line's words without the marks that only set it out: a list's mark (a number is words), a heading's, bold. */
+function lineWords(line: string): string {
+  const s = line.trim().replace(/^[-*\u2022+]\s+/, "").replace(/^#{1,6}\s+/, "");
+  return s.replace(/(^|[^\w/*`])\*\*(?![\s/])([^*\n]+?)(?<![\s/])\*\*(?![\w/*`])/g, "$1$2");
+}
+/**
+ * The same lines as data, in the order a client draws them: what lets it do more first (what it may now
+ * do before what no longer holds), then the rest, heading by heading.
+ */
+export function cardLines(c: WordsAsked): KeepWordsLine[] {
+  const wide = (l: WordsLine) => c.wide.includes(lineKey(l));
+  const heads = [...new Set(c.lines.filter((l) => !wide(l)).map((l) => l.under))];
+  const at = (l: WordsLine) => (wide(l) ? 0 : 1 + heads.indexOf(l.under)) * 2 + Number(!!l.removed);
+  return [...c.lines]
+    .sort((a, b) => at(a) - at(b))
+    .map((l) => ({ text: lineWords(l.line), ...(l.under ? { under: l.under } : {}), ...(l.removed ? { removed: true as const } : {}), ...(wide(l) ? { wide: true as const } : {}) }));
 }
 /** The card for how it runs: each setting, from and to. */
 export function settingsCard(k: { title: string }, edits: KeepEdit[], lang: LangTag): { question: string; goLabel: string; holdLabel: string } {
@@ -731,7 +748,7 @@ export function createAutoWords(o: AutoWordsDeps) {
 
   /** Something they said on a waiting card is not wanted after all: that piece comes off it, and nothing is read or put in. */
   function offCard(k: KeepBody, held: KeepWordsWait, piece: string): Answer | undefined {
-    const { was: _was, wide: _wide, task, undo, ofFile: _o, ...asks } = held;
+    const { was: _was, wide: _wide, lines: _lines, fileMoved: _moved, task, undo, ofFile: _o, ...asks } = held;
     if (undo || outOfDate(held, k)) return undefined;
     const p = piece.trim();
     const c: WordChange = { ...asks };

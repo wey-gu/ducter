@@ -1,8 +1,8 @@
 // D1221's two cards, made up whole: a bookshop's Auto whose words are to change, and how it runs. Used by
 // demo-auto-words.ts (the web), and written to packages/protocol/fixtures/auto-words.json for both
 // clients' tests and the Mac's shots.
-import type { KeepBody, KeepEdit, KeepChange } from "@ducter/protocol";
-import { settingsCard, wordsCard, wordsLines, type WordsLine } from "../../packages/core/src/auto-words.ts";
+import type { KeepBody, KeepEdit, KeepChange, KeepWordsLine } from "@ducter/protocol";
+import { cardLines, settingsCard, wordsCard, wordsLines, type WordsLine } from "../../packages/core/src/auto-words.ts";
 
 export type Lang = "zh" | "en";
 export const CASES = ["short", "six", "long", "whole", "joined", "set"] as const;
@@ -31,7 +31,7 @@ function whole(lang: Lang): { before: string; now: string } {
   const en = ["New arrivals", "Used books", "Reading club", "Member points", "Gift wrapping", "Parcels", "Children's corner", "Coffee corner", "Window display", "Used textbooks", "Signings", "School orders", "Stocktaking", "Returns"];
   const line = (n: string, i: number, v: number) =>
     lang === "zh"
-      ? `${n}：${v ? "每天上午十点前" : "每周一上午"}看一遍登记表，把新登记的 ${i + 3} 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，${v ? "并按上次的做法先处理" : "等我看过再处理"}。清单用过以后存进当月的文件夹，名字写成日期加“${n}”，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。`
+      ? `${n}：${v ? "每天上午十点前" : "每周一上午"}看一遍登记表，把新登记的 ${i + 3} 项抄到当天的清单里，写清是谁登记的、什么时候要、放在哪一层架子上；对不上的先留着，第二天再对一次，还对不上就写进小结，${v ? "并按上次的做法先处理" : "等我看过再处理"}。清单用过以后存进当月的文件夹，名字写成日期加「${n}」，旧的留一个月再清理。同一件事一天只写一次，后来又有变化就改原来那一行，不另起一行；写的时候用店里平常的叫法，让早班和晚班的人都看得懂，数量和金额都写成数字。`
       : `${n}: ${v ? "before ten each day" : "on Monday mornings"}, read the sign-up sheet and copy the ${i + 3} newest lines to that day's list, with who, by when and which shelf; what doesn't match waits a day, then ${v ? "is handled the way it was last time" : "goes in the summary for me to look at"}.`;
   const text = (v: number) => (lang === "zh" ? zh : en).map((n, i) => line(n, i, v)).join("\n\n");
   return { before: text(0), now: text(1) };
@@ -41,7 +41,7 @@ export interface AutoAsk {
   question: string;
   goLabel: string;
   holdLabel: string;
-  keep: { ask: "words" | "set"; words?: { said: string; was: { said: string; title: string }; wide?: string[] }; set?: { change: KeepChange; edits: KeepEdit[] } };
+  keep: { ask: "words" | "set"; words?: { said: string; was: { said: string; title: string }; wide?: string[]; lines: KeepWordsLine[] }; set?: { change: KeepChange; edits: KeepEdit[] } };
 }
 const key = (l: WordsLine) => `${l.removed ? "-" : "+"}${l.under ?? ""}\0${l.line.trim()}`;
 
@@ -66,7 +66,7 @@ export function autoAsk(which: Case, lang: Lang): AutoAsk {
   // What the cheap reading names: a rule under "ask me first" gone, or anything new it does by itself.
   const wider = /退款|供货商|满三天|先来问|Refund|supplier|write first/i;
   const wide = which === "whole" ? [] : lines.filter((l) => wider.test(l.line)).map(key);
-  return { ...wordsCard({ title: t.title }, { lines, wide }, lang), keep: { ask: "words", words: { said: now, was: { said: before, title: t.title }, ...(wide.length ? { wide } : {}) } } };
+  return { ...wordsCard({ title: t.title }, { lines, wide }, lang), keep: { ask: "words", words: { said: now, was: { said: before, title: t.title }, ...(wide.length ? { wide } : {}), lines: cardLines({ lines, wide }) } } };
 }
 export const titleOf = (lang: Lang): string => T[lang].title;
 export const baseOf = (lang: Lang): string => T[lang].base;

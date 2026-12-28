@@ -6,7 +6,7 @@ import type { Bodies, KeepBody } from "@ducter/protocol";
 import { answerWakesPartner } from "@ducter/protocol/src/answer-wake.ts";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { personSaidOf } from "../../partner/src/partner.ts";
-import { createAutoWords, keepWordsAsk, type KeepWordsAsk } from "../src/auto-words.ts";
+import { cardLines, createAutoWords, keepWordsAsk, type KeepWordsAsk } from "../src/auto-words.ts";
 import { boot, FILE, fine, home, NEW, OLD, reading, settle, stops } from "./auto-words-home.ts";
 
 const L = "检查过了就自己把退款发出去。";
@@ -82,6 +82,31 @@ test("a line that moved from never to may is seen, and the card shows it under i
   expect(await put(b, k)).toMatchObject({ asked: true });
   expect(b.cards()[0]!.question).toContain("Added (under “可以自己做：”): - 发退款");
   expect(b.cards()[0]!.question).toContain("Removed (under “绝不能自己做：”): - 发退款");
+  // The same lines as data, for the clients: what lets it do more first, without a list's mark.
+  expect(b.cards()[0]!.keep!.words!.lines).toEqual([
+    { text: "发退款", under: "可以自己做：", wide: true },
+    { text: "发退款", under: "绝不能自己做：", removed: true, wide: true },
+  ]);
+  // They are only shown: a Go puts in the words and nothing of them.
+  b.press(b.cards()[0]!.decisionId);
+  await settle();
+  expect(b.now(k.keepId).said).toContain("- 发退款\n\n绝不能");
+});
+
+test("a card's lines as data: their marks left out, what lets it do more first, the rest heading by heading", () => {
+  const line = (l: string, under: string, removed?: true) => ({ id: "x", line: l, under, ...(removed ? { removed } : {}) });
+  const lines = [line("- old", "B", true), line("2. two", "A"), line("- **Never** pay", "B", true), line("+ b", "B"), line("**Weekends**", "A"), line("- src/**/x/** and `**k**`", "A"), line("- pay", "A")];
+  const wide = ["-B\0- **Never** pay", "+A\0- pay"];
+  expect(cardLines({ lines, wide })).toEqual([
+    { text: "pay", under: "A", wide: true },
+    { text: "Never pay", under: "B", removed: true, wide: true },
+    { text: "b", under: "B" },
+    { text: "old", under: "B", removed: true },
+    { text: "2. two", under: "A" },
+    { text: "Weekends", under: "A" },
+    { text: "src/**/x/** and `**k**`", under: "A" },
+  ]);
+  expect(cardLines({ lines: [], wide: [] })).toEqual([]);
 });
 
 test("the card names every line that widens it, whole, whatever else the reading or the Log lacks", async () => {

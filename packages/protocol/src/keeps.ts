@@ -679,8 +679,22 @@ export interface KeepWordsWait extends Pick<KeepChange, "said" | "also" | "title
   /** It puts back what was there before its last change; ofFile: a change its file had made. */
   undo?: true;
   ofFile?: true;
-  /** The lines read as letting it do more (auto-words.ts lineKey). */
+  /** The lines read as letting it do more (auto-words.ts lineKey), for the gate; a client reads `lines`. */
   wide?: string[];
+  /** Every line that changes, in the order a card draws them; empty: only the layout differs. Absent: the card stands as its question is written. */
+  lines?: KeepWordsLine[];
+  /** The file changed after the task handed it in; the lines are the file as it is now. */
+  fileMoved?: true;
+}
+/** D1221: one line a change to an Auto's words adds or takes out, as a card shows it. */
+export interface KeepWordsLine {
+  /** Its words, without a list's or a heading's mark. */
+  text: string;
+  /** The heading it stands under. */
+  under?: string;
+  removed?: true;
+  /** It lets the Auto do more by itself. */
+  wide?: true;
 }
 
 /** D620: what a doorbell changes: the URL, only in the frame that made it (a page's own

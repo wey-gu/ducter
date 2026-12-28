@@ -12,7 +12,7 @@ import { createPortal } from "preact/compat";
 import { A } from "./app.ts";
 import { Btn, ChangeBox, Chev, DangerButton, EditRow, Facts, Field, MoreButton, NumberField, SectionHead, Seg, Tag, TextBox, TextLink, TimeCol, WorkHead } from "./controls.tsx";
 import type { Change } from "./controls.tsx";
-import { autoAskLead, autoAskWords, cutLine, openLines, type AskLine } from "./auto-ask.ts";
+import { cutLine, openLines } from "./auto-ask.ts";
 import { ComposerBox, echoed } from "./composer.tsx";
 import { CopyLine } from "./lend.tsx";
 import { ReadyCard } from "./keep-ready.tsx";
@@ -25,7 +25,9 @@ import { DecisionCard } from "./views.tsx";
 import { GConfirm } from "./set-grid.tsx";
 import { handoffGroups } from "./handoff.ts";
 import { finished, type DecisionState } from "./store.ts";
+import { markdown } from "./markdown.ts";
 import { Menu, MenuItem, Select } from "./menu.tsx";
+import { MarkdownHtml } from "./mermaid-view.tsx";
 import { PartnerMark } from "./partners.tsx";
 import { SEG_MAX, taskAgents, taskComputers } from "./partner-story.tsx";
 import { GroupsRow, onChatGroups, onGroupsChanged, resetGroups } from "./keep-groups.tsx";
@@ -236,27 +238,33 @@ export function fieldWords(field: KeepField, v?: string): string {
   return v ?? "";
 }
 
+/** D1221: what a card that changes an Auto asks, in one sentence; undefined for any other ask, and for one without its lines (it stands as the home wrote it). */
+export function autoAskLead({ keep: k }: Pick<DecisionState, "keep">): string | undefined {
+  if (k?.ask === "set" && k.set?.edits.length) return t("keep.chg.set", k.title);
+  if (k?.ask === "words" && k.words?.lines) return t(k.words.lines.some((l) => l.wide) ? "keep.chg.wider" : "keep.chg.plain", k.title);
+  return undefined;
+}
+
 /**
  * D1221: what a Go changes in an Auto, on its card in the conversation, on its page and on the task that
- * wrote the words: what lets it do more first and open, the rest behind its count. Undefined for any
- * other ask, and for words this can't account for whole (they stand as the home wrote them).
+ * wrote the words: what lets it do more first and open, the rest behind its count.
  */
 export function autoAskOf(d: DecisionState): { lead: string; box: ComponentChildren } | undefined {
-  const k = `chg${d.decisionId}`;
-  const set = d.keep?.ask === "set" ? d.keep.set?.edits : undefined;
-  const w = autoAskWords(d);
   const lead = autoAskLead(d);
-  if (!lead || (!w && !set?.length)) return undefined;
-  const line = (l: AskLine): Change => {
-    // A list's own mark is not words; a number is.
-    const text = l.line.replace(/^[-*+]\s+/, "");
-    const short = cutLine(text);
-    return { label: t(l.removed ? "keep.chg.removed" : "keep.chg.added"), ...(l.under ? { place: t("keep.chg.under", l.under) } : {}), text, ...(short ? { short } : {}), ...(l.removed ? { gone: true } : {}) };
-  };
-  const all = w ? [...w.wide, ...w.rest].map(line) : set!.map((e) => ({ label: t(RULE_OF[e.field]), ...(e.from ? { from: fieldWords(e.field, e.from) } : {}), text: fieldWords(e.field, e.to) }));
-  const n = !w ? all.length : openLines(w.wide.length ? w.wide : w.rest);
+  if (!lead) return undefined;
+  const k = `chg${d.decisionId}`;
+  const w = d.keep!.ask === "words" ? d.keep!.words : undefined;
+  const lines = w?.lines ?? [];
+  const all: Change[] = w
+    ? lines.map((l) => {
+        const short = cutLine(l.text);
+        return { label: t(l.removed ? "keep.chg.removed" : "keep.chg.added"), ...(l.under ? { place: t("keep.chg.under", l.under) } : {}), text: l.text, ...(short ? { short } : {}), ...(l.removed ? { gone: true } : {}) };
+      })
+    : d.keep!.set!.edits.map((e) => ({ label: t(RULE_OF[e.field]), ...(e.from ? { from: fieldWords(e.field, e.from) } : {}), text: fieldWords(e.field, e.to) }));
+  const more = lines.filter((l) => l.wide);
+  const n = w ? openLines(more.length ? more : lines) : all.length;
   const left = all.length - n;
-  const wide = (w?.wide.length ?? 0) - n;
+  const wide = more.length - n;
   return {
     lead,
     box: (
@@ -267,7 +275,7 @@ export function autoAskOf(d: DecisionState): { lead: string; box: ComponentChild
         less={t("keep.chg.less")}
         whole={t("keep.chg.whole")}
         about={d.keep!.title}
-        notes={w?.notes}
+        notes={[...(w && !lines.length ? [t("keep.chg.layout")] : []), ...(w?.fileMoved ? [t("keep.chg.fileMoved")] : [])]}
         open={A.detailsOpen(k)}
         onToggle={() => A.toggleDetails(k)}
       />
@@ -1318,25 +1326,28 @@ function Changed({ done, id }: { done: NonNullable<typeof K.done>; id: string })
 function Said({ k }: { k: KeepPage }) {
   const w = K.words;
   const can = (k.editable ?? []).includes("said");
+  // D1221: headings and lists as they are set in a message, never their marks.
+  const words = <MarkdownHtml class="md" dir="auto" html={markdown(k.said)} />;
   if (!w.open && !can)
     return (
       <div class="kp-said">
         <span class="er-head">
           <b>{t("keep.said")}</b>
         </span>
-        <span>{k.said}</span>
+        {words}
       </div>
     );
-  // D592: the whole well is the button, its chevron on the label line, as a rule row is; never a lone 改.
+  // D592: the whole well opens it, its chevron on the label line, as a rule row is; never a lone 改.
+  // The button is the label line, stretched over the well: a link in the words stays a link.
   if (!w.open)
     return (
-      <button type="button" class="kp-said er-well" aria-label={spoken(A.L, t("keep.said.edit.about"), k.said)} onClick={() => ((K.words = { open: true, draft: k.said, phase: "", proposal: undefined }), (K.edit = freshEdit()), (K.done = undefined), A.changed())}>
-        <span class="er-head" aria-hidden="true">
+      <div class="kp-said er-well">
+        <button type="button" class="er-head" aria-label={t("keep.said.edit.about")} onClick={() => ((K.words = { open: true, draft: k.said, phase: "", proposal: undefined }), (K.edit = freshEdit()), (K.done = undefined), A.changed())}>
           <b>{t("keep.said")}</b>
           <Chev />
-        </span>
-        <span aria-hidden="true">{k.said}</span>
-      </button>
+        </button>
+        {words}
+      </div>
     );
   const cancel = () => ((K.words = freshWords()), A.changed());
   const read = () => {

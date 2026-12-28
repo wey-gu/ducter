@@ -36,7 +36,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { personLine } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
-import { againText, ASKED, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
+import { againText, ASKED, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
 import type { NextSteps } from "./next-step.ts";
 import { beganText, changedKeys, goneOfOpening, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, ruleOfWord, saidSoFar, saidText, wordId, wordsOfKeep, type Rule, type SaidWord } from "./said-so-far.ts";
@@ -1181,7 +1181,7 @@ export function createKeeps(o: {
     const { question, goLabel, holdLabel } = wordsCard(k, asked, lang());
     const of = (t: WordChange) => Object.fromEntries(WORD_KEYS.flatMap((f) => (t[f] !== undefined ? [[f, t[f]]] : []))) as WordChange;
     const told = { said: was.said, title: was.title, ...(was.until ? { until: was.until } : {}), ...(was.speaks ? { speaks: was.speaks } : {}), ...(was.limits ? { limits: was.limits } : {}) };
-    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: told, ...from, ...(asked.wide.length ? { wide: asked.wide } : {}) } } };
+    const body: Bodies["decision"] = { decisionId: id, question, goLabel, holdLabel, defaultOption: "hold", reversible: true, keep: { id: k.keepId, title: k.title, ask: "words", words: { ...of(c), was: told, ...from, ...(asked.wide.length ? { wide: asked.wide } : {}), lines: cardLines(asked), ...(asked.fileMoved ? { fileMoved: true } : {}) } } };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
     return id;
   }
@@ -1238,7 +1238,7 @@ export function createKeeps(o: {
   }
   /** Their Go on it: the text goes in, unless its words moved on; then the task that wrote it merges again. A Go that can't be carried out is said, never swallowed. */
   async function putWords(id: string, w: NonNullable<NonNullable<Bodies["decision"]["keep"]>["words"]>) {
-    const { was, task, undo, ofFile, wide: _w, ...c } = w;
+    const { was, task, undo, ofFile, wide: _w, lines: _l, fileMoved: _m, ...c } = w;
     const r = await change(id, c, { by: "partner", personSaid: true, keepAnyway: true, was, ...(task ? { task } : {}), ...(undo ? { undo } : {}), ...(ofFile ? { ofFile } : {}) }).catch((err: Error) => ({ ok: false as const, error: err.message, moved: undefined }));
     if (r.ok) return;
     const k = byId.get(id);

@@ -24550,14 +24550,26 @@ a.edit-row.er-btn {
 }
 /* D592: 你的原话 as one button: the sunken well deepens within itself under the pointer. */
 .kp-said.er-well {
-  width: 100%;
-  border: 0;
-  font: inherit;
-  font-size: var(--sm);
-  line-height: 1.6;
-  text-align: left;
-  cursor: pointer;
+  position: relative;
   transition: background-color var(--t-hover) ease-out;
+}
+.kp-said.er-well > button.er-head {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.kp-said.er-well > button.er-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.kp-said.er-well a {
+  position: relative;
+  z-index: 1;
 }
 .kp-said.er-well .chev-g {
   flex: none;
@@ -24565,16 +24577,46 @@ a.edit-row.er-btn {
   transition: color var(--t-hover) ease-out;
 }
 .kp-said.er-well:hover,
-.kp-said.er-well:focus-visible {
+.kp-said.er-well:has(> .er-head:focus-visible) {
   background: color-mix(in srgb, var(--sunken) 50%, var(--line-soft));
 }
 .kp-said.er-well:hover .chev-g,
-.kp-said.er-well:focus-visible .chev-g {
+.kp-said.er-well > .er-head:focus-visible .chev-g {
   color: var(--ink-muted);
 }
-.kp-said.er-well:focus-visible {
+.kp-said.er-well:has(> .er-head:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+.kp-said.er-well > .er-head:focus-visible {
+  outline: none;
+}
+/* D1221: the words as a message sets them, at the well's size: a heading, or a line that is all bold, over its list. */
+.kp-said .md {
+  --md-ground: var(--sunken);
+  overflow-wrap: anywhere;
+}
+.kp-said .md p {
+  margin: 0 0 0.7em;
+}
+.kp-said .md :is(h1, h2, h3, h4) {
+  margin: 0.8em 0 0.25em;
+  font-size: 1em;
+  font-weight: 700;
+  line-height: inherit;
+}
+.kp-said .md :is(h1, h2, h3, h4, strong) {
+  color: var(--ink);
+}
+.kp-said .md p:has(+ :is(ul, ol)) {
+  margin-bottom: 0.25em;
+}
+.kp-said .md :is(ul, ol) {
+  margin: 0 0 0.8em;
+  padding-inline-start: 1.4em;
+}
+.kp-said .md > :last-child {
+  margin-bottom: 0;
 }
 .kp-rules .acts .end {
   display: flex;
@@ -30513,7 +30555,10 @@ button.sb-name:hover {
 /* The box is the goes box's: under the question, above the buttons. What comes in is strong; what goes
    is struck but as easy to read, for a limit that goes is what lets it do more. */
 .chg { display: flex; flex-direction: column; gap: var(--s3); margin: var(--s2) 0; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--surface); color: var(--ink); font-size: var(--sm); font-weight: 400; line-height: var(--lh-read); overflow-wrap: anywhere; }
-.askq > .chg { max-width: min(88%, var(--bubble-measure)); margin: 0; border: 1px solid var(--line-soft); }
+/* In the conversation the card's left edge is the bubble's, and its lines, its choices and what stands
+   under them start where the question's words do: past the bubble's 14, its kind mark's 16 and 8. */
+.partner.askq > .chg { max-width: min(88%, var(--bubble-measure)); box-sizing: border-box; margin: 0; padding-inline-start: 37px; border: 1px solid var(--line-soft); }
+.askq > .tray:has(> .chg) { padding-inline: 37px var(--s4); }
 .askq > .tray > .chg { width: 100%; box-sizing: border-box; margin: 0; padding: var(--s1) 0 var(--s2); }
 .chg ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .chg ul.quiet { padding-top: var(--s3); border-top: 1px solid var(--line-soft); }

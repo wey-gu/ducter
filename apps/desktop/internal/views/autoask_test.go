@@ -43,6 +43,26 @@ func autoAskFixture(t *testing.T, lang i18n.Lang, which string) protocol.Decisio
 	return d
 }
 
+// What the fixture's Auto is told before the change.
+func autoAskSaid(t *testing.T, lang i18n.Lang) string {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../packages/protocol/fixtures/auto-words.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string]map[string]struct {
+		Keep struct {
+			Words struct {
+				Was struct{ Said string }
+			}
+		}
+	}{}
+	if err := json.Unmarshal(raw, &all); err != nil {
+		t.Fatal(err)
+	}
+	return all[string(lang)]["six"].Keep.Words.Was.Said
+}
+
 func autoAskTitle(lang i18n.Lang) string {
 	if lang == i18n.EN {
 		return "Bookshop orders"
@@ -50,39 +70,48 @@ func autoAskTitle(lang i18n.Lang) string {
 	return "书店订单"
 }
 
-// Every line of the card is read back, whole, the ones that let it do more apart and first.
-func TestAutoAskLines(t *testing.T) {
+// The card is drawn from its data, whatever its text says; without its lines it
+// stands as its question is written.
+func TestAutoAskData(t *testing.T) {
 	want := map[string][2]int{"short": {1, 0}, "six": {4, 6}, "long": {2, 0}, "whole": {0, 28}, "joined": {2, 1}}
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, _ := iaApp(t, lang)
 		for which, n := range want {
-			body := autoAskFixture(t, lang, which)
-			d := &store.DecisionState{Decision: body}
-			w := readAutoAsk(d)
-			if w == nil || len(w.wide) != n[0] || len(w.rest) != n[1] {
-				t.Fatalf("%s %s: %+v", lang, which, w)
+			d := &store.DecisionState{Decision: autoAskFixture(t, lang, which)}
+			d.Question = "Reworded."
+			lines := d.Keep.Words.Lines
+			if w := len(wideLines(lines)); w != n[0] || len(lines)-w != n[1] {
+				t.Fatalf("%s %s: %d of %d", lang, which, w, len(lines))
 			}
-			for _, l := range append(append([]autoAskLine{}, w.wide...), w.rest...) {
-				if !strings.Contains(body.Question, l.line) {
-					t.Errorf("%s %s: %q isn't on the card", lang, which, l.line)
+			for i, l := range lines {
+				if l.Wide != (i < n[0]) {
+					t.Errorf("%s %s: what lets it do more isn't first", lang, which)
 				}
 			}
-			for i, l := range w.wide[:max(0, len(w.wide)-1)] {
-				if l.removed && !w.wide[i+1].removed {
-					t.Errorf("%s %s: what goes stands before what it may now do", lang, which)
-				}
+			if !strings.Contains(app.questionOf(d), autoAskTitle(lang)) {
+				t.Errorf("%s %s: asked as %q", lang, which, app.questionOf(d))
 			}
 		}
-		// A card whose lines aren't the ones its record names, or with words of another form, is left as written.
 		d := &store.DecisionState{Decision: autoAskFixture(t, lang, "six")}
-		d.Keep.Words.Wide = d.Keep.Words.Wide[1:]
-		if autoAskLead(d) != "" {
-			t.Errorf("%s: a line that lets it do more was not named", lang)
+		d.Keep.Words.Lines = nil
+		if app.autoAskLead(d) != "" || app.questionOf(d) != d.Question {
+			t.Errorf("%s: a card without its lines isn't as written", lang)
 		}
-		d = &store.DecisionState{Decision: autoAskFixture(t, lang, "six")}
-		d.Question += "\n\nmore"
-		if autoAskLead(d) != "" {
-			t.Errorf("%s: words after the question were dropped", lang)
+		if d = (&store.DecisionState{Decision: autoAskFixture(t, lang, "set")}); !strings.Contains(app.questionOf(d), autoAskTitle(lang)) {
+			t.Errorf("%s: the settings card asks %q", lang, app.questionOf(d))
 		}
+	}
+}
+
+// What an Auto is told stands on its page with its headings and lists, never their marks.
+func TestAutoSaidWords(t *testing.T) {
+	app := autoAskApp(t, i18n.ZH, "six", "auto", "open")
+	tt := ui.NewTesterWith(app.View, 1000, 1400, ui.TesterOptions{})
+	tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
+	todoFrames(tt, 8)
+	all := strings.Join(tt.Texts(), " | ")
+	if strings.Contains(all, "**") || !strings.Contains(all, "要先问我") || strings.Contains(all, "- 给客人退款") {
+		t.Errorf("the words show their marks: %q", all)
 	}
 }
 
@@ -114,7 +143,7 @@ func autoAskApp(t *testing.T, lang i18n.Lang, which, place, state string) *App {
 		evs = append(evs, protocol.NewEvent(4, at(0), "default", "channel", protocol.OriginUser, protocol.KindDecisionResolved, protocol.DecisionResolved{DecisionID: "d_auto", Option: state, By: "user"}))
 	case "failed":
 		evs = append(evs, protocol.NewEvent(4, at(0), "default", "channel", protocol.OriginUser, protocol.KindDecisionResolved, protocol.DecisionResolved{DecisionID: "d_auto", Option: "go", By: "user"}),
-			protocol.NewEvent(5, at(0), "default", "channel", protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: w("没改成：你点的时候，书店订单的要求已经在它的页面上改过了（多了“月底对一次账”）。我让那个任务在新的一份上重新合，合好再给你看。", "That didn't go in: by the time you tapped, the words had been changed on its page (“Check the books at month's end” is new). I've sent the task back to merge from the new text and will show you.")}))
+			protocol.NewEvent(5, at(0), "default", "channel", protocol.OriginPartner, protocol.KindAIMsg, protocol.AIMsg{Text: w("没改成：你点的时候，书店订单的要求已经在它的页面上改过了（多了「月底对一次账」）。我让那个任务在新的一份上重新合，合好再给你看。", "That didn't go in: by the time you tapped, the words had been changed on its page (“Check the books at month's end” is new). I've sent the task back to merge from the new text and will show you.")}))
 	case "reading":
 		evs = evs[:2]
 	}
@@ -129,7 +158,7 @@ func autoAskApp(t *testing.T, lang i18n.Lang, which, place, state string) *App {
 		app.OpenTask("t_words")
 	case "auto":
 		app.openKeep("kp_shop")
-		page := &protocol.KeepPage{KeepSheet: sheet, Said: w("每天早上看一遍书店的订单。", "Look at the bookshop's orders every morning.")}
+		page := &protocol.KeepPage{KeepSheet: sheet, Said: autoAskSaid(t, lang)}
 		app.Receive(protocol.ServerFrame{T: "keep_result", ID: "kp_shop", Keep: page})
 	case "tasks":
 		app.Route = RouteOnHand

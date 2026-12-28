@@ -35,7 +35,7 @@ if (state === "reading") {
     await core.keeps!.change(id, { said: `${baseOf(lang)}\n\n${w("月底对一次账。", "Check the books at month's end.")}` }, { by: "you" });
     log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId, option: "go", by: "user" } });
     await Bun.sleep(300);
-    log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: w("没改成：你点的时候，书店订单的要求已经在它的页面上改过了（多了“月底对一次账”）。我让那个任务在新的一份上重新合，合好再给你看。", "That didn't go in: by the time you tapped, the words had been changed on its page (“Check the books at month's end” is new). I've sent the task back to merge from the new text and will show you.") } });
+    log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: w("没改成：你点的时候，书店订单的要求已经在它的页面上改过了（多了「月底对一次账」）。我让那个任务在新的一份上重新合，合好再给你看。", "That didn't go in: by the time you tapped, the words had been changed on its page (“Check the books at month's end” is new). I've sent the task back to merge from the new text and will show you.") } });
   } else if (state !== "open") log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId, option: state as "go" | "hold", by: "user" } });
 }
 console.log(`[demo] http://127.0.0.1:${core.port}/app keep ${id}`);

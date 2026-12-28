@@ -273,6 +273,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 		a.laterBack(c, d)
 		card := ui.Column(c).Gap(t.S2).Padding(t.S2, t.S2, t.S2+2, t.S2).Radius(t.RadiusMD).Background(t.Surface).
 			Border(1, t.Line).Shadow(0, t.Raised.Y-1, 0, 0, t.Raised.Color)
+		if a.autoAskLead(d) != "" {
+			card.Padding(t.S2, t.S4, t.S2+2, a.askInset())
+		}
 		card.Children(func() {
 			var foot func()
 			if details {
@@ -283,7 +286,7 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 				}
 				foot = func() { a.detailsToggle(c, key, detAbout) }
 			}
-			if autoAskLead(d) != "" {
+			if a.autoAskLead(d) != "" {
 				ui.Column(c.Key("chg")).Padding(t.S1, 0, t.S2, 0).Children(func() { a.autoAskBox(c, d) }) // D1221
 			}
 			a.decideRow(c, d, about, t.ControlSM, t.Surface, nil, func() {

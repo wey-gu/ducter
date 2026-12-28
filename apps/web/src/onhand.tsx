@@ -3,7 +3,6 @@
 // says is one budget, decided in row-says.ts (D1152): one mark, one title, one time, one sentence and
 // at most three facts. Density grows with use: the find field from ten tasks, by project from two projects,
 // keys and selection only where a keyboard and a pointer are.
-import { autoAskLead } from "./auto-ask.ts";
 import { mergeOffer } from "./refusal.tsx";
 import { copyKeyTitle } from "./autofill.tsx";
 import { handsetAskLine } from "./handset.tsx";
@@ -12,7 +11,7 @@ import { Fragment, type ComponentChildren } from "preact";
 import { memo } from "preact/compat";
 import { useResting } from "./alive.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { KeepPageView, K, openKeep } from "./keep.tsx";
+import { autoAskLead, KeepPageView, K, openKeep } from "./keep.tsx";
 import { still } from "./nav.ts";
 import { wideNow } from "./fold.ts";
 import { autosOnDuty, bgRunning, callEnded, cutAtWord, helperGlance, isLent, looseMatch, type Bodies, type HelperWork, type LogEvent, type PartnerAsk, type Place, type ProjectChange, type TruthAttr, type TruthItem } from "@ducter/protocol";

@@ -5337,8 +5337,8 @@ type KeepAsk struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Ask   string `json:"ask"` // stall | paused | … | words | set
-	// Words (D1221): what the card's Go puts in: the lines read as letting it
-	// do more, and the task that wrote the text. Set: how its Go has it run.
+	// Words (D1221): what the card's Go puts in, line by line, and the task
+	// that wrote the text. Set: how its Go has it run, setting by setting.
 	Words *KeepAskWords `json:"words,omitempty"`
 	Set   *KeepAskSet   `json:"set,omitempty"`
 	// Round is the round a stall ask is about (#379): what it did in one
@@ -5348,8 +5348,21 @@ type KeepAsk struct {
 
 // KeepAskWords is a change to what an Auto is told, waiting for a Go (D1221).
 type KeepAskWords struct {
-	Wide []string `json:"wide,omitempty"`
-	Task string   `json:"task,omitempty"`
+	Task string `json:"task,omitempty"`
+	// Lines is every line that changes, in the order a card draws them; empty:
+	// only the layout differs. Nil: the card stands as its question is written.
+	Lines []KeepWordsLine `json:"lines"`
+	// FileMoved: the file changed after the task handed it in.
+	FileMoved bool `json:"fileMoved,omitempty"`
+}
+
+// KeepWordsLine is one line a change to an Auto's words adds or takes out;
+// Wide: it lets the Auto do more by itself.
+type KeepWordsLine struct {
+	Text    string `json:"text"`
+	Under   string `json:"under,omitempty"`
+	Removed bool   `json:"removed,omitempty"`
+	Wide    bool   `json:"wide,omitempty"`
 }
 
 // KeepAskSet is a change to how an Auto runs, waiting for a Go (D1221).

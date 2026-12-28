@@ -1189,7 +1189,7 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		question, under = stalledWords(d, a.Route == RouteTask && a.TaskID == firstNonEmpty(taskID, d.TaskID))
 	}
 	a.askWords(c, d, question, 0)
-	if autoAskLead(d) != "" {
+	if a.autoAskLead(d) != "" {
 		ui.Column(c.Key("chg")).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).MinWidth(0).Children(func() { a.autoAskBox(c, d) }) // D1221
 	}
 	a.stalledUnder(c, under)

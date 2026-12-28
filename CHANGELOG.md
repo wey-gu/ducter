@@ -3,7 +3,7 @@
 ## 0.1.334 - 2026-12-29
 
 <!-- whats-new
-zh: 你交代过的事少问你了，拿不准还会问；替你定的在「替你做过的」
+zh: 交代过的事，小问题少来问你；拿不准的，还是会问你一句
 en: Fewer questions about work you handed over; when unsure, it still asks you
 -->
 

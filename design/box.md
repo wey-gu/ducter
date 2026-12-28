@@ -15,9 +15,8 @@
 
 ## Where it stands
 
-- **A bundle can't be used yet.** `ducter move` makes, sends, receives and checks one encrypted file, but
-  the received Ducter refuses to start (`core.ts`, `move-receiving.json`): the switch-over isn't built.
-  So today there is neither a finished move nor a backup that can be restored. (VERIFIED)
+- **A move ends and a bundle starts (D1210, `move.md` §5a).** Only one of the two ever runs; tested between
+  two real processes killed at every step. (VERIFIED)
 - **Never tried between two real computers.** (VERIFIED, `todo.md`)
 - **Today's Linux binary already runs in a plain container:** Debian 12, an ordinary user, a read-only
   system, only the data folder writable, no network. It starts, gives a code, stops in 1 s. Missing: git,
@@ -107,7 +106,7 @@ services:
 
 ## Order
 
-1. **Finish the move and the restore** (command line first). Helps everyone, and the image is much less
+1. **Finish the move and the restore** (command line first; built, D1210, except the try between two computers). Helps everyone, and the image is much less
    useful without it. Proof: scratch homes on a real Mac and a real Linux computer, killed at every step,
    never two running, nothing lost; then the author's own next move.
 2. **The image**, with an update, a killed update and a restored volume tested in CI on both CPUs.

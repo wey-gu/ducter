@@ -1,7 +1,8 @@
 // D627: the one-shot send between two temp homes on localhost. The new home listens with a
-// one-time code; the old home freezes, bundles and sends over X25519 + AES-GCM; the new side checks
-// exactly as `--receive <file>` does. A wrong code is refused, a dropped connection leaves the old
-// home frozen (and `--unfreeze` restores it), and nothing listens after one use.
+// one-time code; the old home stops, bundles and sends over X25519 + AES-GCM; the new side checks
+// exactly as `--receive <file>` does. A wrong code or address changes nothing, a drop on the way leaves
+// the old home held (and `--unfreeze` takes it back), and nothing listens after one use.
+// Two real homes and every kill: move-switch.test.ts.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,9 @@ import { openLog } from "@ducter/core/src/log.ts";
 import { parseArgs } from "../src/args.ts";
 import { translator } from "../src/i18n.ts";
 import { cmdMove, openRead, readLog, type MoveCtx } from "../src/move.ts";
-import type { MoveHost } from "../src/move-send.ts";
+import { addressFor, type MoveHost } from "../src/move-send.ts";
+import { homeIdentity } from "@ducter/core/src/home-key.ts";
+import { hold, moveStand, readOut, readReceived, releaseHash } from "@ducter/core/src/move-state.ts";
 
 const en = translator("en");
 const NOW = Date.parse("2026-11-27T12:00:00Z");
@@ -30,7 +33,7 @@ function fakeOld() {
   writeFileSync(join(oldDir, "settings.json"), JSON.stringify({ language: "zh" }));
   writeFileSync(join(oldDir, "keys.env"), "DEEPSEEK_API_KEY=send-not-real\n");
   writeFileSync(join(oldDir, "mcp.secret"), "move-secret\n");
-  writeFileSync(join(oldDir, "home-key.pem"), "not-a-real-key");
+  homeIdentity(oldDir);
   mkdirSync(join(oldDir, "media"), { recursive: true });
   writeFileSync(join(oldDir, "media", "a.png"), "x".repeat(1024));
   mkdirSync(join(oldDir, "apps", "a1"), { recursive: true });
@@ -51,12 +54,16 @@ function fakeHost() {
       frozen = false;
       return { frozen, running: [] };
     },
+    async still() {
+      hold(oldDir, 0); // as the home does, already stopped
+      return { frozen, running: [] };
+    },
     close() {},
   };
   return { host, isFrozen: () => frozen };
 }
 
-const baseCtx = (dataDir: string): MoveCtx => ({ t: en, dataDir, json: false, plan: false, computer: "Old Mac", platform: "darwin", env: { DUCTER_SAVED_KEY: "file" }, now: NOW });
+const baseCtx = (dataDir: string): MoveCtx => ({ t: en, dataDir, json: false, plan: false, computer: "Old Mac", platform: "darwin", env: { DUCTER_SAVED_KEY: "file" }, now: NOW, version: "1.2.3", offerMs: 0 });
 
 async function waitFor(lines: string[], needle: string, ms = 3_000) {
   const until = Date.now() + ms;
@@ -64,7 +71,7 @@ async function waitFor(lines: string[], needle: string, ms = 3_000) {
   if (!lines.join("\n").includes(needle)) throw new Error(`no ${needle} in ${lines.join("\n")}`);
 }
 
-async function startListener(dataDir: string, code = "ABCD-EFGH") {
+async function startListener(dataDir: string, code = "ABCD-EFGH-JKMN") {
   const lines: string[] = [];
   const p = cmdMove({ ...baseCtx(dataDir), listen: true, listenCode: code, bindHost: "127.0.0.1", bindPort: 0, listenTimeoutMs: 5_000, print: (s) => lines.push(s) } as never);
   await waitFor(lines, "On it, run:");
@@ -95,7 +102,7 @@ describe("ducter move --receive --listen and --to", () => {
     expect(a.ok && a.args.receive).toBeUndefined();
     const b = parseArgs(["move", "--unfreeze"]);
     expect(b.ok && b.args.unfreeze).toBe(true);
-    const c = parseArgs(["move", "--to", "http://127.0.0.1:9", "--code", "ABCD-EFGH"]);
+    const c = parseArgs(["move", "--to", "http://127.0.0.1:9", "--code", "ABCD-EFGH-JKMN"]);
     expect(c.ok && c.args.to).toBe("http://127.0.0.1:9");
   });
 
@@ -114,11 +121,16 @@ describe("ducter move --receive --listen and --to", () => {
     } as never);
     expect(code).toBe(0);
     expect(isFrozen()).toBe(true);
-    expect(send.join("\n")).toContain("This Ducter is frozen");
-    expect(send.join("\n")).toContain("To lift it: ducter move --unfreeze");
-    expect(send.join("\n")).not.toContain("30 days");
+    // Let go here, and there it waits for exactly this release: nobody in this test gives it.
+    const out = readOut(oldDir)!;
+    expect(moveStand(oldDir)).toBe("gone");
+    expect(moveStand(target)).toBe("received");
+    expect(readReceived(target)).toMatchObject({ id: out.id, release: releaseHash(out.code) });
+    expect(send.join("\n")).toContain(`ducter move --code ${out.code}`);
+    expect(send.join("\n")).toContain("no address your devices can reach");
+    expect(readFileSync(join(target, "move-receiving.json"), "utf8")).not.toContain(out.code);
     expect(await l.p).toBe(0);
-    expect(l.lines.join("\n")).toContain("The old computer is frozen and still owns everything");
+    expect(l.lines.join("\n")).toContain("as soon as Old Mac has let go");
     expect(l.lines.join("\n")).toContain("Received 小鸭");
     expect(eventsOf(target)).toEqual(eventsOf(oldDir));
     expect(readLog(target)).toEqual(readLog(oldDir));
@@ -126,15 +138,15 @@ describe("ducter move --receive --listen and --to", () => {
       expect(readFileSync(join(target, f))).toEqual(readFileSync(join(oldDir, f)));
     }
     expect(readFileSync(join(target, "move-receiving.json")).length).toBeGreaterThan(0);
-    // One use: the listener has stopped by the time its done resolves (a moment to release the port).
-    await Bun.sleep(100);
+    // One use: the listener has stopped by the time its done resolves.
     await expect(fetch(`${l.address}/move/hello`, { method: "POST", body: "{}" })).rejects.toBeDefined();
   });
 
   test("a task in the person's terminal: nothing is sent, and this home goes on", async () => {
     const said: string[] = [];
     const { host, isFrozen } = fakeHost();
-    const go = () => cmdMove({ ...baseCtx(oldDir), to: "http://127.0.0.1:9", code: "ABCD-EFGH", host, print: (s: string) => said.push(s) } as never);
+    const l = await startListener(join(home, "lent", ".ducter"));
+    const go = () => cmdMove({ ...baseCtx(oldDir), to: l.address, code: l.code, host, print: (s: string) => said.push(s) } as never);
     // Said by the home itself, which holds nothing still for it.
     const freeze = host.freeze;
     host.freeze = async () => ({ frozen: false, running: [], lent: [{ taskId: "t1", title: "Fix the CI" }] });
@@ -145,6 +157,9 @@ describe("ducter move --receive --listen and --to", () => {
     writeFileSync(join(oldDir, "in-terminal.json"), JSON.stringify({ version: 1, tasks: { t9: { state: "yours" } } }));
     expect(await go()).toBe(1);
     expect(isFrozen()).toBe(false);
+    expect(moveStand(oldDir)).toBe("home");
+    await fetch(`${l.address}/move/cancel`, { method: "POST" });
+    await l.p;
   });
 
   test("a wrong code is refused and writes nothing", async () => {
@@ -155,7 +170,7 @@ describe("ducter move --receive --listen and --to", () => {
     const code = await cmdMove({
       ...baseCtx(oldDir),
       to: l.address,
-      code: "ZZZZ-ZZZZ",
+      code: "ZZZZ-ZZZZ-ZZZZ",
       host,
       probe: async () => ({}),
       print: (s) => send.push(s),
@@ -167,24 +182,75 @@ describe("ducter move --receive --listen and --to", () => {
     expect(statSafe(target)).toBe(false);
   });
 
-  test("a dropped connection leaves the old home frozen, and --unfreeze restores it", async () => {
+  test("an address nobody answers at changes nothing; one lost on the way leaves it held, and --unfreeze takes it back", async () => {
     const { host, isFrozen } = fakeHost();
     const send: string[] = [];
     const code = await cmdMove({
       ...baseCtx(oldDir),
       to: "http://127.0.0.1:1",
-      code: "ABCD-EFGH",
+      code: "ABCD-EFGH-JKMN",
       host,
       probe: async () => ({}),
       print: (s) => send.push(s),
     } as never);
     expect(code).toBe(1);
-    expect(isFrozen()).toBe(true);
-    expect(send.join("\n")).toContain("This Ducter is frozen");
+    expect(isFrozen()).toBe(false);
+    expect(send.join("\n")).toContain("Nothing changed here");
+
+    const target = join(home, "lost", ".ducter");
+    const l = await startListener(target);
+    send.length = 0;
+    const lost = await cmdMove({
+      ...baseCtx(oldDir),
+      to: l.address,
+      code: l.code,
+      host,
+      step: (at: string) => (at === "packed" ? fetch(`${l.address}/move/cancel`, { method: "POST" }).then(() => l.p) : undefined),
+      print: (s: string) => send.push(s),
+    } as never);
+    expect(lost).toBe(1);
+    expect(moveStand(oldDir)).toBe("held");
+    expect(send.join("\n")).toContain("To send it again");
+    expect(statSafe(target)).toBe(false);
     const lifted: string[] = [];
     expect(await cmdMove({ ...baseCtx(oldDir), unfreeze: true, host, print: (s) => lifted.push(s) } as never)).toBe(0);
-    expect(isFrozen()).toBe(false);
+    expect(moveStand(oldDir)).toBe("home");
     expect(lifted.join("\n")).toContain("Unfrozen");
+  });
+
+  test("an older Ducter there is refused before anything changes", async () => {
+    const l = await startListener(join(home, "older", ".ducter"));
+    const { host, isFrozen } = fakeHost();
+    const send: string[] = [];
+    expect(await cmdMove({ ...baseCtx(oldDir), version: "1.3.0", to: l.address, code: l.code, host, print: (s: string) => send.push(s) } as never)).toBe(1);
+    expect(send.join("\n")).toContain("older Ducter (1.2.3)");
+    expect(isFrozen()).toBe(false);
+    await fetch(`${l.address}/move/cancel`, { method: "POST" });
+    await l.p;
+  });
+
+  test("taken back while it is being sent: it stays here, and what was sent can't start", async () => {
+    const target = join(home, "raced", ".ducter");
+    const l = await startListener(target);
+    const { host } = fakeHost();
+    const send: string[] = [];
+    const step = (at: string) => (at === "sent" ? cmdMove({ ...baseCtx(oldDir), unfreeze: true, print: () => {} } as never) : undefined);
+    expect(await cmdMove({ ...baseCtx(oldDir), to: l.address, code: l.code, host, step, print: (s: string) => send.push(s) } as never)).toBe(1);
+    expect(send.join("\n")).toContain("taken back here");
+    expect([moveStand(oldDir), moveStand(target)]).toEqual(["home", "received"]);
+    await l.p;
+  });
+
+  test("this computer's own network address refuses while Ducter here would listen only to itself", async () => {
+    const own = addressFor("0.0.0.0", 17777);
+    if (own.includes("127.0.0.1")) return; // no network here
+    const lines: string[] = [];
+    const ctx = { ...baseCtx(join(home, "own", ".ducter")), listen: true, listenTimeoutMs: 50, bindPort: 0, env: {}, at: own, print: (s: string) => lines.push(s) };
+    expect(await cmdMove({ ...ctx, bindHost: "127.0.0.1" } as never)).toBe(1);
+    expect(lines.join("\n")).toContain("--host 0.0.0.0");
+    lines.length = 0;
+    await cmdMove({ ...ctx, env: { DUCTER_HOST: "0.0.0.0" }, bindHost: "127.0.0.1" } as never);
+    expect(lines.join("\n")).toContain("ducter move --to");
   });
 
   test("a target that already has work refuses before listening", async () => {
@@ -192,7 +258,7 @@ describe("ducter move --receive --listen and --to", () => {
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, "settings.json"), "{}");
     const lines: string[] = [];
-    expect(await cmdMove({ ...baseCtx(target), listen: true, listenCode: "ABCD-EFGH", bindHost: "127.0.0.1", bindPort: 0, print: (s) => lines.push(s) } as never)).toBe(1);
+    expect(await cmdMove({ ...baseCtx(target), listen: true, listenCode: "ABCD-EFGH-JKMN", bindHost: "127.0.0.1", bindPort: 0, print: (s) => lines.push(s) } as never)).toBe(1);
     expect(lines.join("\n")).toContain("already has a Ducter with work");
   });
 });

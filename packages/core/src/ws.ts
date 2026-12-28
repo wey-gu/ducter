@@ -2724,12 +2724,14 @@ export function createWsHandler(deps: WsDeps) {
       }
       case "move_freeze":
       case "move_status":
-      case "move_unfreeze": {
+      case "move_unfreeze":
+      case "move_still": {
         // D627: answered on the asking socket only; the CLI (`ducter move`) is the caller.
         if (!deps.move) throw new Error("not available");
-        const t = f.t === "move_freeze" ? "move_freeze_result" : f.t === "move_unfreeze" ? "move_unfreeze_result" : "move_status_result";
+        const t = `${f.t}_result` as const;
         try {
-          const move = f.t === "move_freeze" ? deps.move.freeze() : f.t === "move_unfreeze" ? deps.move.unfreeze() : deps.move.status();
+          if (f.t === "move_still" && !ws.data.local) throw new Error("only from this computer");
+          const move = f.t === "move_freeze" ? deps.move.freeze() : f.t === "move_unfreeze" ? deps.move.unfreeze() : f.t === "move_still" ? deps.move.still() : deps.move.status();
           send(ws, { t, move });
         } catch (err) {
           send(ws, { t, error: (err as Error).message.slice(0, 200) });

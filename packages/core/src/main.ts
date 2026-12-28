@@ -113,6 +113,10 @@ export function stubPartner(core: CoreApi): Partner {
 export interface BootModules {
   runner?: Record<string, any>;
   partner?: Record<string, any>;
+  /** D1210: this Ducter is stopping to be sent to another computer: what else here must stop with it. */
+  stopSessions?(): Promise<void>;
+  /** D1210: it has stopped for that. What the process does then (absent: it ends). */
+  stoodDown?(): void;
 }
 
 const BANNER_WAIT_MS = 300;
@@ -131,8 +135,8 @@ export async function main(mods: BootModules = {}) {
     // D204: the projects in this computer's Ducter folder are offered on the New task card (core.ts).
     core = startCore({ persona, firstWords: {} });
   } catch (err) {
-    // A received home's own reason is not a port clash (D621); say it alone.
-    const received = /received from another computer/.test((err as Error).message);
+    // A move's own reason is not a port clash (D621); say it alone.
+    const received = /(from|to) another computer/.test((err as Error).message);
     console.error(`[ducter] failed to start core${received ? "" : ` (is port ${process.env.DUCTER_PORT || 7777} in use?)`}:`, (err as Error).message);
     process.exit(1);
   }
@@ -264,7 +268,8 @@ export async function main(mods: BootModules = {}) {
     if (stopping) return;
     stopping = true;
     console.log(`[ducter] ${sig}: shutting down`);
-    const force = setTimeout(() => process.exit(1), 5000);
+    const move = sig === "move"; // D1210: its folder says so already: whatever starts here next is no home
+    const force = setTimeout(() => process.exit(1), move ? 20_000 : 5000);
     // D1057: the apps say "restarting, back in a moment" and dial again every second, never
     // "can't reach" with 15 s between tries while the home comes back.
     try {
@@ -280,12 +285,19 @@ export async function main(mods: BootModules = {}) {
       }
       console.log(`[ducter] ${label} stopped in ${Date.now() - t0} ms`);
     }
+    if (move) await mods.stopSessions?.().catch((err) => console.warn("[ducter] its agents' process didn't stop:", (err as Error).message));
     await core.stop();
     clearTimeout(force);
-    process.exit(0);
+    if (!move || !mods.stoodDown) process.exit(0);
+    process.off("SIGINT", onInt);
+    process.off("SIGTERM", onTerm);
+    mods.stoodDown();
   };
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  const onInt = () => void shutdown("SIGINT");
+  const onTerm = () => void shutdown("SIGTERM");
+  process.on("SIGINT", onInt);
+  process.on("SIGTERM", onTerm);
+  core.onStill(() => void shutdown("move"));
   return { core, runner, partner, identitySource: source, identity, shutdown };
 }
 

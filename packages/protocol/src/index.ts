@@ -2210,6 +2210,8 @@ export interface MoveControl {
   unfreeze(): MoveState;
   status(): MoveState;
   frozen(): boolean;
+  /** D1210: frozen, it writes that it is held and stops: from then on this folder is nobody's home. */
+  still(): MoveState;
 }
 
 export type ClientFrame =
@@ -2554,6 +2556,8 @@ export type ClientFrame =
   | { t: "move_freeze" }
   | { t: "move_status" }
   | { t: "move_unfreeze" }
+  // D1210: frozen, stop being the home so it can be sent whole (this computer's own socket only).
+  | { t: "move_still" }
   // D514: `ducter worktrees [--plan]`: every working copy Ducter made, what goes when and what stays and why; changes nothing. Answered with worktrees_plan_result.
   | { t: "worktrees_plan" }
   // D829 (research/266): `ducter keep export <keep>`: the Keep as its keep/1 file (a Keep's id, its mechanism's id, or its title). Answered with keep_export_result.
@@ -3045,6 +3049,7 @@ export type ServerFrame =
   | { t: "move_freeze_result"; move?: MoveState; error?: string }
   | { t: "move_status_result"; move?: MoveState; error?: string }
   | { t: "move_unfreeze_result"; move?: MoveState; error?: string }
+  | { t: "move_still_result"; move?: MoveState; error?: string }
   | { t: "worktrees_plan_result"; plan?: import("./tidy.ts").TidyPlan; error?: string }
   | { t: "keep_export_result"; id?: string; text?: string; error?: string }
   | { t: "keep_adopt_result"; plan?: import("./keep-spec.ts").KeepAdoptPlan; bound?: boolean; /** D829: bound, but the plan's widening fields wait for the person's Go. */ waitsForGo?: boolean; error?: string }

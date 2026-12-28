@@ -5,10 +5,12 @@
 > `ducter move --receive <file>`, one encrypted file carried by hand. Third slice built
 > (D627): `ducter move --receive --listen` and `ducter move --to <address> --code <code>`,
 > the freeze, and the same bundle sent over one X25519 connection; `ducter move --unfreeze` is
-> the way back. Tested over fake homes on localhost (`packages/cli/test/move.test.ts`,
+> the way back. Fourth slice built (D1210; tried for real Mac to Linux and back, 2026-12-28): the switch-over, the restore from a file and the way back (§5a).
+> Tested over fake homes on localhost (`packages/cli/test/move.test.ts`,
 > `packages/cli/test/move-bundle.test.ts`, `packages/cli/test/move-send.test.ts`,
-> `packages/core/test/move-receiving.test.ts`, `packages/core/test/move-freeze.test.ts`).** Still
-> owed: the Mem/Bridge handover, cut-over, rollback, the known-worker shortcut and resumable
+> `packages/core/test/move-receiving.test.ts`, `packages/core/test/move-freeze.test.ts`), and over two real
+> processes killed at every step (`packages/cli/test/move-switch.test.ts`).** Still
+> owed: the Mem/Bridge handover, sending only what changed on the way back, the known-worker shortcut and resumable
 > chunks, the app's row (`design/todo.md` "Moving Ducter"). Labels: **VERIFIED** (code read this
 > session), **DOCUMENTED** (a design note or vendor page says so), **INFERRED** (judgment).
 
@@ -41,7 +43,7 @@ move to another computer**; the verb 搬 is already the glossary's for a task (D
 
 **North star.** 好用: one command (later one row in Settings). 顺滑: devices follow by themselves.
 赏心悦目: the plan reads as a short letter, sections in the person's language, sizes beside
-each line. 放心: the plan first, nothing written; a verified count; 30 days to go back. 惊喜: the
+each line. 放心: the plan first, nothing written; a verified count; a way back. 惊喜: the
 phone in your pocket just keeps working on the new address.
 
 ## 2. What a home is made of (VERIFIED from code, 2026-11-24)
@@ -77,6 +79,9 @@ Everything below lives in `<dataDir>` (default `~/.ducter`) unless said.
 
 ## 3. Work under way
 
+> The design. Built so far (D1210): every task reaches a turn end and its record goes; a task without a folder
+> carries on there. Pushing branches and the old computer doing tasks for the new home by itself are not built; the plan says so per task.
+
 At the freeze (§5 step 3) every task on the home gets one of four fates, said per task in the plan:
 
 - **On another computer** (a worker): keeps going; its computer reconnects to the new address
@@ -93,6 +98,8 @@ Default: wait for the tasks on the home to reach a turn end, up to 10 minutes, t
 (the plan says the count). Routines whose place is on this computer stay here the same way.
 
 ## 4. Mem, Bridge and helpers: one connection, handed over
+
+> Not built: after a move the person looks at the connection in Settings on the new computer.
 
 D324 already built the move for one connection: **改由这台收 / Receive here instead** connects
 the new home for the same identity, then revokes the other, one Go for both. The move reuses it
@@ -130,11 +137,9 @@ worker; their task keys stay valid because `mcp.secret` moves.
    `move-receiving.json` marker says this home is received but not switched over, and `startCore`
    refuses to start it (two homes on one chat app is D324's bug). It prints the sign-ins to redo
    (agents that share one reason are one line, GitHub its own), the Mem line and the devices line
-   in `--plan`'s words. Its last line promises no way back this slice has not built: the old
-   computer is untouched and still the one running. No pollers, no routines, no network, no
-   cut-over.
+   in `--plan`'s words, and starts only on the person's word (§5a).
 4. **Freeze and send (built, D627).** On the new computer, `ducter move --receive
-   --listen` makes an ephemeral X25519 key, prints one one-time code (D83's alphabet, 10 minutes,
+   --listen` makes an ephemeral X25519 key, prints one one-time code (D83's alphabet, 12 letters, 10 minutes,
    one use) with its address, and waits for exactly one sender; after its answer it stops. On the
    old home, `ducter move --to <address> --code <code>` connects to the running core and freezes
    it: routines, tasks in rounds, waits and Keeps hold (a held clock and a Keeps hold, never a
@@ -153,20 +158,61 @@ worker; their task keys stay valid because `mcp.secret` moves.
 5. **Handover.** §4, then the tunnel: the old home stops cloudflared, the new home runs it with
    the same credentials (same hostname). A domain way: the plan's DNS line, checked by the
    new home's own `/.well-known/ducter-home` before it counts.
-6. **Cut-over.** The old home sends every socket `{t:"ways"}` with the new home's ways first,
-   then a `moved` frame, and stops. Apps, the CLI and workers race the new ways, verify the same
-   key, and connect (D293); their tokens are in the moved `devices.db`. The new home starts its
-   pollers, routines and the parked tasks. Counts in the conversation: **搬好了：{n} 条记录都在。/
-   Moved: all {n} entries are here.**
-7. **After.** The old computer, by default, joins the new home as a computer that does tasks
-   (D155, one Go, default yes when it has local work or Mac abilities). Its old data folder is
-   kept frozen 30 days; its Ducter answers only in *moved* mode: a web page shows where Ducter
-   went, a socket gets the ways and `moved`. Then it deletes the frozen folder, the home key last.
-8. **Rollback.** `ducter move --back` (and a row on the new home) is the same move in reverse,
-   carrying only the Log after the freeze's seq plus changed files, so it takes seconds. If the
-   new computer is gone, `ducter move --undo` on the old one starts it again from its frozen
-   point after the person confirms, naming what is lost (entries after the freeze, by count).
-   Only one home serves at a time: `--undo` first tells the new home to stop if it can reach it.
+6. **Switch-over (built, D1210).** §5a. The old one lets go durably, then the new one starts. The old one
+   then tells its devices the new address and is nobody's home.
+7. **After.** The old computer keeps its data folder as it was at the moment it let go, and goes on
+   telling devices the new address for as long as `ducter up` (or its service) runs there. Nothing deletes
+   it by itself. Not built: making it a computer that does tasks (D155) by itself, and the 30 days.
+8. **The way back (built, D1210).** The same move in the other direction: `--receive --listen` on the old
+   computer, `--to` on the new one. The whole of it is sent again (only what changed since: `todo.md`). If
+   the new computer is gone: `ducter move --other-is-gone` on the old one, which names what is lost.
+
+## 5a. The switch-over: who may run, and when (D1210)
+
+**The rule: never two homes at once, whatever is killed or lost at whatever moment.** Each side keeps its state as one
+file in its data folder. A change of state is one rename (or one delete) of that file, so two commands
+that race can't both win, and a kill leaves the state before or the one after. `startCore` refuses to
+run in every state but *home*. `ducter up` in any other state runs a small stand-in on the home's
+port (`packages/core/src/move-away.ts`): no Log, no partner, no pollers, and it never proves the home's
+key, so no device takes it for the home.
+
+The new one can start only with the **release**: 16 letters the old one makes for this one move. With the
+bundle goes only their SHA-256. The old one gives the letters out only once *gone* is on its disk.
+
+| Where | State (file) | It may run | Started again in this state (`ducter up`) | Ways out |
+|---|---|---|---|---|
+| old | **home** (none; or `move-frozen.json`, held but running) | yes | runs | `--to`, `--unfreeze` |
+| old | **held** (`move-held.json`): stopped, and the bundle is made and sent | no | stand-in: "being moved", serves nothing | `--to` again, which goes on to *gone*; `--unfreeze`, back to *home* |
+| old | **gone** (`move-gone.json`): let go | no | stand-in: offers the release until the new one has it, tells devices the new address | the move back (`--receive --listen`); `--other-is-gone` after a yes |
+| new | empty | no Ducter yet | a fresh one | `--receive` |
+| new | **received** (`move-receiving.json`): every file and the Log checked | no | stand-in: waits for the release | the release over the network or typed (`--code`); `--other-is-gone` after a yes; `--receive` again, which replaces it |
+| new | **home** (`move-arrived.json`, a record only) | yes | runs | a move of its own |
+
+The order of one move, and what a kill or a lost answer means at each step:
+
+| # | Step | Lost or killed here |
+|---|---|---|
+| 1 | old asks the new one: does the code match, is its Ducter as new as mine | nothing has changed on either side |
+| 2 | old freezes; its tasks reach the end of their turn | *home*, frozen; `--unfreeze` |
+| 3 | old writes **held**, then stops: agents, Log, port | *held* |
+| 4 | old, stopped, makes the bundle and sends it; new checks all of it and writes **received** | *held* + empty or *received*. A lost answer is the same: old hasn't let go, so new can't start. Send again or unfreeze |
+| 5 | old renames held to **gone** | *held* or *gone*, never between |
+| 6 | old gives new the release; new renames received to **arrived**, answers, and starts | *gone* + *received* or *home*. Old offers again every few seconds, also after a restart. If the answer is lost and new already runs, old stays *gone* and says so: look at the new one, and type the code there if it still waits |
+
+Nobody guesses. Between 5 and 6 there may be no home for a while; there are never two. The bundle is made with
+the old one stopped, so nothing can be written after it: what arrives is the whole Log.
+
+**A bundle file has no old one to ask.** Its received copy carries no release, so only the person can say it: *the other
+one is gone, or will never run again*. Ducter first asks every address in the bundle to prove
+the home's key; if one does, it refuses. It can't see a Ducter that is off or has no address, and says so:
+two would answer the same chats, run the same Autos twice, and drift apart.
+
+**Addresses.** The new one says its address with `--at <address>`, or with `--host` when it listens on the network; it
+drops the old computer's Tailscale and home-network addresses and keeps a domain and a tunnel. An address made after the
+move is told to the old one there: `ducter move --at <address>`, taken only if it proves the home's key.
+The apps follow only a home with two known ways or more, so the stand-in always names the address the device
+came by as well. An old Cloudflare tunnel is stopped once *gone*; its credentials moved, so the new one
+starts it.
 
 **Zero loss, measured.** Equal Log count and last-event hash; every manifest hash; chat cursors
 continuous; one Bridge connection at the end (Mem's list); every paired device seen on the new
@@ -176,11 +222,11 @@ cut-over is what adds the rest.
 
 ## 6. Risks and what is not decided
 
-- **The home key on two disks** for the 30 days. Alternative: a fresh key with a succession
+- **The home key on two disks** for as long as the old folder is kept. Alternative: a fresh key with a succession
   statement signed by the old one (clients would need it in Go, Swift and Kotlin). Moving the key
-  works with every client today; the frozen copy goes when the 30 days end.
+  works with every client today; the old folder is refused as a home (§5a) but nothing deletes it by itself.
 - **A device that sleeps through the cut-over** keeps the old ways. The old home in *moved* mode
-  hands them the new ways for 30 days; after that, it pairs again. Listed in the plan (not seen
+  hands them the new ways for as long as it runs there; after that, it pairs again. Listed in the plan (not seen
   in over a month).
 - **A web page's address changes** unless the tunnel moves; push still arrives (VAPID moves), but
   a tap opens the old address, which says where Ducter went.
@@ -195,8 +241,11 @@ cut-over is what adds the rest.
   settings write can land between two files. The network slice freezes first; the file slice
   still says it does not.
 - **One request, no resume** (D627): the bundle crosses as one encrypted body. A drop
-  leaves the old home frozen on purpose (nothing is half-switched), and `--unfreeze` is the way
-  back; resumable chunks are next.
+  leaves the old home held on purpose (nothing is half-switched), and `--unfreeze` is the way
+  back; resumable chunks are next. It streams from file to file, so its size is the disk's matter.
+- **A yes nobody can check** (D1210): `--other-is-gone` with the other one switched off, not gone, makes two
+  homes when it comes back. Nothing on either computer can see that. It is asked in those words, never
+  offered as the ordinary way, and refused whenever the other one answers.
 - **The known worker's shortcut** (D627): a computer that already does tasks for the home
   could skip the code over its authenticated worker socket (move.md's choice when both ends know
   each other). This slice always uses the address and the code, which works for any computer;
@@ -221,7 +270,7 @@ cut-over is what adds the rest.
   wrong passphrase, a changed byte after the header, and a target with work refused with nothing
   written; bundling a home with its Log still open leaves every file's size and mtime unchanged
   and still receives every event; zh and en words for the sign-ins, the Mem line and "no pairing
-  again". Not run on the author's real home; not tried across two real computers.
+  again". Not run on the author's real home; two made-up ones went Mac to Linux and back on 2026-12-28.
 - `packages/core/test/move-freeze.test.ts` (D627): a fake clock and runner: a routine due
   during the freeze does not start and starts after `unfreeze`; a new task is refused with the
   moving line and opens after; the running list names a task at work; a freeze survives a restart
@@ -230,4 +279,4 @@ cut-over is what adds the rest.
   listener and a fake core host: the send round-trips the same events, `readLog` projection and
   files; a wrong code is refused with nothing written; a dropped connection leaves the old home
   frozen and `--unfreeze` restores it; the listener stops after one use; a non-empty target refuses
-  before listening. Not tried across two real computers; no cut-over.
+  before listening. The cut-over is §5a.

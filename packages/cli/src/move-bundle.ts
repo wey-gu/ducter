@@ -11,12 +11,8 @@
 // `--receive <file>` checks the passphrase, every file's SHA-256, and the Log's event count and
 // last-event hash; refuses a data folder that already has work; imports into a fresh folder with
 // 0600 files and 0700 folders; re-locks Autofill with the new home's own key; and writes a
-// receiving marker. It cuts nothing over: no pollers, no routines, no network.
-//
-// Not here (design/move.md §5, todo.md): the freeze, the one-time move code and X25519 between two
-// homes, resumable chunks over HTTPS or the worker socket, the Mem/Bridge handover, cut-over,
-// rollback, and the app's row.
-import { Database } from "bun:sqlite";
+// receiving marker (D1210, design/move.md §5a: received, and nobody's home until it is let in).
+import { constants, Database } from "bun:sqlite";
 import {
   createCipheriv,
   createDecipheriv,
@@ -33,6 +29,7 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -47,9 +44,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { incomingOf, MOVE_FILES, MOVE_RECEIVED, moveStand, syncDir, writeDurable, type MoveReceived, type MoveStand } from "@ducter/core/src/move-state.ts";
 import { keySource } from "@ducter/protocol/src/lock-key.ts";
 import type { MsgKey } from "./i18n.ts";
 
@@ -163,6 +161,10 @@ export interface BundleReadInput {
   passphrase: string;
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
+  /** A folder in one of these states may be replaced (default: a received one, which never ran). */
+  over?: MoveStand[];
+  /** D1210: what the received folder keeps of this move, to know its release by. */
+  move?: Pick<MoveReceived, "id" | "release" | "listen" | "ways">;
   /** A test seam: bytes free where the data folder will go (else measured). */
   freeBytes?: number;
 }
@@ -196,11 +198,12 @@ const NOT_CARRIED = new Set([
   "devices.db-shm",
   "devices.db-wal",
   "handsets.json",
+  "holders",
+  "holders-home",
   "in-terminal.json",
   "kept-keys",
   "key-grants.json",
-  "move-frozen.json",
-  "move-receiving.json",
+  ...MOVE_FILES,
   "own-phone.json",
   "phone",
   "scratch",
@@ -212,7 +215,11 @@ const NOT_CARRIED = new Set([
 ]);
 
 /** Never written from a bundle: the old home's own locks, keys and transients. */
-const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", "move-frozen.json", "move-receiving.json"]);
+const FORBIDDEN_IN_BUNDLE = new Set(["saved/key", ...MOVE_FILES]);
+
+/** This computer's own, kept beside a folder that comes back to it (the way back). */
+const STAYS_HERE = ["bin", "browser", "browser-profiles", "handsets.json", "kept-keys", "key-grants.json", "own-phone.json", "phone", "task-keys", "tools"];
+
 
 const isTransient = (n: string) =>
   n === ".DS_Store" ||
@@ -251,11 +258,9 @@ async function hashFile(path: string): Promise<{ size: number; sha256: string }>
 
 /** The Log's own count and last-event hash, read from a closed snapshot (never a live file). */
 export function logFacts(path: string): { events: number; last: { seq: number; hash: string } } {
-  const bytes = readFileSync(path);
-  // A WAL-mode file with no -wal that is read-only makes SQLite want a -shm; set the header back
-  // to rollback in this in-memory copy (only), as move.ts's own openRead does.
-  if (bytes.length >= 20 && bytes[18] === 2 && bytes[19] === 2) bytes[18] = bytes[19] = 1;
-  const db = Database.deserialize(bytes, true);
+  // immutable: nothing else has it open, so SQLite makes no -wal or -shm beside it. Never read into
+  // memory: a Log is gigabytes on a home that has run for months.
+  const db = new Database(`file:${encodeURI(resolve(path)).replace(/[?#]/g, encodeURIComponent)}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
   try {
     const events = (db.query("SELECT COUNT(*) AS n FROM events").get() as { n: number }).n;
     const last = db.query("SELECT seq, kind, body FROM events ORDER BY seq DESC LIMIT 1").get() as
@@ -545,7 +550,7 @@ export async function writeBundle(i: BundleWriteInput): Promise<BundleWriteResul
       redo: i.redo,
       stays: i.stays,
       notes: i.notes,
-      notCarried: ["browser-profiles when not the same system", "saved/key", "move-frozen.json", "kept-keys", "task-keys", "key-grants.json", "phone", "handsets.json", "in-terminal.json", "own-phone.json", "bin", "browser", "checks", "doctor-data", "scratch", "tools", "updates", "web-look", "logs"],
+      notCarried: ["browser-profiles when not the same system", "saved/key", "move-frozen.json", "kept-keys", "task-keys", "key-grants.json", "phone", "handsets.json", "holders", "in-terminal.json", "own-phone.json", "bin", "browser", "checks", "doctor-data", "scratch", "tools", "updates", "web-look", "logs"],
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest), "utf8");
     const lenBuf = Buffer.alloc(4);
@@ -666,7 +671,8 @@ class Reader {
 export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> {
   const target = resolve(i.dataDir);
   if (existsSync(target) && !statSync(target).isDirectory()) return { ok: false, error: "not_empty" };
-  if (homeHasWork(target)) return { ok: false, error: "not_empty" };
+  const taken = () => homeHasWork(target) && !(i.over ?? ["received"]).includes(moveStand(target));
+  if (taken()) return { ok: false, error: "not_empty" };
   const file = resolve(i.file);
   let h: ParsedHeader | undefined;
   try {
@@ -689,7 +695,10 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };
   }
-  const staging = mkdtempSync(join(parent, ".ducter-receive-"));
+  // What a killed receive left beside it goes first: it can be the size of the whole Ducter.
+  const prefix = `.ducter-receive-${basename(target)}-`;
+  for (const n of readdirSync(parent)) if (n.startsWith(prefix)) rmSync(join(parent, n), { recursive: true, force: true });
+  const staging = mkdtempSync(join(parent, prefix));
   chmodSync(staging, 0o700);
   try {
     const decipher = createDecipheriv(CIPHER, key, Buffer.from(h.header.iv, "base64"));
@@ -754,6 +763,13 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
           await new Promise<void>((r, j) => ws.end((e?: Error | null) => (e ? j(e) : r())));
         }
         chmodSync(dest, 0o600);
+        // On the disk, not only handed to it: the old one lets go on this side's word.
+        const fd = openSync(dest, "r");
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
         if (got !== f.size || hh.digest("hex") !== f.sha256) return { ok: false, error: "tampered" };
       }
       await reader.end();
@@ -788,13 +804,20 @@ export async function readBundle(i: BundleReadInput): Promise<BundleReadResult> 
       }
     }
 
-    // A marker so this folder is visibly "received, not switched over" until the cut-over slice.
-    writeFileSync(join(staging, "move-receiving.json"), JSON.stringify({ v: 1, from: manifest.from, at: manifest.createdAt, log: manifest.log }, null, 2) + "\n", { mode: 0o600 });
-
-    if (homeHasWork(target)) return { ok: false, error: "not_empty" };
-    if (existsSync(target)) rmSync(target, { recursive: true, force: true });
-    renameSync(staging, target);
-    chmodSync(target, 0o700);
+    if (taken()) return { ok: false, error: "not_empty" };
+    const was = existsSync(target) ? moveStand(target) : undefined;
+    // Received, and nobody's home until it is let in (move-state.ts).
+    writeDurable(join(staging, MOVE_RECEIVED), { v: 1, from: manifest.from, at: manifest.createdAt, log: manifest.log, ...i.move } satisfies MoveReceived);
+    // Two renames, and a kill between them is finished by whoever looks next (moveStand's settle).
+    const incoming = incomingOf(target);
+    const aside = `${target}.before-${Date.now()}`;
+    rmSync(incoming, { recursive: true, force: true });
+    renameSync(staging, incoming);
+    if (was) renameSync(target, aside);
+    renameSync(incoming, target);
+    syncDir(parent);
+    if (was === "gone") for (const n of STAYS_HERE) if (existsSync(join(aside, n)) && !existsSync(join(target, n))) renameSync(join(aside, n), join(target, n));
+    if (was) rmSync(aside, { recursive: true, force: true });
     return { ok: true, manifest, bytes: manifest.files.reduce((n, f) => n + f.size, 0), files: manifest.files.length, events: log.events, relocked: relock.length };
   } catch (e) {
     return { ok: false, error: "write", detail: (e as Error).message };

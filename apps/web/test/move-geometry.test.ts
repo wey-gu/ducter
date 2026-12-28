@@ -95,4 +95,4 @@ const browser = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Conte
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 90_000);

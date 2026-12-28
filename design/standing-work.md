@@ -41,7 +41,7 @@
 - **What waits for the person** is in 待你处理 once, naming the Keep; the sheet says the count.
 - **Three scopes, three places (D540, D593, D1192).** What the person says about the work is one of three, and
   the partner's `keep_change` judges which (no phrase matching). **From now on** is `also`, and it is what a
-  correction is unless said otherwise: added to the person's words (`said`), which every round reads first; a
+  correction is unless said otherwise: added to the person's words (`said`), which every round goes by; a
   round under way hears it at once. **This round only** ("这轮先审 #551") is `also` with `once` (and `look_now` to
   start now), kept as `next`, taken at that round's wake into `now` (said again if the round's context is
   compacted) and gone at the next wake; a round under way hears it at once. **When it all ends** ("盯到 #10932 合并")
@@ -63,14 +63,14 @@
   began are never written over: it is handed them and merges again. The change is recorded with the
   words it replaced before anything waits, so 改回去 puts those back whole. Whoever changes the
   words, a round under way or each piece a helper holds hears them whole.
-- **Every round hears the Keep first (D593).** A round's wake is one line naming the Keep (the transcript and
-  the keeper read it as a wake), then **「{title}」现在的要求（每一轮都以这里为准）**: what the person has said
-  that still holds, newest first, then the brief it opened with as how it began (D1192, `focus-window.md`; with
-  nothing said since, their words whole), its end (only when the loop really ends on it), when it speaks, its limits, this round's ask, and
-  that the agent's earlier notes and checkpoints are only notes (work the Keep doesn't ask for is not done any
-  more). Then the round's protocol and the person's clock, then the agent's own note from its last round, as
+- **Every round goes by the Keep first (D593, D1220).** A round's wake is one line naming the Keep (the transcript and
+  the keeper read it as a wake), then **「{title}」现在的要求**: the list the session was given of what the person said that
+  still holds, and what they said after it, over the brief and over the agent's own earlier notes and checkpoints (work
+  the person doesn't ask for is not done any more), and this round's ask. The list itself, with the Keep's end, when it
+  speaks and its limits (its words and limits also while it is paused and after it ended), is said once for as long as the session remembers it, and before anything else in a new one
+  (`focus-window.md`, "Said once per memory"). Then the round's protocol and the person's clock, then the agent's own note from its last round, as
   its note, then what the person allowed without asking and, for a review Keep, the review requests the to-do
-  sources saw. The same block heads the brief again after a compaction, and a fresh round's seed (D394)
+  sources saw. A fresh round's seed (D394)
   comes after the wake, so the agent's notes never sit above the person's words. Hel showed why: the agent's
   own note ("…100gle 分派、Backbone 生产部署及 Cloud 小时门禁") opened every wake for two days after the
   person said "only reviews". Rolling to a fresh session every N rounds was not added: D394 already starts
@@ -143,8 +143,8 @@
   minute the sentence holds: the Keep is 已完成, its mechanism ends, and its task hears it once and
   finishes. The head says the end, `第 N 轮` and `跑了 …`; a no-end Keep says 没有说什么时候结束.
   **It never asks whether to end** (D1141). A round is told to report done only when the whole of it is
-  done, so a done report is read as that, once, by the cheap model: what was asked, the last three
-  reports, and what the task itself still waits for. *Over:* its rounds end, the task is done, its
+  done, so a done report is read as that, once, by the one reading of D1214 (`self-repair.md`): what was asked,
+  the last three reports, its pull requests and what the task itself still waits for. A plain *over* from it ends the work; an empty list of steps never does. *Over:* its rounds end, the task is done, its
   result was already relayed. *More:* the next round comes as before. *Standing* (asked for with no
   end): it goes on, and is not read again until its words change. No answer is *more*. A wake or
   someone's words since the report, or a question of its own still open, leave it going. Rounds with
@@ -187,8 +187,9 @@
   A rule joins the Auto's words only on their tap. A card is taken back when the rules change, or when a
   newer word of theirs settles it.
 - **D1115, it goes on until nothing can move.** The clock restarts work that stopped; it never says when to
-  stop. When a round of such work (`end.work`) reports done, a model reads its last reports: can it advance
-  anything now? Then the next round starts at once in the same task. Otherwise the clock starts it, as it does
+  stop. When a round of such work (`end.work`) reports done, the reading of D1214 says from its last reports whether
+  a step is its own now. Reports that say the same with nothing new between them, and the person's words on how much a round does or when,
+  leave it to the clock; so does their Stop. Then the next round starts at once in the same task. Otherwise the clock starts it, as it does
   after a question that holds everything, a round under 2 minutes, or on a rhythm counted from a round's end.
 - **D1117, a question about one item stops only that item.** Such work may ask with `blocking: false`: the card
   waits for the person, the rounds go on with the rest and are told what still waits. `blocking: true` holds the rounds.

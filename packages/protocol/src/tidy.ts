@@ -52,6 +52,8 @@ export interface CopyFacts {
   busy?: boolean;
   /** HEAD is on this branch, not the task's. */
   otherBranch?: string;
+  /** D1214: the newest commits that are only here, "HH:MM subject" (a brief look: no size). */
+  commits?: string[];
   /** Its size on disk (bytes), for the line that says what was freed. */
   bytes?: number;
 }

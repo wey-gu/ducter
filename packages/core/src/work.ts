@@ -5,7 +5,7 @@ import { readdir, stat } from "node:fs/promises";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Bodies, CheckSpec, EventSpec, LogEvent, OnHand, Place, RoutineTrigger } from "@ducter/protocol";
+import type { Bodies, CheckSpec, EventSpec, LangTag, LogEvent, OnHand, Place, RoutineTrigger } from "@ducter/protocol";
 import { directOnly, directOnlyWhy, fill, harnessName, words } from "@ducter/protocol";
 import { langOfText } from "./lang.ts";
 import { urlArgv, WATCH_MAX_ITEMS } from "@ducter/protocol/src/watch.ts";
@@ -44,13 +44,13 @@ export interface Work {
   wakes(e: LogEvent): boolean;
   setJudge(j: Judge | undefined): void;
   /** D533: a Keep's rules as they are now, told to each round of a task in rounds (or a routine's run) once the person changed them. */
-  setKeepRules(f: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined): void;
+  setKeepRules(f: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined): void;
   /** D1067: the goal a routine's Keep works toward; its rounds then go on with the work in one task. */
   setKeepGoal(f: ((routineId: string) => string | undefined) | undefined): void;
   /** D1115: whether a goal's work can still be advanced now, so its next round starts at once. */
   setKeepGoOn(f: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined): void;
   /** D533: a Keep's rules as they are now, told to each round of a task in rounds (or a routine's run) once the person changed them. */
-  setKeepRules(f: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined): void;
+  setKeepRules(f: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined): void;
   /** D612: the small app a round of this task should fill (its own or its Keep's), or "". */
   setAppNote(f: ((taskId: string) => string | undefined) | undefined): void;
   /** D628: the true state of a hand-off whose PR merged or closed, told to the task when it wakes anyway. */
@@ -93,6 +93,12 @@ export interface WorkOptions {
   /** D854: a task in rounds' Auto's `when.check`, run by code before its timed round (no model). */
   /** D982: whether a task waits on a person now (its own plain timers are held, quiet-wait.ts). */
   waitsOnPerson?: (taskId: string) => boolean;
+  /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
+  waitsElsewhere?: (taskId: string) => boolean;
+  /** D1214: the person stopped it, and has said nothing to it since. */
+  stoppedByThem?: (taskId: string) => boolean;
+  /** D1214: a wait's look that ran and found it not over yet. */
+  looked?: (w: Bodies["waiter"], since?: string) => void;
   /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   checkGate?: (taskId: string) => (() => Promise<{ go: false } | { go: true; input: string }>) | undefined;
@@ -424,10 +430,10 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
-  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.clock ? { clock: o.clock } : {}) });
-  let keepRules: ((of: { taskId: string } | { routineId: string }) => string | undefined) | undefined;
+  let keepRules: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
   let keepGoOn: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined;
   let appNote: ((taskId: string) => string | undefined) | undefined;
@@ -441,7 +447,7 @@ export function createWork(o: WorkOptions): Work {
     }
     for (const id of ids) o.connections?.grant(to, id);
   };
-  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId) => keepRules?.({ routineId }), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
+  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId, part, lang) => keepRules?.({ routineId }, part, lang), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
   const owned = createOwned({ log, tasks, runner: o.runner, check, clock: o.clock, ...(o.ownedEveryMs ? { everyMs: o.ownedEveryMs } : {}) });
   // D528: a time as the person reads it, in their zone ("15:13"; another day: "2026-11-25 15:13", with the zone named).
   const localTime = (ms: number, from?: number): string => {
@@ -456,7 +462,7 @@ export function createWork(o: WorkOptions): Work {
       return new Date(ms).toISOString().slice(11, 16);
     }
   };
-  const loops = createLoops({ log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
+  const loops = createLoops({ ...(o.stoppedByThem ? { stoppedByThem: o.stoppedByThem } : {}), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
 
   /** D483: what a wait's last looks saw (they are logged only when what they saw changed), oldest first. */
   const looksOf = (w: Bodies["waiter"]): string => {
@@ -527,7 +533,7 @@ export function createWork(o: WorkOptions): Work {
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet");
     else
-      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
+      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, loops.pressed(w.waiterId) ? { asked: true } : paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
         console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
         loops.wakeFailed(w.taskId!, (err as Error).message);
       });
@@ -762,7 +768,7 @@ export function createWork(o: WorkOptions): Work {
         note:
           (loops.get(taskId)?.state === "on"
             ? "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. End your turn now; you will be woken then, and nobody needs a report from a round that found nothing new. Ducter keeps this task going in rounds until the person says stop: a round's report never ends it."
-            : "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. End your turn now; you will be woken then, and nobody needs a report from a round that found nothing new. To repeat, call wait_for again when you wake.") +
+            : "Armed; it replaces any timer you had. If you tell the person when, say atLocal (their time) or \"in N minutes\", never UTC. This is only an alarm: if what it is for, or anything else asked of you, is work you can do now, do it now and keep the alarm for what has to come from outside. Otherwise end your turn; you will be woken then, and nobody needs a report from a round that found nothing new. To repeat, call wait_for again when you wake.") +
           (backedOff ? ` ${fill(wordsOf(reason).slowNote, { n: String(streak), every })}` : "") +
           (polling >= SHORT_TIMER_NUDGE ? ` ${fill(POLLING_NOTE, { n: String(polling) })}` : ""),
       };

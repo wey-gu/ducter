@@ -46,7 +46,7 @@ export interface PlaceOps {
    *  unstarted: a task dropped before it was briefed; its branch goes too while it holds nothing. */
   archive(place: Place, o?: { unstarted?: boolean }): Promise<ActionResult & { removed: boolean; bytes?: number; gone?: boolean }>;
   /** D514: what the computer that holds the copy says of it (integrate.ts copyFacts); undefined: it can't tell (an older worker). */
-  copyFacts(place: Place): Promise<CopyFacts | undefined>;
+  copyFacts(place: Place, brief?: boolean): Promise<CopyFacts | undefined>;
   /** D1000: the rebuildable folders in a task's scratch on that computer go (scratch-tidy.ts); undefined: an older worker. */
   /** D1140: one pass over the working copies tasks made for themselves on that computer; `plan` only says. */
   copiesTidy(o: { busy: string[]; plan: boolean }): Promise<CopiesTidied | undefined>;
@@ -402,7 +402,7 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     archive: (place, o) =>
       ask<ActionResult & { removed: boolean; bytes?: number; gone?: boolean }>("archive", { place, ...(o?.unstarted ? { unstarted: true } : {}) }, 60_000).catch((err) => (isOldOp(err) ? { ...old(), removed: false } : Promise.reject(err))),
     // D514, D1140: an older worker can't tell, so its copies stay.
-    copyFacts: (place) => look("copyFacts", { place }, 60_000),
+    copyFacts: (place, brief) => (brief ? look("copyBrief", { place }, 15_000) : look("copyFacts", { place }, 60_000)),
     copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
     scratchSizes: (min) => look("scratchSizes", { min }, 20 * 60_000),
     copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),

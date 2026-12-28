@@ -201,7 +201,9 @@ ends it when it holds. Then:
   120, and every 120 after that, until the wait on the person ends. State, never words: a wait on a
   machine (a check, an event, a judge: CI, a build, a merge), **现在跑一次 / Run it now** and a wait
   for an agent's allowance are never held. (hel 2026-12-09: mem-release's 5-minute timer woke the
-  model 48 times overnight while the author slept, research/314 D4.)
+  model 48 times overnight while the author slept, research/314 D4.) D1214: the same while every step left is
+  another's on a pull request it looks after; the news of that pull request wakes it. A
+  timer set after that was read, for something else, is never held.
 - **A round that only runs long is never said from the time alone (D481, principle 21).** Past
   three rhythms (at least two hours) the keeper hands the partner the round's facts (a `mend` of
   class `round`: when it began, its rhythm, how long its earlier rounds took, its latest steps,

@@ -27,6 +27,14 @@ What the partner can still only answer with "open it and press". Each needs a do
   the reading's answers over the first ten changes (asked for nothing, or let a line through).
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
 
+## The next step, after D1214
+
+- [ ] **Count again two weeks after it is out** (the author's server, counts only): rests of half an hour or more with nobody's step (20 in four
+  days before), questions it led to and their answers, messages that changed nothing, readings a day and their cost (research/337 has the before).
+- [ ] **The words' index on a large Log** (`events_words`): made once at the first start, about 2 s for 700,000 made-up events on a Mac; the
+  server's own time is unmeasured. Look at the first start after the update.
+- [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
+
 ## Words straight to the task, after D1194
 
 - [ ] **Count a week after it is out** (about 2027-01-05, on the author's server): how long until a task has the words and until
@@ -45,6 +53,16 @@ What the partner can still only answer with "open it and press". Each needs a do
   122 before, research/331), and how often the partner uses `once`.
 - [ ] **An Auto's words are full at 6,000 characters**, and a correction is then refused with an ask to drop some. Now that
   every correction lasts, that may come sooner. Trigger: the first one refused.
+
+## What holds, and told once, after D1220
+
+- [ ] **Which service a Codex session uses** isn't known, so Ducter relies on 15,000 tokens of what it said staying, where
+  48,000 would do with OpenAI's own (in the model of research/338, half the lists again). Trigger: the provider in OAR's
+  session facts, or the first context reading after a compaction shown to tell the two apart.
+- [ ] **A Codex session kept for days fills with its own old messages** up to 64,000 tokens, whatever Ducter stops
+  repeating. Only a fresh session clears them, and a round's is skipped while a background job runs. Trigger: a median
+  window that starts above 80K after two weeks of D1220.
+- [ ] **Count again two weeks after it ships:** wants ended, wants left out for room, and corrections said a second time.
 
 ## Home and worker, after D1163
 
@@ -5634,3 +5652,4 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   still drops the computer. *Trigger:* somebody asks for it.
 - **Another account on a worker** (D820 keeps those on the home): its own switch per computer comes
   with it.
+- **A clock that drifts after the install (D1223).** Your devices could say when a computer's clock and the home's differ, from the times they already exchange. Trigger: a second case like hel's, or two computers whose times disagree in one task.

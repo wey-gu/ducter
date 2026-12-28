@@ -71,3 +71,29 @@ test("a restart while it was being read, or waiting its turn behind newer things
   expect(heard).toEqual(["just now"]);
   release();
 });
+
+test("a message a task may have got before it came back: the partner hears that beside it, once", async () => {
+  const fc = fakeCore(new FakeClock(), mkdtempSync(join(tmpdir(), "ducter-straight-restart-")));
+  const log = fc.core.log;
+  const heard: string[] = [];
+  const fr = fakeRunner(async (input, s) => {
+    heard.push(input);
+    s.say("ok");
+    s.end();
+  });
+  const p = createPartner(fc.core, fr.runner, { prewarm: false, settleMs: 0, onError: () => {}, memory: fakeMemory().memory, bridge: null });
+  stops.push(() => p.close());
+  const say = (text: string) => log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
+  const m = say("make it green");
+  log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq: m.seq, by: "read", taskId: "t1", title: "Page" } });
+  log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq: m.seq, by: "read", mayHave: { taskId: "t1", title: "Page" } } });
+  p.onTrigger(m);
+  await p.idle();
+  expect(heard).toHaveLength(1);
+  expect(heard[0]).toContain('went to task t1 "Page" first');
+  expect(heard[0]).toContain("make it green");
+  expect(heard[0]).not.toContain("don't answer these");
+  p.onTrigger(say("thanks"));
+  await p.idle();
+  expect(heard[1]).not.toContain("went to task");
+});

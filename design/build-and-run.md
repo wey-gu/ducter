@@ -238,6 +238,12 @@ printed (`popplerCmd` in `packages/core/src/pkg-line.ts`, the same line `ducter 
 **PDF pages** row). `DUCTER_NO_POPPLER=1` skips it. Nothing is bundled (D75). LibreOffice stays
 the person's choice (hundreds of MB; `todo.md`). `ducter check run poppler` reads the result.
 
+**The clock (D1223).** On Linux the installer and `ducter doctor`'s **Clock** row ask systemd
+(`timedatectl show`) whether the clock is synchronized. Only when it isn't do they compare it with the
+Date header of ducter.ai over HTTPS (GitHub answers from a cache, with a time up to a minute old), and from 3 seconds say how far off it is. The person gets one line
+to run (`timeCmd` in `pkg-line.ts` where there is no time service); nothing is set for them. A service
+that runs and gets no answer has its own words and the docs' section. `DUCTER_NO_CLOCK=1` skips it.
+
 Reach it one of these ways (D265: none assumes a public IP):
 
 - **Tailscale (a server in a tailnet, no public port):** `ducter tailscale` on the server

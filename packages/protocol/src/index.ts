@@ -547,7 +547,7 @@ export interface Bodies {
    * does that work, and that task answers it. Latest per msgSeq wins. `taskId` absent: Ducter took it
    * back to answer itself. `by`: read (which work it is about), or you (the person changed it).
    */
-  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true };
+  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true; /** Taken back from this task, whose agent may have got the words all the same (its computer went as they were sent). */ mayHave?: { taskId: string; title: string } };
   ai_msg: { text: string; replyTo?: number; /** D1194: the task whose own words these are: it answered the person itself. */ by?: { taskId: string }; /** D1021 (4): the one task whose report alone woke this turn: the line about it carries its action row, as a reply carries its tasks'. Code sets it, never the model. */ aboutTask?: string; decisionId?: string; media?: MediaRef[]; cal?: CalGlance; /** D830: a task's picks under the words about its report; `text` ends with their plain form. */ picks?: import("./picks.ts").PicksView; first?: FirstWords; ui?: RichUi[]; uiDropped?: number; app?: AppCard; appAnswer?: AppAnswer; shelf?: true; pings?: string[]; /** D511: the Keep this turn made: its receipt card under these words. */ keep?: import("./keeps.ts").KeepCard; /** D598: the hand-off (its message id) no task of the helper took in time: said once. */ stalled?: string; /** D623: the day after the first run: the true facts, each a link, under these words. */ dayAfter?: DayAfter; /** D628: a wait that re-armed with nothing new: this line is said once per task and reason. */ waitSlow?: { taskId: string; reason: string }; /** D824 (research/264 finding 5): the partner's line the first time the home can think: said once, ever. */ canThink?: true; /** D825 (the hello in the viewer's language): words the home's code wrote, rendered in every language with a table; a client shows its interface's (`shownIn`), else `text`. */ inLang?: Record<string, import("./said-in.ts").SaidIn>; /** D967 (the shadow reveal): the week's silent verdicts, with an offer per kind that earned one. */ standinReveal?: import("./stand-in.ts").StandInReveal; /** D633: the one quiet summary of outside things that just ended (counts, for tests and clients that want the facts). */ settled?: { prs: number; issues: number; refs: string[]; /** research/244 rule 4: each one named in words, by its title when Ducter holds one. */ names?: { ref: string; title?: string }[] } };
   // D623: the day after the first run. Code logs the true facts it found; the partner is
   // woken by it and says one short recap in its own words, carrying the same items as links. A
@@ -948,7 +948,7 @@ export interface Bodies {
    * more (`refusal`), or the person took it back.
    */
   pr_merge: { taskId: string; pr: string; state: "waiting" | "merged" | "stopped"; at: string; since?: string; head?: string; base?: string; queued?: true; ours?: true; updating?: true; ref?: string; refusal?: import("./refusals.ts").Refusal };
-  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[] };
+  owned_news: { taskId: string; pr: string; news: string[]; seen: OwnedSeen; /** D680 (D677): what was told, as facts the clients word (never read from `news`). */ facts?: OwnedFact[]; /** D1214: two tasks answered each other about it several times with nothing pushed: what the last one said wakes nobody, the partner looks once. */ stuck?: { from: string; text: string } };
   // D341: a task bound to one outside to-do (item null: unbound). by: who bound it (the person in
   // New task, the partner when it took one, or a standing go).
   task_bound: { taskId: string; item: SourceItemRef | null; by: "you" | "partner" | "rule" };
@@ -1100,6 +1100,27 @@ export interface Bodies {
   keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[] };
   // D1221: a change to what an Auto is told that the person said Go to and that couldn't be made: the partner says so.
   keep_words_failed: { keepId: string; title: string; why: "moved" | "failed"; error?: string; taskId?: string };
+  /**
+   * D1214: what comes next for a task's work and whose step it is, as read once when it stopped
+   * (core/src/next-step.ts). key: the facts it was read under; the same facts are never read twice.
+   * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
+   * act: how often it was told while the work stood so (`moved`), and for which step of the person's.
+   */
+  next_step: {
+    taskId: string;
+    key: string;
+    steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string }[];
+    standing?: true;
+    said?: "own" | "person" | "wait";
+    stuck?: true;
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
+  };
+  /**
+   * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
+   * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
+   * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
+   */
+  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).
@@ -1934,7 +1955,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account

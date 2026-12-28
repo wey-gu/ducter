@@ -224,7 +224,7 @@ export const slotOf = (h: Pick<DeviceHarness, "slot">): { slot?: number } => (h.
 /** An account's own name on its row: who it is when the agent says, else 另一个 {agent} 账号. */
 export const accountName = (h: Pick<DeviceHarness, "harness" | "slot" | "who">): string => (h.slot ? h.who || t("ag.account.other", harnessName(h.harness)) : harnessName(h.harness));
 
-export function AgentRow({ dv, h, pick }: { dv: DeviceView; h: DeviceHarness; pick?: { checked: boolean; onChange: (v: boolean) => void } }) {
+export function AgentRow({ dv, h, pick, quiet, hint }: { dv: DeviceView; h: DeviceHarness; pick?: { checked: boolean; onChange: (v: boolean) => void }; /** D1211: not the one to do first: its 登录 is the secondary clay. */ quiet?: boolean; /** Why this one first, in place of its word until it is signed in. */ hint?: { signin: string; install: string } }) {
   const look = agentRowLook(h);
   const name = accountName(h);
   const awake = dv.state === "awake";
@@ -254,12 +254,12 @@ export function AgentRow({ dv, h, pick }: { dv: DeviceView; h: DeviceHarness; pi
           <b>{harnessName(h.harness)}</b>
           {/* D820: whose account this row is, on a line of its own. */}
           {!!h.slot && <small>{name}</small>}
-          <small class={look === "failed" ? "warn" : look === "ready" ? "ok" : ""}>{word}</small>
+          <small class={look === "failed" ? "warn" : look === "ready" ? "ok" : ""}>{hint && (look === "signin" || look === "install") ? hint[look] : word}</small>
         </span>
         {pick && look === "install" ? (
           <input type="checkbox" class="ag-pick" checked={pick.checked} aria-label={name} onChange={(e) => pick.onChange((e.target as HTMLInputElement).checked)} />
         ) : look === "install" ? (
-          <Btn kind="secondary" size="sm" label={installLabel} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "install", { harnesses: [h.harness] })} />
+          <Btn kind={hint ? "primary" : "secondary"} size="sm" label={installLabel} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "install", { harnesses: [h.harness] })} />
         ) : look === "failed" ? (
           <Btn kind="secondary" size="sm" label={t("ag.retry")} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "install", { harnesses: [h.harness] })} />
         ) : look === "cant" && h.trouble?.kind === "node_old" ? (
@@ -272,7 +272,7 @@ export function AgentRow({ dv, h, pick }: { dv: DeviceView; h: DeviceHarness; pi
             onClick={() => A.agentSetup(dv.id, "install", { harnesses: [h.harness] })}
           />
         ) : look === "signin" ? (
-          <Btn kind="primary" size="sm" label={t("ag.signin")} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "login", { harness: h.harness, ...slotOf(h) })} />
+          <Btn kind={quiet ? "secondary" : "primary"} size="sm" label={t("ag.signin")} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "login", { harness: h.harness, ...slotOf(h) })} />
         ) : h.slot && look === "ready" ? (
           // D820: another account goes as it came: its folder, with its sign-in, is forgotten.
           <Btn kind="text" size="sm" label={t("ag.account.remove")} about={name} disabled={!awake} onClick={() => A.agentSetup(dv.id, "logout", { harness: h.harness, ...slotOf(h) })} />

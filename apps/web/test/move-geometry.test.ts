@@ -1,0 +1,84 @@
+// D1211: under the real app.css in headless Chrome, at 320 and 390 in both languages: the figure, the
+// title and what is first under it stand at the same height in every state, nothing runs past the
+// column, and everything to press is 44 px. A rule elsewhere in app.css can break any of these unseen.
+import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { arriveWords } from "../src/i18n-arrive.ts";
+
+const css = readFileSync(join(import.meta.dir, "../static/app.css"), "utf8");
+const NAME = "Ada's MacBook Air (upstairs)";
+
+function pages(l: "zh" | "en"): Record<string, string> {
+  const t = (k: string, ...a: string[]) => a.reduce((s, x) => s.replace("%s", x), arriveWords[l][k]!);
+  const btn = (k: string, words: string, more = "") => `<button class="btn ${k} two ${more}"><span class="lbl">${words}</span></button>`;
+  const frame = (title: string, body: string, busy = "") =>
+    `<main class="mv" ${busy}><div class="mv-col"><div class="mv-face"><span style="display:block;width:112px;height:112px"></span></div><h1 class="mv-title">${title}</h1><div class="mv-body">${body}</div><p class="mv-heard"></p></div></main>`;
+  const lead = (w: string) => `<p class="mv-lead">${w}</p>`;
+  const acts = (x: string) => `<div class="mv-acts">${x}</div>`;
+  const going = (title: string, line: string, stop: boolean) =>
+    frame(title, `<div class="mv-bar"><i></i></div><p class="mv-line going"><span class="spin"></span><span>${line}</span></p><p class="mv-small">${t("arr.close")}</p>${acts(`<span class="${stop ? "" : "mv-gone"}">${btn("text", t("arr.stop"))}</span>`)}`);
+  const field = (label: string) => `<label class="acct-field chat-field"><span>${label}</span><input placeholder="ABCD-EFGH-JKMN-PQRS"></label>`;
+  return {
+    connected: going(t("arr.connected"), t("arr.connected.line"), true),
+    receiving: going(t("arr.receiving"), t("arr.receiving.line", "1023.9 MB", "12.8 GB"), true),
+    received: going(t("arr.received"), t("arr.received.line"), false),
+    starting: going(t("arr.starting"), t("arr.starting.line"), false),
+    wait: frame(
+      t("arr.wait.title"),
+      `${lead(t("arr.wait.how"))}<section class="set-card mv-carry"><div class="mv-field"><span class="k">${t("arr.address")}</span><div class="lend-copy check"><code>http://192.168.100.200:7777</code></div></div><div class="mv-field"><span class="k">${t("arr.code")}</span><div class="mv-code"><div class="otc"><code>MWMW-WMWM-MWMW</code></div></div></div></section><p class="mv-line"><span class="clk"></span><span>${t("arr.waiting")}</span></p>${acts(btn("text", t("arr.line"), "sm"))}`,
+    ),
+    stuck: frame(t("arr.stuck"), `${lead(t("arr.stuck.how"))}<form class="mv-form">${field(t("arr.stuck.code"))}${btn("primary", t("arr.here"), "lg")}</form>${acts(btn("text", t("arr.stuck.gone")))}`),
+    sure: frame(t("arr.sure", NAME), `${lead(t("arr.sure.why"))}${acts(btn("primary", t("arr.sure.yes"), "lg") + btn("text", t("arr.sure.move")))}`),
+    leaving: frame(t("mv.moving"), acts(btn("text", t("mv.stay.go", NAME)))),
+    gone: frame(t("mv.gone"), `${lead(t("mv.gone.how"))}${acts(btn("text", t("mv.gone.back", NAME)))}`),
+  };
+}
+
+const PHONES = ([320, 390] as const).flatMap((w) => (["zh", "en"] as const).flatMap((l) => Object.entries(pages(l)).map(([id, html]) => `<div class="phone" lang="${l}" data-id="${w} ${l} ${id}" style="width:${w}px;height:700px;display:flex;overflow:hidden">${html}</div>`)));
+const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}
+html,body{height:auto!important;overflow:visible!important;position:static!important}*{animation:none!important;transition:none!important}</style></head><body>${PHONES.join("")}<pre id="result"></pre><script>
+const bad = [], tops = {};
+for (const p of document.querySelectorAll(".phone")) {
+  const o = p.getBoundingClientRect(), id = p.dataset.id, y = (s) => { const e = p.querySelector(s); return e ? Math.round(e.getBoundingClientRect().top - o.top) : null; };
+  tops[id] = [y(".mv-face"), y(".mv-title"), y(".mv-bar"), y(".mv-line.going"), y(".mv-small"), y(".mv-bar") === null ? null : y(".mv-acts")];
+  const col = p.querySelector(".mv-col").getBoundingClientRect();
+  for (const e of p.querySelectorAll(".mv-col *")) {
+    const r = e.getBoundingClientRect();
+    if (r.width && (r.right > col.right + 1 || r.left < col.left - 1)) bad.push(id + ": " + e.className + " runs past the column");
+    if (e.matches("code, .lbl, h1, p") && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline") bad.push(id + ": cut " + e.textContent);
+    if (e.matches("button, input") && r.height < 43.9) bad.push(id + ": " + Math.round(r.height) + " px to press: " + e.textContent);
+  }
+}
+document.getElementById("result").textContent = JSON.stringify({ bad, tops });
+</script></body></html>`;
+
+const browser = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((p) => p && existsSync(p));
+(browser ? test : test.skip)("the frame stands still from state to state, and everything fits (rendered in Chrome)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-move-geometry-"));
+  try {
+    writeFileSync(join(dir, "move.html"), html);
+    const run = spawnSync(
+      browser!,
+      ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-crash-reporter", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${join(dir, "profile")}`, "--virtual-time-budget=2000", "--window-size=500,900", "--dump-dom", `file://${join(dir, "move.html")}`],
+      { encoding: "utf8", timeout: 30_000, maxBuffer: 32 * 1024 * 1024 },
+    );
+    const m = /<pre id="result">([\s\S]*?)<\/pre>/.exec(run.stdout ?? "");
+    if (!m) throw new Error(`Chrome drew no result (status ${run.status}): ${run.stderr?.slice(-800)}`);
+    const got = JSON.parse(m[1]!.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")) as { bad: string[]; tops: Record<string, (number | null)[]> };
+    expect(Object.keys(got.tops)).toHaveLength(PHONES.length);
+    expect(got.bad).toEqual([]);
+    // One height for the figure and the title, whatever the state, the language or the width.
+    expect(new Set(Object.values(got.tops).map((t) => t.slice(0, 2).join())).size).toBe(1);
+    // While it goes, the bar, its line, the note and the stop keep theirs too.
+    for (const at of ["390 zh", "390 en"]) {
+      const going = Object.entries(got.tops).filter(([id, t]) => id.startsWith(at) && t[2] !== null);
+      expect(going).toHaveLength(4);
+      expect({ at, rows: new Set(going.map(([, t]) => t.join())).size }).toEqual({ at, rows: 1 });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

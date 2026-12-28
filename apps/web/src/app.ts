@@ -1172,6 +1172,47 @@ class AppState {
     if (forget) forgetGlance();
   }
 
+  /** What this page held came from another Log (its data was reset, or D1211 a moved Ducter took its place). */
+  private anotherLog() {
+    this.startOver();
+    this.pending = [];
+    // D543: what was kept for that Log (its waiting messages, its tasks' windows) belongs to it.
+    this.outbox.clear();
+    void this.taskWins.clear();
+    this.actSent.clear();
+    this.inDoubt = undefined;
+    this.historyAsked.clear();
+    this.livingAway.clear();
+    // #378: the quotes and replies kept named its messages; the words typed stay.
+    forgetCompose();
+    this.quotes = [];
+    this.replying = undefined;
+    this.quoteNote = undefined;
+    this.route = { name: "conv" };
+  }
+
+  /** D1211: the moved Ducter runs at this address now: nothing the new one said before it stays, and it is dialled at once. */
+  movedIn() {
+    this.anotherLog();
+    this.partnerShown = DEFAULT_PARTNER;
+    savePartner(DEFAULT_PARTNER);
+    this.partners = undefined;
+    this.devices = undefined;
+    this.connections = undefined;
+    this.settings = undefined;
+    this.bridge = undefined;
+    this.mem = undefined;
+    this.saved = undefined;
+    this.pins = [];
+    this.ghAt = {};
+    this.ghDev = undefined;
+    this.homeName = undefined;
+    this.linkMemo.set({});
+    this.conn?.stop();
+    this.conn?.start();
+    this.changed();
+  }
+
   receive(f: ServerFrame) {
     // D405: the apps list, an opened app, its keys and the answers to its asks.
     if (onAppsFrame(f)) return;
@@ -1228,21 +1269,7 @@ class AppState {
     }
     if (this.S.stale(f)) {
       // The Log started over (its data was reset): forget everything and say hello from scratch.
-      this.startOver();
-      this.pending = [];
-      // D543: what was kept for that Log (its waiting messages, its tasks' windows) belongs to it.
-      this.outbox.clear();
-      void this.taskWins.clear();
-      this.actSent.clear();
-      this.inDoubt = undefined;
-      this.historyAsked.clear();
-      this.livingAway.clear();
-      // #378: the quotes and replies kept named its messages; the words typed stay.
-      forgetCompose();
-      this.quotes = [];
-      this.replying = undefined;
-      this.quoteNote = undefined;
-      this.route = { name: "conv" };
+      this.anotherLog();
       this.conn?.rehello();
     }
     if (f.t === "welcome") this.dropGoneCompose(f.headSeq);

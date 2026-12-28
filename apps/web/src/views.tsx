@@ -50,6 +50,8 @@ import { Coin } from "./coin.tsx";
 import { EyeNote, liveSize } from "./live.tsx";
 import { AddRow, AppsMark, BackstoryLine, BackstoryStep, Btn, Chev, ChipButton, Choice, CountDoor, DevicesMark, Facts, Gear, KindMark, NavBtn, NeedsDoor, OnHandMark, PlaceSeg, PlacesMenu, PlusMark, RailTab, Seg, TextLink, Toggle, UpdatePebble } from "./controls.tsx";
 import { deviceArt, deviceCardShown, DevicesSection } from "./devcard.tsx";
+import { MOVE_PANE } from "./move-settings.tsx";
+import { MV } from "./move.tsx";
 import { BrowserSignIn, CallsSection, LibraryTiles, ProactiveChips, QuietDay, SourceCards } from "./accounts.tsx";
 import { OwnPhoneCard } from "./own-phone.tsx";
 import { GRow, Said, say, Waiting } from "./set-grid.tsx";
@@ -199,7 +201,7 @@ export const coarse = () => matchMedia("(pointer: coarse)").matches && !matchMed
 // ---------- small pieces ----------
 
 const ART = ["idle", "working", "needsyou", "done", "napping", "waiting"] as const;
-type Face = (typeof ART)[number];
+export type Face = (typeof ART)[number];
 const FACE_KEY = { idle: "face.idle", working: "face.working", needsyou: "face.needs_you", done: "face.done", napping: "face.napping", waiting: "face.waiting" };
 const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** #374, D791 (b): the attention a face stands for, for its drawn mark when a custom figure has no frame for it. */
@@ -4741,7 +4743,8 @@ export function SettingsSheet() {
   const wide = useRoomy(SETTINGS_PAGE);
   // D311: a device's card pushed inside 你的设备 brings its own ‹ 你的设备, the one way back shown.
   const [dev, setDev] = useState<string | null>(null);
-  useEffect(() => setDev(null), [page]);
+  // D1211: a move that stopped before it began opens where its address was typed.
+  useEffect(() => setDev(page === "devices" && MV.step === "where" ? MOVE_PANE : null), [page]);
   // D611: a New task clone line opens that computer's folder row (its card in Your devices).
   useEffect(() => {
     if (!A.folderFocus) return;

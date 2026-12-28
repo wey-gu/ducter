@@ -75,7 +75,7 @@ export function CopyLine({ text, kind }: { text: string; kind: "line" | "ask" | 
 }
 
 /** A big choice: the clay on its own light, the words under it. */
-function ClayCard({ arts, title, sub, onClick }: { arts: string[]; title: string; sub?: string; onClick: () => void }) {
+export function ClayCard({ arts, title, sub, onClick }: { arts: string[]; title: string; sub?: string; onClick: () => void }) {
   return (
     <button class={`clay-card${arts.length > 1 ? " two" : ""}`} onClick={onClick}>
       <span class="cc-stage" aria-hidden="true">

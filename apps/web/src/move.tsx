@@ -1,0 +1,744 @@
+// D1211 (design/box.md "Arriving, and leaving"): the page a new Ducter opens on, and the page while one is
+// moving to another computer. One frame for every state: the figure, the title and what is under them keep
+// their place, and only what changed comes in. The states are the door's (move-client.ts); move-screen.ts
+// names the screen; nothing is decided here.
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { MoveVerb, MoveView } from "@ducter/protocol/src/arrive.ts";
+import { tidySize } from "@ducter/protocol/src/tidy.ts";
+import { AgentRow } from "./agent-setup.tsx";
+import { agentRowLook } from "./agent-setup-view.ts";
+import { A, morph } from "./app.ts";
+import { BrandTile } from "./brand.tsx";
+import { BackRow, Btn, ClockMark, CodeToCopy, LinkBtn, Notice, SelectRow, SetupStep } from "./controls.tsx";
+import { Coin } from "./coin.tsx";
+import { GhSignIn } from "./gh-signin.tsx";
+import { ClayCard, CopyLine } from "./lend.tsx";
+import { memSetupNow } from "./mem-setup.tsx";
+import { MoveClient, movePage, stageOf } from "./move-client.ts";
+import { addressTyped, bodyOf, codeTyped, HAND_MS, loopback, screenOf, type GoingStep, type MoveAsk, type MoveScreen } from "./move-screen.ts";
+import { GField, GRow, Group, Kept, Tile } from "./set-grid.tsx";
+import { shownDeviceName } from "./format.ts";
+import { Avatar, type Face } from "./views.tsx";
+
+const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
+
+// ---------- the one client, and what this device remembers of a move ----------
+
+const KEEP = "ducter.move.v1";
+const CAME = "ducter.move.came";
+const TO = "ducter.move.to";
+const local = (k: string, v?: string | null): string | null => {
+  try {
+    if (v === null) localStorage.removeItem(k);
+    else if (v !== undefined) localStorage.setItem(k, v);
+    else return localStorage.getItem(k);
+  } catch {}
+  return null;
+};
+type Remembered = { view: MoveView; opening?: boolean; copy?: string };
+const kept = (): Remembered | undefined => {
+  try {
+    const k = JSON.parse(local(KEEP) ?? "null") as Remembered | null;
+    return k?.view ? k : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Beside the door's own view: what the person opened, when this stage was first seen, and the backup it came from. */
+export const MV = {
+  ask: {} as MoveAsk,
+  seenAt: 0,
+  /** What is being checked is a backup file (its verb went from this device). */
+  opening: !!kept()?.opening,
+  /** The moment the backup it came from was made. */
+  copy: kept()?.copy as string | undefined,
+  /** Settings' two steps: the letter, then where the new computer is. */
+  step: "letter" as "letter" | "where",
+  address: local(TO) ?? "",
+  code: "",
+};
+
+export function makeMove(base: () => URL, token: () => string | undefined): MoveClient {
+  return new MoveClient({
+    async ask(verb, signal) {
+      const tok = token();
+      const r = await fetch(new URL("move", base()), {
+        method: verb ? "POST" : "GET",
+        cache: "no-store",
+        signal,
+        headers: { ...(tok ? { authorization: `Bearer ${tok}` } : {}), ...(verb ? { "content-type": "application/json" } : {}) },
+        ...(verb ? { body: JSON.stringify(verb) } : {}),
+      });
+      return { status: r.status, data: await r.json().catch(() => undefined) };
+    },
+    now: () => Date.now(),
+    after: (ms, f) => {
+      const h = setTimeout(f, ms);
+      return () => clearTimeout(h);
+    },
+    hidden: () => typeof document === "object" && document.visibilityState === "hidden",
+    keep: {
+      get: () => kept()?.view,
+      set: (view) => local(KEEP, view ? JSON.stringify({ view, ...(MV.opening ? { opening: true } : {}), ...(MV.copy ? { copy: MV.copy } : {}) } satisfies Remembered) : null),
+    },
+  });
+}
+
+let client: MoveClient | undefined;
+/** The page's door, once main.tsx has said where home is. */
+export const theMove = () => client;
+
+/** The address the moved Ducter came by, once: what was held of the new one before it goes (boot and live). */
+export function cameHere(v: MoveView | undefined): boolean {
+  if (v?.arriving?.at !== "arrived") return false;
+  const id = `${v.arriving.from}|${v.arriving.entries}`;
+  if (local(CAME) === id) return false;
+  local(CAME, id);
+  return true;
+}
+
+/** Starts the client; `onArrived` is the moment the moved Ducter answers here for the first time. */
+export function startMove(c: MoveClient, onArrived: () => void) {
+  if (client === c) return;
+  client = c;
+  MV.seenAt = Date.now();
+  let hand: ReturnType<typeof setTimeout> | undefined;
+  // A hand-over that takes long shows the way by hand, with no answer to wake the page.
+  const handOver = () => {
+    clearTimeout(hand);
+    const s = stageOf(c.view);
+    if (s === "new:received" || s === "old:gone") hand = setTimeout(() => A.changed(), HAND_MS + 50);
+  };
+  handOver();
+  if (cameHere(c.view)) onArrived();
+  c.on((prev) => {
+    const v = c.view;
+    if (stageOf(prev) !== stageOf(v)) {
+      MV.seenAt = Date.now();
+      MV.ask = {};
+      handOver();
+      if (v?.arriving?.at === "received") MV.copy = v.arriving.copy ? v.arriving.asOf : undefined;
+      if (v?.arriving?.at !== "checking") MV.opening = false;
+      if (cameHere(v)) onArrived();
+      // It let go of trying, here in Settings: the reason is where the address was typed.
+      if (v?.leaving?.at === "idle" && v.broke) toWhere();
+    }
+    // A sheet of the app it covers doesn't stand over it.
+    if (movePage(v) === "arrive" && movePage(prev) !== "arrive") A.sheet = null;
+    // The whole page comes or goes: one soft cross-fade, never a cut.
+    if (movePage(prev) !== movePage(v)) morph(() => A.changed());
+    else A.changed();
+  });
+  const back = () => c.wake();
+  document.addEventListener("visibilitychange", back);
+  addEventListener("online", back);
+  addEventListener("pageshow", back);
+  addEventListener("ducterresume", back);
+  // Under the page nothing is drawn, so no shortcut of the app may act on it unseen.
+  addEventListener("keydown", (e) => void (movePage(c.view) && !(A.sheet && moveSheets()) && e.key !== "Tab" && e.stopImmediatePropagation()), true);
+}
+
+function toWhere() {
+  MV.step = "where";
+  MV.code = "";
+  A.sheet = { kind: "settings", page: "devices" };
+}
+
+/** Says a verb; what comes of it is the next view. */
+export const say = (v: MoveVerb) => void client?.do(v);
+const ask = (a: MoveAsk) => ((MV.ask = a), A.changed());
+/** The address this page was opened by: the one the old computer types. */
+const here = () => (A.base ?? new URL(".", location.href)).href.replace(/\/$/, "");
+const bring = () => say({ do: "wait", address: here() });
+
+/** The computer being left, by its name. */
+export const oldName = () => {
+  const n = A.devices?.find((d) => d.home)?.name || A.homeName || A.linkMemo.get().home;
+  return n ? shownDeviceName(n) : t("mv.this");
+};
+
+/** The moment something was made, as a person says it. */
+export function whenSaid(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(+d) ? "" : new Intl.DateTimeFormat(A.L.style.intl, { month: A.L.lang === "zh" ? "long" : "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}
+const count = (n: number) => new Intl.NumberFormat(A.L.style.intl).format(n);
+
+// ---------- the frame ----------
+
+/** The figure, the title, and what is under it, each in its place in every state. */
+function Frame(p: { face: Face; title: string; body: string; busy?: boolean; back?: () => void; children: ComponentChildren }) {
+  const h1 = useRef<HTMLHeadingElement>(null);
+  const was = useRef(p.body);
+  useEffect(() => {
+    if (was.current === p.body) return;
+    was.current = p.body;
+    // What had the focus went with its screen: the new one is read from its title.
+    if (!document.activeElement || document.activeElement === document.body) h1.current?.focus({ preventScroll: true });
+    h1.current?.closest(".mv")?.scrollTo({ top: 0 });
+  }, [p.body]);
+  return (
+    <main class="mv" aria-busy={p.busy}>
+      {p.back && (
+        <div class="mv-back">
+          <BackRow label={t("arr.again")} onClick={p.back} />
+        </div>
+      )}
+      <div class="mv-col">
+        <div class="mv-face">
+          <Avatar size={112} state={p.face} />
+        </div>
+        <h1 ref={h1} tabIndex={-1} key={p.title} class="mv-title" aria-live="polite">
+          {p.title}
+        </h1>
+        <div class="mv-body" key={p.body}>
+          {p.children}
+        </div>
+        <Heard />
+      </div>
+    </main>
+  );
+}
+
+const Lead = (p: { children: ComponentChildren }) => <p class="mv-lead">{p.children}</p>;
+const K = (p: { s: string }) => <Kept s={p.s} />;
+const Small = (p: { s: string }) => (
+  <p class="mv-small">
+    <K s={p.s} />
+  </p>
+);
+const Acts = (p: { children: ComponentChildren }) => <div class="mv-acts">{p.children}</div>;
+
+/** Nobody answers, or a press didn't land: one line under everything, never in place of it. */
+function Heard() {
+  const c = client;
+  const words = !c ? "" : c.quiet ? t(stageOf(c.view) === "new:starting" ? "arr.quiet.starting" : "arr.quiet") : c.missed ? t("arr.missed") : "";
+  return (
+    <p class={`mv-heard${words ? " on" : ""}`} role="status">
+      {words}
+    </p>
+  );
+}
+
+function Bar(p: { at: number; about: string }) {
+  const at = Math.max(0, Math.min(1, p.at || 0));
+  return (
+    <div class="mv-bar" role="progressbar" aria-label={p.about} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(at * 100)}>
+      <i style={{ transform: `scaleX(${at})` }} />
+    </div>
+  );
+}
+
+const busy = (d: MoveVerb["do"]) => client?.doing === d;
+
+// ---------- the new computer ----------
+
+function Choose({ copies }: { copies: boolean }) {
+  return (
+    <main class="mv" data-doing={client?.doing}>
+      <div class="mv-col choose">
+        <h1 class="mv-title">{t("arr.hello")}</h1>
+        <div class="mv-body">
+          <Lead>{t("arr.how")}</Lead>
+          <div class="lend-kinds">
+            <ClayCard arts={["idle"]} title={t("arr.fresh")} sub={t("arr.fresh.sub")} onClick={() => say({ do: "fresh" })} />
+            <ClayCard arts={["dev_laptop_awake"]} title={t("arr.bring")} sub={t("arr.bring.sub")} onClick={bring} />
+          </div>
+          {/* Only with a backup in Ducter's own folder: nothing is uploaded through a page. */}
+          {copies && (
+            <Acts>
+              <Btn kind="text" two label={t("arr.copy")} onClick={() => ask({ file: true })} />
+            </Acts>
+          )}
+        </div>
+        <Heard />
+      </div>
+    </main>
+  );
+}
+
+type Wait = Extract<MoveScreen, { id: "wait" }>;
+const WAIT_WORDS: Record<Exclude<NonNullable<Wait["said"]>, "wrong">, string> = { cut: "arr.cut", damaged: "arr.damaged", space: "arr.space", older: "arr.older", network: "arr.network", failed: "arr.failed" };
+const waitTitle = (s: Wait) => (s.said && s.said !== "wrong" ? t(`${WAIT_WORDS[s.said]}.title`) : t("arr.wait.title"));
+
+function WaitBody({ s }: { s: Wait }) {
+  const [line, setLine] = useState(false);
+  const how =
+    !s.said || s.said === "wrong" ? t("arr.wait.how")
+    : s.said === "space" ? (s.need !== undefined && s.free !== undefined ? t("arr.space.how", tidySize(s.need), tidySize(s.free)) : t("arr.space.how.plain"))
+    : t(`${WAIT_WORDS[s.said]}.how`);
+  return (
+    <>
+      <Lead>
+        <K s={how} />
+      </Lead>
+      {loopback(s.address) && <Notice tone="alert" body={t("arr.loopback")} />}
+      <section class="set-card mv-carry">
+        <div class="mv-field" role="group" aria-label={t("arr.address")}>
+          <span class="k">{t("arr.address")}</span>
+          <CopyLine kind="check" text={s.address} />
+        </div>
+        <div class="mv-field">
+          <span class="k">{t("arr.code")}</span>
+          <div class="mv-code" key={s.code} aria-live="polite">
+            <CodeToCopy code={s.code} label={t("arr.code")} />
+          </div>
+        </div>
+      </section>
+      {/* Under the card, so the code that just changed stays where it was. */}
+      {s.said === "wrong" && <Notice body={t("arr.wrong")} />}
+      <p class="mv-line" role="status">
+        <ClockMark />
+        <span>
+          <K s={t("arr.waiting")} />
+        </span>
+      </p>
+      <Acts>
+        <Btn kind="text" size="sm" label={t("arr.line")} expanded={line} chev onClick={() => setLine(!line)} />
+        {line && (
+          <div class="mv-cmd">
+            <small>{t("arr.line.how")}</small>
+            <CopyLine kind="line" text={`ducter move --to ${s.address} --code ${s.code}`} />
+          </div>
+        )}
+      </Acts>
+    </>
+  );
+}
+
+type Going = Extract<MoveScreen, { id: "going" }>;
+/** The bar stands through all of it: empty until the first byte, full once everything is here. */
+const barAt = (s: Going) => (s.step === "connected" ? 0 : s.step === "receiving" ? (s.size ? s.got! / s.size : 0) : 1);
+function GoingBody({ s }: { s: Going }) {
+  const line = s.step === "receiving" ? t("arr.receiving.line", tidySize(s.got ?? 0), tidySize(s.size ?? 0)) : t(`arr.${s.step}.line`);
+  const canStop = s.step === "connected" || s.step === "receiving" || s.step === "checking" || s.step === "opening";
+  return (
+    <>
+      <Bar at={barAt(s)} about={t("arr.progress")} />
+      <p class="mv-line going" role="status">
+        <span class="spin" aria-hidden="true" />
+        <span>
+          <K s={line} />
+        </span>
+      </p>
+      <Small s={t("arr.close")} />
+      {/* Its place is kept when it can no longer be stopped, so nothing under the title moves. */}
+      <Acts>
+        <span class={canStop ? "" : "mv-gone"}>
+          <Btn kind="text" two label={t("arr.stop")} busy={busy("choose")} disabled={!canStop} onClick={() => say({ do: "choose" })} />
+        </span>
+      </Acts>
+    </>
+  );
+}
+const GOING_FACE: Record<GoingStep, Face> = { connected: "working", receiving: "working", checking: "working", opening: "working", received: "waiting", starting: "working" };
+
+function Stuck({ wrong }: { wrong?: boolean }) {
+  const [v, set] = useState("");
+  const go = () => v.trim() && say({ do: "let_in", code: codeTyped(v) });
+  return (
+    <>
+      <Lead>
+        <K s={t("arr.stuck.how")} />
+      </Lead>
+      <form class="mv-form" onSubmit={(e) => e.preventDefault()}>
+        <GField id="mv-release" label={t("arr.stuck.code")} secret={false} code value={v} placeholder="ABCD-EFGH-JKMN-PQRS" wrong={wrong} err={wrong ? t("arr.stuck.wrong") : undefined} onInput={set} />
+        <Btn kind="primary" size="lg" two label={t("arr.here")} disabled={!v.trim()} busy={busy("let_in")} onClick={go} />
+      </form>
+      <Acts>
+        <Btn kind="text" two label={t("arr.stuck.gone")} onClick={() => ask({ sure: true })} />
+        <Btn kind="text" two label={t("arr.stop")} busy={busy("choose")} onClick={() => say({ do: "choose" })} />
+      </Acts>
+    </>
+  );
+}
+
+function Sure({ s }: { s: Extract<MoveScreen, { id: "sure" }> }) {
+  return (
+    <>
+      <Lead>
+        <K s={s.copy ? t("arr.sure.copy", whenSaid(s.asOf)) : t("arr.sure.net", s.from)} />
+      </Lead>
+      <Lead>
+        <K s={t("arr.sure.why")} />
+      </Lead>
+      <Acts>
+        <Btn kind="primary" size="lg" two label={t("arr.sure.yes")} busy={busy("other_gone")} onClick={() => say({ do: "other_gone" })} />
+        <Btn kind="text" two label={t(s.copy ? "arr.sure.move" : "arr.sure.wait")} onClick={() => (s.copy ? bring() : ask({}))} />
+      </Acts>
+    </>
+  );
+}
+
+function Runs({ s }: { s: Extract<MoveScreen, { id: "runs" }> }) {
+  return (
+    <>
+      <Lead>
+        <K s={t("arr.runs.how")} />
+      </Lead>
+      <Acts>
+        <Btn kind="primary" size="lg" two label={t("arr.runs.move")} busy={busy("wait")} onClick={bring} />
+        <Btn kind="text" two label={t("arr.runs.off")} busy={busy("other_gone")} onClick={() => say({ do: "other_gone" })} />
+      </Acts>
+    </>
+  );
+}
+
+function FileBody({ s }: { s: Extract<MoveScreen, { id: "file" }> }) {
+  const [name, setName] = useState(s.copies[0]?.name ?? "");
+  const [v, set] = useState("");
+  const on = s.copies.find((c) => c.name === name) ?? s.copies[0]!;
+  const facts = (c: (typeof s.copies)[number]) => (
+    <span class="mv-facts">
+      <small>{whenSaid(c.at)}</small>
+      <small>{tidySize(c.bytes)}</small>
+    </span>
+  );
+  const go = () => {
+    if (!v.trim()) return;
+    MV.opening = true;
+    say({ do: "copy", name: on.name, passphrase: v.trim() });
+  };
+  return (
+    <>
+      <Lead>
+        <K s={t("arr.file.how")} />
+      </Lead>
+      <Group label={t("arr.file.label")} class="mv-copies">
+        {s.copies.length === 1 ? (
+          <div class="chat-row tiled one-line">
+            <Tile art="app/art/wait_file.webp" />
+            <span class="grow">
+              <b>{on.name}</b>
+              {facts(on)}
+            </span>
+          </div>
+        ) : (
+          <div role="radiogroup" aria-label={t("arr.file.label")}>
+            {s.copies.map((c) => (
+              <SelectRow key={c.name} label={c.name} on={c.name === on.name} onClick={() => setName(c.name)}>
+                <b>{c.name}</b>
+                {facts(c)}
+              </SelectRow>
+            ))}
+          </div>
+        )}
+      </Group>
+      <form class="mv-form" onSubmit={(e) => e.preventDefault()}>
+        <GField id="mv-pass" label={t("arr.file.pass")} secret={false} value={v} placeholder="ABCD-EFGH-JKMN-PQRS" wrong={s.err === "passphrase"} err={s.err ? t(`arr.file.${s.err}`) : undefined} note={t("arr.file.pass.how")} onInput={set} />
+        <Btn kind="primary" size="lg" two label={t("arr.file.open")} disabled={!v.trim()} busy={busy("copy")} onClick={go} />
+      </form>
+      <Acts>
+        <Btn kind="text" two label={t("arr.file.move")} busy={busy("wait")} onClick={bring} />
+      </Acts>
+    </>
+  );
+}
+
+/** The sign-ins to do again, each by the sign-in it already has. */
+function Redo({ redo }: { redo: { id: string; name: string }[] }) {
+  const home = A.devices?.find((d) => d.home);
+  const ready = A.S.welcomed;
+  // Pressed before the home has looked at its agents (it takes some seconds right after a start): it goes as soon as it can.
+  const [want, setWant] = useState("");
+  const wanted = want ? home?.harnesses.find((x) => x.harness === want && !x.slot) : undefined;
+  useEffect(() => {
+    if (!wanted) return;
+    setWant("");
+    if (agentRowLook(wanted) === "signin") A.agentSetup("local", "login", { harness: wanted.harness });
+  }, [wanted]);
+  useEffect(() => {
+    if (!ready) return;
+    A.agentSetup("local", "look");
+    if (redo.some((r) => r.id === "github")) A.ntGhStatus("local");
+  }, [A.S, ready]);
+  useEffect(() => {
+    if (A.S.welcomed) A.send({ t: "devices" });
+  }, [A.S, A.S.welcomed]);
+  const agents = redo.filter((r) => r.id !== "github" && r.id !== "mem");
+  return (
+    <Group label={t("arr.redo")} class="mv-redo">
+      {agents.map((r, i) => {
+        const h = home?.harnesses.find((x) => x.harness === r.id && !x.slot);
+        const first = i === 0 ? { signin: t("arr.redo.first"), install: t("arr.redo.install") } : undefined;
+        if (home && h) return <AgentRow key={r.id} dv={home} h={h} quiet={i > 0} hint={first} />;
+        return (
+          <GRow key={r.id} cls="one-line" tile={<Tile><Coin harness={r.id} size={36} off /></Tile>} title={r.name} line={first?.signin ?? t("ag.signed_out")}>
+            <Btn kind={i ? "secondary" : "primary"} size="sm" label={t("ag.signin")} about={r.name} busy={want === r.id} onClick={() => setWant(r.id)} />
+          </GRow>
+        );
+      })}
+      {redo.some((r) => r.id === "github") && <RedoGitHub ready={ready} />}
+      {redo.some((r) => r.id === "mem") && (
+        <GRow cls="one-line" tile={<BrandTile name="nowledge_mem" />} title="Nowledge Mem" line={t(memIn() ? "ag.ready" : "ag.signed_out")} lineCls={memIn() ? "tone-done" : undefined}>
+          {!memIn() && <Btn kind="secondary" size="sm" label={t("ag.signin")} about="Nowledge Mem" disabled={!ready} onClick={() => A.openSettings("memory")} />}
+        </GRow>
+      )}
+    </Group>
+  );
+}
+const memIn = () => !!A.bridge && memSetupNow(false).done;
+const ghIn = () => A.ghAt[A.ntDeviceArg("local") ?? ""]?.state === "signed_in";
+function RedoGitHub({ ready }: { ready: boolean }) {
+  const open = !!A.ghDev;
+  return (
+    <>
+      <GRow cls="one-line" tile={<BrandTile name="github" />} title="GitHub" line={t(ghIn() ? "ag.ready" : "ag.signed_out")} lineCls={ghIn() ? "tone-done" : undefined}>
+        {!ghIn() && !open && <Btn kind="secondary" size="sm" label={t("ag.signin")} about="GitHub" disabled={!ready} onClick={() => A.ntGhStart("local", "dev")} />}
+      </GRow>
+      {open && (
+        <div class="mv-gh">
+          <GhSignIn which="dev" inline />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Arrived({ s }: { s: Extract<MoveScreen, { id: "arrived" }> }) {
+  const n = count(s.entries);
+  const line = MV.copy ? t("arr.back.line", whenSaid(MV.copy)) : t(s.redo.length ? "arr.arrived.line" : "arr.arrived.line.none", n);
+  // Once it can think here, talking is the next step; until then, looking round is the quiet way on.
+  const first = s.redo.find((r) => r.id !== "github" && r.id !== "mem");
+  const can = !first || !!A.devices?.find((d) => d.home)?.harnesses.some((h) => h.harness === first.id && h.installed && h.loggedIn);
+  return (
+    <>
+      <Lead>
+        <K s={line} />
+      </Lead>
+      {s.redo.length > 0 && <Redo redo={s.redo} />}
+      <Small s={MV.copy ? t("arr.back.apps", here()) : t("arr.arrived.apps")} />
+      <Acts>
+        <Btn kind={can ? "primary" : "text"} size={can ? "lg" : undefined} label={t(can ? "arr.talk" : "arr.later")} busy={busy("close")} onClick={() => say({ do: "close" })} />
+      </Acts>
+    </>
+  );
+}
+
+// ---------- the old computer ----------
+
+type LeavingS = Extract<MoveScreen, { id: "leaving" }>;
+function LeavingBody({ s }: { s: LeavingS }) {
+  const name = oldName();
+  const line = (i: number) =>
+    i !== s.step ? undefined
+    : i === 1 ? (s.running.length ? t("mv.s1.line", s.running.length) : t("mv.s1.line.none"))
+    : i === 2 ? t("mv.s2.line")
+    : i === 3 ? (s.checking ? t("mv.s3.check") : t("mv.s3.line", tidySize(s.sent ?? 0), tidySize(s.size ?? 0)))
+    : t("mv.s4.line");
+  return (
+    <>
+      <section class="set-card mv-steps">
+        <ol class="chat-steps">
+          {[1, 2, 3, 4].map((i) => (
+            <SetupStep key={i} n={i} look={i < s.step ? "done" : i === s.step ? "busy" : "later"} title={t(`mv.s${i}`)} line={line(i)} state={t(i < s.step ? "mv.done" : i === s.step ? "mv.busy" : "mv.later")}>
+              {i === 1 && s.step === 1 && s.running.length > 0 && (
+                <>
+                  <ul class="mv-running">
+                    {s.running.map((r) => (
+                      <li key={r}>{r}</li>
+                    ))}
+                  </ul>
+                  <small>{t("mv.s1.now.how")}</small>
+                  <Btn kind="secondary" size="sm" label={t("mv.s1.now")} busy={busy("go_now")} onClick={() => say({ do: "go_now" })} />
+                </>
+              )}
+              {i === 3 && s.step === 3 && <Bar at={s.checking ? 1 : s.size ? s.sent! / s.size : 0} about={t("mv.sent")} />}
+            </SetupStep>
+          ))}
+        </ol>
+      </section>
+      <Acts>
+        <span class={s.step < 4 ? "" : "mv-gone"}>
+          <Btn kind="text" two label={t("mv.stay.go", name)} busy={busy("stay")} disabled={s.step === 4} onClick={() => say({ do: "stay" })} />
+        </span>
+      </Acts>
+    </>
+  );
+}
+
+/** The words for what ended a try, on the old computer. */
+export function whyWords(b: MoveView["broke"]): string {
+  if (!b) return "";
+  if (b.why === "no_space") return b.need !== undefined && b.free !== undefined ? t("mv.err.no_space", tidySize(b.need), tidySize(b.free)) : t("mv.err.no_space.plain");
+  if (b.why === "tasks_lent") return t("mv.err.tasks_lent", (b.tasks ?? []).join(t("acct.sep")));
+  const k = `mv.err.${b.why}`;
+  const w = t(k);
+  return w === k ? t("mv.err.failed") : w;
+}
+
+export const goTo = (address: string, code: string) => {
+  const a = addressTyped(address);
+  local(TO, a);
+  MV.address = a;
+  say({ do: "go", address: a, code: codeTyped(code) });
+};
+
+function Held({ s }: { s: Extract<MoveScreen, { id: "held" }> }) {
+  const [code, setCode] = useState("");
+  const [address, setAddress] = useState(MV.address || s.address || "");
+  // Known from the try before: only the code is new. Another device types both.
+  const [known] = useState(!!address);
+  const why = client?.view?.broke;
+  const at = why?.why === "unreachable" || why?.why === "not_home_network";
+  const said = why && why.why !== "broke_off" && why.why !== "failed" ? whyWords(why) : undefined;
+  const ok = !!code.trim() && !!address.trim();
+  return (
+    <>
+      <Lead>
+        <K s={t("mv.held.how", oldName())} />
+      </Lead>
+      <form class="mv-form" onSubmit={(e) => e.preventDefault()}>
+        {(!known || at) && <GField id="mv-addr" label={t("arr.address")} secret={false} value={address} placeholder="http://192.168.1.20:7777" wrong={at} onInput={setAddress} />}
+        <GField id="mv-code" label={t("mv.held.code")} secret={false} code value={code} placeholder="ABCD-EFGH-JKMN" wrong={why?.why === "wrong_code"} err={said} onInput={setCode} />
+        <Btn kind="primary" size="lg" two label={t("mv.held.again")} disabled={!ok} busy={busy("go")} onClick={() => ok && goTo(address, code)} />
+      </form>
+      <Acts>
+        <Btn kind="secondary" two label={t("mv.held.stay", oldName())} busy={busy("stay")} onClick={() => say({ do: "stay" })} />
+      </Acts>
+    </>
+  );
+}
+
+function Gone({ address }: { address?: string }) {
+  const name = oldName();
+  return (
+    <>
+      <Lead>
+        <K s={t("mv.gone.how")} />
+      </Lead>
+      {address && (
+        <Acts>
+          <LinkBtn kind="primary" class="lg" href={`${address.replace(/\/$/, "")}/app`} label={t("mv.gone.open")} />
+          <Small s={t("mv.gone.web")} />
+        </Acts>
+      )}
+      <Group label={t("mv.gone.keep", name)}>
+        <GRow tile={<Tile art="app/art/dev_laptop_awake.webp" />} title={t("mv.gone.keep", name)} line={t("mv.gone.keep.line")} />
+      </Group>
+      <Acts>
+        <Btn kind="text" two label={t("mv.gone.back", name)} onClick={() => ask({ back: true })} />
+        <Btn kind="text" two label={t("mv.gone.lost")} onClick={() => ask({ sure: true })} />
+      </Acts>
+    </>
+  );
+}
+
+function Back() {
+  const name = oldName();
+  return (
+    <>
+      <Lead>
+        <K s={t("mv.back.how")} />
+      </Lead>
+      <Lead>
+        <K s={t("mv.back.signins", name)} />
+      </Lead>
+      <Acts>
+        <Btn kind="primary" size="lg" two label={t("mv.back.go")} busy={busy("wait")} onClick={bring} />
+        <Btn kind="text" two label={t("mv.back.not")} onClick={() => ask({})} />
+      </Acts>
+    </>
+  );
+}
+
+function Lost({ since }: { since: string }) {
+  return (
+    <>
+      <Lead>
+        <K s={t("mv.lost.how", whenSaid(since))} />
+      </Lead>
+      <Lead>
+        <K s={t("mv.lost.why")} />
+      </Lead>
+      <Acts>
+        <Btn kind="primary" size="lg" two label={t("arr.sure.yes")} busy={busy("other_gone")} onClick={() => say({ do: "other_gone" })} />
+        <Btn kind="text" two label={t("mv.lost.wait")} onClick={() => ask({})} />
+      </Acts>
+    </>
+  );
+}
+
+// ---------- the page ----------
+
+/** Whether a move page has the whole screen now. */
+export const moveShown = () => movePage(client?.view);
+
+/** On the last page a sign-in may open its sheet over it. */
+export const moveSheets = () => client?.view?.arriving?.at === "arrived";
+
+export function MovePage() {
+  const c = client;
+  const v = c?.view;
+  const s = screenOf(v, MV.ask, Date.now() - MV.seenAt, MV.opening);
+  if (!c || !s) return null;
+  if (s.id === "choose") return <Choose copies={s.copies.length > 0} />;
+  const f = (face: Face, title: string, children: ComponentChildren, o: { busy?: boolean; back?: () => void } = {}) => (
+    <Frame face={face} title={title} body={bodyOf(s)} {...o}>
+      {children}
+    </Frame>
+  );
+  // Only opened here: closing it is nobody else's business. A try that failed is cleared at the door.
+  const again = () => (v?.broke ? ((MV.ask = {}), say({ do: "choose" })) : ask({}));
+  switch (s.id) {
+    case "file":
+      return f("idle", t("arr.file"), <FileBody s={s} />, { back: again });
+    case "wait":
+      return f(s.said && s.said !== "wrong" ? "needsyou" : "waiting", waitTitle(s), <WaitBody s={s} />, { back: () => say({ do: "choose" }) });
+    case "going":
+      return f(GOING_FACE[s.step], t(`arr.${s.step}`), <GoingBody s={s} />, { busy: true });
+    case "stuck":
+      return f("needsyou", t("arr.stuck"), <Stuck wrong={s.wrong} />);
+    case "sure":
+      return f("waiting", t("arr.sure", s.from), <Sure s={s} />, { back: () => say({ do: "choose" }) });
+    case "runs":
+      return f("needsyou", t("arr.runs", s.from), <Runs s={s} />, { back: () => say({ do: "choose" }) });
+    case "arrived":
+      return f("done", t(MV.copy ? "arr.back" : "arr.arrived"), <Arrived s={s} />);
+    case "leaving":
+      return f("working", t("mv.moving"), <LeavingBody s={s} />, { busy: true });
+    case "held":
+      return f("needsyou", t("mv.held"), <Held s={s} />);
+    case "untaken":
+      return f(
+        "waiting",
+        t("mv.untaken"),
+        <>
+          <Lead>
+            <K s={t("mv.untaken.how", oldName())} />
+          </Lead>
+          <section class="set-card mv-carry long">
+            <div class="mv-field">
+              <span class="k">{t("mv.untaken.code")}</span>
+              <CodeToCopy code={s.code} label={t("mv.untaken.code")} />
+            </div>
+          </section>
+          <Acts>
+            <Btn kind="text" two label={t("mv.untaken.gone")} onClick={() => ask({ sure: true })} />
+          </Acts>
+        </>,
+      );
+    case "gone":
+      return f("done", t("mv.gone"), <Gone address={s.address} />);
+    case "back":
+      return f("idle", t("mv.back", oldName()), <Back />);
+    case "lost":
+      return f("waiting", t("mv.lost"), <Lost since={s.since} />);
+    case "newruns":
+      return f(
+        "needsyou",
+        t("mv.runs"),
+        <>
+          <Lead>
+            <K s={s.address ? t("mv.runs.how", s.address) : t("mv.runs.how.plain")} />
+          </Lead>
+          <Acts>
+            <Btn kind="primary" size="lg" two label={t("mv.back", oldName())} onClick={() => ask({ back: true })} />
+            {s.address && <LinkBtn kind="text" href={`${s.address.replace(/\/$/, "")}/app`} label={t("mv.gone.open")} />}
+          </Acts>
+        </>,
+      );
+  }
+}

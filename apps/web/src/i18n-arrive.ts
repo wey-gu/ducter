@@ -8,7 +8,6 @@ export const arriveWords: { zh: Record<string, string>; en: Record<string, strin
     "arr.fresh.sub": "第一次用我，就选这个。",
     "arr.bring": "把我的 Ducter 搬到这里",
     "arr.bring.sub": "它在别的电脑上，连同我们聊过的都搬过来。",
-    "arr.copy": "原来的电脑不在了，我有备份文件",
     "arr.again": "重新选",
 
     "arr.wait.title": "在旧电脑上填这两样",
@@ -212,7 +211,6 @@ export const arriveWords: { zh: Record<string, string>; en: Record<string, strin
     "arr.fresh.sub": "Pick this if you're new here.",
     "arr.bring": "Bring my Ducter here",
     "arr.bring.sub": "It's on another computer. Everything we've said comes along.",
-    "arr.copy": "The old computer is gone, I have a backup file",
     "arr.again": "Choose again",
 
     "arr.wait.title": "Enter these on your old computer",

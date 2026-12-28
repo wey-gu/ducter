@@ -1,0 +1,96 @@
+// D1212: the page backup-geometry.test.ts bundles and opens in headless Chrome: the real backup page of Settings
+// and the real first page of a new Ducter, over the demo's own scenes. `show(where, scene)` draws one; `measure()`
+// says where things stand and what doesn't fit.
+import { render } from "preact";
+import type { MoveView } from "@ducter/protocol/src/arrive.ts";
+import { backupDemo, offers, placeOf } from "../demo-backup.ts";
+import { A } from "../src/app.ts";
+import { BackupSettings, startBackup, theBackup } from "../src/backup-settings.tsx";
+import { strings } from "../src/i18n.ts";
+import { makeMove, MovePage, MV, startMove } from "../src/move.tsx";
+import { Store } from "../src/store.ts";
+
+const zh = location.hash !== "#en";
+const NAME = zh ? "小雨的 MacBook Pro 16 英寸" : "Ada's MacBook Air (upstairs)";
+A.S = new Store();
+A.L = strings(zh ? "zh" : "en");
+A.homeName = NAME;
+const door = backupDemo({ zh, step: 1, still: () => true });
+const places = offers(zh);
+const drive = placeOf({ offer: "gd-1" }, zh);
+const days = Array.from({ length: 14 }, (_, i) => ({ id: `${i}`, at: new Date(Date.UTC(2026, 11, 28 - i, 3, 12)).toISOString(), bytes: 1.31 * 1024 ** 3 }));
+const choose = { at: "choose", copies: [], places } as const;
+const ARRIVE: Record<string, MoveView> = {
+  from: { arriving: choose },
+  picked: { arriving: choose },
+  bucket: { arriving: choose },
+  passphrase: { arriving: choose, broke: { why: "passphrase", place: drive } },
+  nothing: { arriving: choose, broke: { why: "nothing", place: drive } },
+  not_allowed: { arriving: choose, broke: { why: "not_allowed", place: drive } },
+  looking: { arriving: { at: "looking", place: drive } },
+  looking_asks: { arriving: { at: "looking", place: drive, asks: true } },
+  found: { arriving: { at: "found", from: NAME, backups: days } },
+  found_damaged: { arriving: { at: "found", from: NAME, backups: days }, broke: { why: "damaged" } },
+  receiving: { arriving: { at: "receiving", got: 1023.9 * 1024 ** 2, size: 12.8 * 1024 ** 3, copy: true } },
+} as never;
+const base = new URL("http://127.0.0.1:1/");
+let moving: MoveView = ARRIVE.from!;
+globalThis.fetch = (async (u: URL, init?: RequestInit) => (u.pathname === "/move" ? Response.json(moving) : ((await door(new Request(u, init), u)) ?? Response.json({})))) as never;
+startBackup(() => base, () => undefined);
+const move = makeMove(() => base, () => undefined);
+startMove(move, () => {});
+
+const app = document.getElementById("app")!;
+let drawn: () => void = () => {};
+A.changed = () => drawn();
+const frames = () => new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => (document.getAnimations().forEach((a) => Number.isFinite(a.effect?.getComputedTiming().endTime) && a.finish()), requestAnimationFrame(() => ok())))));
+
+async function show(where: "settings" | "arrive", scene: string) {
+  if (where === "settings") {
+    const u = new URL(`/backup/demo?scene=${scene}&still=1`, base);
+    await door(new Request(u), u);
+    await theBackup()!.look();
+    drawn = () => render(<div class="set-page pushed" data-page="devices"><BackupSettings close={() => {}} /></div>, app);
+  } else {
+    moving = ARRIVE[scene]!;
+    await move.look();
+    MV.ask = scene === "from" || scene === "picked" || scene === "bucket" ? { from: true, ...(scene === "picked" ? { picked: places[1]! } : scene === "bucket" ? { picked: "bucket" as const } : {}) } : {};
+    MV.picked = MV.ask.picked;
+    drawn = () => render(<MovePage />, app);
+  }
+  render(null, app);
+  drawn();
+  await frames();
+}
+
+const rows = (e: Element) => {
+  const r = document.createRange(), by: Record<number, number> = {};
+  r.selectNodeContents(e);
+  for (const q of r.getClientRects()) if (q.width) by[Math.round(q.top)] = (by[Math.round(q.top)] ?? 0) + q.width;
+  return Object.values(by);
+};
+function measure() {
+  const bad: string[] = [];
+  const col = app.querySelector(".bkp-set, .mv-col")!.getBoundingClientRect();
+  for (const e of app.querySelectorAll<HTMLElement>(".bkp-set *, .mv-col *")) {
+    const r = e.getBoundingClientRect(), words = (e.textContent ?? "").replace(/[\u2060\u200b]/g, "").slice(0, 60);
+    if (!r.width || e.closest(".sr-only")) continue;
+    if (r.right > col.right + 1.5 || r.left < col.left - 14) bad.push(`past the column: ${e.className || e.tagName} ${words}`);
+    if (e.matches("code, b, .lbl, h1, h2, p") && getComputedStyle(e).display !== "inline" && e.scrollWidth > e.clientWidth + 1) bad.push(`cut: ${words}`);
+    if (e.matches(".otc code") && rows(e).length > 1) bad.push(`on two lines: ${words}`);
+    if (e.matches("h1, h2, p:not(.mv-line), .grow > b, .grow > small, .lbl")) {
+      const l = rows(e);
+      if (l.length > 1 && l.at(-1)! < 1.5 * parseFloat(getComputedStyle(e).fontSize)) bad.push(`one character alone: ${words}`);
+    }
+    // Where a finger lands on it: a small button's own press reaches past what is drawn.
+    if (e.matches("button, input, a.btn") && matchMedia("(pointer: coarse)").matches) {
+      e.scrollIntoView({ block: "center" });
+      const q = e.getBoundingClientRect(), mid = q.top + q.height / 2;
+      const hit = (y: number) => e.contains(document.elementFromPoint(q.left + q.width / 2, y));
+      if (!hit(mid - 21) || !hit(mid + 21)) bad.push(`under 44 px to press (${Math.round(q.height)}): ${words}`);
+    }
+  }
+  const y = (s: string) => ((e) => (e ? Math.round(e.getBoundingClientRect().top - app.getBoundingClientRect().top) : null))(app.querySelector(s));
+  return { bad, w: innerWidth, y: { title: y("h1, h2"), card: y(".bkp-card"), row: y(".bkp-now"), acts: y(".bkp-acts"), bar: y(".mv-bar") }, fonts: [...document.fonts].filter((f) => f.status === "loaded").length };
+}
+Object.assign(window, { show, measure });

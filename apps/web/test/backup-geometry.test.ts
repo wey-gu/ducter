@@ -1,0 +1,54 @@
+// D1212: the real backup page and the real "from a backup" pages, under the real app.css and the app's own fonts:
+// the passphrase is never cut (at 320 it lost its last four letters under the Copy button), nothing runs past its
+// column, a phone's targets are 44 px, and the card with the place stands still from the first look to every night.
+// Only a rendered page can show any of these.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CHROME, withChrome } from "./chrome-probe.ts";
+
+const web = join(import.meta.dir, "..");
+const css = readFileSync(join(web, "static/app.css"), "utf8").replace(/url\("((?:fonts\/)?[\w-]+\.woff2?)"\)/g, (_, f) => `url("file://${join(web, "static", f)}")`);
+const SETTINGS = [
+  "off", "off_no_places", "off_stopped", "checking", "checking_asks", "checking_change", "passphrase", "passphrase_here", "passphrase_anew", "passphrase_elsewhere", "first_starting", "first", "first_waiting", "on", "on_bucket", "on_here", "on_now",
+  "failing_not_allowed", "failing_long_key_refused", "failing_long_not_there", "failing_clock", "broke_another", "broke_not_allowed", "broke_no_bucket", "broke_key_refused", "broke_change",
+];
+const ARRIVE = ["from", "picked", "bucket", "passphrase", "nothing", "not_allowed", "looking", "looking_asks", "found", "found_damaged", "receiving"];
+type Got = { bad: string[]; y: Record<"title" | "card" | "row" | "acts" | "bar", number | null>; fonts: number; w: number };
+
+describe.skipIf(!CHROME)("D1212 backups, drawn", () => {
+  test("everything fits, and the frame stands still", async () => {
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "backup-probe.tsx")], target: "browser", format: "esm", tsconfig: join(web, "tsconfig.json"), define: { "process.env.NODE_ENV": '"production"' } });
+    if (!built.success) throw new AggregateError(built.logs, "the probe didn't build");
+    const js = (await built.outputs[0]!.text()).replace(/<\/script/gi, "<\\/script");
+    const bad: string[] = [];
+    await withChrome(async (tab) => {
+      for (const l of ["zh", "en"]) {
+        await Bun.write(join(tab.dir, `${l}.html`), `<!doctype html><html lang="${l === "zh" ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}
+html,body{height:auto!important;overflow:visible!important;position:static!important}</style></head><body style="margin:0;padding:24px 0"><div id="app"></div><script type="module">${js}</script></body></html>`);
+        await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+        await tab.open(`file://${join(tab.dir, `${l}.html`)}#${l}`, "measure");
+        for (const w of [320, 390, 1000]) {
+          await tab.send("Emulation.setDeviceMetricsOverride", { width: w, height: 844, deviceScaleFactor: 1, mobile: w < 800 });
+          await tab.send("Emulation.setTouchEmulationEnabled", { enabled: w < 800 });
+          const at: Record<string, Got> = {};
+          for (const [where, scenes] of [["settings", SETTINGS], ["arrive", ARRIVE]] as const)
+            for (const s of scenes) {
+              const g: Got = await tab.probe(`show(${JSON.stringify(where)}, ${JSON.stringify(s)}).then(measure)`, { awaitPromise: true });
+              at[`${where} ${s}`] = g;
+              for (const b of new Set(g.bad)) bad.push(`${w} ${l} ${where} ${s}: ${b}`);
+            }
+          const of = (k: keyof Got["y"], ...scenes: string[]) => ({ w, l, k, at: [...new Set(scenes.map((s) => at[s]!.y[k]))].length });
+          const S = (...x: string[]) => x.map((s) => `settings ${s}`);
+          // From making the first one to every night: the place, what is under it, and what can be done, all in one spot.
+          for (const k of ["title", "card", "row", "acts"] as const) expect(of(k, ...S("first_starting", "first", "on", "on_now"))).toEqual({ w, l, k, at: 1 });
+          expect(of("title", ...S("off", "checking", "passphrase", "on"))).toEqual({ w, l, k: "title", at: 1 });
+          expect(of("bar", "arrive looking", "arrive receiving")).toEqual({ w, l, k: "bar", at: 1 });
+          expect(at["settings passphrase"]!.w).toBe(w);
+          expect(at["settings passphrase"]!.fonts).toBeGreaterThan(0);
+        }
+      }
+    });
+    expect(bad).toEqual([]);
+  }, 90_000);
+});

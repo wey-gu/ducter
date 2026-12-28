@@ -6,8 +6,9 @@
 // Layout only: every control is a shared one (controls.tsx).
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { Btn, DangerButton } from "./controls.tsx";
-import { keepClauses } from "./format.ts";
+import { Btn, Chev, DangerButton, RowAct } from "./controls.tsx";
+import { A } from "./app.ts";
+import { keepClauses, spoken } from "./format.ts";
 
 /** A version in a line (0.7.37), with keepClauses' word joiners around its dots or not. */
 const VERSION = /\d+(?:\u2060?\.\u2060?\d+)+/g;
@@ -92,6 +93,38 @@ export function GRow(p: { tile?: ComponentChildren; title?: string; line?: strin
           ))}
       </span>
       {p.children}
+    </div>
+  );
+}
+
+/** D1212: a row that goes on to its own page or next step: the whole row one press, its tile, its title, its line (or
+ *  a few short facts), the chevron. Several stand in one group. */
+export function GoRow(p: { tile: ComponentChildren; title: string; line?: string; facts?: string[]; bad?: boolean; onClick: () => void }) {
+  return (
+    <div class="mv-row">
+      <RowAct label={spoken(A.L, p.title, p.line, ...(p.facts ?? []))} onClick={p.onClick}>
+        {p.tile}
+        <span class="grow">
+          <b>
+            <Kept s={p.title} />
+          </b>
+          {p.line && (
+            <small>
+              <Kept s={p.line} />
+            </small>
+          )}
+          {!!p.facts?.length && (
+            <span class={`mv-facts${p.bad ? " tone-bad" : ""}`}>
+              {p.facts.map((x) => (
+                <small key={x}>
+                  <Kept s={x} />
+                </small>
+              ))}
+            </span>
+          )}
+        </span>
+        <Chev />
+      </RowAct>
     </div>
   );
 }

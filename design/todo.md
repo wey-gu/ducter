@@ -9,6 +9,17 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Backups (D1212, a draft: `backup.md`)
+
+- [ ] **The author's five answers** (`backup.md` "For the author"). Then the words join the glossary, and phase 1.
+- [ ] **`ducter move --bundle` never finishes on a busy Ducter** (found for D1212, research/335 §6): SQLite's copy starts over whenever
+  another process writes; on 300 MB a write every 250 ms is enough. Fix in `snapshotDb`: `BEGIN` and one read on the same connection
+  before `backup()`, with a test that writes meanwhile. Trigger: due; it doesn't wait for D1212.
+- [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
+- [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
+  addresses), Tencent COS. Trigger: phase 1 is built.
+- [ ] **A synced folder whose files went to the cloud** (iCloud Drive "optimise storage"): list and read must fetch them, not call them missing. Trigger: phase 1.
+
 ## Words straight to the task, after D1194
 
 - [ ] **Count a week after it is out** (about 2027-01-05, on the author's server): how long until a task has the words and until

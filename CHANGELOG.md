@@ -23,6 +23,7 @@ en: When a task stops short, Ducter sees whose step is next and moves it on
 
 **Fixed**
 - Chrome that Ducter opens by itself no longer asks for your Mac's keychain.
+- Undo pressed right after putting two tasks side by side no longer loses a pin.
 
 ## 0.1.329 - 2026-12-28
 

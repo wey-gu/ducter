@@ -108,7 +108,7 @@ describe.if(!!CHROME)("in the real client", () => {
       await until(tab, "at rest", `!document.activeViewTransition`);
       const undone = async () => {
         await press(tab, `document.querySelector(".toast button")`);
-        await until(tab, "undone", `document.querySelector(".desk-col.lone") && location.hash.startsWith("#task=w2")`);
+        await until(tab, "undone", `document.querySelector(".desk-col.lone") && location.hash.startsWith("#task=w2") && document.querySelector('[data-part="pinned"] .sb-row[data-sb="task:w2"]')`);
       };
       const from = await tab.probe<{ x: number; y: number }>(`(() => { const e = document.querySelector('.sb-row[data-sb="task:d4"] .sb-main'); e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
       let down = false;

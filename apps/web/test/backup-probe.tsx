@@ -63,6 +63,8 @@ async function show(where: "settings" | "arrive", scene: string) {
   MV.damaged.clear();
   render(null, app);
   drawn();
+  await frames(); // laid out, so the font parts it needs are asked for
+  await document.fonts.ready;
   await frames();
 }
 

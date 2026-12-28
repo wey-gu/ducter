@@ -5,7 +5,7 @@ import type { Bodies, OwnedSeen, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { nextAsk, nextPrompt, parseNext, prStands, type NextFacts, type NextRead } from "../src/next-ask.ts";
-import { AGAIN_MS, HEARD_FOR_MS, HOUR_MAX, READ_MAX_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
+import { AGAIN_MS, DAY_TOLD_MAX, HEARD_FOR_MS, HOUR_MAX, READ_MAX_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
 import { openLog } from "../src/log.ts";
 import { join } from "node:path";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
@@ -590,4 +590,77 @@ test("the question says a timer holds nothing, and what a check holds", () => {
   const g = { ...f, waits: ["check: the build ends"] };
   expect(nextPrompt(g)).toContain("holds only the step that needs it");
   expect(parseNext(a, g).steps).toEqual([{ who: "own", what: "go on", after: true }]);
+});
+
+const answerTo = (h: ReturnType<typeof boot>, id: string, by: string) => {
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: id, taskId: "t1", question: "Which?", goLabel: "a", holdLabel: "b", defaultOption: "hold" } } as never);
+  h.core.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: id, option: "go", by } } as never);
+};
+
+test("ended by the person as done: nobody tells it to push, before a restart or after; their next words do count", async () => {
+  const here = { unpushed: 2, dirty: 0, commits: ["08:00 x"] };
+  const a = boot(() => own("push the two commits", true), { here });
+  a.open("t1");
+  await a.stands();
+  await a.turn("t1", "done", "Done, two commits here.", 10_000);
+  expect(await a.core.work.endTask("t1")).toBe("done");
+  a.clock.advance(SETTLE_MS);
+  await flush();
+  expect(told(a)).toHaveLength(0);
+  await a.stop();
+  const b = boot(() => own("push the two commits", true), { here, dir: a.dir, clock: new FakeClock(a.clock.now() + 40 * MIN) });
+  b.clock.advance(SETTLE_MS);
+  await flush();
+  expect(told(b)).toHaveLength(0);
+  b.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "go on with the rest" } } as never);
+  await b.turn("t1", "progress", "Half of the rest.");
+  expect(told(b)).toHaveLength(1);
+});
+
+test("a new file in every report is no way to be told all day: so many, then the partner once; a pushed commit counts from the start", async () => {
+  const h = boot(() => own("push it", true));
+  h.open("t1");
+  await h.stands();
+  for (let i = 0; i < DAY_TOLD_MAX + 12; i++) await h.turn("t1", "progress", "Holding it until the tests end", AGAIN_MS, [{ kind: "file", label: "run", ref: `run-${i}.log` }] as never);
+  expect([told(h).length, stuck(h)]).toEqual([DAY_TOLD_MAX, 1]);
+  await h.stands({ head: "bbb" });
+  await h.turn("t1", "progress", "Holding it", AGAIN_MS);
+  expect(told(h)).toHaveLength(1);
+});
+
+test("two things left with others: it hears of the one nothing will bring", async () => {
+  const h = boot(() => ({ steps: [{ who: "agent", what: "the reviewer looks at 42", pr: PR }, { who: "outside", what: "the store approves the app" }] }));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "done", "Waits.");
+  expect(told(h)[0]!.text).toContain("the store approves the app");
+  expect(told(h)[0]!.text).not.toContain("the reviewer looks at 42");
+});
+
+test("their answer after a Stop still counts after three answers that weren't theirs", async () => {
+  const h = boot(() => own("finish the tests"));
+  h.open("t1");
+  await h.stands();
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_loop", body: { taskId: "t1", state: "ended", endedBy: "user", reason: "watch", everyMs: 60 * MIN, rhythmBy: "task", since: "2026-12-28T08:00:00Z", by: "brief" } } as never);
+  answerTo(h, "d0", "user");
+  await h.turn("t1", "progress", "a", AGAIN_MS);
+  for (const i of [1, 2, 3]) answerTo(h, `d${i}`, "default");
+  await h.turn("t1", "progress", "b", AGAIN_MS);
+  expect(told(h)).toHaveLength(2);
+});
+
+test("a stop planned for later is still read after a restart", async () => {
+  const a = boot(() => own("the rest"));
+  a.open("t1");
+  await a.stands();
+  await a.turn("t1", "progress", "half");
+  a.core.tasks.setState("t1", "working", "hot");
+  timer(a, "t1", "look again", 24 * 60);
+  a.core.tasks.setState("t1", "blocked", "parked");
+  a.clock.advance(MIN);
+  await flush();
+  await a.stop();
+  const b = boot(() => own("the rest"), { dir: a.dir, clock: new FakeClock(a.clock.now()) });
+  for (let i = 0; i < 3; i++) b.clock.advance(AGAIN_MS), await flush();
+  expect(told(b)).toHaveLength(1);
 });

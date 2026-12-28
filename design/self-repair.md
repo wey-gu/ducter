@@ -277,7 +277,9 @@ minutes, three times at most; one that hasn't answered in two minutes has failed
 What happens while it is read wins. The person's step is told once for the same heads and words of theirs: a check or a conflict that comes and
 goes asks nothing again. Two messages while nothing moved, counted anew after four hours, then eight, sixteen, and once a day while still nothing moves; a pull request, a commit in its copy, a new result
 or file in a report, and the person's words are moves, a new report of the same thing is none. Then the partner looks, at most once a day for the same, and also when the
-message can't reach the task. Every message says it may be wrong.
+message can't reach the task. However much its own files and commits move, it hears at most twelve in a day while nothing has left its computer
+(no push, no review, no word of the person's); then the partner looks. What the person ended, as done too, is never pushed on. Every message says
+it may be wrong, and that a piece held on purpose stays held.
 
 **Between two tasks on one pull request** (`owned.ts`). The 5 seconds are for an owner in the middle of its turn. A finding, the answer to it and
 the answer to that go straight through. The fourth answer in a row with nothing pushed wakes nobody: it is kept for the next real news, and the

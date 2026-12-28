@@ -414,16 +414,18 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const w = wordsOf(taskId);
     const r = o.runner();
     if (!r) return false;
+    let kept: string[] = [];
     try {
       const was = new Set(before.ids ?? []);
       const stands = seen.state === "open" ? standingText(taskId, seen.standing, new Set((seen.ids ?? []).filter((id) => !was.has(id)))) : "";
       if (facts.some((f) => f.kind !== "other")) talks.delete(pr); // a review, a check: what is said now is about that
-      const kept = takeQuiet(taskId, pr);
+      kept = takeQuiet(taskId, pr);
       if (kept.length) lines = [...lines, ...kept];
       await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner");
       if (facts.some((f) => f.kind === "other")) talks.get(pr)?.told.add(taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);
+      putBack(taskId, pr, kept);
       return false;
     }
     log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: lines.map((l) => one(l, 300)).slice(0, 20), seen, ...(facts.length ? { facts: facts.slice(0, 20) } : {}) } });

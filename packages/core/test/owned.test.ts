@@ -468,3 +468,30 @@ test("with nothing pushed for days, two tasks may start again only after longer 
   expect(sent.length).toBeLessThanOrEqual(20);
   expect(log.read({ kinds: ["owned_news"], limit: 900 }).filter((e) => (e.body as Bodies["owned_news"]).stuck).length).toBeLessThanOrEqual(5);
 });
+
+test("a line kept back between two tasks outlives a message that couldn't be sent (D1214)", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, work, sent } = setup(exec);
+  for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
+  await work.owned.sweep();
+  for (const [who, what] of [["checker", "one"], ["maker", "two"], ["checker", "three"], ["maker", "four"]] as const) {
+    log.append({ stream: `task:${who}`, origin: "task", kind: "report", body: { taskId: who, state: "progress", summary: what, questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
+    clock.advance(5 * 60_000);
+    await flush();
+    await work.owned.sweep();
+  }
+  expect(sent.some((x) => x.taskId === "checker" && x.text.includes("four"))).toBe(false); // the fourth in a row is kept
+  gh.comments.push({ id: 1, by: "ann", at: "2026-11-23T00:00:00Z", text: "A real comment." });
+  const push = sent.push.bind(sent);
+  let failed = false;
+  sent.push = (x) => {
+    if (!failed && x.taskId === "checker") throw ((failed = true), new Error("no room"));
+    return push(x);
+  };
+  await work.owned.sweep();
+  await work.owned.sweep();
+  expect(failed).toBe(true);
+  const got = sent.filter((x) => x.taskId === "checker" && x.text.includes("A real comment"));
+  expect(got).toHaveLength(1);
+  expect(got[0]!.text).toContain("four");
+});

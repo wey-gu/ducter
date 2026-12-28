@@ -42,6 +42,11 @@ export const HEARD_MAX = 2;
 /** The count starts again after this, and each time nothing moved in between after twice as long: 4, 8, 16 hours, then a day. */
 export const HEARD_FOR_MS = 4 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
+/**
+ * However much its own files and commits move, it is told at most this often in a day while nothing of it
+ * leaves its computer, nobody reviews it and the person says nothing; then the partner looks.
+ */
+export const DAY_TOLD_MAX = 12;
 export const quietFor = (times: number) => Math.min(DAY_MS, HEARD_FOR_MS * 2 ** Math.min(times, 8));
 /** A reading that hasn't answered by then has failed: its place is free again, and what it says later counts for nothing. */
 export const READ_MAX_MS = 2 * 60_000;
@@ -93,21 +98,21 @@ export interface NextSteps {
 const W = {
   zh: {
     head: "Ducter 看了一遍这件事的记录：还没到用户要的结果。",
-    ready: "有一块已经做完、只差送出去：{what}。先单独把它送出去，别等其他改动；在你本来就能做的范围内做，不让你做的就问用户。",
+    ready: "有一块已经做完、只差送出去：{what}。先单独把它送出去，别等其他改动；在你本来就能做的范围内做，不让你做的就问用户。要是你有意先留着（等测试结果，或用户说过先放着），就继续留着。",
     own: "下一步在你手里，也没有别的在等：{what}。现在接着做。",
     then: "送出去以后接着做：{what}。这一步也在你手里。",
     person: "有一步只有用户能做，现在就可以做了：{what}。还没问过的话，现在用 report_to_main 报 needs_input 问一个问题：说清已经做好了什么、点了 Go 会发生什么，带上链接。其他能做的照常做。",
     wait: "剩下的在别人手里：{what}。可现在没有什么会在它来的时候叫醒你。用 wait_for 或 wait_until 等它；已经有人接着看的话，在报告里写明是谁。",
-    tail: "这是照记录读出来的，可能不准。要是用户已经答过或说过先放着，或者事情不是这样，就照实际情况来，不用解释。",
+    tail: "这是照记录读出来的，可能不准。要是用户已经答过或说过先放着，或者事情不是这样，就照实际情况来，报告里说一句就行。",
   },
   en: {
     head: "Ducter read the record of this work: it hasn't reached what the user asked for.",
-    ready: "One piece is finished and only has to go out: {what}. Send it on its own first, before your other changes; do it within what you may already do, and ask the user where you may not.",
+    ready: "One piece is finished and only has to go out: {what}. Send it on its own first, before your other changes; do it within what you may already do, and ask the user where you may not. If you are holding it on purpose (for a test's result, or because the user said so), keep holding it.",
     own: "The next step is yours and nothing is being waited for: {what}. Carry on with it now.",
     then: "Once it is out, go on with this, which is yours too: {what}.",
     person: "One step only the user can take, and it is ready for them: {what}. If you haven't asked, ask now with report_to_main needs_input, one question: what is done, what Go will do, and the link. Go on with whatever else you can do.",
     wait: "What is left is someone else's: {what}. But nothing is set to wake you when it comes. Set a wait for it (wait_for or wait_until); if someone else has it from here, say who in your report.",
-    tail: "This was read from the record and may be off. If the user already answered or said to leave it, or things stand otherwise, go by how they stand; no need to explain.",
+    tail: "This was read from the record and may be off. If the user already answered or said to leave it, or things stand otherwise, go by how they stand and say so in your report, in one line.",
   },
 };
 
@@ -118,7 +123,7 @@ export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; pers
   const ready = may.ready ? now.find((s) => s.ready) : undefined;
   const own = may.own ? now.find((s) => !s.ready) : undefined;
   const person = may.person ? r.steps.find((s) => s.who === "person") : undefined;
-  const wait = may.wait ? r.steps[0] : undefined;
+  const wait = may.wait ? (r.steps.find((s) => !s.pr) ?? r.steps[0]) : undefined; // the one no pull request's news will bring
   if (!ready && !own && !person && !wait) return undefined;
   return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
 }
@@ -154,6 +159,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** The person's last Stop, pause or end of it: by the task's session, its wait, its rounds, its goal. */
   const stops = new Map<string, Map<string, number>>();
   const ofRoutine = new Map<string, number>();
+  /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
+  const theirs = new Map<string, number>();
   const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine"] as const;
   const stop = (taskId: string, by: string, seq: number | undefined) => {
     const m = stops.get(taskId) ?? new Map<string, number>();
@@ -167,6 +174,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     } else if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
       const q = questions.get(b.decisionId);
+      if (q && b.by === "user") theirs.set(q.taskId, e.seq);
       if (q) answered.set(q.taskId, [...(answered.get(q.taskId) ?? []), { seq: e.seq, own: b.by === "user", at: e.ts.slice(0, 16), asked: q.question, answer: `${b.option}${b.text ? `: ${b.text.slice(0, 400)}` : ""}${b.by === "user" ? "" : ` (${b.by}, not the person)`}` }].slice(-3));
     } else if (e.kind === "task_loop") {
       const b = e.body as Bodies["task_loop"];
@@ -189,16 +197,19 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       const b = e.body as Bodies["task_event"];
       const stands = (b.raw as { stands?: unknown } | undefined)?.stands;
       if (typeof stands === "boolean") stop(b.taskId, "stop", stands ? e.seq : undefined);
+      if (stands === false) stop(b.taskId, "end", undefined);
+      if ((b.raw as { endedByPerson?: unknown } | undefined)?.endedByPerson === true) stop(b.taskId, "end", e.seq);
     }
   };
   for (const e of [
     ...log.read({ fromSeq: 0, limit: ALL, kinds: [...FOLDED] }),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["cancelled"] }).filter((e) => e.origin === "user"),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["stands"] }),
+    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["endedByPerson"] }),
   ].sort((a, b) => a.seq - b.seq)) fold(e);
 
   /** Their last words to it, or their last answer to a question of its. */
-  const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), (answered.get(taskId) ?? []).reduce((n, x) => (x.own ? Math.max(n, x.seq) : n), 0));
+  const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0);
   /** The person stopped, paused or ended it and has said nothing to it since. */
   const stoppedByThem = (taskId: string): boolean => {
     const routine = o.round?.(taskId);
@@ -217,6 +228,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     ]);
   /** The person's step it would be: the pull requests by their commit, never by what flips on it (a check, a conflict that comes and goes). */
   const askOf = (taskId: string) => short([o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft]).sort(), lastWord(taskId)]);
+  /** What of it anyone but its own computer has seen: a pushed commit, a review, the person's words. */
+  const outOf = (taskId: string) => short([o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, (s?.changes ?? []).map((c) => c.id), s?.approvedBy ?? []]).sort(), lastWord(taskId)]);
   /**
    * How the work stands: a commit (pushed, or only in its copy), a review, the person's words, a result or a
    * file its reports hadn't named before. Another report of the same things is no move.
@@ -228,7 +241,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       for (const x of b.evidence ?? []) if (x.ref) made.add(x.ref);
       for (const m of b.media ?? []) made.add(m.id);
     }
-    return short([o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, (s?.changes ?? []).map((c) => c.id), s?.approvedBy ?? []]).sort(), lastWord(taskId), copy.get(taskId) ?? "", made.size]);
+    return short([outOf(taskId), copy.get(taskId) ?? "", made.size]);
   };
 
   async function facts(taskId: string): Promise<NextFacts | undefined> {
@@ -344,8 +357,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const still = act?.moved === moved;
     const same = still && now - act.since < quietFor(act.times ?? 0);
     const times = !still ? 0 : same ? (act.times ?? 0) : (act.times ?? 0) + 1;
+    const out = outOf(taskId);
+    const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
+    const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), handed };
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), day: { ...day }, handed };
     acts.set(taskId, next);
     const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
@@ -354,11 +370,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const again = person && next.asked === step; // told to ask, and it stopped without asking
     const alone = !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
     const text = nextWords(r, { own: !soon && !r.standing && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
-    const heard = () => !!handed[moved] || (again && !!handed[step]);
-    const hand = () => ((handed[moved] = now), again && (handed[step] = now));
-    const tell = (text ? next.told >= HEARD_MAX : again) && !heard();
-    const said = text && next.told < HEARD_MAX ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
-    if (said) next.told++;
+    const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
+    const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
+    const tell = (text ? next.told >= HEARD_MAX || full : again) && !heard();
+    const said = text && next.told < HEARD_MAX && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
+    if (said) next.told++, next.day!.told++;
     if (said === "person") next.asked = step;
     if (tell) hand();
     const note = (more: Partial<Bodies["next_step"]>) => {
@@ -412,6 +428,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       owed.delete(taskId);
       if (e.kind === "report" && Date.parse(e.ts) > since) owed.add(taskId);
     }
+    for (const [id, a] of acts) if (clock.now() - a.at < LEFT_MS && a.key !== keyOf(id)) owed.add(id);
     let n = 0;
     for (const id of owed) if (!timers.has(id)) plan(id, SETTLE_MS + n++ * APART_MS);
   };

@@ -1104,7 +1104,7 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; handed?: Record<string, number> };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it

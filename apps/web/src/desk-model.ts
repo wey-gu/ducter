@@ -105,6 +105,23 @@ export function neighbour(cols: string[][], id: string): string | undefined {
   return c[i + 1] ?? c[i - 1] ?? cols[at - 1]?.[0] ?? cols[at + 1]?.[0];
 }
 
+/** A pin or an unpin just sent, that the home may not have said back yet. */
+export type PinSent = { on: boolean; ref: SidebarRef; before?: SidebarRef };
+/** The pins as they are once the home has done what was sent: an Undo pressed at once goes by these, never by a pin that is on its way out. */
+export function pinsAfter(home: SidebarRef[], sent: PinSent[]): SidebarRef[] {
+  let pins = home;
+  for (const s of sent) {
+    const has = pins.some((p) => sameRef(p, s.ref));
+    if (has === s.on) continue;
+    if (!s.on) pins = pins.filter((p) => !sameRef(p, s.ref));
+    else {
+      const at = s.before ? pins.findIndex((p) => sameRef(p, s.before!)) : -1;
+      pins = at < 0 ? [...pins, s.ref] : [...pins.slice(0, at), s.ref, ...pins.slice(at)];
+    }
+  }
+  return pins;
+}
+
 /** The pins to put back so they read as they did: each missing one with the pin it stood before. */
 export function repins(was: SidebarRef[], now: SidebarRef[]): { ref: SidebarRef; before?: SidebarRef }[] {
   const have = [...now];

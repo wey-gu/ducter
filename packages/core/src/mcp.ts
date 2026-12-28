@@ -318,6 +318,9 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         registerWhen(role, name, description, inputSchema, handler, visible) {
           ownOf(persona)[role].set(name, { description, inputSchema, handler, visible });
         },
+        // D1217: what a turn says of itself holds for every partner (these were the default partner's only, so
+        // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
+        ...{ setTurnPersonSaid, setTurnOutside, setTurnTeammate },
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };

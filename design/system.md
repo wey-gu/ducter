@@ -427,8 +427,8 @@ the containment is that the way out needs the person.
   they aren't the person's (`outside` on the record and its arrival): a teammate's in a chat, another
   agent's letter asked for again (Take it now), or what the partner's turn had read when it handed the
   work over. A question keeps which agents' messages it was asked about (`askedOf`), so a task opened on
-  its Go carries their mark whichever message the call names, and after a restart. Marked work is never
-  sent into a helper's running task that lacks the mark; it gets its own. The early open (D120) is dropped when the call
+  its Go carries their mark whichever message the call names, and after a restart. Work handed over
+  with a mark is never sent into a helper's task that lacks it; it gets its own, and its own turn. The early open (D120) is dropped when the call
   turns out to carry a mark.
 - **The gate, in the task's own environment** (`packages/runner/src/push-gate.ts`). A marked
   task's spec carries `DUCTER_UNTRUSTED`; where its harness starts (the home or a worker),

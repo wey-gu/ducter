@@ -307,4 +307,12 @@ test("a round under way hears a new line once in one message, and a replaced tex
   expect(times(got[1]!, "结果发到群里。")).toBe(1);
   // Nothing of it is owed later either.
   expect(core.record!(T, { since: mark }).news).toBe("");
+  // A line it began with, taken out: the round under way hears that it is out; one that rests, with whatever wakes it.
+  await change({ words: { find: "每 45 分钟看一遍菜园的留言。\n\n", text: "" } });
+  expect(got).toHaveLength(3);
+  expect(got[2]).toContain("每 45 分钟看一遍菜园的留言");
+  expect(core.record!(T, { since: mark }).news).toBe("");
+  core.tasks.setState(T, "blocked", "warm");
+  await change({ words: { find: "周末也看。", text: "" } });
+  expect(core.record!(T, { since: mark }).news).toContain("周末也看");
 });

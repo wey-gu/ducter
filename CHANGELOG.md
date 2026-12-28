@@ -3,7 +3,7 @@
 ## 0.1.331 - 2026-12-28
 
 <!-- whats-new
-zh: 你对任务提过的要求它会一直记着，说很多话以后也不丢
+zh: 你对任务提过的要求，聊再久它也记着
 en: A task keeps to everything you asked of it, however much is said after
 -->
 
@@ -13,7 +13,7 @@ en: A task keeps to everything you asked of it, however much is said after
 - When you change your mind, the newer words count. A message you take back no longer changes anything.
 - It hears your wishes once, not again at every step, so a long piece of work has more room for the work itself.
 - An Auto you paused or ended keeps its limits.
-- After `/clear`, or after Ducter restarts, a task still knows its brief, your wishes and the progress it saved.
+- After `/clear`, or after Ducter restarts, a task still knows its brief and your wishes.
 - If a computer drops out just as your message is sent, your partner knows the task may already have it and looks
   before doing it a second time.
 

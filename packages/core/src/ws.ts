@@ -147,7 +147,7 @@ export interface WsDeps {
    * D293: the home's key fingerprint and its ways (sent after every welcome), and what to do when a
    * Mac app says its computer is going to sleep. Absent in tests that don't need them.
    */
-  home?: { fp: string; ways(): ServerFrame & { t: "ways" }; sleeping?(device: { id: string }): void; socketsChanged?(): void };
+  home?: { fp: string; ways(): ServerFrame & { t: "ways" }; sleeping?(device: { id: string }): void; socketsChanged?(): void; /** D1211: the key this device knew this address by before the move it asked for. */ was?(device: string | undefined): string | undefined; /** D1211: what its first screen is, if not the conversation. */ move?(): "new" | "arrived" | "leaving" | undefined };
   core: CoreApi;
   /** D627: freeze / status / unfreeze for `ducter move`; absent in tests that don't need it. */
   move?: import("@ducter/protocol").MoveControl;
@@ -1153,10 +1153,10 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes"], ...(deps.home ? { fp: deps.home.fp } : {}) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { move: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
-        if (deps.home) send(ws, deps.home.ways());
+        if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });
         // Channel only: task streams are pulled with task_history.
         const stream = channelOf(ws.data.partner);
         // D481: everything since the cursor, in frames of REPLAY_MAX. Before, one read of the first

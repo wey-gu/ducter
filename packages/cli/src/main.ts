@@ -36,7 +36,7 @@ import { cmdWorker, pickWay } from "./worker.ts";
 import { sayImageReady } from "./image-log.ts";
 import { cmdUpdate } from "./update.ts";
 import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./uninstall.ts";
-import { moveStand } from "@ducter/core/src/move-state.ts";
+import { moveStand, settleMove } from "@ducter/core/src/move-state.ts";
 import { cmdMove, standText } from "./move.ts";
 import { cmdImport, isExportPath } from "./import.ts";
 import { cmdPlugin } from "./plugin-cmd.ts";
@@ -504,13 +504,14 @@ async function standIn(ctx: Ctx): Promise<number | "home"> {
   const { standAway } = await import("@ducter/core/src/move-away.ts");
   let away: ReturnType<typeof standAway>;
   try {
-    away = standAway({ dataDir, host: process.env.DUCTER_HOST || "127.0.0.1", port: ctx.port, version: pkg.version, entered: () => console.log(standText(t, dataDir)) });
+    const partner = readPersonaFile(dataDir)?.name;
+    away = standAway({ dataDir, host: process.env.DUCTER_HOST || "127.0.0.1", port: ctx.port, version: pkg.version, self: selfCommand(ctx.host.compiled), stopSessions: () => stopHolders(dataDir), ...(partner ? { partner } : {}), entered: () => console.log(standText(t, dataDir)) });
   } catch (e) {
     console.log(`${standText(t, dataDir)}\n${t("move.portTaken", { detail: (e as Error).message })}`);
     return 1;
   }
   // A home that was killed left its agents' sessions running, and this folder may not work any more.
-  if (moveStand(dataDir) !== "received") void stopHolders(dataDir).catch(() => {});
+  void stopHolders(dataDir).catch(() => {});
   const stop = () => away.stop();
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
@@ -526,10 +527,13 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   // Started by Ducter.app: stop when the app goes away (quit, crash), like any child of it.
   const parent = parentPid(process.env);
   if (parent) watchParent(parent, () => process.kill(process.pid, "SIGTERM"));
-  // D1210: a folder being sent, let go of, or received and not let in yet is nobody's home.
-  if (moveStand(ctx.dataDir) !== "home") {
+  // D1210: a folder being sent or let go of is nobody's home. D1211: one that was let in beside it takes its
+  // place first, unless a Ducter still runs in it (that one does it as soon as it has stopped).
+  if ((await ctx.host.port(ctx.port)) !== "ducter") settleMove(ctx.dataDir);
+  while (moveStand(ctx.dataDir) !== "home") {
     const stood = await standIn(ctx);
     if (stood !== "home") return stood;
+    settleMove(ctx.dataDir);
   }
   const state = await ctx.host.port(ctx.port);
   if (state === "ducter") {
@@ -592,6 +596,7 @@ async function cmdUp(ctx: Ctx): Promise<number | "running"> {
   const booted = await coreMain.main({
     runner,
     partner: partnerMod,
+    self: selfCommand(ctx.host.compiled),
     stopSessions: () => stopHolders(ctx.dataDir),
     // Sent to another computer (D1210): the same process (a service or a container keeps it) starts
     // over as the one that says where it went, with nothing of the home left in it.
@@ -843,12 +848,12 @@ export async function run(argv: string[]): Promise<number | "running"> {
       ...(args.code ? { code: args.code } : {}),
       ...(args.to ? { to: args.to } : {}),
       port,
-      ...(args.port != null ? { bindPort: args.port } : {}),
       ...(args.host ? { bindHost: args.host } : {}),
       ...(args.otherIsGone ? { otherGone: true } : {}),
       ...(args.yes ? { yes: true } : {}),
       ...(args.at ? { at: args.at } : {}),
       stopSessions: () => stopHolders(dataDir),
+      app: process.platform === "darwin" && desktopPlan(ctx).kind !== "none",
       up: () => cmdUp({ ...ctx, args: { ...ctx.args, headless: true, desktop: false } }),
       computer: thisComputer(),
       platform: process.platform,
@@ -1037,6 +1042,11 @@ export async function run(argv: string[]): Promise<number | "running"> {
     case "hold":
       return args.rest?.[0] ? cmdHold(args.rest[0], dataDir) : 2;
     case "worker":
+      {
+        // D1211: started by the stand-in of a Ducter that moved away: it ends with it.
+        const parent = parentPid(process.env);
+        if (parent) watchParent(parent, () => process.kill(process.pid, "SIGTERM"));
+      }
       // D347: --service: joined, then `ducter service install --worker` (a system service as root).
       return cmdWorker({ t, style, args, dataDir, installService: () => cmdService({ t, style, host, dataDir, port, worker: true, rest: ["install"] }) });
     case "update":

@@ -137,6 +137,10 @@ export function openLock(file: Uint8Array | undefined, passphrase: string): { ma
 }
 
 export const pieceName = (key: BackupKey, plain: Uint8Array): string => `p/${createHmac("sha256", key.name).update(plain).digest("hex")}`;
+/** The same bytes under other names: for a bucket whose lock keeps a piece that went bad under its first. */
+const NAMES = 4;
+const nameOf = (key: BackupKey, first: string, nth: number) => (nth ? `p/${createHmac("sha256", key.name).update(`${first} ${nth}`).digest("hex")}` : first);
+const isLocked = (e: unknown) => e instanceof StoreError && e.why === "locked";
 export function seal(key: BackupKey, name: string, plain: Uint8Array): Buffer {
   const small = Bun.zstdCompressSync(plain as Uint8Array<ArrayBuffer>, { level: 3 });
   const packed = small.length < plain.length * 0.95;
@@ -453,6 +457,26 @@ export class Shelf {
     this.fresh.add(name);
     this.sent.add(name);
   }
+  /** These bytes as a piece there: one that is there and good, or sent now (`sent`). `bad`: known not to be good. */
+  async keep(plain: Uint8Array, bad: Record<string, unknown>): Promise<{ piece: string; sealed: number; sent: boolean }> {
+    const first = pieceName(this.key, plain);
+    for (let nth = 0; ; nth++) {
+      const piece = nameOf(this.key, first, nth);
+      let bytes: Buffer | undefined;
+      const sealed = () => (bytes ??= seal(this.key, piece, plain)).length;
+      const size = bad[piece] ? undefined : this.known(piece, sealed);
+      if (size !== undefined) return { piece, sealed: size, sent: false };
+      sealed();
+      try {
+        await this.put(piece, bytes!);
+      } catch (e) {
+        if (isLocked(e) && nth + 1 < NAMES) continue; // it can't be written over: beside it then
+        throw e;
+      }
+      delete bad[piece];
+      return { piece, sealed: bytes!.length, sent: true };
+    }
+  }
   async putList(name: string, b: Backup): Promise<number> {
     const bytes = seal(this.key, name, Buffer.from(JSON.stringify(b)));
     await this.store.put(name, bytes);
@@ -600,20 +624,11 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
   const all = source.log.size + source.size;
   const did = (bytes: number) => o.said?.(Math.min((done += bytes), all), all);
   const keep = async (plain: Uint8Array): Promise<{ piece: string; sealed: number }> => {
-    const name = pieceName(key, plain);
-    let bytes: Buffer | undefined;
-    const sealed = () => (bytes ??= seal(key, name, plain)).length;
-    let size = seen.bad[name] ? undefined : shelf.known(name, sealed);
-    if (size === undefined) {
-      size = sealed();
-      await shelf.put(name, bytes!);
-      delete seen.bad[name];
-      sent += size;
-      pieces++;
-    }
+    const { piece, sealed, sent: now } = await shelf.keep(plain, seen.bad);
+    if (now) (sent += sealed), pieces++;
     did(0);
     await o.rest?.();
-    return { piece: name, sealed: size };
+    return { piece, sealed };
   };
   const file = async (f: SourceFile): Promise<FilePart> => {
     for (let again = false; ; again = true) {
@@ -737,14 +752,14 @@ export interface Seen {
   /** Damaged in the place and not to be mended from here so far: the days it was seen so. */
   bad: Record<string, string[]>;
   /** What this Ducter knows to be there, and since when nothing of it has gone from sight but by its own hand (`sureOf`). */
-  sure?: { since: number; nights: number; day: string; lists: string[]; gone: string[] };
+  sure?: { since: number; /** The last look. */ at?: number; nights: number; day: string; lists: string[]; gone: string[] };
   /** When each of those lists was made. */
   made?: Record<string, string>;
   /** Lists that went from sight and not by this Ducter's hand: the days it was seen so. `told`: since when they are said to be gone. */
   away?: Record<string, { at: string; days: string[]; told?: number }>;
 }
 /** A place that shows less than it holds (a drive still fetching, a listing that is late) looks like one that lost it. */
-export const HIDDEN = { days: 30, nights: 7 };
+export const HIDDEN = { days: 30, nights: 7, step: 5 };
 /** Nothing went from sight for so long, seen on so many nights: what the place doesn't show isn't there. */
 export const isSure = (s: Seen, now: number) => Boolean(s.sure && s.sure.nights >= HIDDEN.nights && now - s.sure.since >= HIDDEN.days * DAY);
 /** A place this Ducter made itself, empty: nothing can be hidden in it. */
@@ -762,8 +777,10 @@ function look(seen: Seen, shelf: Shelf, now: number): void {
   seen.away = away;
   seen.made = Object.fromEntries([...shelf.lists.map((x) => [x.name, x.b.at]), ...shelf.damaged.map((x) => [x.name, seen.made?.[x.name] ?? new Date(x.at).toISOString()])]);
   const calm = was && gone.every((x) => was.gone.includes(x));
+  // Counted from look to look and never more than some days at once: a clock that jumps isn't time that went by.
+  const went = was?.at === undefined ? undefined : was.at - was.since + Math.min(Math.max(0, now - was.at), HIDDEN.step * DAY);
   const day = dayOf(now);
-  seen.sure = { since: calm ? Math.min(was.since, now) : now, nights: calm ? was.nights + Number(was.day !== day) : 0, day, lists: [...there], gone: [...new Set(gone)] };
+  seen.sure = { since: !calm ? now : went === undefined ? Math.min(was.since, now) : now - went, at: now, nights: calm ? was.nights + Number(was.day !== day) : 0, day, lists: [...there], gone: [...new Set(gone)] };
 }
 export const newSeen = (): Seen => ({ read: {}, bad: {} });
 
@@ -803,7 +820,7 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
 
   let sources: Map<string, SourceFile> | undefined;
   const remake = async (it: Item): Promise<Uint8Array | undefined> => {
-    const same = (b: Uint8Array) => (pieceName(shelf.key, b) === it.name ? b : undefined);
+    const same = (b: Uint8Array) => ((first) => Array.from({ length: NAMES }, (_, i) => nameOf(shelf.key, first, i)).includes(it.name))(pieceName(shelf.key, b)) ? b : undefined;
     for (const p of it.parts)
       try {
         const got = same(Buffer.from(linesOf(source.log.rows, p.from, p.to, Infinity).lines.join("\n")));
@@ -833,10 +850,8 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
       for (const p of b.log.parts) {
         if (p.piece !== name) continue;
         const now = Buffer.from(linesOf(source.log.rows, p.from, p.to, Infinity).lines.join("\n"));
-        const piece = pieceName(shelf.key, now);
-        const bytes = seal(shelf.key, piece, now);
-        if (seen.bad[piece] || shelf.known(piece, () => bytes.length) === undefined) await shelf.put(piece, bytes), delete seen.bad[piece];
-        Object.assign(p, { piece, sealed: bytes.length, was: [...new Set([...(p.was ?? []), name])] });
+        const { piece, sealed } = await shelf.keep(now, seen.bad);
+        Object.assign(p, { piece, sealed, was: [...new Set([...(p.was ?? []), name])] });
       }
       await shelf.putList(list, b);
     }
@@ -869,7 +884,14 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
         await o.rest?.();
         continue;
       }
-      await shelf.put(it.name, seal(shelf.key, it.name, plain));
+      try {
+        await shelf.put(it.name, seal(shelf.key, it.name, plain));
+      } catch (e) {
+        if (!isLocked(e)) throw e;
+        bad(it.name); // the bucket's lock keeps it as it is; tonight's backup names good bytes beside it
+        await o.rest?.();
+        continue;
+      }
       mended++;
     }
     shelf.fresh.add(it.name);
@@ -939,10 +961,8 @@ export async function forgetRows(o: Work & { seqs: number[]; later?: Later }): P
         for (const s of out) rows![s - p.from] = bodies.get(s)!;
         if (rows) {
           const plain = Buffer.from(rows.map((r) => JSON.stringify(r)).join("\n"));
-          const piece = pieceName(shelf.key, plain);
-          const bytes = seal(shelf.key, piece, plain);
-          if (shelf.known(piece, () => bytes.length) === undefined) await shelf.put(piece, bytes);
-          anew.set(as, { piece, sealed: shelf.pieces.get(piece)!.size ?? bytes.length, forgot: out });
+          const { piece, sealed } = await shelf.keep(plain, {});
+          anew.set(as, { piece, sealed, forgot: out });
         } else anew.set(as, undefined);
         await o.rest?.();
       }

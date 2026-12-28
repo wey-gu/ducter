@@ -62,8 +62,8 @@ holds all of them, every reason included; `apps/desktop/internal/i18n/backup.go`
 | A region, asked only when the store wants one and doesn't say which | **区域** · 存储桶 {bucket} 在另一个区域。它没说是哪一个。在它那边的页面上能看到，填在这里。 | **Region** · The bucket {bucket} is in another region. It doesn't say which. Your provider's page shows it: enter it here. |
 | A file here it can't read: a quiet line, never a failure | 有 {n} 样没能备份 · 我在 {computer} 上读不了，备份里没有，或者还是以前的样子。能读了，下一份就有。 | {n} things couldn't be backed up · I can't read them on {computer}, so the backup has them as they were before, or not at all. Once I can, the next one has them. |
 | Files lost for good: said like a loss | 旧的备份里少了 {n} 个文件 · 它们在 {place} 里坏了，{computer} 上也已经没有了。其余的都好。再有坏的，就换个地方放。 | Older backups are missing {n} files · They went bad in {place} and are no longer on {computer} either. Everything else is fine. If more goes bad, choose another place. |
-| Backups lost for good | 有 {n} 份旧的备份用不了了 · 它们在 {place} 里坏了，补不回来。其余的都好。 | {n} older backups can't be used any more · They went bad in {place} and can't be made again. The others are fine. |
-| Something forgotten that can't be deleted there | 有让我忘掉的内容，还留在旧的备份里 · and what to look at: a lock and the key's rights on a bucket, locked files elsewhere | Something you had me forget is still in older backups |
+| Backups that are gone, or not whole, for good | 有 {n} 份旧的备份回不来，或者回不全 · 它们已经不在 {place}，或者在那里坏了一部分，补不回来。其余的都好。 | {n} older backups are gone or not whole · They are no longer in {place}, or something in them went bad there, and can't be made again. The others are fine. |
+| Something forgotten of the agents' records that can't be deleted there | 让我忘掉的 AI 记录内容，还留在旧的备份里 · and what to look at: a lock and the key's rights on a bucket, locked files elsewhere | What you had me forget of your agents' records is still in older backups |
 | Which ones, behind one tap | **看看是哪些** · the first few names or dates, 还有 {n} 样 | **See which** · and {n} more |
 | The row, after a real loss only | 昨晚 3:12 · 有旧备份坏了 | Last night, 3:12 · Some older ones are damaged |
 | Under Stop | 已经在 {place} 的会留着。 | What's in {place} stays there. |
@@ -112,7 +112,7 @@ README.txt        for whoever tidies up: what this folder is, in both languages
 ```
 
 All of it in one folder of our own name, `Ducter Backup` (`ducter-backup/` in a bucket). Nothing beside it is read or written. Next to another
-Ducter's it is `Ducter Backup 2`, and on the way back the passphrase finds its own.
+Ducter's it is `Ducter Backup 2`, and on the way back the passphrase finds its own. A folder is ours by what is in it (a key file, or lists in `m/`), so a renamed one still is; a bucket's folders are listed, never counted up to the first that is free.
 
 - **The Log, cut by number.** Events never change and have no holes, so a stretch of about 8 MB is sent once. Only the
   last, unfinished one is sent again each night. Search tables and indexes (two thirds of the file) aren't sent.
@@ -138,26 +138,28 @@ next quiet hour the computer is awake. Measured: Ducter's longest pause stayed u
 a reason to delete. A list kept here counts only while the place gives the same size and time for it, and only one that opened is kept. The place's own listing
 can be late: names known from here are asked for one by one, and a new backup looks for a free name before it takes one, so nothing is written over.
 
-**"Backed up" means it could come back.** A list holds each piece's sealed size; one that is missing or another size is sent again the same night. Every night some
+**"Backed up" means it could come back.** After a night the place is asked again: every piece sent is seen there and the list reads back the same, else the night failed. A list holds each piece's sealed size; one that is missing or another size is sent again the same night. Every night some
 of what is there is read back, what was read longest ago first and the Log's stretches before files, so that **everything is read within 25 days** (the page says a month). A bad piece
 is made again from here when the same bytes still exist; a stretch of the Log also from the same entries as they are now. If not, the page says from the first night that it is looked at again, and only on the third
 day that it is lost. **Those days are needed:** a drive that is still fetching, or a listing that is late, looks the same as a loss for a night or two, and "your backups are damaged" said wrongly is worse than said two days later.
-A piece that is there and damaged then goes with its file, or with the backup that can't come back without it. One that only *isn't there* costs nothing yet (next paragraph). A file here that can't be read is left out, noted in the list and said; it stops nothing.
+A piece that is there and damaged then goes with its file. **A bad stretch of the Log costs that stretch, not the backup:** another night's piece of the same entries stands in, and failing that the restore goes on, holds the numbers with empty entries (`missing`) and says how many and from when to when. Only a backup of which nothing of the Log opens goes. **No second copy of the stretches:** in the same place it
+shares most causes of a loss, doubles the Log's share (some 1.2 MB a day more on the heavy home, INFERRED) and is one more place to forget in; what it would save is one stretch, when it rots and the computer is lost before it was read back. One that only *isn't there* costs nothing yet (next paragraph). A file here that can't be read is left out, noted in the list and said; it stops nothing.
 
 **Out of sight isn't gone.** A restored Ducter, or one on a drive, may see a place that shows less than it holds. So unnamed pieces are deleted, and what is missing is given up, only when for 30 days and at least 7 nights nothing
-this Ducter knew to be there has gone from sight but by its own hand (`isSure`, `backup-pieces.ts`). Each thing that newly goes from sight starts the count again. Only a place it made itself, empty, is known from the start; a drive's folder never is.
+this Ducter knew to be there has gone from sight but by its own hand (`isSure`, `backup-pieces.ts`). Each thing that newly goes from sight starts the count again, and from one look to the next at most 5 days count: a clock that jumps isn't time. Only a place it made itself, empty, is known from the start; a drive's folder never is.
 Until then a place costs a little more room and nothing is lost. What forgetting replaced goes at once all the same; a list that shows up later and still names it takes what it became.
 
 **Two writers.** No lease and no lock. A backup holds its last entry's number and hash. Ducter goes on from the newest one whose last entry is in its own Log, so after a power cut
 or with an older copy of its home its own backups stay its own, and the newer ones stay beside. Only a backup that **another writer made since this Ducter began there**, and that isn't
-its past, means that two are at it: then it writes nothing and says so, on choosing the folder too. A moved Ducter goes on by itself. Two that race write two names: nothing is overwritten,
+its past, means that two are at it: then it writes nothing and says so, on choosing the folder too. A moved Ducter goes on by itself, and every arrival writes under a name of its own (`backup-writer.ts`), so two computers that took one bundle see each other. Two that race write two names: nothing is overwritten,
 and no store's special feature is needed.
 
 **Keeping.** The newest of each of 7 days, 4 weeks and 6 months. Each costs only what changed. Only names of our exact form are ours; anything else in the folder is neither counted, read nor deleted, and
 links aren't followed. Clearing deletes old lists, then pieces none names that are over 7 days old, once the place is known (above). While a list can't be read it deletes nothing; seen so on three days, that list goes. After a restore
 from an older backup the newest one of the way not taken stays 28 days, for a change of mind.
 
-**Forgetting.** What the person has Ducter forget (`forgetIn`) must leave the backups too. The row's number is noted in the same step;
+**Forgetting.** What goes through `forgetIn` leaves the backups too. That is one thing only: what Ducter said from the AI agents' records, forgotten by turning off *Read what they keep* (also *Stop looking*) or by *Leave this folder out*. Forget on a memory hides its line and tells Mem;
+the Log keeps the words and so do the backups (`todo.md`), and the user page says so. The row's number is noted in the same step;
 the next night sends its stretch again, writes the kept lists anew with it, and deletes the old piece; the night after goes through it once more, for what a late listing hid. Until
 that night the backups still have it. Something damaged there can hold it up for up to three more nights with a backup; longer than that, it is said. A bucket's own lock keeps it until the lock ends. **A place that isn't used any more
 keeps what it had.** A drive keeps deleted files for weeks after (Dropbox up to 30 days, 坚果云 its old versions 1 to 3 months). With backups on, the
@@ -184,7 +186,7 @@ place that offers forgetting says the first and the last.
 - **What the store's owner learns:** when backups happen, how many pieces and how large. Not names, kinds, words, or whether a file they know is in it.
 - **Someone who takes over the home** has its keys and can delete backups. What helps is the store's own: on R2 a bucket lock on `p/` and
   `m/` for 90 days, which Ducter's key can't lift. Clearing takes "locked" for "later". It protects pieces for 90 days from when they were sent,
-  not old ones still in use; a lock for good does, at the price of never clearing. Offered in the user docs, not on screen.
+  not old ones still in use; a lock for good does, at the price of never clearing. A piece that went bad under a lock can't be written over: the same bytes go under another name beside it (`Shelf.keep`), and the nights go on. Offered in the user docs, not on screen.
 
 ### The places
 
@@ -222,10 +224,15 @@ work with it and not with ours.
 | Settings change while it reads | The new one is in the next backup. Chat cursors can be some seconds apart from the Log, as in a bundle today |
 | A piece is damaged or missing there | Missing or of another size: sent again the next night. The same size and wrong inside: found within 25 days, and made again from here |
 | It is no longer here either | After three days: a file is taken out of the backups that had it; a backup that can't come back without it goes. Both are said (`flaws`) |
-| Bringing back, and a file is bad | Everything else comes back, and what didn't is said. A bad stretch of the Log is never let in; an earlier backup is offered |
+| Bringing back, and something is bad | Everything else comes back, and what didn't is said: files by number, a stretch of the Log by its entries and dates |
 | The newest one can't be read | The page offers the next one and says that a newer one exists |
 | A file here can't be read | Left out, or as it last was; on the page at once, said by the partner after 7 days. A folder that can't be opened the same |
 | The store offers an old backup as the newest | The date is on the screen |
+| The store says yes and keeps nothing, answers with nothing or a sign-in page, or cuts a list short | No answer that isn't a whole listing counts as one, and what was sent is looked for: the night failed, like any other |
+| Somebody deletes older backups there | Said after three days, like a loss |
+| A job that is stuck holds this home | With the last backup over 36 hours old that is a failure, said after 7 days |
+| Most files are gone here from one night to the next | Said once: older backups still have them |
+| A passphrase that was never written down | Said once after 7 days |
 | Two Ducters on one place | The second writes nothing and says so; choosing that folder says it too |
 | Two taps, or the command line and the page at once, on the way back | One lock beside the new home; the second is told that one is on its way |
 | This disk is full | Nothing large is written here |
@@ -235,7 +242,7 @@ work with it and not with ours.
 | A name this system can't hold, or two that are one here | That file is left out and said, everything else comes back; the same for a saved sign-in the keychain won't take. (A move stops at a keychain that says no: its other computer is still there) |
 | Something was already let in here and hasn't started | It is left as it is, and that is said |
 | The bucket is in another region | The region the store names is used, also in the address; only when it names none, `region` |
-| The clock is wrong | Backups are ordered by number; clearing counts by their dates, and never takes the newest |
+| The clock is wrong | Backups are ordered by number; clearing counts by their dates, never takes the newest, and thins the ones dated after now by themselves, so neither side pushes the other out |
 
 ## As built (phase 1)
 

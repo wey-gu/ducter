@@ -1,5 +1,5 @@
 // D1212: whole made-up lives over the real backup engine (backup-life.ts says what must hold). In every run: the short
-// lives that once broke something, and a few at random from fixed seeds. About eight seconds in all, and worth it: what
+// lives that once broke something, and a few at random from fixed seeds. About ten seconds in all, and worth it: what
 // they catch (a good backup deleted, forgotten words back in one, a folder two Ducters write in) needs several nights in
 // a row, each with its own trouble, which no single test sets up.
 // The long run: `scripts/backup-lives.sh`, or DUCTER_LIVES="<first seed>+<how many>" for one part of it.
@@ -98,6 +98,64 @@ const ONCE: Record<string, Step[]> = {
     { do: "place", r: 0 },
     { do: "night", hours: 22 },
   ],
+  "a folder that was deleted and made again counts from the start: a twin in it is seen": [
+    { do: "night", hours: 22 },
+    { do: "restore", r: 0.6 },
+    { do: "hand", what: "delete", r: 0.87 },
+    { do: "night", hours: 23 },
+    { do: "twin" },
+    { do: "night", hours: 26 },
+  ],
+  "a clock that jumps ahead isn't a month that went by: what the place hides stays": [
+    { do: "night", hours: 20 },
+    { do: "night", hours: 25 },
+    { do: "restore", r: 0.05, hides: 21 },
+    { do: "night", hours: 21 },
+    { do: "night", hours: 24 },
+    { do: "night", hours: 21 },
+    { do: "night", hours: 27 },
+    { do: "night", hours: 24 },
+    { do: "night", hours: 22 },
+    { do: "clock", hours: 960 },
+    { do: "night", hours: 27, look: 0.6 },
+    { do: "say", n: 8 },
+    { do: "night", hours: 26 },
+  ],
+  // What docs/backup.md tells people to do, or says they may, sentence by sentence, in a bucket and in a folder.
+  ...Object.fromEntries(
+    [0.9, 0.1].map((r) => [
+      `the page's advice, in a ${r > 0.5 ? "bucket" : "folder"}`,
+      [
+        { do: "place", r },
+        { do: "night", hours: 24, look: 0.3 },
+        { do: "relock", keeps: true }, // "until you say that you've written it down, the old one still opens them too"
+        { do: "night", hours: 24, look: 0.6 },
+        { do: "relock" },
+        { do: "place", r, fresh: true }, // "start in a new place with a passphrase of its own"
+        { do: "night", hours: 24 },
+        { do: "oldgone" }, // "the old folder still opens with the old passphrase, so delete it"
+        { do: "night", hours: 24, look: 0.1 },
+        { do: "restore", r: 0.99 }, // "bring it back"
+        { do: "say", n: 5 },
+        { do: "night", hours: 24, look: 0.7 },
+        { do: "hand", what: "copy", r: 0.1 }, // "you can also choose the folder itself, whatever its name is by now"
+        { do: "hand", what: "rename", r: 0.9 },
+        { do: "night", hours: 24 },
+        { do: "night", hours: 24, look: 0.202 },
+        { do: "stop" },
+        { do: "night", hours: 24 }, // turned off and on again
+        { do: "move", stale: false }, // a move takes it along
+        { do: "night", hours: 24 },
+        { do: "lock" }, // "lock objects in the bucket for 90 days"
+        { do: "forget", r: 0.2 },
+        { do: "relock" }, // "so a new passphrase still works"
+        ...Array.from({ length: 8 }, (): Step => ({ do: "night", hours: 24 })),
+        { do: "restore", r: 0.5 }, // "an earlier one"
+        { do: "ghost", picks: true }, // "only one of the two may run"
+        { do: "night", hours: 24, look: 0.4 },
+      ] satisfies Step[],
+    ]),
+  ),
 };
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 20_000);
 

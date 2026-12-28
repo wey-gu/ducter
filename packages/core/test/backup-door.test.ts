@@ -294,7 +294,7 @@ test("those sentences in Chinese", () => {
   expect(awayWords({ n: 12, some: ["media/a.jpg", "media/b.jpg"] }, "zh")).toBe("我备份的文件里，有 12 个已经不在这台电脑上了：media/a.jpg、media/b.jpg…。不是有意删的话，之前的备份里还有。");
   expect(waitsWords(undefined, "zh")).toBe("备份的口令换出来一周了，还没有人说已经抄好。没抄的话，到设置的“备份”里换一个新的：没有口令，谁也打不开备份。");
   expect(waitsWords({ kind: "disk", name: "移动硬盘", at: "x" }, "zh")).toBe("移动硬盘 已经能放备份了，但要有人说新口令抄好了，备份才会去那里。在设置的“备份”里。");
-  expect(keptWords({ kind: "bucket", name: "bk", at: "x" }, "zh")).toBe("有让我忘掉的内容还留在 bk 的旧备份里，我在那里删不掉。");
+  expect(keptWords({ kind: "bucket", name: "bk", at: "x" }, "zh")).toBe("让我忘掉的那些 AI 记录里的内容，还留在 bk 的旧备份里，我在那里删不掉。");
 });
 
 test("another Ducter's place, then beside it without saying the place again; the places to change to while it is on; and two taps are one", async () => {

@@ -28,7 +28,7 @@ Ducter makes a folder there called **Ducter Backup** and touches nothing else. L
 day you tidy up.
 
 Then it shows a **passphrase**, once. **Write it down, and not only on this computer.** You need it to open the backup on a new
-computer. Without it nobody can open it, Ducter included.
+computer. Without it nobody can open it, Ducter included. Then press **I've written it down**. If nobody has after a week, your partner reminds you once.
 
 On a Mac, the system may ask whether Ducter may use that folder. The question is on the screen of the Mac that Ducter runs
 on, so answer it there.
@@ -44,10 +44,11 @@ Your AI agents' sign-ins stay out too: you sign in to them again on the new comp
 A folder you moved to another disk and linked back, such as your media, goes along. Other links don't, and Ducter names them.
 
 Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself. So a file, a saved sign-in or a card you
-**delete** stays in older backups for up to 6 months, locked. Only what you have Ducter [forget](#when-you-have-something-forgotten) leaves them sooner.
+**delete** stays in older backups for up to 6 months, locked. Only what Ducter had [read in your AI agents' records](#when-you-have-something-forgotten) and you have it forget leaves them sooner.
 
 Every night it also reads back a little of what is there, so that everything has been read again within a month. What went
 bad is sent again from this computer. If it isn't here any more either, Ducter looks again for three days, as a drive may only be late, and then tells you what is missing.
+The same goes for older backups that somebody deletes there.
 
 ## When a night doesn't work
 
@@ -55,7 +56,8 @@ A laptop that was asleep or a disk in a drawer is nothing to hear about. Ducter 
 partner tells you once, and says why. The Backup row says the same until it works again.
 
 A file Ducter can't read on this computer doesn't stop the rest. The Backup page and `ducter backup` say how many and which,
-and if it goes on for a week your partner tells you too.
+and if it goes on for a week your partner tells you too. It also tells you when most of your files are suddenly gone from this
+computer: older backups still have them.
 
 If files or older backups are lost for good, the Backup row says so, and its page says which ones.
 
@@ -80,10 +82,11 @@ Whenever the passphrase or the place is changed, your partner says so once in th
 ## Bring it back
 
 On the new computer, open Ducter and choose **The old computer is gone, I have a backup**. Choose the place, type the passphrase, and take the
-latest one or an earlier one. One that is missing files says how many. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
-read, or a file couldn't be brought back, Ducter says so.
+latest one or an earlier one. One that is missing something says how much. Every piece is checked before anything changes on that computer. If a newer one is there but can't be
+read, or a file couldn't be brought back, Ducter says so. If a stretch of the conversation went bad there, everything else still comes back, and Ducter says from when to when
+the missing part was. An earlier backup may still have it.
 
-If the passphrase opens more than one folder there, Ducter lists them by the computer each came from, and you choose. You can also choose the folder itself.
+If the passphrase opens more than one folder there, Ducter lists them by the computer each came from, and you choose. You can also choose the folder itself, whatever its name is by now.
 
 Then Ducter asks one question: is the other one gone for good? **Only one of the two may run.** If both do, both answer your
 chats, every Auto runs twice, and the two drift apart.
@@ -104,7 +107,7 @@ an AI model.
 
 If you want backups to survive somebody taking over the computer Ducter runs on, lock objects in the bucket for 90 days in your provider's
 own settings. Leave out `key.json` and `key-copy.json`, so a new passphrase still works. Ducter then clears old backups later, when the lock allows it.
-What you have Ducter forget stays in the locked ones until then too.
+What you have Ducter forget of your AI agents' records stays in the locked ones until then too.
 
 ## Google Drive or OneDrive on a server
 
@@ -115,9 +118,12 @@ Ducter doesn't sign in to these itself. Their terms for other companies' program
 
 ## When you have something forgotten
 
-What you have Ducter forget leaves the backups too, the next night. Until then the older ones still hold it, locked. If something there
+If you turn off **Read what they keep**, or choose **Leave this folder out**, Ducter forgets what it had told you from your AI agents' records. That leaves the backups
+too, the next night. Until then the older ones still hold it, locked. If something there
 is damaged it can take a few nights more; if it takes longer, Ducter tells you. A place you no longer back up to keeps what it had.
 Cloud drives also keep deleted files for a while, often 30 days and sometimes longer. Empty the drive's own trash if that matters.
+
+Nothing else you have it forget leaves them. A memory you forget is still in the conversation it came from, here and in the backups.
 
 ## From a terminal
 

@@ -57,7 +57,7 @@ const WORDS = {
     away: "我备份的文件里，有 {n} 个已经不在这台电脑上了：{names}。不是有意删的话，之前的备份里还有。",
     waits: "备份的口令换出来一周了，还没有人说已经抄好。没抄的话，到设置的“备份”里换一个新的：没有口令，谁也打不开备份。",
     waitsNext: "{place} 已经能放备份了，但要有人说新口令抄好了，备份才会去那里。在设置的“备份”里。",
-    kept: "有让我忘掉的内容还留在 {place} 的旧备份里，我在那里删不掉。",
+    kept: "让我忘掉的那些 AI 记录里的内容，还留在 {place} 的旧备份里，我在那里删不掉。",
   },
   en: {
     line: "I haven't managed a backup for {n} days: {why}.",
@@ -83,7 +83,7 @@ const WORDS = {
     away: "{n} of the files I back up are no longer on this computer: {names}. If you didn't mean to delete them, the backups from before still have them.",
     waits: "Your backups' passphrase was made a week ago, and nobody has said that it is written down. If it isn't, make a new one in Settings, under Backup. Without a passphrase nobody can open them.",
     waitsNext: "{place} is ready for your backups, but nothing goes there until somebody says that its passphrase is written down. That is in Settings, under Backup.",
-    kept: "Something you had me forget is still in older backups in {place}. I can't delete it there.",
+    kept: "What you had me forget of your agents' records is still in older backups in {place}. I can't delete it there.",
   },
 };
 export function troubleWords(why: BackupWhy, place: BackupPlace, days: number, lang: LangTag): string {

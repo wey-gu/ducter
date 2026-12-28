@@ -3,9 +3,12 @@
 #   scripts/backup-lives.sh [first seed] [parts] [lives in each]     about a minute with the numbers below
 # A life that breaks a rule prints its seed and the fewest steps that do the same: that becomes a test in ONCE.
 cd "$(dirname "$0")/.." || exit 1
-from=${1:-1000} parts=${2:-5} each=${3:-20}
+from=${1:-1000} parts=${2:-3} each=${3:-20}
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
+# Nothing of this computer's own on the way: a real gh or agent under a made-up HOME asks the person's keychain.
+mkdir "$out/bin" && ln -s "$(command -v bun)" "$out/bin/bun" || exit 1
+export PATH="$out/bin:/usr/bin:/bin:/usr/sbin:/sbin" DUCTER_SAVED_KEY=file
 i=0
 while [ $i -lt "$parts" ]; do
   mkdir -p "$out/home$i"

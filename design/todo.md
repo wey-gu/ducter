@@ -13,8 +13,9 @@ line.
 
 - [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
 - [ ] **`docs/backup.md` gets its `order`** and its line in `docs/README.md`. Trigger: the release that has the screens.
-- [ ] **Forget on a memory and the backups.** Only `log.forgetIn` leaves the backups, and only turning off or leaving out the agents' records calls it (Settings › Partner says so there). Forget on a memory hides the line and tells
-  Mem; the Log keeps it, and so do the backups. Trigger: before `docs/backup.md` is out, which promises it for everything forgotten. Then: that Forget reaches the Log, or the page names what it means.
+- [ ] **A wider forget.** Only `log.forgetIn` leaves the backups, and only turning off *Read what they keep* or leaving a folder out calls it. Forget on a memory hides the line and tells Mem; the Log keeps the words, and so do the backups. The user page says so. Trigger: a person asks for the words themselves to go, here or in the backups.
+- [ ] **A second copy of the Log's stretches in a backup.** Not built (`backup.md`, *"Backed up" means it could come back*): a bad stretch costs that stretch. Trigger: a real restore that says entries are missing.
+- [ ] **The screens say missing entries.** A day (`BackupDay.missing`) and an arrival (`received.missing`) carry them, and the terminal says them; the web, phone and Mac screens don't yet. Trigger: before the release with the screens.
 - [x] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**, on the web, the phone and the Mac.
 - [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
 - [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host

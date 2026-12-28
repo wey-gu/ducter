@@ -174,7 +174,7 @@ function takeNext(dataDir: string): boolean {
     forgetPlaces(dataDir);
     writeStatus(dataDir, existsSync(join(dataDir, "ducter.db")) ? { forgot: forgotten(dataDir, undefined).mark } : {});
     if (n.made) rememberPlace(dataDir, n.where, madeHere());
-    writeConfig(dataDir, { v: 1, on: { place: n.place, where: n.where }, writer: was?.writer ?? newWriter(), began: { [placeId(n.where)]: n.began, ...was?.began }, lock: n.lock, written: true });
+    writeConfig(dataDir, { v: 1, on: { place: n.place, where: n.where }, writer: was?.writer ?? newWriter(), began: { ...was?.began, [placeId(n.where)]: n.began }, lock: n.lock, written: true });
     dropNext(dataDir);
     return true;
   } finally {
@@ -837,7 +837,7 @@ const PREFIX = (n: number) => (n === 1 ? "ducter-backup/" : `ducter-backup-${n}/
 const FOLDER = (n: number) => (n === 1 ? OUR_FOLDER : `${OUR_FOLDER} ${n}`);
 
 /** Every folder of a Ducter's there. */
-export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): Promise<{ place: Omit<BackupPlace, "at">; spots: Spot[]; next: () => Spot; key?: BucketKey; at: (w: Where) => string }> {
+export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): Promise<{ place: Omit<BackupPlace, "at">; spots: Spot[]; next: (/** Never here. */ not?: Where) => Spot; key?: BucketKey; at: (w: Where) => string }> {
   const m = await meant(dataDir, pick, o);
   const spots: Spot[] = [];
   if ("bucket" in m) {
@@ -850,9 +850,9 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
       const keys = await keysThere(s.store);
       if (keys.lock || (await holds(s.store))) used.add(prefix), spots.push({ ...s, keys, made: false });
     }
-    const next = () => {
+    const next = (not?: Where) => {
       let n = 1;
-      while (used.has(PREFIX(n))) n++;
+      while (used.has(PREFIX(n)) || (not && placeId(spot(PREFIX(n)).where) === placeId(not))) n++;
       return spot(PREFIX(n));
     };
     return { place: m.place, spots, next, key: m.key, at: () => m.place.at };
@@ -869,12 +869,12 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
       else used.delete(root);
     }
   }
-  const next = (): Spot => {
+  const next = (not?: Where): Spot => {
     let last: unknown;
     for (const dir of m.dirs)
       for (let n = 1; ; n++) {
         const root = join(dir, FOLDER(n));
-        if (used.has(root)) continue;
+        if (used.has(root) || (not && placeId({ root }) === placeId(not))) continue;
         try {
           const made = !existsSync(root);
           if (made) mkdirSync(root, { mode: 0o700 });
@@ -944,7 +944,8 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       const score = was?.on && placeId(was.on.where) === placeId(x.where) ? Infinity : Math.max(0, ...(await x.store.list("m/")).map((l) => l.at));
       if (score > best) (spot = x), (best = score);
     }
-    if (anew && !other && (spot || !theirs)) return await newPlace(dataDir, at, free ?? at.next(), o);
+    // Backups go on where they are until its passphrase is written down: never the same folder, also when somebody deleted that.
+    if (anew && !other && (spot || !theirs)) return await newPlace(dataDir, at, free ?? at.next(was?.on?.where), o);
     const mine = Boolean(spot);
     if (!spot && other) throw new PlaceError("another", other.at);
     if (!spot && theirs) {
@@ -975,7 +976,10 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const newest = lists[0];
     const stays = Boolean(was?.on && placeId(was.on.where) === placeId(spot.where));
     if (!mine) await leaveNote(spot.store);
-    const began = { [placeId(spot.where)]: { n: newest ? numberOf(newest.name) : 0, at: (o.now ?? Date.now)() }, ...was?.began };
+    // When it began there before still counts. Its number only as far as there is one: in a folder made anew they start again.
+    const top = newest ? numberOf(newest.name) : 0;
+    const then = was?.began?.[placeId(spot.where)];
+    const began = { ...was?.began, [placeId(spot.where)]: { n: Math.min(top, then?.n ?? top), at: then?.at ?? (o.now ?? Date.now)() } };
     const config: BackupConfig = { v: 1, on: { place, where: spot.where }, writer: me, began, lock: lock.toString("base64"), written: !passphrase, ...(fresh ? { fresh, ...(before ? { before } : {}) } : {}) };
     const made = !mine && Boolean(spot.made);
     const had = readStatus(dataDir);

@@ -490,7 +490,7 @@ func TestBackupFlaws(t *testing.T) {
 	}
 	h, d, now = backupApp(t, i18n.ZH)
 	scene(h, d, now, "flaws_all")
-	h.says("有 2 份旧的备份用不了了", "旧的备份里少了 3 个文件", "再有坏的，就换个地方放。", "有让我忘掉的内容，还留在旧的备份里", "有 12 样没能备份")
+	h.says("有 2 份旧的备份回不来，或者回不全", "旧的备份里少了 3 个文件", "再有坏的，就换个地方放。", "让我忘掉的 AI 记录内容，还留在旧的备份里", "有 12 样没能备份")
 	said := h.app.flawsSaid(d.st.View.Backup.Flaws, bkPlace(""))
 	if len(said) != 5 || !said[0].loud || !said[1].loud || !said[2].loud || said[3].loud || said[4].loud || strings.Contains(said[0].how, "换个地方") {
 		t.Errorf("said %+v", said)

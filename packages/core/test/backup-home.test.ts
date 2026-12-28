@@ -1137,6 +1137,35 @@ test("a store that answers for names it never got, says yes and keeps nothing, o
   expect(readStatus(data).trouble).toBeUndefined();
 });
 
+test("a piece that went bad in a bucket whose lock keeps it: the nights go on, with the same bytes under another name", async () => {
+  const data = home();
+  const words = await passphrase(data, inBucket());
+  await run(data);
+  const { b } = (await listsOf(data))[0]!;
+  const key = `ducter-backup/${b.log.parts[0]!.piece}`;
+  const bytes = bucket!.all.get(key)!;
+  bucket!.all.set(key, { ...bytes, bytes: bytes.bytes.subarray(5) } as typeof bytes);
+  // Object lock: nothing but the key files is written over or deleted.
+  bucket!.refuse = (m, k) => ((m === "PUT" || m === "DELETE") && !k.includes("/key") && bucket!.all.has(k) ? [409, "ObjectLocked"] : undefined);
+  for (let i = 0; i < 5; i++) say(data, "on"), expect(await run(data)).toMatchObject({ ok: true });
+  delete bucket!.refuse;
+  const { data: other, r } = await back("other", inBucket(), words);
+  expect(r).not.toHaveProperty("missing");
+  expect(events(other)).toEqual(events(data));
+});
+
+test("a new place while somebody deleted the folder in use: never that folder again, so nothing changes before the passphrase is written down", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  await run(data);
+  rmSync(root(), { recursive: true });
+  await passphrase(data, folder(), { fresh: true });
+  expect(existsSync(root())).toBe(false);
+  confirmLock(data);
+  expect((readConfig(data)!.on!.where as { root: string }).root.endsWith("/Ducter Backup 2")).toBe(true);
+  expect(await run(data)).toMatchObject({ ok: true });
+});
+
 test("the same thing asked over and over is no sign of life", async () => {
   mkdirSync(join(dir, "disk", "Ducter Backup"));
   let alive = 0;

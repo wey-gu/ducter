@@ -260,7 +260,7 @@ test("the goal's judge and the fresh look read the same words", async () => {
 
 test("the words of several tasks read as one record, each pointing at its own task", () => {
   const w = (seq: number, taskId: string, text: string, own = false) => ({ seq, taskId, at: `t${seq}`, text, own });
-  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(NEWEST_CHARS + 1)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
+  const all = newestFirst([w(1, "ta", "按人看", true), w(4, "ta", "花".repeat(NEWEST_CHARS * 2)), w(3, "tb", "按人看"), w(9, "tb", "要能在手机上看")]);
   expect(all.map((x) => [x.seq, x.own])).toEqual([[9, false], [4, false], [3, true]]);
   expect(saidText(all, "zh", (at) => at)).toContain('stream "task:ta" fromSeq 4');
 });

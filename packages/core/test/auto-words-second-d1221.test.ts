@@ -344,3 +344,28 @@ test("a slip put right by hand wakes no work that rests; a change of the work do
   await b.core.keeps!.change(id, { said: "每天看一遍报销单，超过一千的问我。" }, { by: "you" });
   expect(b.sent).toHaveLength(1);
 });
+
+test("a Go somebody else tapped on this Auto's card lets no line in later", async () => {
+  for (const other of [false, true]) {
+    const b = boot(home(), reading({ wide: "退款" }));
+    const id = (b.core as unknown as { partners: { add(i: object): { partner: { id: string } } } }).partners.add({ name: "Home", talks: "other" }).partner.id;
+    const k = await b.make();
+    b.task("t1");
+    b.answered("t1");
+    b.report("t1", FILE, `${OLD}\n\n${L}`);
+    const put = () => b.call({ id: k.keepId, words: { task: "t1", file: "merged.md" } });
+    expect(await put()).toMatchObject({ asked: true });
+    await b.core.keeps!.change(k.keepId, { said: `${OLD}\n\n月底对账。` }, { by: "file", commit: "abc" });
+    b.core.log.append({ ...(other ? { persona: id } : {}), stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: b.cards()[0]!.decisionId, option: "go", by: "user" } });
+    await settle();
+    expect(b.now(k.keepId).said).not.toContain(L);
+    b.report("t1", FILE, `${OLD}\n\n月底对账。\n\n${L}`);
+    expect([other, await put()]).toMatchObject([other, other ? { asked: true } : { ok: true, added: [L] }]);
+  }
+});
+
+test("a note beside one quoted part is never heard as an answer to another", async () => {
+  const b = boot(home());
+  b.say("", { quotes: [["自己发退款吗？", "先不要"], ["周报加一栏？", "可以"]].map(([quote, note], i) => ({ n: i + 1, id: `q${i}`, seq: 1, from: "partner", kind: "message", quote, note, ts: "x", found: true })) } as never);
+  expect(lastSaid(b.core.log, () => true).map((x) => x.text)).toEqual(["Asked: 自己发退款吗？\nThey answered: 先不要", "Asked: 周报加一栏？\nThey answered: 可以"]);
+});

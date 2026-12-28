@@ -19,7 +19,7 @@ afterEach(() => {
 const HEAD = "6e40aaca4c0000000000000000000000000000aa";
 const FIX = "acme/board 导出空看板会崩，修一下，开 PR，一路跟到合并";
 type Read = Record<string, unknown>;
-const READ: Read = { acts: ["push_own_branch"], person: null, handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false };
+const READ: Read = { acts: ["push_own_branch"], person: null, handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false };
 
 function boot(over: Partial<AskDoorDeps> & { say?: string[]; standing?: StandingView[]; handed?: HandoffBody[] } = {}) {
   const t = tempDir();
@@ -79,7 +79,7 @@ test("a covered step inside work they handed over goes on with their words, on t
 });
 
 test("what always asks, asks, whatever their words let go: one graver act beside a covered one is enough", async () => {
-  for (const act of ["push_main_or_force", "approve_or_merge_by_hand", "create_or_close_issue", "message_person", "spend", "delete", "credential", "publish_or_deploy", "widen_permission_or_skip_check", "standing_rule", "use_private_data", "person_must_act", "something it made up"]) {
+  for (const act of ["push_main_or_force", "approve_or_merge_by_hand", "create_or_close_issue", "message_person", "spend", "delete", "credential", "publish_or_deploy", "widen_permission_or_skip_check", "standing_rule", "use_private_data", "something it made up"]) {
     const b = boot();
     expect([act, await b.take({ ...HANDED, acts: ["push_own_branch", act] })]).toEqual([act, undefined]);
     expect(b.last()?.would).toBe("ask");
@@ -149,7 +149,7 @@ test("a choice of method that can be undone is the task's own; one of taste, or 
   const own = { acts: ["own_work"], kind: "method", way: "Guard in the exporter", undo: "revert the commit" };
   expect((await b.take(own, "Guard here or there?", undefined, { reversible: true }))?.said).toContain("Guard in the exporter");
   expect(b.last()?.would).toBe("own");
-  expect(await b.take({ ...own, kind: "theirs" }, "Solid or outline?")).toBeUndefined();
+  expect(await b.take({ ...own, theirs: true }, "Solid or outline?")).toBeUndefined();
   expect(await b.take({ ...own, undo: null }, "Drop the old table?")).toBeUndefined();
 });
 
@@ -158,14 +158,14 @@ test("work of its own they handed over goes on; nobody known to carry it out, or
   const step = { ...HANDED, acts: ["own_work"] };
   expect((await b.take(step, "Go on with the second bug?", undefined, { reversible: true }))?.left).toEqual([]);
   expect(await b.take({ ...step, can: null }, "Go on with the third?")).toBeUndefined();
-  expect(await b.take({ ...step, kind: "theirs" }, "Go on, or stop here?")).toBeUndefined();
-  expect(await b.take({ ...HANDED, kind: "theirs" }, "Push this look or the other?")).toBeUndefined();
+  expect(await b.take({ ...step, theirs: true }, "Go on, or stop here?")).toBeUndefined();
+  expect(await b.take({ ...HANDED, theirs: true }, "Push this look or the other?")).toBeUndefined();
 });
 
 test("the same matter isn't asked twice while the first is open; put off twice, it is theirs", async () => {
   const b = boot();
   b.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Empty file or a message?", goLabel: "Empty file", defaultOption: "hold", reversible: false } });
-  const same = { acts: ["own_work"], kind: "theirs", same: "Q1" };
+  const same = { acts: ["own_work"], theirs: true, same: "Q1" };
   expect((await b.take(same, "An empty file, or say there's nothing?"))?.said).toContain("in front of them already");
   expect((await b.take(same, "Empty file then?"))?.said).toContain("in front of them already");
   expect(await b.take(same, "Empty file?")).toBeUndefined();
@@ -188,8 +188,8 @@ test("answered in words, and asked again with nothing new: no second card, and n
     expect(b.last()?.would).toBe("asked");
     expect(await b.take(r, "Is it all right if a comment comes late?")).toBeUndefined();
     // A fact only they can give is asked again, whatever they said the last time.
-    expect(await b.take({ ...r, acts: ["person_must_act"] }, "Do you see the page now?")).toBeUndefined();
-    expect(await b.take({ ...r, acts: ["own_work"], fact: true }, "Which page is on your screen? If signed in, I go on.")).toBeUndefined();
+    expect(await b.take({ ...r, acts: ["own_work"], theirs: true }, "Do you see the page now?")).toBeUndefined();
+    expect(await b.take({ ...r, acts: ["own_work"], theirs: true }, "Which page is on your screen? If signed in, I go on.")).toBeUndefined();
     expect(await b.take({ ...r, acts: ["mark_ready"], held: null, limit: true }, "It was to stay a draft. May it leave draft?")).toBeUndefined();
     expect(b.last()?.why).toBe("held");
     // Something new, or a go they tapped: asked, as before.
@@ -202,7 +202,7 @@ test("answered in words, and asked again with nothing new: no second card, and n
 
 test("a yes nobody could carry out goes back to the task, twice at most", async () => {
   const b = boot();
-  const r = { acts: ["own_work"], kind: "theirs", can: "nobody" };
+  const r = { acts: ["own_work"], can: "nobody" };
   expect((await b.take(r, "Restart it on that machine?"))?.said).toContain("couldn't be carried out");
   expect((await b.take(r, "Restart it there?"))?.left).toEqual([]);
   expect(await b.take(r, "Restart it?")).toBeUndefined();
@@ -266,7 +266,7 @@ test("the partner's own question goes through the same read", async () => {
   b.set({ ...HANDED, acts: ["hand_to_own_agent"] });
   expect(await b.door.partner({ question: "Hand #41 to the reviewer?", goLabel: "Hand over", persona: "default", turn: [] })).toMatchObject({ said: expect.stringContaining("inside work they handed over") });
   b.set({ ...HANDED, acts: ["message_person"] });
-  expect(await b.door.partner({ question: "Tell Rin?", goLabel: "Send", persona: "default", turn: [] })).toBeUndefined();
+  expect(await b.door.partner({ question: "Tell Rin?", goLabel: "Send", persona: "default", turn: [] })).toMatchObject({ question: "Tell Rin?", askRead: b.last()!.id });
   expect(b.door.read({ question: "never read" } as never)).toBe(false);
 });
 

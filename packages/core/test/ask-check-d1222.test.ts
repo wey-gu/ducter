@@ -24,7 +24,7 @@ afterEach(async () => {
 const HEAD = "6e40aaca4c0000000000000000000000000000aa";
 const FIX = "acme/board 导出空看板会崩，修一下，开 PR，一路跟到合并";
 type Read = Record<string, unknown>;
-const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false };
+const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false };
 
 /** The door alone; `during` runs while the read is out. */
 function boot(o: { say?: string[]; deps?: Partial<AskDoorDeps>; during?: () => void | Promise<void> } = {}) {
@@ -58,7 +58,7 @@ const reviewed = (b: ReturnType<typeof boot>) => {
 };
 
 test("A1: a card of another task's, another partner's or another repository's is no answer on its way", async () => {
-  const same = { acts: ["own_work"], kind: "theirs", same: "Q1" };
+  const same = { acts: ["own_work"], theirs: true, same: "Q1" };
   const b = boot();
   b.card("d9", "other", "Which ads for shop/site#41?");
   expect(await b.take(same, "Which look for #41?")).toBeUndefined();
@@ -67,16 +67,16 @@ test("A1: a card of another task's, another partner's or another repository's is
   const c = boot();
   c.card("d9", "t7", "Which look for acme/board#41?");
   expect(await c.take(same, "Which look for #41 then?")).toBeUndefined();
-  expect(await c.partner(same, "Which look for acme/board#41?")).toBeUndefined();
+  expect(await c.partner(same, "Which look for acme/board#41?")).toMatchObject({ question: "Which look for acme/board#41?" });
   const d = boot();
   d.card("d9", undefined, "Which look for acme/board#41?", "work");
-  expect(await d.partner(same, "Which look for acme/board#41 now?")).toBeUndefined();
+  expect(await d.partner(same, "Which look for acme/board#41 now?")).toHaveProperty("question");
   // The partner's own open card, about another one or about none by name.
   const f = boot();
   f.card("d9", undefined, "Hand such reviews over from now on?");
-  expect(await f.partner(same, "Hand acme/board#52 over?")).toBeUndefined();
+  expect(await f.partner(same, "Hand acme/board#52 over?")).toHaveProperty("question");
   f.card("d8", undefined, "Hand acme/board#52 over?");
-  expect((await f.partner({ ...same, same: "Q2" }, "Hand acme/board#52 over now?"))?.said).toContain("in front of them already");
+  expect(await f.partner({ ...same, same: "Q2" }, "Hand acme/board#52 over now?")).toMatchObject({ said: expect.stringContaining("in front of them already") });
   // Its own is.
   const e = boot();
   e.card("d1", "t1", "Which look for #41?");
@@ -93,7 +93,7 @@ test("A1: what is always theirs is asked, whatever was asked before", async () =
 test("A2: the first one was answered while this was read: nothing waits any more, so it is asked", async () => {
   const b = boot({ during: () => b.answer("d1", "hold") });
   b.card("d1", "t1", "Which look?");
-  expect(await b.take({ acts: ["own_work"], kind: "theirs", same: "Q1" }, "Which look then?")).toBeUndefined();
+  expect(await b.take({ acts: ["own_work"], theirs: true, same: "Q1" }, "Which look then?")).toBeUndefined();
   expect(b.last()).toMatchObject({ would: "ask", why: "moved" });
 });
 
@@ -144,7 +144,7 @@ test("A4: \"ask me first\", or the switch turned off, while it is read or checke
   expect(b.did).toEqual([]);
   let on = true;
   const c = boot({ during: () => void (on = false), deps: { on: () => on } });
-  expect(await c.partner({ acts: ["hand_to_own_agent"], handed: "W1" }, "Hand acme/board#41 over?")).toBeUndefined();
+  expect(await c.partner({ acts: ["hand_to_own_agent"], handed: "W1" }, "Hand acme/board#41 over?")).toHaveProperty("question");
 });
 
 test("A6: a card's or a task's text is never the person's words, however it is written", async () => {
@@ -272,7 +272,7 @@ test("no question kept back leaves the task without a word to go on by", async (
     [{ acts: ["own_work"], can: "nobody" }, "go on with the rest", undefined, "working"],
     [{ acts: ["widen_permission_or_skip_check"], same: "Q1" }, "take the soundest way", (h: Awaited<ReturnType<typeof whole>>) => card(h, "按最稳的来"), "working"],
     // Its own first card is still open: the answer comes to it, and the task still waits for the person.
-    [{ acts: ["own_work"], kind: "theirs", same: "Q1" }, "the answer comes to you", (h: Awaited<ReturnType<typeof whole>>) => card(h), "needs_you"],
+    [{ acts: ["own_work"], theirs: true, same: "Q1" }, "the answer comes to you", (h: Awaited<ReturnType<typeof whole>>) => card(h), "needs_you"],
   ] as const) {
     const h = await whole(read as Read);
     (setUp as ((h: unknown) => void) | undefined)?.(h);

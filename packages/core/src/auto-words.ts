@@ -12,7 +12,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
-import { ownWordsOf, type OwnWords, type SomeoneElse } from "./person-lines.ts";
+import { ownWordsOf, piecesOf, type OwnWords, type SomeoneElse } from "./person-lines.ts";
 import { saidSoFar } from "./said-so-far.ts";
 
 type Log = Pick<LogStore, "read">;
@@ -367,14 +367,15 @@ function wordsCards(log: Log, keepId: string, option: "go" | "hold"): { d: Bodie
  * The lines they said Go to on this Auto's own card and that never went in (its words had moved on, and
  * the task merged again): the same line is not asked twice. Once in, that Go is used up.
  */
-export function goneThrough(log: Log, k: KeepBody, lang: LangTag, since: number, rec: KeepRecord): Set<string> {
+export function goneThrough(log: Log, k: KeepBody, lang: LangTag, since: number, rec: KeepRecord, own: OwnWords = ownWordsOf()): Set<string> {
   const out = new Set<string>();
   // Most of its states say the same words as the one before: each text once.
   const texts = new Map<string, { seq: number; body: KeepBody }>();
   for (const s of rec.states) texts.set(JSON.stringify(full(s.body)), s);
   for (const { d, r } of wordsCards(log, k.keepId, "go")) {
     const w = d.keep?.words;
-    if (!w || r.seq <= since) continue;
+    // Tapped by somebody else who talks to one of the partners, or by nobody knows whom: asked again (D1222).
+    if (!w || r.seq <= since || own.other(r, k.persona)) continue;
     const was: Full = { ...w.was, title: w.was.title ?? k.title };
     const now = after(was, w);
     const missing = [...texts.values()].filter((s) => s.seq >= r.seq).map((s) => new Set(wordsLines(full(s.body), now, lang).map(lineKey)));
@@ -433,8 +434,12 @@ export function lastSaid(log: Log, isMine: (stream: string) => boolean, keepId?:
     .flatMap((e) => {
       const b = e.body as Bodies["user_msg"];
       if (keepId && b.keep && b.keep.id !== keepId) return [];
-      const text = unquoted(own.line(e)?.text ?? "");
-      return text ? [{ seq: e.seq, text: heard(text, b.reply?.quote ?? b.externalQuote?.text ?? (b.quotes?.map((x) => x.quote).join(" / ") || undefined)) }] : [];
+      if (!own.line(e)) return [];
+      // Each note with the part it stands beside, never with another's (D1222).
+      return piecesOf(b).flatMap((x) => {
+        const text = unquoted(x.text);
+        return text ? [{ seq: e.seq, text: heard(text, [b.reply?.quote, ...(x.beside ?? []).map((q) => q.quote)].filter(Boolean).join(" / ") || b.externalQuote?.text) }] : [];
+      });
     })
     .slice(-n);
 }
@@ -764,7 +769,7 @@ export function createAutoWords(o: AutoWordsDeps) {
         // With no word of theirs that counts, nothing is theirs, whatever it reads like.
         const theirs = got.theirs && said.length > 0;
         if (found.some((x) => !x.line)) throw new Error("it named a line that isn't there");
-        const gone = goneThrough(o.log, k, o.lang(), Math.max(no.seq, no.hand), rec);
+        const gone = goneThrough(o.log, k, o.lang(), Math.max(no.seq, no.hand), rec, own);
         const left = lines.filter((l) => found.some((x) => x.line === l && !x.asked) && !gone.has(lineKey(l)));
         go = (theirs || lines.every((l) => gone.has(lineKey(l)))) && !left.length;
         wide = left.length ? left : theirs ? [] : lines.filter((l) => found.some((x) => x.line === l));

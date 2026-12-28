@@ -7,6 +7,24 @@
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
+import type { QuoteRef } from "@ducter/protocol/src/quote.ts";
+
+/** One thing they typed in a message, and the parts they quoted that it was typed about. */
+export interface Piece {
+  text: string;
+  beside?: QuoteRef[];
+}
+/**
+ * What they typed in one message, piece by piece (D1222): a note is about the part it stands beside, and about no
+ * other; the message's own words are about the parts left without a note, or about them all when each has one.
+ */
+export function piecesOf(b: Bodies["user_msg"]): Piece[] {
+  const own = (b.shared ? b.text.slice(0, b.shared.at) : b.text).trim();
+  const quotes = b.quotes ?? [];
+  const bare = quotes.filter((q) => !q.note?.trim());
+  const beside = bare.length ? bare : quotes;
+  return [...(own ? [{ text: own, ...(beside.length ? { beside } : {}) }] : []), ...quotes.flatMap((q) => (q.note?.trim() ? [{ text: q.note.trim(), beside: [q] }] : []))];
+}
 
 /** The one reading of whose words a line holds. */
 export type OwnWords = ReturnType<typeof ownWordsOf>;
@@ -22,8 +40,7 @@ function typedLine(e: LogEvent): { text: string; at: string } | undefined {
     if (partnerOfStream(e.stream) === undefined) return undefined;
     const b = e.body as Bodies["user_msg"];
     if (b.relayed || b.passed || b.forwarded || b.app?.ask) return undefined;
-    // What they typed beside a part they quoted is theirs too, with nothing else in the message as well.
-    return line([b.shared ? b.text.slice(0, b.shared.at) : b.text, ...(b.quotes ?? []).map((q) => q.note)].filter((x) => x?.trim()).join("\n"));
+    return line(piecesOf(b).map((x) => x.text).join("\n"));
   }
   if (e.kind === "decision_resolved") {
     const b = e.body as Bodies["decision_resolved"];

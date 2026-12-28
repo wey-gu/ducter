@@ -352,6 +352,8 @@ export interface Question {
    * so in Ducter's words; code holds it to this task, this branch, and a plain push.
    */
   laterPushes?: true;
+  /** D1222: what was read of it before it was asked (`ask_read`'s id), by Ducter alone. */
+  askRead?: string;
 }
 
 /**
@@ -607,6 +609,8 @@ export interface Bodies {
     // the card is shown (the conversation, On hand). Never repeated under the relaying line.
     media?: MediaRef[];
     goLabel: string; // e.g. "Rebase"; the UI shows "好，<goLabel>" / "Go: <goLabel>"
+    /** D1222: what was read of it before it was asked, by its `ask_read`'s id: what a typed yes here would set going. */
+    askRead?: string;
     defaultOption: "go" | "hold";
     defaultAt?: string; // ISO time the default applies (only if reversible)
     reversible: boolean;

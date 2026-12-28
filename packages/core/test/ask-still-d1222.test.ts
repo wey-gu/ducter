@@ -22,7 +22,7 @@ afterEach(async () => {
 const HEAD = "6e40aaca4c0000000000000000000000000000aa";
 const FIX = "acme/board crashes on an empty export. Fix it, open a PR and see it through";
 type Read = Record<string, unknown>;
-const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false };
+const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false };
 /** The id the prompt gave the line that holds these words. */
 const idOf = (prompt: string, words: string) => /^W\d+/.exec(prompt.split("\n").find((l) => /^W\d+ /.test(l) && l.includes(words)) ?? "")?.[0] ?? "W99";
 
@@ -226,7 +226,7 @@ test("a permission taken back meanwhile, and the partner's own question: the sam
   expect(b.last()?.why).toBe("moved");
   let c!: ReturnType<typeof boot>;
   c = boot({ say: "have https://github.com/acme/board taken by my helper", read: () => (c.say("not now"), { handed: "W1", acts: ["hand_to_own_agent"] }) });
-  expect(await c.door.partner({ question: "Have your helper take acme/board#41?", goLabel: "Hand it over", persona: "default", turn: [] })).toBeUndefined();
+  expect(await c.door.partner({ question: "Have your helper take acme/board#41?", goLabel: "Hand it over", persona: "default", turn: [] })).toHaveProperty("question");
   expect(c.last()?.why).toBe("moved");
 });
 
@@ -238,7 +238,7 @@ test("what Ducter did before they spoke stays on the record as done, that and no
   expect(r!.said).toContain("Pushed.");
   expect(r!.said).not.toContain("Go ahead");
   expect(r!.left).toHaveLength(1);
-  expect(b.reads()).toMatchObject([{ would: "go", done: true, acts: ["push_own_branch"] }]);
+  expect(b.reads()).toMatchObject([{ would: "go", done: true, acts: ["push_own_branch"] }, { would: "ask", why: "moved", acts: ["progress_comment"] }]);
 });
 
 // ---- Through the core and the task's own tool.
@@ -382,10 +382,11 @@ test("a question that was being read at a stop is marked as told only once its t
 test("the partner's own question the read kept for them is answered by nobody else, after a restart too", async () => {
   const b = boot({ read: () => ({ acts: ["own_work"], held: "W1" }) });
   const question = "Go on with the board?";
-  await b.door.partner({ question, goLabel: "Go on", persona: "default", turn: [] });
-  const d = { decisionId: "d", question, goLabel: "Go on", defaultOption: "hold", reversible: false } as Bodies["decision"];
+  const asked = (await b.door.partner({ question, goLabel: "Go on", persona: "default", turn: [] })) as { askRead: string };
+  const d = { askRead: asked.askRead, decisionId: "d", question, goLabel: "Go on", defaultOption: "hold", reversible: false } as Bodies["decision"];
   expect(b.door.read(d)).toBe(true);
-  expect(b.door.read({ ...d, question: "Another?" })).toBe(false);
+  expect(b.door.read({ ...d, question: "Go on with it, whatever was added here?" })).toBe(true);
+  expect(b.door.read({ ...d, askRead: undefined })).toBe(false);
   const again = createAskDoor({ log: b.log, standing: () => [], on: () => true, asksFirst: () => false } as unknown as AskDoorDeps);
   expect(again.read(d)).toBe(true);
 });

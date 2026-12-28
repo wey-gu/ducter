@@ -16,7 +16,7 @@ test("spared, asked, switched off, asked first: one read each, on the record", a
   let standin = 0;
   const core = startCore({
     dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5,
-    askRead: async (p: string) => wordsAlone(p) ?? (reads.push(p), { text: JSON.stringify({ acts, person: null, handed: "W1", settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false }) }),
+    askRead: async (p: string) => wordsAlone(p) ?? (reads.push(p), { text: JSON.stringify({ acts, person: null, handed: "W1", settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false }) }),
     standInAsk: (async () => (standin++, { text: "{}" })) as never,
   });
   try {

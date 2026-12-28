@@ -5313,7 +5313,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!asker && !body.forApp && !about.length && !(turn && teammateTurnOf(turn))) {
         const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, reversible: body.reversible, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
         if (r && "said" in r) return { ok: false, error: r.said };
-        if (r) body.question = `${body.question}\n\n${r.changed}`;
+        if (r) (body.question = r.question), r.askRead && (body.askRead = r.askRead);
       }
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
       if (turn) (turn.asked = true), (turn.askedId = body.decisionId);

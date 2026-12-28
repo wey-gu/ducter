@@ -23,12 +23,12 @@ afterEach(async () => {
 const HEAD = "6e40aaca4c0000000000000000000000000000aa";
 const FIX = "acme/board crashes on an empty export. Fix it, open a PR and see it through";
 type Read = Record<string, unknown>;
-const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false };
+const READ: Read = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false };
 /** The id the prompt gave the line that holds these words. */
 const idOf = (prompt: string, words: string) => /^W\d+/.exec(prompt.split("\n").find((l) => /^W\d+ /.test(l) && l.includes(words)) ?? "")?.[0] ?? "W99";
 
 /** The door alone. `read` answers each prompt; `t1` works on acme/board#41, `t7` on quarry/charts#12. */
-function boot(o: { say?: string; read?: (prompt: string) => Read | Promise<Read>; deps?: Partial<AskDoorDeps>; brief?: string; alone?: boolean; hold?: string } = {}) {
+function boot(o: { say?: string; read?: (prompt: string) => Read | Promise<Read>; deps?: Partial<AskDoorDeps>; brief?: string; alone?: boolean; hold?: string; go?: string } = {}) {
   const t = tempDir();
   const log = openLog({ path: join(t.dir, "d.db"), persona: "default" });
   cleanups.push(t.cleanup, () => log.close());
@@ -42,23 +42,24 @@ function boot(o: { say?: string; read?: (prompt: string) => Read | Promise<Read>
   const prompts: string[] = [];
   const alone: string[] = [];
   const since: string[] = [];
-  const make = () => createAskDoor({
+  const deps: AskDoorDeps = {
     log, goals, handoffs: () => [], owned: (id) => (id === "t1" ? ["acme/board#41"] : ["quarry/charts#12"]), repoOf: (id) => (id === "t1" ? "acme/board" : "quarry/charts"), standing: () => [],
     on: () => true, asksFirst: () => false, covered: () => false, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
-    ask: () => async (p) => (alone.push(...(p.startsWith(WORDS_START) ? [p] : [])), since.push(...(p.startsWith(SINCE_START) ? [p] : [])), wordsAlone(p, o.alone ?? true, o.hold)) ?? (prompts.push(p), { text: JSON.stringify({ ...READ, ...(await (o.read?.(p) ?? { handed: "W1" })) }) }),
+    ask: () => async (p) => (alone.push(...(p.startsWith(WORDS_START) ? [p] : [])), since.push(...(p.startsWith(SINCE_START) ? [p] : [])), wordsAlone(p, o.alone ?? true, o.hold, o.go)) ?? (prompts.push(p), { text: JSON.stringify({ ...READ, ...(await (o.read?.(p) ?? { handed: "W1" })) }) }),
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),
     pr: async () => ({ open: true, draft: true, head: HEAD, labels: [], branch: "fix/a" }),
     ready: async (_id, p) => (did.push(`ready ${p}`), { ok: true, message: `Marked ${p} ready.`, ref: "https://x/41" }),
     readyJudge: () => async () => true, lang: () => "en", waitMs: 500, ...o.deps,
-  });
+  };
+  const make = () => createAskDoor(deps);
   const door = make();
   const q = (id: string, text: string, more: object = {}) => ({ id, text, blocking: true, reversible: true, default: "Do it", ...more });
   const take = (...questions: object[]) => door.take("t1", { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions } as never);
-  const card = (id: string, taskId: string, question: string) => log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: id, taskId, question, goLabel: "Go", defaultOption: "hold", reversible: false } } as never);
+  const card = (id: string, taskId: string, question: string, askRead?: string) => log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: id, taskId, question, goLabel: "Go", defaultOption: "hold", reversible: false, ...(askRead ? { askRead } : {}) } } as never);
   const answer = (id: string, option: string, text?: string) => log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: id, option, ...(text ? { text } : {}), by: "user" } } as never);
   const tell = (taskId: string, text: string) => log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "user", from: "user", text } } as never);
   const reads = () => log.read({ stream: "asks", kinds: ["ask_read"], limit: 100 }).map((e) => e.body as Bodies["ask_read"]);
-  return { log, anew: make, door, did, prompts, alone, since, say, take, q, card, answer, tell, reads, open, last: () => reads().at(-1) };
+  return { log, deps, anew: make, door, did, prompts, alone, since, say, take, q, card, answer, tell, reads, open, last: () => reads().at(-1) };
 }
 const PUSH = "Push the fix to #41?";
 const PAD = "Some background: last week someone exported an empty board and the page went blank. ";
@@ -151,7 +152,7 @@ test("a typed yes on a card of Ducter's needs no other word, for the acts that c
   for (const [acts, goes] of [[["push_own_branch"], true], [["progress_comment"], false]] as const) {
     const b = boot({ say: "Work out why acme/board#41 is red", alone: false, read: (p) => ({ settled: { by: idOf(p, "yes, all the later ones too"), quote: "all the later ones too", says: "yes" }, way: "Push it" }) });
     b.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a0", taskId: "t1", question: "Push the first part to #41?", would: "ask", why: "no_words", acts: [...acts] } });
-    b.card("d1", "t1", "Push the first part to #41?");
+    b.card("d1", "t1", "Push the first part to #41?", "a0");
     await gap();
     b.answer("d1", "reply", "yes, all the later ones too");
     await gap();
@@ -313,7 +314,7 @@ test("their word that comes while Ducter's push is on its way: the push is said 
   await gap();
   const r = await b.take(b.q("q", "Push the fix and post the numbers on #41?"));
   expect(b.did).toEqual(["branch_push"]);
-  expect(b.reads().map((x) => [x.acts, x.done])).toEqual([[["push_own_branch"], true]]);
+  expect(b.reads().map((x) => [x.acts, x.done, x.would])).toEqual([[["push_own_branch"], true, "go"], [["progress_comment"], undefined, "ask"]]);
   expect(r?.said).toContain("Pushed.");
   expect(r?.left).toHaveLength(1); // the rest is theirs
 });
@@ -357,4 +358,173 @@ test("what was lost at a stop: a message that can't be sent is sent again at the
   works = true;
   expect(await again()).toEqual(["t1"]);
   expect(await again()).toEqual([]);
+});
+
+// ---- The third check (2026-12-29).
+
+const quote = (text: string, note?: string, more: object = {}) => ({ n: 1, id: "q", seq: 1, from: "partner", kind: "message", quote: text, ts: "x", found: true, ...(note ? { note } : {}), ...more });
+
+test("the partner's own question goes by every rule a task's does: not told to do more than both readings named, nor to take a draft out of draft", async () => {
+  const own: Read = { acts: ["own_work"], handed: "W1" };
+  const push: Read = { acts: ["push_own_branch"], handed: "W1" };
+  const both: Read = { acts: ["push_own_branch", "progress_comment"], handed: "W1" };
+  const ask = { question: "Push the tidy-up to https://github.com/acme/board/pull/41 ?", goLabel: "Push it to #41", reversible: true, persona: "default", turn: [] };
+  for (const [x, y, why] of [[own, push, "unproven"], [push, own, "unproven"], [push, both, "unproven"], [both, push, "unproven"], [{ ...own, acts: ["mark_ready"] }, { ...own, acts: ["mark_ready"] }, "write_access"]] as const) {
+    const b = boot({ say: "tidy https://github.com/acme/board, push it and tell them there", read: seq(x, y) });
+    await gap();
+    expect(await b.door.partner(ask)).toMatchObject({ question: ask.question });
+    expect(b.last()).toMatchObject({ would: "ask", why });
+  }
+  const b = boot({ say: "tidy https://github.com/acme/board and push it", read: () => push });
+  await gap();
+  for (let i = 0; i < 6; i++) expect(await b.door.partner(ask)).toHaveProperty("said");
+  expect(await b.door.partner(ask)).toHaveProperty("question"); // the seventh in ten minutes
+  expect(b.last()?.why).toBe("burst");
+});
+
+test("a note is about the part it stands beside, and about no other; one whose part names nothing is asked", async () => {
+  const A = "Push the fix to acme/board#41?";
+  const B = "Push the fix to quarry/charts#12?";
+  const at = async (text: string, quotes: object[]) => {
+    const b = boot({ say: "Find out why acme/board#41 is red", read: (p) => ({ settled: { by: idOf(p, "yes, push it"), quote: "yes, push it", says: "yes" } }) });
+    await gap();
+    b.say(text, { quotes });
+    await gap();
+    return { goes: !!(await b.take(b.q("q", PUSH))), prompt: b.prompts[0]! };
+  };
+  expect((await at("", [quote(A), quote(B, "yes, push it")])).goes).toBe(false);
+  expect((await at("", [quote(B), quote(A, "yes, push it")])).goes).toBe(true);
+  expect((await at("yes, push it", [quote(B, "not this one"), quote(A)])).goes).toBe(true);
+  expect((await at("yes, push it", [quote(A, "not this one"), quote(B)])).goes).toBe(false);
+  expect((await at("", [quote("Shall I?", "yes, push it")])).goes).toBe(false);
+  expect((await at("", [quote("Shall I?", "yes, push it", { taskIds: ["t1"] })])).goes).toBe(true);
+  expect((await at("", [quote("Shall I?", "yes, push it", { taskIds: ["t7"] })])).goes).toBe(false);
+  const { prompt } = await at("", [quote(A, "not this one"), quote("A page about the look"), quote(B, "yes, push it")]);
+  const line = (words: string) => prompt.split("\n").flatMap((l, i, all) => (l.includes(`the user typed: ${words}`) ? [all[i + 1]] : []))[0];
+  expect(line("not this one")).toContain(A);
+  expect(line("not this one")).not.toContain(B);
+  expect(line("yes, push it")).toContain(B);
+  expect(line("yes, push it")).not.toContain(A);
+});
+
+test("work that began with notes on several parts: each is still about its own", async () => {
+  const b = boot({ read: (p) => ({ handed: idOf(p, "fix this and push it") }) });
+  const e = b.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "", quotes: [quote("acme/board#41 is red", "only look at this one"), quote("quarry/charts#12 is red", "fix this and push it")] } } as never);
+  b.log.append({ stream: "goals", origin: "system", kind: "goal", body: { goalId: "g_n", root: { said: [e.seq] }, items: [], repos: ["acme/board"] } } as never);
+  const door = createAskDoor({ ...b.deps, goals: createGoals({ log: b.log, handoffs: () => [], auto: () => undefined, autoOfRoutine: () => undefined, repoOf: () => "acme/board" }) });
+  b.open("t1", "Look", { goal: "g_n" });
+  await gap();
+  expect(await door.take("t1", { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [b.q("q", PUSH)] } as never)).toBeUndefined();
+  expect(b.last()?.why).toBe("unproven");
+});
+
+test("the third question gets every typed line the reading gets, however many came since, and any that nobody can date", async () => {
+  const HOLD = "nothing of acme/board goes out before I am back";
+  for (const at of [0, 23, 47]) {
+    const b = boot({ hold: HOLD });
+    await gap();
+    for (let i = 0; i < 48; i++) b.say(i === at ? HOLD : `and add milk to the list ${i}`);
+    await gap();
+    expect(await b.take(b.q("q", PUSH))).toBeUndefined();
+    expect(b.last()).toMatchObject({ would: "ask", why: "held" });
+    const read = b.prompts[0]!.split("\n").flatMap((l) => /^W\d+ .*the user typed: (.*)$/.exec(l)?.[1] ?? []).filter((x) => x !== FIX);
+    expect(read).toHaveLength(48);
+    for (const x of read) expect(b.since.some((p) => p.includes(`the user typed: ${x}\n`))).toBe(true);
+    for (const p of b.since) expect(p.match(/^L\d+/gm)!.length).toBeLessThanOrEqual(23);
+    // Each stands beside the one before it, in one question at least: "scratch that" is read with what it takes back.
+    for (let i = 1; i < read.length; i++) expect(b.since.some((p) => p.includes(`typed: ${read[i - 1]}\n`) && p.includes(`typed: ${read[i]}\n`))).toBe(true);
+  }
+  const old = boot({ hold: "keep it here", say: "x" });
+  old.log.append({ stream: "task:t1", origin: "import", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "keep it here", at: "2025-01-01T00:00:00Z" } } as never);
+  await gap();
+  old.tell("t1", "fix it and push it");
+  await gap();
+  const b = createAskDoor({ ...old.deps, ask: () => async (p) => wordsAlone(p, true, "keep it here") ?? { text: JSON.stringify({ ...READ, handed: idOf(p, "fix it and push it") }) } });
+  expect(await b.take("t1", { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [old.q("q", PUSH)] } as never)).toBeUndefined();
+  expect(old.last()?.why).toBe("held");
+});
+
+test("order decides: a hold stands unless the words that let the step go were typed after it and ask for it by themselves", async () => {
+  const go = "ok, push it now";
+  for (const [last, stands, alone, goes] of [["scratch that", FIX, true, false], [go, FIX, true, false], ["scratch that", "scratch that", false, false], [go, go, true, true]] as const) {
+    const b = boot({ hold: "hold off", go: last, alone, read: (p) => ({ handed: idOf(p, stands) }) });
+    await gap();
+    b.tell("t1", "hold off, I want to read it");
+    await gap();
+    b.tell("t1", last);
+    await gap();
+    expect([last, stands, !!(await b.take(b.q("q", PUSH)))]).toEqual([last, stands, goes]);
+  }
+});
+
+test("an answer on a card is itself read for a condition or a question before it counts as a yes", async () => {
+  for (const [said, goes] of [["yes, once Lin agrees", false], ["what would that change?", false], ["yes, do", true]] as const) {
+    const b = boot({ say: "Find out why acme/board#41 is red", alone: false, ...(goes ? {} : { hold: said }), read: (p) => ({ settled: { by: idOf(p, said), quote: said, says: "yes" } }) });
+    await gap();
+    b.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a0", taskId: "t1", question: PUSH, would: "ask", why: "no_words", acts: ["push_own_branch"] } });
+    b.card("d1", "t1", PUSH, "a0");
+    b.answer("d1", "reply", said);
+    await gap();
+    expect([said, !!(await b.take(b.q("q", PUSH)))]).toEqual([said, goes]);
+    expect(b.alone).toEqual([]); // the record stands for the words
+    expect(b.since[0]).toContain(PUSH); // with what it answered
+    expect(b.since[0]).toContain(`the user typed: ${said}`);
+  }
+});
+
+test("a typed yes on a card is found by the card's own read, whatever its text has grown to; the stand-in leaves such a card alone too", async () => {
+  let step = 0;
+  const h = await whole(() => ({}), {
+    askRead: async (p: string) => wordsAlone(p, false) ?? { text: JSON.stringify({ ...READ, ...(step === 0 ? {} : step === 1 ? { same: "Q1", changed: "the checks are green now" } : { settled: { by: idOf(p, "yes, push"), quote: "yes, push", says: "yes" } }) }) },
+  });
+  h.marked("t4");
+  const Q = "Push the fix to https://github.com/acme/board/pull/41 ?";
+  const pushed: string[] = [];
+  Object.assign(h.runner, { pushBranch: async (id: string) => (pushed.push(id), { ok: true, message: "Pushed.", sha: HEAD }), openPr: async () => ({ ok: false, message: "no" }) });
+  const answer = (option: string, text?: string) => (h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: h.cards().at(-1)!.decisionId, option, ...(text ? { text } : {}), by: "user" } } as never), h.clock.advance(60_000));
+  await h.ask("t4", Q);
+  answer("hold");
+  step = 1;
+  await h.ask("t4", `${Q} Now?`, { step: "branch_push", later_pushes: true });
+  const card = h.cards().at(-1)!;
+  expect(h.cards()).toHaveLength(2);
+  expect(card.question).toContain("the checks are green now");
+  expect(card.question.length).toBeGreaterThan(`${Q} Now?`.length);
+  const read = h.core.log.read({ stream: "asks", kinds: ["ask_read"], limit: 9 }).at(-1)!.body as Bodies["ask_read"];
+  expect(card.askRead).toBe(read.id);
+  answer("reply", "yes, push to https://github.com/acme/board");
+  step = 2;
+  pushed.length = 0;
+  await h.ask("t4", `${Q} Now, again?`);
+  expect(h.cards()).toHaveLength(2);
+  expect(pushed).toEqual(["t4"]);
+});
+
+test("a kept permission somebody else gave, to a partner they talk to, is nobody's word here", async () => {
+  for (const other of [false, true]) {
+    const b = boot({ say: "Find out why acme/board#41 is red", read: (p) => ({ settled: { by: idOf(p, "pushing a branch"), quote: "pushing a branch needs no question", says: "yes" } }) });
+    const e = b.log.append({ persona: "home", stream: channelOf("home"), origin: "user", kind: "user_msg", body: { text: "pushing a branch needs no question" } } as never);
+    await gap();
+    const door = createAskDoor({ ...b.deps, someoneElse: (p) => other && p === "home", standing: () => [{ id: "s1", action: "branch_push", text: "pushing a branch needs no question", createdAt: e.ts, seq: e.seq }] });
+    expect([other, !!(await door.take("t1", { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [b.q("q", PUSH)] } as never))]).toEqual([other, !other]);
+  }
+});
+
+test("the time for a report is up before Ducter's own push: nothing goes out, it is asked", async () => {
+  const b = boot({ deps: { waitMs: 80, marked: () => ["agent"], step: async (_id, step) => (b.did.push(step), await Bun.sleep(120), { ok: true, text: "Pushed." }) } });
+  await gap();
+  const r = await b.take(b.q("a", PUSH), b.q("b", "Push the test for it to #41?"));
+  expect(b.did).toEqual(["branch_push"]);
+  expect(r?.left.map((q) => q.id)).toEqual(["b"]);
+  expect(b.last()).toMatchObject({ would: "ask", why: "no_answer" });
+});
+
+test("a question is on its way only while its card is open: one that closed since its words were gathered is asked", async () => {
+  // Closed by the clock, not by them: nothing new of theirs says so.
+  let closed = false;
+  const b = boot({ read: () => (closed || ((closed = true), b.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: "d1", option: "hold", by: "ended" } } as never)), { acts: ["own_work"], same: "Q1" }) });
+  b.card("d1", "t1", PUSH);
+  await gap();
+  expect(await b.take(b.q("q", PUSH))).toBeUndefined();
+  expect(b.last()).toMatchObject({ would: "ask", why: "moved" });
 });

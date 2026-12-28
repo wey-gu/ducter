@@ -456,6 +456,7 @@ export function createDecisions(opts: {
           goLabel: named ? q.default!.trim() : words(GO_PLAIN, langOf(r.taskId, q.text)),
           defaultOption: hasDefault ? "go" : "hold",
           reversible: q.reversible,
+          ...(q.askRead ? { askRead: q.askRead } : {}), // D1222
           ...(q.signIn ? { signIn: q.signIn } : {}),
           // D1077: a form is answered by its own Send, never by a default or a bare Go.
           ...(q.form ? { form: q.form, goLabel: q.form.submit ?? words(FORM_SEND, langOf(r.taskId, q.text)), defaultOption: "hold" as const } : {}),

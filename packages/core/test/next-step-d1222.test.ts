@@ -37,7 +37,7 @@ async function boot(answer: (f: NextFacts) => NextRead = () => ASK) {
     dataDir: t.dir, port: 0, batchMs: 5, clock,
     work: { exec, ownedEveryMs: 24 * 3_600_000 },
     nextAsk: async (f) => (facts.push(f), answer(f)),
-    askRead: async () => ({ text: JSON.stringify({ acts: ["approve_or_merge_by_hand"], person: null, handed: null, settled: null, held: null, same: null, changed: null, can: "ducter", kind: "theirs", way: null, undo: null, outside: false, finding: false, fact: false, limit: false }) }),
+    askRead: async () => ({ text: JSON.stringify({ acts: ["approve_or_merge_by_hand"], person: null, handed: null, settled: null, held: null, same: null, changed: null, can: "ducter", theirs: true, way: null, undo: null, outside: false, finding: false, theirs: false, limit: false }) }),
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.setPartner({ onTrigger: () => {} });

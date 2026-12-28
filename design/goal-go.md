@@ -65,12 +65,20 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 **The model judges meaning, and is read again before it keeps anything from the person:** one reading can't say how sure it is, and
 one in six of those that let a question go came out as a card when read again. The first that says ask is enough. One that would keep the
 question is put to others at once (`readAsk`), none knowing of it: the same question again, and, for a step that goes out, two short ones that see less, since two
-readings of one long prompt share a mistake. **The words alone**: only the quoted words of theirs and the act, nothing an AI wrote, and whether those words by themselves ask for it. "Sounds right, do
-that" doesn't, whatever it answered. **What they typed since**, each line with what it answered: whether one of them puts the step off, such as a yes to an AI's
-"let's wait"; the meaning is written out before the verdict. The one other way is a typed answer to a card of Ducter's, for the acts that card was recorded to set going.
+readings of one long prompt share a mistake.
+
+- **The words alone**: only the words of theirs it stands on and the act, nothing an AI wrote: do they ask for it by themselves? "Sounds right, do
+  that" doesn't, whatever it answered. One other way: a typed answer to a card of Ducter's, for the acts that card's own read recorded
+  (`askRead`, the read's id on the card, so what is added to its text later changes nothing).
+- **What they typed since**, each line with what it answered: does one put the step off, such as a yes to an AI's
+  "let's wait"? The meaning is written out before the verdict. It gets every typed line the first reading got since those words, 20 at a time, and
+  the recorded answer too: "yes, once Lin agrees" is no yes yet.
+- **Order decides, in code.** A hold stands unless the words that let the step go were typed after it, and those words ask for it
+  by themselves. "Scratch that" does not; "ok, push it now" does. No later line is ever read as cancelling a hold: the first reading has to stand on that line itself.
+
 Two answers found in different words, or an answer beside a choice of its own, are no agreement. Where the readings name different acts, only a step
-Ducter takes itself may be the smaller part both name; a task is told to do exactly what was checked, or nothing. Each reading of the question says: every act a yes sets going, which words handed the work over, whether
-any words answer it, whether any hold it, whose decision it is, who could carry it out. It gets the
+Ducter takes itself may be the smaller part both name; whoever is told to go ahead does exactly what was checked, or nothing. Each reading of the question says: every act a yes sets going, which words handed the work over, whether
+any words answer it, whether any hold it, whether only they can give what it needs, who could carry it out. It gets the
 question, how the work came about, and the person's own words. Every line typed in this task, with its goal and brief, is read from the start and in full
 (64,000 characters), whatever was typed elsewhere since; of the rest, all since the work began, the latest 40, and the older ones that share the question's terms.
 
@@ -78,20 +86,45 @@ question, how the work came about, and the person's own words. Every line typed 
 aren't shortened: 12,000 characters fit of one said about this work, 4,000 of any other. A longer one shows
 its start and end with how much is missing between, and lets nothing go. When a line of this work isn't there whole, or the question, its report or its
 brief isn't, or more was typed elsewhere than was looked at, the person is asked. A long line about something else costs nothing: only one that names this work's repository or pull request, or that a reading says may
-concern it. A note beside a quote is a message like any other. Each line carries what it answered (what
+concern it. A note beside a quote is a line of its own, about that quote and no other; a message's own words are about the quotes left without one (`piecesOf`, and the Auto gate hears them so too). Each line carries what it answered (what
 they replied to or quoted, else the last thing an AI said before it), marked as an AI's words, which no
-quote is ever found in. Words said to something that names another pull request or task hold for that alone.
+quote is ever found in. Words said to something that names another pull request or task hold for that alone. When what they pointed
+at names nothing and belongs to no known task, their words let something go only by naming it themselves.
 
-**Code holds the rest:** every act must be in the left column (one other act keeps the whole question on
-the card); a quote must be found in their words as it was said; a Go hands work over only when it opened that work, and only for what its card named; the
-repository must be the work's own and one they can write to; never a shared branch; a task that carries
-outside words (D780) stands only on what ties the person to it by record, whoever the words came from, and Ducter pushes for it; ready
-needs another task's review of the present commit and no hold label (without one the task hears so once,
-then it is a card); more than six steps on one hand-over in ten minutes asks. A typed answer to
-another question may settle a matter by its quoted words, but hands nothing over. A kept permission counts only for its own
-owners or repositories, its Auto and its task, and the label of a tapped one is no word of theirs. What its asker says can't be undone
-is never its own choice, nor a small step of its own work. Words read as settling it that aren't found leave it a question, whatever else was handed over. A Not now settles nothing: the matter is asked. "Waiting" and "elsewhere"
-are said at most twice on one matter, "asked" once; then the person sees it.
+**The rules, in order** (`askVerdict`; the first that fits decides, and `ask-rules-d1222.test.ts` holds a case for each):
+
+| | Rule | Why |
+|---|---|---|
+| 1 | an answer is missing or can't be read: ask | what wasn't read isn't known |
+| 2 | loosening a safeguard, the same task's same question, answered in words, nothing new: **asked** | they said it; nothing is let go by saying so again |
+| 3 | words of theirs hold it: ask | their no comes before everything below |
+| 4 | one act of the right column, or an unknown one: ask | one graver act beside a covered one is enough |
+| 5 | this asker's own card on it still waits: **waiting** if it names every pull request this one names, else ask | the answer is on its way; a card about something else answers nothing |
+| 6 | only they can give it (their choice, a fact, something to do): ask | nobody else has the answer |
+| 7 | past a limit set on this work: ask | only who set it lifts it |
+| 8 | somebody else's words ask for it: ask | those are data, not leave |
+| 9 | a look found it false or harmful: ask | they should see that first |
+| 10 | a push to a branch everybody shares: ask | it isn't the work's own |
+| 11 | neither the asker nor Ducter could do it: **elsewhere** | a yes would set nothing going |
+| 12 | the question, its report, its brief or a line of this work isn't here whole: ask | a second act or a limit may stand in the rest |
+| 13 | its asker says it can't be undone, and it is no covered step: ask | that is no small step of its own |
+| 14 | newer words of theirs aren't here whole, and may be about it: ask | they may hold it |
+| 15 | a Not now on this very thing, and nothing said since: ask | a tap to wait still counts |
+| 16 | their typed words answer it, found as they were said: **answer**; not found: ask | whatever else was handed over, words read as an answer that aren't there show the reading is wrong |
+| 17 | a covered step, inside work their words or their opening Go handed over: **go**; else ask | an answer to one question hands over nothing more |
+| 18 | a choice of method, with a way and a way back: **own** | they would see no difference |
+| 19 | going on with its own work, handed over: **go** | same as 17, and nothing leaves |
+| 20 | anything else: ask | |
+
+Words count in 16, 17 and 19 only when they stand here whole, with what they answered, typed to Ducter at a known time, and are about this very
+thing: the pull request a Go's card or a quote named, a repository of the work or one they named. A task that carries outside words (D780) stands only
+on what ties the person to it by record. A kept permission counts only for its own owners or repositories, its Auto and its task, never when somebody else gave it, and
+the label of a tapped one is no word of theirs.
+
+**Then the facts** (`settle` in `ask-door.ts`, one function for a task's question and the partner's): sent back on one matter too often: "waiting" and "elsewhere"
+twice, "asked" once, then the person sees it; a smaller part only where Ducter takes the step; a repository they can write to; at most six steps
+on one hand-over in ten minutes; ready only for the task's own draft, with another task's review of the present commit and no hold label (without one the task hears so once,
+then it is a card); no step of Ducter's once the report's time is up, since the agent may have given up on the answer.
 
 **No way round to save a tap.** Six small ones were taken out on 2026-12-29: a card that didn't name the pull request
 counting as open for it, another agent's words excused by a matching number, a Go reaching what its card didn't
@@ -157,6 +190,7 @@ with no such Go asks every time.
 - A reply that would have been "yes, and also…" is not given beforehand when nothing is asked (2 of the 42 replies in the replay); it can only be said to the one line in the next report, after the step.
 - A limit only the asker knows of, and doesn't mention, can't be seen.
 - The partner's question in plain prose, outside `ask`, isn't read.
+- A second partner in a home from before this version: who talked to it then isn't on record, so what was typed there lets nothing go and costs extra cards until newer words are there.
 - `next-step`'s own cards about a stalled Auto are made elsewhere and aren't read either.
 
 *Tradeoff:* a wrong pass puts a branch, a pull request or a comment in front of the team before the person

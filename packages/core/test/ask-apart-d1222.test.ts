@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 const temp = () => ((t) => (cleanups.push(t.cleanup), t.dir))(tempDir());
-const READ = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, fact: false, limit: false };
+const READ = { acts: ["push_own_branch"], handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false };
 const w = (x: Partial<AskWords>): AskWords => ({ id: "log:1", at: "2026-12-01T00:00:00Z", text: "", ...x });
 const packet = (x: Partial<AskPacket> = {}): AskPacket => ({ at: "2026-12-02T00:00:00Z", question: "Push the fix to #41?", does: "Push", asker: "task", findings: [], chain: [], own: [w({ text: "Fix acme/board#41" })], asked: [], ...x });
 const facts: AskFacts = { repos: ["acme/board"], items: ["acme/board#41", "acme/board#52"] };

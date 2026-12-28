@@ -36,6 +36,7 @@ export async function endTaskByPerson(d: EndTaskDeps, taskId: string, reason = "
     const at = new Date().toISOString();
     for (const p of prsCarried(c.prs)) letGoPr(d.log, taskId, p.pr, "ended", at, c.persona);
     if (c.attention !== "done") d.tasks.setState(taskId, "done", c.residency);
+    d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { endedByPerson: true } } } as never); // next-step.ts: nobody pushes it on until their next words
     out = "done";
   } else {
     // D602: unfinished work the person stopped following is put down, never shown as a turn.

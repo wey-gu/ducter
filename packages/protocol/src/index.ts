@@ -1104,7 +1104,7 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; handed?: Record<string, number> };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
   };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.

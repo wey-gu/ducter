@@ -21,8 +21,8 @@ import (
 func polishConn() protocol.ConnectionView {
 	ago := time.Now().Add(-4 * time.Minute).UTC().Format(time.RFC3339)
 	return protocol.ConnectionView{ID: "h1", Name: "OOMOL", Source: "oomol", Via: "manual", State: "ok", Look: &protocol.SourceLook{Watching: false, Apps: []protocol.AppWatch{
-		{Service: "gmail", Title: "Gmail", Account: "w@nowledge-labs.ai", Watch: true, LastReadAt: ago},
-		{Service: "gmail", Title: "Gmail", Account: "weyl.gu@gmail.com", Watch: true},
+		{Service: "gmail", Title: "Gmail", Account: "a@our-labs.example", Watch: true, LastReadAt: ago},
+		{Service: "gmail", Title: "Gmail", Account: "ada.l@example.com", Watch: true},
 		{Service: "discord", Title: "Discord", Account: "wey", Watch: true},
 		{Service: "slack", Title: "Slack", Account: "Nowledge Labs, Inc", Watch: true},
 		{Service: "slack", Title: "Slack", Account: "nowledge-community", Watch: true},
@@ -88,7 +88,7 @@ func TestPolishAccountsShots(t *testing.T) {
 			return app
 		}
 		shot(mk("slack:Nowledge Labs, Inc"), fmt.Sprintf("mac-accounts-slack-%s-%s", tag, l), 1280, 1300)
-		shot(mk("gmail:w@nowledge-labs.ai"), fmt.Sprintf("mac-accounts-gmail-%s-%s", tag, l), 1280, 1300)
+		shot(mk("gmail:a@our-labs.example"), fmt.Sprintf("mac-accounts-gmail-%s-%s", tag, l), 1280, 1300)
 		shot(mk("wecom_bot:wecom-sales-bot"), fmt.Sprintf("mac-accounts-excluded-%s-%s", tag, l), 1280, 1300)
 		shot(mk(""), fmt.Sprintf("mac-accounts-closed-%s-%s", tag, l), 1280, 1000)
 		shot(mk("slack:Nowledge Labs, Inc"), fmt.Sprintf("mac-accounts-narrow-%s-%s", tag, l), 760, 1300)

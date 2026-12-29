@@ -1732,7 +1732,7 @@ never connected.
 | 2 | 导入 / Import, web | No partner head; the lede and the note on their own edges; Available a bordered box of its own; **带进来** a full-width bar at 390; the repositories under a hairline with a large title, the add as a bare text button, the official address breaking inside a name | The head is the state, as the Mac's (D666): **还没从别的 app 带进来什么。**; **在这台电脑上读…** is the pane's note; **可以带进来的** and **插件仓库** are groups (title and note above the card); an Available row is the shared row (the app's tile, its words, **带进来** and ⋯ at the right edge, under the words on a phone as every row's control, D273); a repository is a row with its count at the right edge; **加一个插件仓库** is the shared add row that opens the field in the card; removing one is the quiet destructive action that asks in place (D289); an address wraps only after a slash |
 | 3 | 外观 / Looks on the web's 这台手机 / This computer | The group's title drawn as an empty row inside the card | Titled above its card, as the Mac's Look and every other group (D582) |
 | 4 | 导入 / Import, Mac | **加一个插件仓库** a quiet text button in a text block; the official repository's name, address and count as three stacked lines | The shared add row; the official repository as one row, its count at the right edge |
-| 5 | 密码和银行卡 › 你的资料 / Your details, Mac | **Wey Gu、weyl.gu@gmail.com、+86 138 0000 0000** as one bold title (D291) | The name is the title; the email and the phone stand apart under it, as the web's (D644) |
+| 5 | 密码和银行卡 › 你的资料 / Your details, Mac | **Wey Gu、ada.l@example.com、+86 138 0000 0000** as one bold title (D291) | The name is the title; the email and the phone stand apart under it, as the web's (D644) |
 | 6 | 伙伴们 / Your partners, both | **改一下 / Change** starting 10 right of the text edge (its tap padding) | Its words start on the text edge under the name (the web's `--end-pad`; the Mac's `textPad`) |
 | 7 | 和你的其他 agent 通信 / Agent messaging, web | 49 between the picture and the first card, twice any other pane's | The page's one rhythm (24) |
 | 8 | 概览 / Overview, both | A phone paired but never connected read **随时找我** alone, while Your devices said **还没连上过** | Its now line says **还没连上过 / Hasn't connected yet** |
@@ -2730,7 +2730,7 @@ Passwords & cards' add and edit forms, and a partner's edit in 伙伴们.
 What it changed, most felt first:
 
 - **An open row's chevron never runs into its switch** (web, every `OpenRow`): at 320 an address wider
-  than the words column (**weyl.gu@gmail.com**) pushed its › over the switch's edge in Accounts. The
+  than the words column (**ada.l@example.com**) pushed its › over the switch's edge in Accounts. The
   title is its own piece that wraps inside a long word (`.g-open-t`), so the chevron stays beside it.
 - **One text edge in a card whose head or steps keep their mark** (web, on a phone; D855's leftover 3).
   Batch E drops the tile column from a row with no mark, but the Nowledge Mem setup's steps keep their

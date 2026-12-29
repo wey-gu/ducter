@@ -128,7 +128,7 @@ test("free time: one late meeting leaves the morning, midday and afternoon open"
 
 test("propose create: lands in the account the guests share, notifies them, says the clash, stages one write", async () => {
   await cal.glance("2026-11-18", "2026-11-18");
-  const r = await cal.propose({ change: "create", title: "和 Lina 对一下 HawDB", start: "2026-11-18T11:00", minutes: 30, attendees: ["lina@nowledge-labs.ai"], theirZone: "America/Los_Angeles", theirName: "Lina" }, "d_1");
+  const r = await cal.propose({ change: "create", title: "和 Lina 对一下 HawDB", start: "2026-11-18T11:00", minutes: 30, attendees: ["lina@our-labs.example"], theirZone: "America/Los_Angeles", theirName: "Lina" }, "d_1");
   expect(r.ok).toBe(true);
   if (!r.ok) return;
   expect(r.cal).toMatchObject({ kind: "create", account: WORK, calendar: "", start: "2026-11-18T11:00:00+09:00", end: "2026-11-18T11:30:00+09:00", notify: ["Lina"], clash: "HawDB 周会", theirZone: "America/Los_Angeles", theirName: "Lina" });
@@ -136,7 +136,7 @@ test("propose create: lands in the account the guests share, notifies them, says
   const s = f.staged.get("d_1")!;
   expect(s.action).toBe("googlecalendar.create_event");
   expect(s.account).toBe(WORK.replace(/[@.]/g, "-"));
-  expect(s.input).toMatchObject({ calendarId: "primary", sendUpdates: "all", event: { summary: "和 Lina 对一下 HawDB", start: { dateTime: "2026-11-18T11:00:00+09:00", timeZone: ZONE }, attendees: [{ email: "lina@nowledge-labs.ai" }] } });
+  expect(s.input).toMatchObject({ calendarId: "primary", sendUpdates: "all", event: { summary: "和 Lina 对一下 HawDB", start: { dateTime: "2026-11-18T11:00:00+09:00", timeZone: ZONE }, attendees: [{ email: "lina@our-labs.example" }] } });
   // Nothing ran: staged only.
   expect(f.ran).toEqual([]);
   // No guests: nobody is notified, and a personal event goes to the default account.
@@ -181,7 +181,7 @@ test("the zone is the person's: what they named wins; a home that only says UTC 
   // What they said in this request ("Singapore time") beats the home's zone, and a same-offset
   // theirZone is dropped: the incident's Asia/Tokyo midnight cannot happen when the person said
   // Singapore.
-  const r = await cal.propose({ change: "create", title: "Rust × AI Meetup", start: "2026-12-12T15:00", minutes: 60, zone: "Asia/Singapore", theirZone: "Asia/Singapore", attendees: ["lina@nowledge-labs.ai"] }, "d_zone");
+  const r = await cal.propose({ change: "create", title: "Rust × AI Meetup", start: "2026-12-12T15:00", minutes: 60, zone: "Asia/Singapore", theirZone: "Asia/Singapore", attendees: ["lina@our-labs.example"] }, "d_zone");
   expect(r.ok && r.cal).toMatchObject({ start: "2026-12-12T15:00:00+08:00", end: "2026-12-12T16:00:00+08:00" });
   expect(r.ok && r.cal.theirZone).toBeUndefined();
   expect(f.staged.get("d_zone")!.input).toMatchObject({ event: { start: { dateTime: "2026-12-12T15:00:00+08:00", timeZone: "Asia/Singapore" } } });

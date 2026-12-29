@@ -2960,9 +2960,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-24T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-24T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2980,7 +2980,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 --- step 1: user says: I can't make the design sync today, decline it
   [partner message] Found it: Design sync today at 13:00 with Sam Lee. I'll set up the decline for you to confirm.
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-23T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-23T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2990,7 +2990,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner message] 看牙从上午 9 点挪到下午 5 点，一小时。这会和 17:30 的家里吃饭重叠，你要的话我可以把时长改短。
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-23T17:00–18:00 (was 2026-11-23T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-23T17:00–18:00 (was 2026-11-23T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 

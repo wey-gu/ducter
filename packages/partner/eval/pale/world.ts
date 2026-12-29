@@ -121,9 +121,9 @@ export interface LifeExpect {
 export const WEYL: LifePerson = { name: "Weyl Gu", email: "weyl@example.com", zone: "Asia/Shanghai" };
 
 export const CONTACTS: LifeContact[] = [
-  { name: "Lina Chen", emails: ["lina@nowledge-labs.ai"], note: "HawDB" },
+  { name: "Lina Chen", emails: ["lina@our-labs.example"], note: "HawDB" },
   { name: "Lina Wang", emails: ["lina.wang@example.com"], phones: ["+86 138 0000 0101"], note: "大学同学" },
-  { name: "Sam Lee", emails: ["sam@nowledge-labs.ai"], note: "HawDB" },
+  { name: "Sam Lee", emails: ["sam@our-labs.example"], note: "HawDB" },
   { name: "张晋涛", emails: ["jintao@kong-office.example"], note: "Rust × AI Meetup 组织者" },
   { name: "Mia Gu", emails: ["mia.gu@example.com"], address: "上海市徐汇区天平路 12 弄 3 号 502", note: "妹妹" },
   { name: "Jenny Park", emails: ["jenny@acme.example"], note: "Acme" },

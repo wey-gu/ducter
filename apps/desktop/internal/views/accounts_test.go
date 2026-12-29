@@ -349,7 +349,7 @@ func TestWatchSaidUnderItsRow(t *testing.T) {
 // a mail and a calendar on one address never read the same.
 func TestWatchWhat(t *testing.T) {
 	a := &App{L: i18n.New(i18n.ZH)}
-	if got := a.L.T("said.watch.off", a.watchWhat("日历", "w@nowledge-labs.ai")); got != "好，日历里的 w@nowledge-labs.ai 你问起来我再看。" {
+	if got := a.L.T("said.watch.off", a.watchWhat("日历", "a@our-labs.example")); got != "好，日历里的 a@our-labs.example 你问起来我再看。" {
 		t.Errorf("with an account: %q", got)
 	}
 	if got := a.watchWhat("Slack bot", ""); got != "Slack bot" {
@@ -365,11 +365,11 @@ func TestShortAccount(t *testing.T) {
 		sibs []string
 		want string
 	}{
-		{"w@nowledge-labs.ai", []string{"w@nowledge-labs.ai", "weyl.gu@gmail.com"}, "nowledge-labs"},
-		{"weyl.gu@gmail.com", []string{"w@nowledge-labs.ai", "weyl.gu@gmail.com"}, "weyl.gu"},
+		{"a@our-labs.example", []string{"a@our-labs.example", "ada.l@example.com"}, "our-labs"},
+		{"someone@gmail.com", []string{"a@our-labs.example", "someone@gmail.com"}, "someone"},
 		{"wey@work.example.com", []string{"wey@work.example.com", "wey@home.example.com"}, "work"},
 		{"wey@acme.com", []string{"wey@acme.com", "lab@acme.com"}, "wey"},
-		{"wey@gmail.com", []string{"wey@gmail.com", "wey@googlemail.com"}, "wey@gmail.com"},
+		{"someone@gmail.com", []string{"someone@gmail.com", "someone@googlemail.com"}, "someone@gmail.com"},
 		{"Nowledge Labs, Inc", []string{"Nowledge Labs, Inc", "nowledge-community"}, "Nowledge Labs, Inc"},
 	} {
 		if got := shortAccount(tc.acc, tc.sibs); got != tc.want {

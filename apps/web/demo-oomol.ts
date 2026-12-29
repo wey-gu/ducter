@@ -18,8 +18,8 @@ const apps =
     ? [{ id: "no_auth:hackernews", service: "hackernews", displayName: "Hacker News", accountLabel: "", authType: "no_auth", status: "active" }]
     : mode === "many"
       ? [
-          app("a1", "gmail", "w-nowledge-mail", "w@nowledge-labs.ai"),
-          app("a2", "gmail", "weyl-gmail", "weyl.gu@gmail.com"),
+          app("a1", "gmail", "w-nowledge-mail", "a@our-labs.example"),
+          app("a2", "gmail", "weyl-gmail", "ada.l@example.com"),
           app("a3", "discord", "wey", "wey"),
           app("a4", "slack", "nowledge-labs-inc", "Nowledge Labs, Inc"),
           app("a5", "slack", "nowledge-community", "nowledge-community"),

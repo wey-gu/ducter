@@ -186,7 +186,7 @@ test("calendars: each seen calendar of each account, with the real action, reads
   clock.advance(15 * 60_000);
   for (let i = 0; i < 60; i++) await Promise.resolve(), await Bun.sleep(0);
   const reads = f.calls.filter((c) => c.action === "googlecalendar.list_events");
-  expect(reads.map((c) => `${c.account}|${c.input.calendarId}`).sort()).toEqual(["wey-nowledge-labs-ai|primary", "weyl-gu-gmail-com|family123@group.calendar.google.com", "weyl-gu-gmail-com|primary"]);
+  expect(reads.map((c) => `${c.account}|${c.input.calendarId}`).sort()).toEqual(["ada-l-example-com|family123@group.calendar.google.com", "ada-l-example-com|primary", "ada-our-labs-example|primary"]);
   expect(reads.every((c) => c.input.timeZone === "Asia/Tokyo" && c.input.singleEvents === true)).toBe(true);
   expect(f.calls.every((c) => c.who === "watch" && !/create|patch|delete/.test(c.action))).toBe(true);
   // Declined and free-shown events never become meetings (no prep, no clash).
@@ -282,7 +282,7 @@ test("OOMOL's Discord bot (no mentions, no DMs) is never called: its row says it
 test("an account the source says to connect again stops its looks; connected anew, it reads again at once", async () => {
   const dir = scratch();
   const clock = new FakeClock(MORNING);
-  const acc = fakeAccounts(busyWeek(), { apps: [{ service: "gmail", title: "Gmail", account: "wey@nowledge.co" }] });
+  const acc = fakeAccounts(busyWeek(), { apps: [{ service: "gmail", title: "Gmail", account: "ada@our.example" }] });
   const w = createWatchers({ dataDir: dir, connections: acc.store, clock, enabled: () => true, zone: () => ZONE, onItems: () => {} });
   acc.setState("unauthorized");
   w.sync();

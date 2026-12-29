@@ -36,7 +36,7 @@ func TestConnTrueShots(t *testing.T) {
 			Shared   bool `json:"shared"`
 		}{true, true, false}
 		return protocol.ServerFrame{T: "connections", Connections: []protocol.ConnectionView{
-			{ID: "c1", Name: "OOMOL", Source: "oo", Via: "oo", State: "ok", Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"w@nowledge-labs.ai", "weyl.gu@gmail.com"}}}},
+			{ID: "c1", Name: "OOMOL", Source: "oo", Via: "oo", State: "ok", Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"a@our-labs.example", "ada.l@example.com"}}}},
 			{ID: "c2", Name: "Tuwa", URL: protocol.TuwaMCP, Source: "mcp", Via: "manual", State: state, SignIn: true, Phone: pv},
 		}, Oo: &protocol.OoDetect{Installed: true, Account: true}}
 	}

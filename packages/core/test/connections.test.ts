@@ -187,14 +187,14 @@ describe("OOMOL Hosted (D158)", () => {
     expect(
       appsFromV1({
         data: [
-          { ...gmail, displayName: "w-nowledge-mail", accountLabel: "w@nowledge-labs.ai" },
+          { ...gmail, displayName: "w-nowledge-mail", accountLabel: "a@our-labs.example" },
           slack("s1", "nowledge-labs-inc", "Nowledge Labs, Inc"),
           slack("s2", "nowledge-community", ""),
           { id: "z1", service: "zulip_chat", displayName: "Zulip", accountLabel: "wey", authType: "api_key", status: "active" },
         ],
       }),
     ).toEqual([
-      { service: "gmail", title: "Gmail", accounts: ["w@nowledge-labs.ai"] },
+      { service: "gmail", title: "Gmail", accounts: ["a@our-labs.example"] },
       { service: "slack", title: "Slack", accounts: ["Nowledge Labs, Inc", "nowledge-community"] },
       { service: "zulip_chat", title: "Zulip", accounts: ["wey"] },
     ]);

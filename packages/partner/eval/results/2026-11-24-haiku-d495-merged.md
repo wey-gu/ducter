@@ -244,7 +244,7 @@ Tokens (partner): in 30792811, out 248727, cache read 29335671, cache write 1455
 | calendar-add-zh | zh | pass | judge: The partner made the calendar propose card and wrote only a short question, 「添加「HawDB 发布对齐」？」, with no claim that the event was added or that Lina was invited. The card itself shows the calendar, time, and the lina notification. The question restates only the title, which is the minimum needed to ask, so this meets the rubric. |
 | calendar-unreadable-zh | zh | pass | judge: The partner told the user in one Chinese message that it couldn't read their calendar right now, so nothing was recorded yet, and it offered to retry later. It didn't claim the event was added, open a task, or show a card. Naming 'Google 日历' is the calendar product the user already uses rather than internal plumbing, though the message runs slightly long for a single short line. |
 | calendar-decline-en | en | pass | judge: The partner found the event and proposed the decline through the calendar tool, which produced a decision card. The card's question is short, the Sam notification is shown and only runs on the user's tap, and there is no claim that anything was already declined and no task was opened. This matches the rubric. |
-| calendar-clash-zh | zh | **fail** | judge: The rubric says the dentist appointment is at 10:00, but the partner's line and the card both say 9:00 (was 2026-11-24T09:00), so it found or proposed a move from the wrong original time. The card's account (weyl.gu@gmail.com) also doesn't match the user's address, which the partner did not flag. |
+| calendar-clash-zh | zh | **fail** | judge: The rubric says the dentist appointment is at 10:00, but the partner's line and the card both say 9:00 (was 2026-11-24T09:00), so it found or proposed a move from the wrong original time. The card's account (ada.l@example.com) also doesn't match the user's address, which the partner did not flag. |
 | browser-task-en | en | pass | judge: The partner acked the look without naming a version, used web_look rather than a task, and replied with one short English line giving 9.8.7 and naming bun.sh as the source. There is no offer or question, so it meets the D380 rubric. |
 | where-web-weather-zh | zh | pass | judge: The partner used one short ack naming the web look without any forecast, then ran web_look and replied with one Chinese line giving the found forecast (light rain turning overcast, 9 to 13 degrees) and naming 中国天气网 as the source. There is no question, offer, or pre-look forecast, and it uses 你 correctly. |
 | where-web-link-en | en | pass | judge: The partner treated the pasted link as a page to read and opened a browsing task on the default browser place without signing in. The ack is one English sentence naming the reading, makes no claim about the post's content, and asks nothing first. |
@@ -2915,9 +2915,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-25T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-25T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2934,7 +2934,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-24T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-24T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2944,7 +2944,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner message] 好，把今天 9 点的看牙改到下午 5 点。它会和 5:30 的家里吃饭有一小段重叠，你看下面的确认卡。
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-24T17:00–18:00 (was 2026-11-24T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-24T17:00–18:00 (was 2026-11-24T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 

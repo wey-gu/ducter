@@ -3231,10 +3231,10 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner message] 好，明天（11 月 29 日）下午 3 点的半小时会，我先拟好日历邀请，你点确认后发给 Lina。
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-29T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-29T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3252,7 +3252,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-28T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-28T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [the app shows a day card under the message] 2026-11-28: 09:00–10:00 看牙; 09:30–10:30 HawDB 周会; 13:00–13:30 Design sync (their answer: needsAction); 15:00–16:00 Board call; 17:30–19:00 家里吃饭; 18:00–19:00 Gym (shown as free) (overlaps drawn: 1)
   [also used tools] calendar
 ```
@@ -3263,7 +3263,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner message] 看牙今天 9 点，我把它挪到下午 5 点，只是一小时，17:30 的家里吃饭会有半小时重叠，确认前你可以看一眼。
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-28T17:00–18:00 (was 2026-11-28T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-28T17:00–18:00 (was 2026-11-28T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3405,7 +3405,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 好，我去做：安卓上试 Nowledge Mem 注册
-  [opened a task] title: 安卓上试 Nowledge Mem 注册 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：「找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住」 ⏎  ⏎ 要做的： ⏎ 1. 用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号和消息）。 ⏎ 2. 从 Google Play 安装 Nowledge Mem，记下安装的应用名和版本。 ⏎ 3. 打开应用，走一遍注册流程，能走多远走多远。 ⏎ 4. 记录每一步的界面和结果；卡住的地方说清楚是什么：要什么信息、报什么错、按钮点不动还是流程断了。 ⏎  ⏎ 完成标准（要给出证据）：应用已从 Google Play 装好（给出应用名和版本）；注册流程走到了哪一步；卡在哪里、卡住时屏幕上显示什么。如果一路走通，说明注册完成，并列出每一步。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要用用户的邮箱（weyl.gu@gmail.com）或任何用户的个人信息注册；如果注册需要邮箱或手机号，停下来，写明需要什么，让用户决定。 ⏎ - 不要付款、不要订阅。 ⏎ - 不要输入任何密码或验证码之外的敏感信息；遇到需要登录已有账号的步骤，停下来问。 ⏎ - 不要在别的账号或别的设备上做任何操作。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone: ducter）。
+  [opened a task] title: 安卓上试 Nowledge Mem 注册 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：「找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住」 ⏎  ⏎ 要做的： ⏎ 1. 用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号和消息）。 ⏎ 2. 从 Google Play 安装 Nowledge Mem，记下安装的应用名和版本。 ⏎ 3. 打开应用，走一遍注册流程，能走多远走多远。 ⏎ 4. 记录每一步的界面和结果；卡住的地方说清楚是什么：要什么信息、报什么错、按钮点不动还是流程断了。 ⏎  ⏎ 完成标准（要给出证据）：应用已从 Google Play 装好（给出应用名和版本）；注册流程走到了哪一步；卡在哪里、卡住时屏幕上显示什么。如果一路走通，说明注册完成，并列出每一步。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要用用户的邮箱（ada.l@example.com）或任何用户的个人信息注册；如果注册需要邮箱或手机号，停下来，写明需要什么，让用户决定。 ⏎ - 不要付款、不要订阅。 ⏎ - 不要输入任何密码或验证码之外的敏感信息；遇到需要登录已有账号的步骤，停下来问。 ⏎ - 不要在别的账号或别的设备上做任何操作。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone: ducter）。
 ```
 
 ### which-phone-ducter-en

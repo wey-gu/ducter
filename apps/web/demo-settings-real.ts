@@ -73,10 +73,10 @@ const oomol = fakeOpenConnector(reads, KEY, {
   path: "/v1/mcp",
   plain401: true,
   apps: [
-    app("a1", "gmail", "nowledge-labs-mail", "w@nowledge-labs.ai"),
-    app("a2", "gmail", "personal-gmail", "weyl.gu@gmail.com"),
-    app("a3", "googlecalendar", "nowledge-labs-calendar", "w@nowledge-labs.ai"),
-    app("a4", "googlecalendar", "personal-calendar", "weyl.gu@gmail.com"),
+    app("a1", "gmail", "nowledge-labs-mail", "a@our-labs.example"),
+    app("a2", "gmail", "personal-gmail", "ada.l@example.com"),
+    app("a3", "googlecalendar", "nowledge-labs-calendar", "a@our-labs.example"),
+    app("a4", "googlecalendar", "personal-calendar", "ada.l@example.com"),
     app("a5", "slack", "nowledge-labs-inc", "Nowledge Labs, Inc"),
     app("a6", "slackbot", "nowledge-labs-bot", "Nowledge Labs, Inc"),
     app("a7", "discordbot", "nowledge-community-bot", "Nowledge Community"),
@@ -129,7 +129,7 @@ const harnessesHome = [
 // D820 (where.md §21), DEMO_ACCOUNTS=1: Claude Code signed in twice on the home, the person's own
 // sign-in and a second account in a folder Ducter keeps, each with its own limit.
 if (process.env.DEMO_ACCOUNTS) {
-  Object.assign(harnessesHome[1]!, { who: "wey@nowledge.co", allowance: { left: 0.08, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString() } });
+  Object.assign(harnessesHome[1]!, { who: "ada@our.example", allowance: { left: 0.08, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString() } });
   harnessesHome.push({ harness: "claude-code", slot: 2, who: "wey.gu@work.example", installed: true, loggedIn: true, canBePartner: false, billing: "plan", allowance: { left: 0.71, resetsAt: new Date(Date.now() + 4 * 86400_000).toISOString() } } as never);
 }
 const none = async () => new Response("", { status: 404 });
@@ -300,7 +300,7 @@ const feed = [
   { id: "ab2", name: zh ? "吴丽娜" : "Lina Wu", addresses: ["lina.wu@example.org"], phones: ["+86 139 0000 0222"] },
   { id: "ab3", name: "Mia Chen", addresses: ["mia@old.example", "mia.chen@new.example"], phones: ["+1 555 0104"], address: "12 Old Lane, Springfield", note: zh ? "喜欢茶" : "likes tea" },
   { id: "ab4", name: zh ? "王先生（房东）" : "Mr Wang (landlord)", addresses: ["landlord@rent.example"], phones: ["+86 137 0000 0333"], address: zh ? "上海市徐汇区漕溪北路 88 号" : "88 Caoxi North Road, Shanghai" },
-  { id: "ab5", name: "Sam Park", addresses: ["sam@nowledge-labs.ai"] },
+  { id: "ab5", name: "Sam Park", addresses: ["sam@our-labs.example"] },
   { id: "ab6", name: "Jenny Liu", addresses: ["jenny@acme.example"] },
   { id: "ab7", name: "Devon Reed", addresses: ["devon@partner-firm.example"] },
   { id: "ab8", name: "Aki Tanaka", addresses: ["aki@example.jp"] },
@@ -326,12 +326,12 @@ if (process.env.DEMO_NIGHTASKS === "1") core.settings.set({ peers: { reach: "own
 
 // Passwords & cards at a traveller's count.
 const S = core.autofill.store;
-S.put({ kind: "signin", site: "united.com", username: "weyl.gu@gmail.com", password: "demo-pass-one", label: "United MileagePlus" });
-S.put({ kind: "signin", site: "booking.com", username: "weyl.gu@gmail.com", password: "demo-pass-two" });
+S.put({ kind: "signin", site: "united.com", username: "ada.l@example.com", password: "demo-pass-one", label: "United MileagePlus" });
+S.put({ kind: "signin", site: "booking.com", username: "ada.l@example.com", password: "demo-pass-two" });
 S.put({ kind: "signin", site: "12306.cn", username: "weyl-gu-2024", password: "demo-pass-three", label: zh ? "铁路 12306" : "China Railway 12306" });
 S.put({ kind: "card", name: "Wey Gu", label: zh ? "招商银行信用卡" : "Chase Sapphire Reserve", number: "4000000000000002", expMonth: 8, expYear: 2029 });
 S.put({ kind: "card", name: "Wey Gu", label: zh ? "公司差旅卡" : "Company travel card", number: "5500000000000004", expMonth: 3, expYear: 2028 });
-S.put({ kind: "detail", values: { name: "Wey Gu", email: "weyl.gu@gmail.com", phone: "+86 138 0000 0000", address: zh ? "上海市徐汇区漕溪北路 88 号 1203 室" : "88 Caoxi North Road, Room 1203, Xuhui, Shanghai" } as never });
+S.put({ kind: "detail", values: { name: "Wey Gu", email: "ada.l@example.com", phone: "+86 138 0000 0000", address: zh ? "上海市徐汇区漕溪北路 88 号 1203 室" : "88 Caoxi North Road, Room 1203, Xuhui, Shanghai" } as never });
 S.put({ kind: "key", name: zh ? "DigitalOcean 部署用的令牌" : "DigitalOcean deploy token", env: "DO_TOKEN", value: "demo-do-not-a-token" });
 S.put({ kind: "key", name: zh ? "Cloudflare 的 API 令牌（ducter.ai）" : "Cloudflare API token (ducter.ai)", env: "CLOUDFLARE_API_TOKEN", value: "demo-cf-not-a-token" });
 

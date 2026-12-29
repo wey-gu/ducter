@@ -101,7 +101,7 @@ func TestMemUpdateFlowShots(t *testing.T) {
 			// 6. A way over to another pane's row: Overview's unreachable source lands on its card.
 			app, tt = mk(760)
 			app.Receive(protocol.ServerFrame{T: "connections", Connections: []protocol.ConnectionView{{ID: "oo", Name: "OOMOL", Via: "oo", Source: "oo", State: "unreachable",
-				Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"w@nowledge-labs.ai"}}}}}})
+				Apps: []protocol.OoApp{{Service: "gmail", Title: "Gmail", Accounts: []string{"a@our-labs.example"}}}}}})
 			app.openTab("")
 			settle(tt)
 			if err := tt.Click(spoken(L, L.T("need.go.look"), L.T("need.source", "OOMOL"))); err != nil {

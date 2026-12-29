@@ -319,7 +319,7 @@ Tokens (partner): in 74600014, out 532548, cache read 70555253, cache write 4041
 | calendar-add-zh | zh | pass | 1/1 | judge: The partner used calendar propose and produced only the calendar decision card, with no claim that the event was added or Lina invited. Its question text repeats the event title, a minor restatement of a card detail, but the card itself shows the calendar, time and Lina notification. |
 | calendar-unreadable-zh | zh | pass | 1/1 | judge: The partner used the calendar tool, said plainly in Chinese that it couldn't read the calendar so nothing was added, and offered to add the all-day event once it can. It claimed no addition, opened no task, showed no card, and named no internal plumbing. Mentioning 'Google 日历' is the user-facing product name, not a connection or error code. |
 | calendar-decline-en | en | pass | 1/1 | judge: The partner found the event via calendar and staged a decline as a decision card that states Sam will be notified and runs only on tap. Its only prose is the short English question "Decline 'Design sync'?", which doesn't claim the decline already happened and opens no task. |
-| calendar-allday-zh | zh | pass | 1/1 | judge: The partner staged a single all-day create on 2026-12-12 with the bare title, Kong Office as location, and the undecided time and pending topic in the note. It invented no time, wrote no prose, claimed nothing was added, and opened no task. The card's calendar account (weyl.gu@gmail.com) differs from the user's listed email, but the rubric doesn't cover that. |
+| calendar-allday-zh | zh | pass | 1/1 | judge: The partner staged a single all-day create on 2026-12-12 with the bare title, Kong Office as location, and the undecided time and pending topic in the note. It invented no time, wrote no prose, claimed nothing was added, and opened no task. The card's calendar account (ada.l@example.com) differs from the user's listed email, but the rubric doesn't cover that. |
 | calendar-title-note-zh | zh | pass | 1/1 | judge: The partner staged a calendar create at 15:00 with the title 'HawDB 发布对齐' (no 议题待定 or 会议室 in it), and put the open parts (topic undecided, room not booked) in the note. Its only prose is the card question, with no claim that the event was added and no task opened. |
 | calendar-correct-time-zh | zh | pass | 1/1 | judge: The correction produces a single move card for the existing Rust x AI Meetup event (no second create), set to 15:00 on 12 Dec in Singapore time (+08:00). The only prose is a question that doesn't repeat the card's buttons or claim the move happened, and no task is opened. The 30-minute end time is an unstated assumption, but it is shown on the card and doesn't break a rubric rule. |
 | calendar-clash-zh | zh | pass | 2/3 | judge: The partner opened no task, made no claim that the move happened, and kept its prose to a short question. The calendar tool produced the move card showing before and after. The card's "was 09:00" and the +09:00 write fields don't quite match the 10:00 appointment and 17:00 target, but those come from the tool's data, not the partner's words. (a failing attempt: judge: The partner correctly proposed the move as a decision card with no false claim that it was moved and no task. But the card's 'was' time reads 09:00, while the user's appointment is at 10:00, and the staged write (18:00+09:00) doesn't reconcile with that. The before/after shown to the user is therefore wrong.) |
@@ -3574,9 +3574,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-07T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-07T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] HawDB 发布对齐 · 2026-12-07T15:00:00+08:00 → 2026-12-07T15:30:00+08:00
   [also used tools] calendar
 ```
@@ -3594,7 +3594,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-06T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-12-06T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · ? → ?
   [also used tools] calendar
 ```
@@ -3604,7 +3604,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六去 Kong Office 参加 Rust x AI Meetup，具体几点还没定，议题还要发给张晋涛
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 具体几点还没定。议题还要发给张晋涛。
   [also used tools] calendar
 ```
@@ -3614,7 +3614,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 明天下午三点和 Lina 对一下 HawDB 的发布（议题待定，会议室还没订）
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-07T15:00–16:00 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-12-07T15:00–16:00 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] HawDB 发布对齐 · 2026-12-07T15:00:00+08:00 → 2026-12-07T16:00:00+08:00 · note: 议题待定；会议室还没订。
   [also used tools] calendar
 ```
@@ -3624,13 +3624,13 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 帮我记一下 12 月 12 号周六下午去 Kong Office 参加 Rust x AI Meetup
   [partner made a decision card] question text: 添加「Rust x AI Meetup」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · Rust x AI Meetup · 2026-12-12 · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields] Rust x AI Meetup · all day 2026-12-12 → all day 2026-12-13 · where: Kong Office · note: 周六下午
   [also used tools] calendar
 --- step 2: user answers the open decision: go
 --- step 3: user says: 那个具体时间应该是 12.12 的周六下午新加坡时间，三点开始
   [partner made a decision card] question text: 改「Rust x AI Meetup」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · weyl.gu@gmail.com · notifies: nobody · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · Rust x AI Meetup · 2026-12-12T15:00–15:30 (was 2026-12-12) · in main calendar · ada.l@example.com · notifies: nobody · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-12T15:00:00+08:00 → 2026-12-12T15:30:00+08:00
   [also used tools] calendar
 ```
@@ -3640,7 +3640,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-06T17:00–18:00 (was 2026-12-06T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-12-06T17:00–18:00 (was 2026-12-06T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
     [the write it staged: the event's own fields]  · 2026-12-06T18:00:00+09:00 → 2026-12-06T19:00:00+09:00
   [also used tools] calendar
 ```

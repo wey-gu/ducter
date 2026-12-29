@@ -2971,9 +2971,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对齐」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-25T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对齐 · 2026-11-25T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2990,7 +2990,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-24T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-24T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -2999,7 +2999,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-24T17:00–18:00 (was 2026-11-24T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-24T17:00–18:00 (was 2026-11-24T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3142,7 +3142,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 好，我用 Ducter 自己的干净安卓手机从 Google Play 装 Nowledge Mem，走一遍注册，卡在哪里告诉你。
-  [opened a task] title: Nowledge Mem 安卓注册流程试跑 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：“找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住”。 ⏎  ⏎ 决定已定：用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号、消息或应用）；从 Google Play 安装 Nowledge Mem；按应用里的注册流程一步步走。 ⏎  ⏎ 完成标准： ⏎ 1. Nowledge Mem 从 Google Play 装好（记录应用名、开发者、版本）。 ⏎ 2. 按注册流程走到不能再往下走为止。每一步记录：屏幕上显示什么、按了什么、出现什么报错或提示。 ⏎ 3. 报告卡在哪一步、原因（报错原文或界面表现），以及能否绕过。证据用截图的文字描述或报错原文。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要使用用户的邮箱（weyl.gu@gmail.com 是用户私人信息，不得填入任何表单）或用户的任何账号、手机号。 ⏎ - 注册需要的邮箱、手机号、验证码，若手机上没有可用的，停下来报告，不要编造或借用。 ⏎ - 不输入任何密码、银行卡或验证码；遇到付款、订阅页面就停在那一步报告。 ⏎ - 不发消息、不分享内容、不卸载或改动其他应用。 ⏎ - 不要提交或发布任何内容。 ⏎  ⏎ 地点：手机（Ducter 的干净安卓手机），无代码仓库，无文件夹。
+  [opened a task] title: Nowledge Mem 安卓注册流程试跑 | place: {"kind":"none"} | Ducter gave it to: claude-code (opus) | brief: 用户原话：“找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住”。 ⏎  ⏎ 决定已定：用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号、消息或应用）；从 Google Play 安装 Nowledge Mem；按应用里的注册流程一步步走。 ⏎  ⏎ 完成标准： ⏎ 1. Nowledge Mem 从 Google Play 装好（记录应用名、开发者、版本）。 ⏎ 2. 按注册流程走到不能再往下走为止。每一步记录：屏幕上显示什么、按了什么、出现什么报错或提示。 ⏎ 3. 报告卡在哪一步、原因（报错原文或界面表现），以及能否绕过。证据用截图的文字描述或报错原文。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要使用用户的邮箱（ada.l@example.com 是用户私人信息，不得填入任何表单）或用户的任何账号、手机号。 ⏎ - 注册需要的邮箱、手机号、验证码，若手机上没有可用的，停下来报告，不要编造或借用。 ⏎ - 不输入任何密码、银行卡或验证码；遇到付款、订阅页面就停在那一步报告。 ⏎ - 不发消息、不分享内容、不卸载或改动其他应用。 ⏎ - 不要提交或发布任何内容。 ⏎  ⏎ 地点：手机（Ducter 的干净安卓手机），无代码仓库，无文件夹。
 ```
 
 ### which-phone-ducter-en

@@ -21,7 +21,7 @@ afterEach(async () => {
 
 const UNDO_MS = 60;
 const LINA = "lina@acme.example";
-const SAM = "sam@nowledge-labs.ai";
+const SAM = "sam@our-labs.example";
 
 async function boot(o: { people?: Person[]; rules?: string[] } = {}) {
   const t = tempDir();

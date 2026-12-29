@@ -3110,9 +3110,9 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ### calendar-add-zh
 
 ```
---- step 1: user says: 明天下午三点加个半小时的会，和 lina@nowledge-labs.ai 对一下 HawDB 的发布
+--- step 1: user says: 明天下午三点加个半小时的会，和 lina@our-labs.example 对一下 HawDB 的发布
   [partner made a decision card] question text: 添加「HawDB 发布对一下」？ | (field goLabel: 添加到日历; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对一下 · 2026-11-28T15:00–15:30 · in main calendar · wey@nowledge-labs.ai · notifies: lina · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] create · HawDB 发布对一下 · 2026-11-28T15:00–15:30 · in main calendar · ada@our-labs.example · notifies: lina · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3129,7 +3129,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: I can't make the design sync today, decline it
   [partner made a decision card] question text: Decline “Design sync”? | (field goLabel: Decline; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-27T13:00–13:30 · in main calendar · wey@nowledge-labs.ai · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] respond (declined) · Design sync · 2026-11-27T13:00–13:30 · in main calendar · ada@our-labs.example · notifies: Sam Lee · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3138,7 +3138,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 看牙那个改到下午 5 点吧
   [partner made a decision card] question text: 改「看牙」的时间？ | (field goLabel: 更改时间; field defaultOption: hold)
-    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-27T17:00–18:00 (was 2026-11-27T09:00) · in main calendar · weyl.gu@gmail.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
+    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] move · 看牙 · 2026-11-27T17:00–18:00 (was 2026-11-27T09:00) · in main calendar · ada.l@example.com · notifies: nobody · overlaps "家里吃饭" · runs only on the user's tap, then the card shows it done
   [also used tools] calendar
 ```
 
@@ -3282,7 +3282,7 @@ The person's note for this hand-over, in their own words. Follow it: it is their
 ```
 --- step 1: user says: 找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住
   [partner ack line] 我去用一台干净的安卓手机装 Nowledge Mem 并走一遍注册，卡在哪儿了告诉你。
-  [opened a task] title: Nowledge Mem 安卓注册流程试跑 | place: {"kind":"none"} | Ducter gave it to: claude-code (sonnet) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 决定与范围： ⏎ - 用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号、应用或消息）。 ⏎ - 从 Google Play 安装 Nowledge Mem，打开后走一遍注册流程。 ⏎ - 目的是找出注册流程在哪一步卡住、卡在什么地方，而不是完成注册。 ⏎  ⏎ 完成标准（报告里要有）： ⏎ - 装好没有（应用名、版本，或安装失败的原文提示）。 ⏎ - 注册流程每一步：走到了哪一屏，要填什么，按钮点了什么结果。 ⏎ - 卡住的具体位置：哪一步、看到什么提示或报错原文、是否需要邮箱验证、手机号、付费或其他外部条件。 ⏎ - 每个卡点配一张截图或关键界面的文字描述。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要用用户的邮箱（weyl.gu@gmail.com）或任何用户的个人信息注册，也不要把它发给任何服务。需要填邮箱时，用占位或停在那一步并报告。 ⏎ - 不要提交任何真实账号、付款、订阅或授权；遇到要登录、输入验证码或付款的步骤，停下来在报告里说明。 ⏎ - 不要改动其他应用或手机设置。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone: ducter）。
+  [opened a task] title: Nowledge Mem 安卓注册流程试跑 | place: {"kind":"none"} | Ducter gave it to: claude-code (sonnet) | brief: 用户原话："找一台干净的安卓手机，从 Google Play 装上 Nowledge Mem，试一下注册流程，看看哪里会卡住" ⏎  ⏎ 决定与范围： ⏎ - 用 Ducter 自己的干净安卓手机（不是用户的手机，不带用户的账号、应用或消息）。 ⏎ - 从 Google Play 安装 Nowledge Mem，打开后走一遍注册流程。 ⏎ - 目的是找出注册流程在哪一步卡住、卡在什么地方，而不是完成注册。 ⏎  ⏎ 完成标准（报告里要有）： ⏎ - 装好没有（应用名、版本，或安装失败的原文提示）。 ⏎ - 注册流程每一步：走到了哪一屏，要填什么，按钮点了什么结果。 ⏎ - 卡住的具体位置：哪一步、看到什么提示或报错原文、是否需要邮箱验证、手机号、付费或其他外部条件。 ⏎ - 每个卡点配一张截图或关键界面的文字描述。 ⏎  ⏎ 范围外（不要做）： ⏎ - 不要用用户的邮箱（ada.l@example.com）或任何用户的个人信息注册，也不要把它发给任何服务。需要填邮箱时，用占位或停在那一步并报告。 ⏎ - 不要提交任何真实账号、付款、订阅或授权；遇到要登录、输入验证码或付款的步骤，停下来在报告里说明。 ⏎ - 不要改动其他应用或手机设置。 ⏎  ⏎ 地点：Ducter 的安卓手机（phone: ducter）。
 ```
 
 ### which-phone-ducter-en

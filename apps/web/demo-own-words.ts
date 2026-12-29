@@ -38,7 +38,7 @@ const SENDS: { said: string; reply: string; after?: string; what: string; words:
         said: "回 Jenny：收到了，下周一给你报价",
         reply: "好，这就回 Jenny，抄送 Sam。",
         what: "回 Jenny：下周一报价",
-        words: { quote: "回 Jenny：收到了，下周一给你报价", recipients: [{ address: "jenny@acme.example", basis: "named", name: "Jenny" }, { address: "sam@nowledge-labs.ai", basis: "rule" }], text: "Jenny 你好，合同收到了，下周一给你报价。" },
+        words: { quote: "回 Jenny：收到了，下周一给你报价", recipients: [{ address: "jenny@acme.example", basis: "named", name: "Jenny" }, { address: "sam@our-labs.example", basis: "rule" }], text: "Jenny 你好，合同收到了，下周一给你报价。" },
       },
     ]
   : [
@@ -61,7 +61,7 @@ const SENDS: { said: string; reply: string; after?: string; what: string; words:
         said: "Reply to Jenny: got it, I'll send the quote Monday",
         reply: "Sending it to Jenny now, with Sam on copy.",
         what: "Reply to Jenny: quote on Monday",
-        words: { quote: "Reply to Jenny: got it, I'll send the quote Monday", recipients: [{ address: "jenny@acme.example", basis: "named", name: "Jenny" }, { address: "sam@nowledge-labs.ai", basis: "rule" }], text: "Hi Jenny, got the contract, thanks. I'll send you the quote on Monday." },
+        words: { quote: "Reply to Jenny: got it, I'll send the quote Monday", recipients: [{ address: "jenny@acme.example", basis: "named", name: "Jenny" }, { address: "sam@our-labs.example", basis: "rule" }], text: "Hi Jenny, got the contract, thanks. I'll send you the quote on Monday." },
       },
     ];
 

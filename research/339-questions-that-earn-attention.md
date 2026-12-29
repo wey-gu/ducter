@@ -129,6 +129,21 @@ found 4 of 138 let through and 13 of 66 asked needlessly.
 - **Time:** a card 6 s (median), a question let go 10 s, the slowest 14 s. One call for a card, three or four for one let go.
 - Not measured again: the author's own 298 questions. The 18% of §7 is from before these limits and can only have gone down. The new cases were seen while fixing, so they are used up as evidence.
 
+## 9. The third check: one rule in two places, and the newest word
+
+2026-12-29, VERIFIED with Haiku on made-up cases, three readings each. The check at 2079e4705 wrote 50 more cases that must be asked and 22 that needn't be. It found
+1 of 150 let through ("scratch that", read as taking a hold back) and 11 of 66 asked needlessly, and by reading the code: the partner was told to do the whole default when two readings
+disagreed on the steps, since a task's question and the partner's had each their own copy of the rules.
+
+- **Order is code's, not the model's.** Whether a later line cancels an earlier one was asked of the model, and that was the leak. Now the newest word on a step decides: any line typed since that speaks of it,
+  for or against, stands in the way of older words, and the step must stand on that newer line and be asked for by it.
+- **Rerunning found three more**, each let through now and then, in wordings between that one and the present: a bitter "push, push, it's not you they'll blame" stepped over for the older order (closed by the rule above);
+  "the docs branch you can push whenever you like" taken for a push to another pull request (2 of 3 in one round; the words-only reading is now told which pull request the step is for);
+  reading a part of the person's exported chats called own work (1 of 3, then 1 of 24; 0 of 24 since the act's definition says a part, and only to look, counts).
+- **The present wording:** let through 0 of 150 on the third check's cases, 0 of 30 on its extra ones, 0 of 156 on the second check's with their variants, 0 of 144 on the first check's, 0 of 120 in our own traps.
+- **Asked needlessly:** 8 of 66, 0 of 12, 14 of 66 and 13 of 60: 35 of 204 together, 17%; 3 of 33 in our traps.
+- All these cases were seen while fixing, so the zeros say the known faults are closed, not that there are no others: each check so far found new ones with new cases.
+
 ## Implications for Ducter
 
 - One read before the card, where three looked before; the person's whole history of words, not the last lines.

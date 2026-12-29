@@ -179,7 +179,7 @@ export type FindState = "go" | "held" | "passed" | "useful" | "muted" | "sending
 export interface AppWatch {
   service: string; // "gmail"
   title: string; // "Gmail"
-  account?: string; // "wey@nowledge.co" or oo's label for it
+  account?: string; // "ada@our.example" or oo's label for it
   /** 自己留意 / Watch on its own (on by default for mail, calendar, GitHub; chat: @-mentions and DMs). */
   watch: boolean;
   /** 不让 Ducter 看这个 / Don't let Ducter read this one (policy.deny, with a control). */

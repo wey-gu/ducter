@@ -785,7 +785,7 @@ existing parts; the app tile is literal (an app's rounded square), not a metapho
    dashed tile at the end, **在 oo 里再连接一个 / Connect another in oo**, opens oo's or OOMOL's
    page (accounts are connected there, not in Ducter).
 4. **Tap a tile → its detail in place** (never a floating layer), in three bands (D192): the app's
-   mark, **Gmail**, **wey@nowledge.co · 最后看过：2 分钟前** (nothing when it never looked); then
+   mark, **Gmail**, **ada@our.example · 最后看过：2 分钟前** (nothing when it never looked); then
    **会看** · **新邮件的发件人、标题和开头几行；要细看才读全文** and **先问你** · **发信、回复、存草稿、改标签、
    删除** as a label column beside the words; the **自己留意 / Watch on my own** switch (Discord: **只看 @你
    和私信**); **这个月用了 3%** when watching; at the foot, quiet: **不让 Ducter 看这个** (and for

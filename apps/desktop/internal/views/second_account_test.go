@@ -25,7 +25,7 @@ func secondAccountDevices() []protocol.DeviceView {
 	week := time.Now().Add(4 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	return []protocol.DeviceView{{ID: "local", Name: "MacBook Pro", Kind: "laptop", Home: true, State: protocol.DeviceAwake, Platform: "darwin-arm64",
 		Harnesses: []protocol.DeviceHarness{
-			{Harness: "claude-code", Installed: true, LoggedIn: true, CanBePartner: true, Billing: "plan", Version: "2.1.400", How: "installer", Who: "wey@nowledge.co", Allowance: &protocol.Allowance{Left: 0.08, ResetsAt: soon}},
+			{Harness: "claude-code", Installed: true, LoggedIn: true, CanBePartner: true, Billing: "plan", Version: "2.1.400", How: "installer", Who: "ada@our.example", Allowance: &protocol.Allowance{Left: 0.08, ResetsAt: soon}},
 			{Harness: "codex", Installed: true, LoggedIn: true, CanBePartner: true, Billing: "plan", Version: "0.169.1", How: "npm", Allowance: &protocol.Allowance{Left: 0.64, ResetsAt: week}},
 		},
 		Accounts: []protocol.DeviceHarness{
@@ -77,7 +77,7 @@ func TestSecondAccountRows(t *testing.T) {
 				settle()
 				// Closed: the allowance one account per line, each named by whose it is.
 				all := strings.Join(tt.Texts(), "\n")
-				for _, who := range []string{"wey@nowledge.co", "wey.gu@work.example", "Codex"} {
+				for _, who := range []string{"ada@our.example", "wey.gu@work.example", "Codex"} {
 					if !strings.Contains(all, who) {
 						t.Errorf("%s %d: the closed 做事的 line doesn't name %q: %q", lang, w, who, tt.Texts())
 					}
@@ -93,7 +93,7 @@ func TestSecondAccountRows(t *testing.T) {
 				}
 				own, other := -1, -1
 				for i, s := range tt.Texts() {
-					if strings.HasPrefix(s, "wey@nowledge.co\n") && own < 0 {
+					if strings.HasPrefix(s, "ada@our.example\n") && own < 0 {
 						own = i
 					}
 					if s == "wey.gu@work.example" && other < 0 {

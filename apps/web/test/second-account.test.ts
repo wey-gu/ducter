@@ -22,13 +22,13 @@ describe("two accounts of one agent", () => {
     try {
       for (const lang of ["zh", "en"] as const) {
         A.L = strings(lang);
-        const own = row({ who: "wey@nowledge.co" });
+        const own = row({ who: "ada@our.example" });
         const other = row({ slot: 2, who: "wey.gu@work.example" });
         const nameless = row({ slot: 3 });
         expect(accountName(other)).toBe("wey.gu@work.example");
         expect(accountName(nameless)).toBe(TABLES[lang]["ag.account.other"]!.replace("%s", "Claude Code"));
         expect(accountName(own)).toBe("Claude Code");
-        expect(rowName(own, [own, other])).toBe("wey@nowledge.co");
+        expect(rowName(own, [own, other])).toBe("ada@our.example");
         expect(rowName(other, [own, other])).toBe("wey.gu@work.example");
         expect(rowName(row({}), [row({}), other])).toBe(TABLES[lang]["loadout.acct.yours.of"]!.replace("%s", "Claude Code"));
         expect(rowName(own, [own])).toBe("Claude Code");

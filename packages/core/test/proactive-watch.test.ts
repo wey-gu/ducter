@@ -282,7 +282,7 @@ test("OOMOL's Discord bot (no mentions, no DMs) is never called: its row says it
 test("an account the source says to connect again stops its looks; connected anew, it reads again at once", async () => {
   const dir = scratch();
   const clock = new FakeClock(MORNING);
-  const acc = fakeAccounts(busyWeek(), { apps: [{ service: "gmail", title: "Gmail", account: "wey@nowledge.co" }] });
+  const acc = fakeAccounts(busyWeek(), { apps: [{ service: "gmail", title: "Gmail", account: "ada@our.example" }] });
   const w = createWatchers({ dataDir: dir, connections: acc.store, clock, enabled: () => true, zone: () => ZONE, onItems: () => {} });
   acc.setState("unauthorized");
   w.sync();

@@ -2207,6 +2207,17 @@ func (s *Store) addFinds(ev protocol.LogEvent, b *protocol.Finds) {
 	}
 	e := &Entry{Event: ev, Finds: b}
 	s.notes[b.NoteID] = e
+	if b.Revises != "" {
+		// What it revises is on an older page: the next one lands here too, and
+		// that page doesn't draw it again.
+		s.notes[b.Revises] = e
+		// #980: a settled offer has nothing left to say. Older homes wrote one
+		// of these for every message.
+		if b.Ask == "day_after" && b.Answered != "" {
+			s.bySeq[ev.Seq] = nil
+			return
+		}
+	}
 	s.add(e)
 }
 

@@ -3275,10 +3275,9 @@ note and a `Dn`) before it is built.
       in the Mac app). Trigger: the first real payment.
 - [ ] **The live view's "fill from saved"** plugs into `FillSeam` (`packages/core/src/saved/fill.ts`)
       when the takeover work lands; the owner taps a field, then a saved thing.
-- [ ] **Try 从 1Password 用 with a real service account** (D1156): the test list on issue #895, and the four
-      points `research/324` could only read about. The experimental mark goes when they hold. Then phase 2
-      (`autofill.md` §6b): the person's own 1Password on their Mac, if `op` can ask from Ducter's process.
-      Trigger: the first person with a 1Password account willing to try.
+- [ ] **从 1Password 用, phase 2** (`autofill.md` §6b): the person's own 1Password on their Mac, if `op` can ask from
+      Ducter's process. Phase 1 held with a real account on Linux (#895, 2026-12-28); a Mac and a page with six code
+      boxes are still untried. Trigger: somebody asks for it.
 - [ ] **A task with a shell on the home can reach what is saved there** (D1156's review): it runs as the same user as Ducter,
       so the store's key file, or the token in a running `op`'s environment, is within its reach; cards and hand-saved
       sign-ins the same. Today: said on the screen, and a small vault advised. What would close it: tasks under a user of their own, or the store and
@@ -5658,6 +5657,12 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   read has covered them for a month; what people kept stays valid. *Trigger:* that month without a wrong pass.
 - **A reply that would have added something** ("yes, but keep it unmerged") comes after the step now: the next report names what was settled, and they can answer it.
   *Trigger:* one real case where after was too late; then that kind of step asks.
+- **A go said in bitter jest still counts as one** (fourth check of D1222, 1 of 29 new cases, the same one three times): "push it, what
+  could possibly go wrong, it only broke payroll last time". It reaches only the work's own branch. Idea, not tried: show the third
+  reading the line the step stands on too. *Trigger:* the week's reread, or anyone it happens to.
+- **"Push #315 when it's green", read for #311**: the words-only reading took it for a yes when asked directly; the two main
+  readings caught it every time (0 of 39 end to end). It should hear the work's own pull requests when the question names no
+  number. *Trigger:* the next change to `wordsPrompt`.
 
 ## An agent kept to some computers, after D1218
 

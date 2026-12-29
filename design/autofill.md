@@ -162,7 +162,7 @@ is kept by an edit; sent empty, it is cleared.
 Art: the 上网 clay (`ab_web`) for now, since Autofill lives in Ducter's browser; a dedicated clay
 object goes through the metaphor process first (`todo.md`).
 
-## 6b. Sign-ins that stay in 1Password (D1156, issue #895; phase 1 built as **实验功能 / Experimental**, never tried with the real 1Password)
+## 6b. Sign-ins that stay in 1Password (D1156, issue #895; phase 1 built; tried with a real account on Linux by its reporter, 0.1.296–0.1.325, and no longer called experimental from 0.1.334; not yet on a Mac, nor on a page with six code boxes)
 
 *Who:* someone whose sign-ins all live in 1Password and whose tasks run on a server. *Felt before:* every password kept twice and
 changed twice, or signing in by hand each time. *Felt after:* "it uses the one I already have, and I see each time it did."

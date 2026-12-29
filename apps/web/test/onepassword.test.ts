@@ -74,7 +74,7 @@ test("a connect whose link drops ends its wait and says so; the answer after it 
 });
 
 test("it is marked experimental in both languages, and doesn't promise what a task with a shell undoes", () => {
-  expect([TABLES.zh["af.op"], TABLES.en["af.op"]]).toEqual(["从 1Password 用（实验功能）", "Use from 1Password (experimental)"]);
+  expect([TABLES.zh["af.op"], TABLES.en["af.op"]]).toEqual(["从 1Password 用", "Use from 1Password"]);
   expect(TABLES.en["af.op.honest"]).toContain("a task that can run commands on that computer could get at");
   expect(TABLES.zh["af.op.honest"]).toContain("能在这台电脑上跑命令的任务");
 });

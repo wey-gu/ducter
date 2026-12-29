@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.334 - 2026-12-29
+## 0.1.335 - 2026-12-29
 
 <!-- whats-new
 zh: 交代过的事，小问题少来问你；拿不准的，还是会问你一句
@@ -21,6 +21,22 @@ en: Fewer questions about work you handed over; when unsure, it still asks you
 - A task you put down stays down: a last report from it no longer brings it back as needing you.
 - When someone else talks to one of your partners, only your own words set what a teammate or a channel may hand an Auto,
   or change the rules kept in its file.
+
+## 0.1.334 - 2026-12-29
+
+<!-- whats-new
+zh: 不再每发一条消息就问一次「要不要每天早上给你一句话」
+en: The offer of a line each morning no longer comes back after every message
+-->
+
+**Asked once, and only once**
+- On the day after you set Ducter up, it offers one line each morning. If you didn't answer, the same question came back
+  under every message you sent, looking like the reply. It is asked once now, and the copies already in your
+  conversation are gone. (#980)
+
+**Sign-ins from 1Password**
+- **Use from 1Password** is no longer experimental. It has been tried with a real account on Linux, one-time codes
+  included. Thank you, @kikko-me. (#895)
 
 ## 0.1.333 - 2026-12-29
 

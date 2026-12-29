@@ -118,7 +118,7 @@ var zhAutofill = Table{
 	"af.proxy.password": "密码",
 	"af.proxy.note":     "用户名写在地址里；密码只写在上面，不会写进地址。",
 	// D1156: 从 1Password 用 / Use from 1Password, and why a sign-in card came instead of a fill.
-	"af.op":                   "从 1Password 用（实验功能）",
+	"af.op":                   "从 1Password 用",
 	"af.op.add":               "连上 1Password",
 	"af.op.why":               "密码还放在 1Password 里，要登录时我再去取。",
 	"af.op.home":              "Ducter 住的那台电脑",
@@ -342,7 +342,7 @@ var enAutofill = Table{
 	"af.proxy.password": "Password",
 	"af.proxy.note":     "The user name goes in the address; the password is only above, never in the address.",
 	// D1156: 从 1Password 用 / Use from 1Password, and why a sign-in card came instead of a fill.
-	"af.op":                   "Use from 1Password (experimental)",
+	"af.op":                   "Use from 1Password",
 	"af.op.add":               "Connect 1Password",
 	"af.op.why":               "Your passwords stay in 1Password. I get one only when I sign in.",
 	"af.op.home":              "the computer Ducter runs on",

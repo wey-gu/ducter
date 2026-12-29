@@ -40,13 +40,14 @@ locked on your computer.
 If your sign-ins already live in 1Password, they can stay there. Ducter keeps only which site and
 user name each one is for, and gets the password from 1Password at the moment it fills it in.
 
-**This is experimental.** It was built from 1Password's own pages and has never been tried with a real 1Password
-account. Try it with a sign-in that doesn't matter first, and [tell us](https://github.com/wey-gu/ducter/issues/895) how it went.
+It has been tried with a real 1Password account on Linux: connecting, filling a password and a one-time code, and saying
+so when a sign-in was gone or the token was revoked. Nobody has told us yet how it goes on a Mac, or on a page with a separate
+box for each digit of the code. If you try either, [tell us](https://github.com/wey-gu/ducter/issues/895).
 
 It takes about five minutes:
 
 1. **Install `op`,** 1Password's own command-line tool, on the computer Ducter runs on. In Ducter, open **Settings ›
-   Passwords & cards**, find **Use from 1Password (experimental)** and choose **Connect 1Password**. If `op` isn't there, the page
+   Passwords & cards**, find **Use from 1Password** and choose **Connect 1Password**. If `op` isn't there, the page
    shows the one line that installs it, for you to run on that computer; Ducter doesn't install it. Then tap **It's installed, check again**.
 2. **Make a small vault.** In 1Password, make a new vault, for example **Ducter**, and put in it only the sign-ins tasks need.
    Each one needs its website filled in.

@@ -192,4 +192,26 @@ describe("day after the first run", () => {
     await flush();
     expect(offers(b.core).filter((n) => !n.revises)).toHaveLength(1);
   });
+
+  // #980: it was found unanswered again at every message, and each one put the same question in the conversation.
+  test("settled once: later messages write nothing more, and a yes is never turned into ignored", async () => {
+    const says = async (b: ReturnType<typeof boot>, ...texts: string[]) => {
+      for (const text of texts) b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }), await flush();
+    };
+    const done = (core: ReturnType<typeof startCore>) => (openTask(core.log, "t_login", "修好登录页的跳转"), void core.tasks.setState("t_login", "done", "warm"));
+    const a = boot(done);
+    const left = await withOffer(a);
+    await says(a, "666", "888", "2+2 等于几？");
+    expect(offers(a.core).map((n) => n.answered)).toEqual([undefined, "ignored"]);
+    // Their tap on a screen that still showed it counts, once.
+    await a.core.proactive.answer(left.noteId, "day_after", true);
+    await a.core.proactive.answer(left.noteId, "day_after", false);
+    await says(a, "谢谢");
+    expect(offers(a.core).map((n) => n.answered)).toEqual([undefined, "ignored", "yes"]);
+
+    const b = boot(done);
+    await b.core.proactive.answer((await withOffer(b)).noteId, "day_after", false);
+    await says(b, "666", "888");
+    expect(offers(b.core).map((n) => n.answered)).toEqual([undefined, "no"]);
+  });
 });

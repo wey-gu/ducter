@@ -2189,17 +2189,10 @@ export function createProactive(o: ProactiveOptions): Proactive {
       // D623: the day after's offer is settled by the person's next message: ignored, recorded
       // in the Log as such, and never asked again.
       if (e.kind === "user_msg" && e.origin === "user") {
-        const left = o.log
-          .read({ stream: "channel", kinds: ["finds"], limit: 100 })
-          .reverse()
-          .find((x) => {
-            const b = x.body as Bodies["finds"];
-            return b?.ask === "day_after" && !b.answered;
-          });
-        if (left) {
-          const b = left.body as Bodies["finds"];
-          note({ ...b, noteId: newId("note"), revises: b.noteId, answered: "ignored" });
-        }
+        // The newest line on it says where it stands: the offer itself never says it was settled since (#980).
+        const last = o.log.read({ stream: "channel", kinds: ["finds"], limit: 100 }).findLast((x) => (x.body as Bodies["finds"])?.ask === "day_after");
+        const b = last?.body as Bodies["finds"] | undefined;
+        if (b && !b.answered) note({ ...b, noteId: newId("note"), revises: b.noteId, answered: "ignored" });
       }
       heard(e);
       armOwn();
@@ -2765,6 +2758,8 @@ export function createProactive(o: ProactiveOptions): Proactive {
       const prev = o.log.read({ stream: "channel", kinds: ["finds"], limit: 300 }).reverse().find((e) => (e.body as Bodies["finds"]).noteId === noteId);
       const b = prev?.body as Bodies["finds"] | undefined;
       if (!b || b.ask !== ask || b.answered) return;
+      // Answered already, from another screen: that stands (#980). A tap after it passed as ignored still counts.
+      if (o.log.read({ stream: "channel", kinds: ["finds"], limit: 300 }).some((e) => ((x) => x.revises === noteId && !!x.answered && x.answered !== "ignored")(e.body as Bodies["finds"]))) return;
       note({ ...b, noteId: newId("note"), revises: noteId, answered: yes ? "yes" : "no" });
       if (ask === "day_after") {
         // D623: the day after's offer is a quiet finds note, not a decision: no needs count,

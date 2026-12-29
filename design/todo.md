@@ -3275,10 +3275,9 @@ note and a `Dn`) before it is built.
       in the Mac app). Trigger: the first real payment.
 - [ ] **The live view's "fill from saved"** plugs into `FillSeam` (`packages/core/src/saved/fill.ts`)
       when the takeover work lands; the owner taps a field, then a saved thing.
-- [ ] **Try 从 1Password 用 with a real service account** (D1156): the test list on issue #895, and the four
-      points `research/324` could only read about. The experimental mark goes when they hold. Then phase 2
-      (`autofill.md` §6b): the person's own 1Password on their Mac, if `op` can ask from Ducter's process.
-      Trigger: the first person with a 1Password account willing to try.
+- [ ] **从 1Password 用, phase 2** (`autofill.md` §6b): the person's own 1Password on their Mac, if `op` can ask from
+      Ducter's process. Phase 1 held with a real account on Linux (#895, 2026-12-28); a Mac and a page with six code
+      boxes are still untried. Trigger: somebody asks for it.
 - [ ] **A task with a shell on the home can reach what is saved there** (D1156's review): it runs as the same user as Ducter,
       so the store's key file, or the token in a running `op`'s environment, is within its reach; cards and hand-saved
       sign-ins the same. Today: said on the screen, and a small vault advised. What would close it: tasks under a user of their own, or the store and

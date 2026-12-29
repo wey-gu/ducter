@@ -794,7 +794,7 @@ details and the keys tasks ask for, kept locked on the computer Ducter runs on. 
 keys locked for you…*); each sign-in shows its site's first letter and no password mask, each card a
 small card with its last four digits, and a key's state speaks only when it differs (an empty use
 history is one note under its heading, not a card). Ducter fills them in without the AI seeing them, and every payment waits for your
-Go. Sign-ins can also stay in 1Password: **Use from 1Password (experimental)** connects it. All of it is in
+Go. Sign-ins can also stay in 1Password: **Use from 1Password** connects it. All of it is in
 [Passwords & cards](passwords-and-cards.md).
 
 ## Look and sound

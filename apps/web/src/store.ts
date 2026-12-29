@@ -814,6 +814,10 @@ export class Store {
         }
         const e: Entry = { ev, firstSeq: ev.seq, revision: 0, finds: b };
         this.notes.set(b.noteId, e);
+        // What it revises is on an older page: the next one lands here too, and that page doesn't draw it again.
+        if (b.revises) this.notes.set(b.revises, e);
+        // #980: a settled offer has nothing left to say. Older homes wrote one of these for every message.
+        if (b.revises && b.ask === "day_after" && b.answered) return void this.bySeq.set(ev.seq, null);
         return this.add(e);
       }
       case "find_state": {

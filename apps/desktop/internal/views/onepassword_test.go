@@ -174,7 +174,7 @@ func TestOnePasswordChecked(t *testing.T) {
 	on := opOn
 	on.OpPath, on.Check = "/usr/bin/op", &protocol.OpCheck{OK: true, Version: "2.31.0", Report: report}
 	app, sent, tt := opApp(t, i18n.EN, 1280, 1900, opFrame(i18n.EN, on, 4), false)
-	if !hasText(tt, "Use from 1Password (experimental)") {
+	if !hasText(tt, "Use from 1Password") {
 		t.Errorf("not marked experimental: %q", tt.Texts())
 	}
 	click := func(label string) {

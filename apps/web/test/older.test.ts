@@ -88,3 +88,25 @@ test("the conversation asks as the reader nears its top, keeps the line read, an
   expect(strings("zh").t("conv.older")).toBe("正在载入更早的消息");
   expect(strings("en").t("conv.older")).toBe("Loading earlier messages");
 });
+
+// #980: a home before 0.1.334 wrote one of these for every message. With the offer itself on an older page, each was drawn as an answer.
+test("a settled offer whose first line is on an older page draws nothing, then or once that page is in", () => {
+  const at = (seq: number, kind: string, body: unknown) => ({ seq, ts: `2026-12-28T15:${10 + seq}:00Z`, persona: "default", stream: "channel", origin: kind === "user_msg" ? "user" : "partner", kind, body }) as unknown as LogEvent;
+  const offer = (noteId: string, more = {}) => ({ noteId, rung: "day_after", opening: "Want me to say one line each morning?", finds: [], ask: "day_after", ...more });
+  const evs = [at(1, "finds", offer("n0")), at(2, "user_msg", { text: "666" }), at(3, "finds", offer("n1", { revises: "n0", answered: "ignored" })), at(4, "user_msg", { text: "888" }), at(5, "finds", offer("n2", { revises: "n0", answered: "ignored" }))];
+  const s = new Store();
+  s.apply({ ...welcome, headSeq: 5 } as ServerFrame);
+  s.apply({ t: "events", events: evs.slice(1) } as ServerFrame);
+  expect(s.channel.map((e) => e.ev.kind)).toEqual(["user_msg", "user_msg"]);
+  s.older.asked = 2;
+  s.apply({ t: "channel_history", beforeSeq: 2, more: false, events: evs.slice(0, 1) } as ServerFrame);
+  expect(s.channel.map((e) => e.ev.kind)).toEqual(["user_msg", "user_msg"]);
+});
+
+test("two revisions of a note on an older page are one row, saying the newest", () => {
+  const at = (seq: number, body: unknown) => ({ seq, ts: `2026-12-28T15:${10 + seq}:00Z`, persona: "default", stream: "channel", origin: "partner", kind: "finds", body }) as unknown as LogEvent;
+  const s = new Store();
+  s.apply({ ...welcome, headSeq: 3 } as ServerFrame);
+  s.apply({ t: "events", events: [at(2, { noteId: "b", revises: "a", rung: "fold", opening: "one", finds: [] }), at(3, { noteId: "c", revises: "a", rung: "fold", opening: "two", finds: [] })] } as ServerFrame);
+  expect(s.channel.map((e) => e.finds?.opening)).toEqual(["two"]);
+});

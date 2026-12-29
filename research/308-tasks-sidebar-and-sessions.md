@@ -70,7 +70,7 @@ task it is the board again (states); neither is the person's.
 then the person's own sections, then the automatic ones; state is shown by a mark on the row, never
 by moving the row to another section. (2) Recurring work is one row with its runs inside it
 (Codex, Cursor, Devin's schedules). (3) Attention lives in a separate place (Linear's Inbox, Codex's
-bell, Lorca's attention flyout) from the map. (4) The transient part cleans itself (Arc's Today,
+bell, another app's attention flyout) from the map. (4) The transient part cleans itself (Arc's Today,
 T3's settle). (5) Sections are optional filing; nobody must file.
 
 Where Ducter already leads: the attention ledger (D467/D471), one state derived in core (D661), Autos

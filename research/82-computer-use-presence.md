@@ -1,12 +1,12 @@
 # 82 · Screens a task drives: asleep, reconnects, whose turn, what it did, teach by showing
 
 Date: 2026-11-13. Feeds D248. Source of the behaviours: (private research, 2026-11-13) §2.3 and §8.5–8.6
-(Rakazo's computer panel, VERIFIED there from its code). This report does the naming and metaphor
+(another app's computer panel, VERIFIED there from its code). This report does the naming and metaphor
 work AGENTS.md asks for before any of it is drawn, and checks each behaviour against what Ducter
 already has (D190 Ducter's browser, D217/D234 Ducter's phone, D235 用电脑, D238 用这台手机, D220 the
 workbench's Phone page).
 
-Evidence tags: VERIFIED (read in Ducter's code or measured here), DOCUMENTED (Rakazo's docs, via
+Evidence tags: VERIFIED (read in Ducter's code or measured here), DOCUMENTED (another app's docs, via
 (private research, 2026-11-13)), INFERRED (reasoning).
 
 ## 1. The moment, per person

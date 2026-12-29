@@ -167,7 +167,7 @@ and stays in the person's chat history on Telegram's servers (INFERRED from the 
 one plain line on the connect card: **在 Telegram 里说的话，Telegram 也存着 / Telegram keeps a copy of
 what's said there.** It is also why money, sign-ins and secrets never travel there (§6).
 
-### 1.8 Linking the person, adapted from rakazo
+### 1.8 Linking the person, adapted from another app
 
 `(private research, 2026-11-13)` §1.2's mechanism, adapted (INFERRED):
 - After the token is in, Ducter shows the deep link `t.me/<bot>?start=<code>`; deep-link
@@ -218,7 +218,7 @@ What this means for Ducter (INFERRED):
   A morning note would be sent only if the person spoke in the last 24 h, and even then under a
   message budget. The honest rule: in WeChat, the partner answers; reports go to the Ducter app's
   push unless the person spoke there recently.
-- There are **no buttons**: a Go is plain text. Only rakazo's strict YES/NO rule (newest prompt,
+- There are **no buttons**: a Go is plain text. Only another app's strict YES/NO rule (newest prompt,
   confirmed delivered, < 24 h, still open) could make "好" count, and even then only for the lowest
   rung (§6).
 - The name and face are WeChat's "ClawBot" contact, not the partner's. (DOCUMENTED-secondhand;
@@ -253,7 +253,7 @@ What this means for Ducter (INFERRED):
 - **Apple Messages for Business** needs Apple's business registration and a messaging service
   provider; it is for companies talking to customers. (DOCUMENTED from memory of Apple's register
   pages; not re-checked here) Not for a personal partner.
-- Rakazo uses hosted lines (Sendblue, Photon) instead (`private research, 2026-11-13` §1.1). (VERIFIED there)
+- Another app uses hosted lines (Sendblue, Photon) instead (`private research, 2026-11-13` §1.1). (VERIFIED there)
 
 The real problem is **identity**, not the API (INFERRED): the Mac's Messages is signed into the
 person's own Apple ID. Messages the home sends from it come **from the person**. Options:
@@ -289,9 +289,9 @@ after Telegram has proven the shape.
 
 ---
 
-## 5. Rakazo's mechanisms on Ducter's design
+## 5. Another app's mechanisms on Ducter's design
 
-| Rakazo (`private research, 2026-11-13` §1) | Ducter's place for it | Adapt how (INFERRED) |
+| Another app (`private research, 2026-11-13` §1) | Ducter's place for it | Adapt how (INFERRED) |
 |---|---|---|
 | One thread shared with the app | The conversation (`conversation.md`) | A chat-app message is a turn with `source: telegram`; the reply goes back where the turn came from **and** shows in the app as usual. The living message stays in the app; Telegram gets the ack, the result's words, and at most the progress budget |
 | Code linking, silent on wrong codes | Settings › Chat apps (new) | §1.8; the code arrives inside the deep link |
@@ -356,7 +356,7 @@ local Bot API server.
 
 ## Implications for Ducter
 
-1. **Telegram works for a home with no public address**: long polling, outbound only. Rakazo's
+1. **Telegram works for a home with no public address**: long polling, outbound only. Another app's
    webhook-only choice is not a constraint for us. Updates last only 24 h, so a home that was off
    says so once.
 2. **The person's own bot really can carry the partner's name and face**: after the token is

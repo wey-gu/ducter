@@ -352,6 +352,8 @@ export interface Question {
    * so in Ducter's words; code holds it to this task, this branch, and a plain push.
    */
   laterPushes?: true;
+  /** D1222: what was read of it before it was asked (`ask_read`'s id), by Ducter alone. */
+  askRead?: string;
 }
 
 /**
@@ -607,6 +609,8 @@ export interface Bodies {
     // the card is shown (the conversation, On hand). Never repeated under the relaying line.
     media?: MediaRef[];
     goLabel: string; // e.g. "Rebase"; the UI shows "好，<goLabel>" / "Go: <goLabel>"
+    /** D1222: what was read of it before it was asked, by its `ask_read`'s id: what a typed yes here would set going. */
+    askRead?: string;
     defaultOption: "go" | "hold";
     defaultAt?: string; // ISO time the default applies (only if reversible)
     reversible: boolean;
@@ -781,7 +785,8 @@ export interface Bodies {
   // the length it was first given. Back at its time, no default runs until it is seen.
   decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string };
   // D382: back at its time and first seen (the first read past its return, on any client): its
-  // countdown runs from now, the length it was first given.
+  // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
+  // (they said "ask me first"): it waits until answered.
   decision_seen: { decisionId: string; defaultAt: string };
   read_receipt: { upToSeq: number };
   task_open: {
@@ -917,6 +922,10 @@ export interface Bodies {
     /** D585: set by Ducter (never the task): made in a turn the person opened with their own words in
      *  the task. They read it there; a progress one stays out of the living message. */
     direct?: true;
+    /** D1222: set by Ducter (never the task): questions of this report were kept from the person; the task goes on. */
+    spared?: true;
+    /** D1222: set by Ducter: what was settled without asking since the last report they saw. The summary ends with it. */
+    went?: string;
     /** D602: the PRs it let go in this report (each one it owns): not where its work goes on. */
     letGo?: { pr: string; why: "duplicate" | "unneeded" }[];
     /** D830: places worth the person's own visit, as Ducter kept them (checked, one per thread, none an earlier run of the same routine picked, ranked, cut to what was asked). */
@@ -1113,7 +1122,7 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
@@ -1372,11 +1381,12 @@ export interface Bodies {
   // D967 phase 2: a default that went, but the task's next report asked the same question again: it
   // didn't move the work; it counts as taken back and the question is the person's.
   standin_stalled: { decisionId: string };
-  // D1135 (design/goal-go.md): the goal record, and the silent check beside a real card with its score
-  // against the person's own answer. On the "goals" stream, never shown; nothing acts on them yet.
+  // D1135 (design/goal-go.md): the goal record, on the "goals" stream, never shown.
   goal: import("./goal.ts").GoalBody;
-  goal_shadow: import("./goal.ts").GoalShadowBody;
-  goal_scored: import("./goal.ts").GoalScoredBody;
+  // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
+  ask_read: import("./ask-read.ts").AskReadBody;
+  ask_reading: import("./ask-read.ts").AskReadingBody;
+  partner_talks: import("./partners.ts").PartnerTalksBody;
   look_used: {
     harness: string;
     model?: string;
@@ -4238,6 +4248,8 @@ export interface Settings {
    * written each morning and when something starts waiting for them. Off by default.
    */
   memToday?: boolean;
+  /** D1222: 在你交代的事里直接做 / Goes ahead inside what you handed over: covered steps, questions already answered and small choices of method don't ask (absent: a home from before it). */
+  handedGo?: boolean;
   /** D965: the person's document for the stand-in (absent: on, answering only what they already answered). */
   standIn?: import("./stand-in.ts").StandInSettings;
   /**

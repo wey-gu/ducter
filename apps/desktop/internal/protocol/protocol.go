@@ -2840,6 +2840,8 @@ type Settings struct {
 	// Languages (issue #340) is 我用的语言 / Languages I write in: chosen
 	// by the person, else inferred; nil from a home before it.
 	Languages *YourLanguages `json:"languages,omitempty"`
+	// HandedGo (D1222): 在你交代的事里直接做 / Goes ahead inside what you handed over (nil: a home from before it).
+	HandedGo *bool `json:"handedGo,omitempty"`
 	// StandIn (D965): 按你说过的答 / Answered as you said, the person's own switch (absent: on).
 	StandIn *StandInSettings `json:"standIn,omitempty"`
 }
@@ -2954,6 +2956,7 @@ type SettingsPatch struct {
 	// Languages sets 我用的语言 / Languages I write in (issue #340); a
 	// pointer to an empty list goes back to inferring them.
 	Languages *[]string `json:"languages,omitempty"`
+	HandedGo  *bool     `json:"handedGo,omitempty"` // D1222
 	// StandIn (D965) turns 按你说过的答 on ({}) or off ({off: true}); nil = unchanged.
 	StandIn *StandInSettings `json:"standIn,omitempty"`
 }

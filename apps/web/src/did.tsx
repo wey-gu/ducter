@@ -4,11 +4,12 @@
 // task, and offers Undo only where one truly exists. A sheet like Past tasks: a centred panel
 // when wide, the whole screen on a phone. Facts are separate elements (D291), never joined.
 import type { DidItem, DidKind, ServerFrame } from "@ducter/protocol";
-import { DID_GLYPH_STROKE, DID_KINDS, DID_OUTWARD, DID_TINTS, didGlyph } from "@ducter/protocol";
+import { DID_GLYPH_STROKE, DID_OUTWARD, DID_TINTS, didGlyph } from "@ducter/protocol";
 import { useEffect, useRef } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
+import { didCounts, didDecided, didFilters, didNothingOut } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -86,7 +87,7 @@ export function DidGlyph({ k, sub, size = 20 }: { k: DidKind; sub?: string; size
 /** The card's line, from the table by kind and sub-kind (design/did.md). */
 /** D443: the row's own words; a filled detail is named in the person's language (电话, not "Phone"). */
 export function didOwn(it: DidItem): string | undefined {
-  if (it.sub === "auto") return undefined; // its line is the title already
+  if (it.sub === "auto") return it.asked ? t("did.asked", it.asked) : undefined; // its line is the title already; D1222: what was decided, then the question
   if (it.detail) {
     const k = `did.detail.${it.detail}`;
     const s = t(k);
@@ -125,7 +126,11 @@ export function lineOf(it: DidItem): string {
       return t("did.l.read.account", it.via ?? "");
     // D850: an Auto's act for a teammate: the act itself is the title ("Marked kai's claim E-104 agreed").
     case "changed.auto":
-      return it.line ?? t("did.l.changed.write", app);
+    case "sent.auto":
+      // D1222: a step Ducter took is said as done; one only let go, or refused, never is.
+      if (it.step) return it.to ? t(`did.l.step.${it.step}`, it.to) : t(`did.l.step.${it.step}.none`);
+      if (it.says === "refused") return t("did.l.refused", it.line ?? "");
+      return (it.letGo || it.says === "allowed") && it.line ? t("did.l.letGo", it.line) : it.line ?? t("did.l.changed.write", app);
     default:
       return t(`did.l.${it.kind}.${it.sub}`, app);
   }
@@ -144,6 +149,7 @@ function goOf(it: DidItem): string {
   if (it.go.by === "you") return t("did.go.you", it.go.at ? clock(it.go.at) : "");
   // D774 (#353): a go kept by a tap is said as a tap, never as their words.
   if (it.go.by === "said") return t(it.go.tapped ? "did.go.tapped" : "did.go.said", it.go.words ?? "");
+  if (it.go.by === "handed") return it.go.answered ? t("did.go.answered") : it.go.words ? t("did.go.handed", it.go.words) : t(it.undoHow ? "did.go.method" : "did.go.earlier"); // D1222
   if (it.go.by === "standin") return it.go.words ? t("did.go.standin", it.go.words) : t("did.go.standin.default"); // D965; D967 phase 2: a default rests on no quote
   if (it.go.by === "paid") return t("did.go.paid", it.go.at ? clock(it.go.at) : ""); // D436
   if (it.go.by === "words") return t(it.undone ? "did.go.words.never" : "did.go.words", it.go.words ?? ""); // D832 (research/271 §4.1): not sent, only their words
@@ -216,7 +222,7 @@ function Card({ it }: { it: DidItem }) {
             {/* An Auto's act names a claim (E-104): its words and ids kept whole, never 「E-」 then 「104」. */}
             <span class="pt">{it.sub === "auto" ? keepClauses(lineOf(it)) : lineOf(it)}</span>
           </span>
-          {didOwn(it) && <span class="pl2 did-what">{didOwn(it)}</span>}
+          {didOwn(it) && <span class={`pl2 did-what${it.sub === "auto" ? " whole" : ""}`}>{didOwn(it)}</span>}
           {it.text && <span class="did-text">{it.text}</span>}
           <Facts
             class="did-facts"
@@ -231,6 +237,8 @@ function Card({ it }: { it: DidItem }) {
               // D774 (#353): done without asking: undone, or said plainly that it can't be undone here.
               it.undone && t("did.undone"),
               it.noUndo && t("did.noUndo"),
+              // D1222: settled without asking: how it is taken back.
+              it.undoHow !== undefined && (it.undoHow ? t("did.undoHow", it.undoHow) : t("did.undoTell")),
               whereOf(it),
               it.kind !== "read" && it.via && it.where?.kind === "home" && it.sub !== "agent" && it.sub !== "auto" && t("did.where.home", it.via),
             ]}
@@ -254,7 +262,8 @@ function Card({ it }: { it: DidItem }) {
 
 function Chips() {
   const counts = D.res?.counts ?? {};
-  const keys: ("all" | DidKind)[] = ["all", ...DID_KINDS.filter((k) => counts[k] || D.kind === k)];
+  const keys = didFilters(counts, D.kind);
+  if (!keys.length) return null;
   return (
     <div class="pchips" role="radiogroup">
       {keys.map((k) => (
@@ -267,23 +276,26 @@ function Chips() {
   );
 }
 
+/** D1222: settled without asking, with nothing changed by it: said as decided, never as a change. */
+const decidedOf = (items: DidItem[]) => ((n) => (n ? [t(n === 1 ? "did.n.decided.one" : "did.n.decided", n)] : []))(didDecided(items));
+
 /** Today with nothing sent, paid or called: the character with its notebook, and what did happen. */
 function EmptyDay({ items }: { items: DidItem[] }) {
-  const rest = DID_KINDS.filter((k) => !DID_OUTWARD.includes(k)).map((k) => [k, items.filter((i) => i.kind === k).length] as const).filter(([, n]) => n > 0);
+  const rest = didCounts(items).filter(([k]) => !DID_OUTWARD.includes(k));
+  const decided = decidedOf(items);
   return (
     <div class="did-empty">
       <img src={figArt("idle", A.shownWear())} alt="" draggable={false} />
       <p>{t("did.empty")}</p>
       {/* What did happen: the changes are the cards right below, so the count says so once (D850). */}
-      <Facts class="did-facts center" items={rest.length ? rest.map(([k, n]) => (k === "changed" ? t(n === 1 ? "did.empty.below.one" : "did.empty.below", n) : t(`did.n.${k}`, n))) : [t("did.empty.else")]} />
+      <Facts class="did-facts center" items={rest.length || decided.length ? [...rest.map(([k, n]) => (k === "changed" ? t(n === 1 ? "did.empty.below.one" : "did.empty.below", n) : t(`did.n.${k}`, n))), ...decided] : [t("did.empty.else")]} />
     </div>
   );
 }
 
 function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero?: boolean }) {
   const l = dayLabel(start);
-  // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted.
-  const n = DID_KINDS.map((k) => [k, items.filter((i) => i.kind === k && !(i.undone && i.text !== undefined)).length] as const).filter(([, c]) => c > 0);
+  const n = didCounts(items);
   return (
     <div class="did-dayhead">
       <h3>
@@ -291,7 +303,7 @@ function DayHead({ start, items, hero }: { start: number; items: DidItem[]; hero
         {l.date && <span class="did-date">{l.date}</span>}
       </h3>
       {/* Under the empty day's character the counts are said there, not twice. */}
-      {!hero && <Facts class="did-facts" items={n.map(([k, c]) => t(`did.n.${k}`, c))} />}
+      {!hero && <Facts class="did-facts" items={[...n.map(([k, c]) => t(`did.n.${k}`, c)), ...decidedOf(items)]} />}
     </div>
   );
 }
@@ -338,8 +350,8 @@ export function DidSheet() {
             .sort((a, b) => b[0] - a[0])
             .map(([start, list]) => (
               <section key={start} class="past-sec did-day">
-                <DayHead start={start} items={list} hero={browsing && start === today && !!D.res && !list.some((i) => DID_OUTWARD.includes(i.kind))} />
-                {browsing && start === today && D.res && !list.some((i) => DID_OUTWARD.includes(i.kind)) && <EmptyDay items={list} />}
+                <DayHead start={start} items={list} hero={browsing && start === today && !!D.res && didNothingOut(list)} />
+                {browsing && start === today && D.res && didNothingOut(list) && <EmptyDay items={list} />}
                 {list.map((it) => (
                   <Card key={it.id} it={it} />
                 ))}

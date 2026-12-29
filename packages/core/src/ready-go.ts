@@ -11,12 +11,15 @@
 import type { Bodies, HandoffBody, StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
+import { HOLD, wordsOnPr } from "./pr-reviewed.ts";
 
 export interface PrNow {
   open: boolean;
   draft: boolean;
   head: string;
   labels: string[];
+  /** Its branch. */
+  branch?: string;
 }
 export type ReadyJudge = (w: { pr: string; head: string; reviews: string[] }) => Promise<boolean>;
 
@@ -37,9 +40,6 @@ export function readyJudge(ask: (prompt: string) => Promise<{ text: string }>): 
   };
 }
 
-/** Someone put it on hold: theirs to lift, so the person is asked. */
-const HOLD = /(^|\/)hold$/i;
-
 /** D1125: one hand-off often gives several PRs; its record's item is only the first. Named with the
  *  repository (`mem#12`, `o/mem#12`, its link): a bare number could be another repository's. */
 export function handsOver(h: HandoffBody, repo: string, n: string): boolean {
@@ -53,7 +53,7 @@ export function handsOver(h: HandoffBody, repo: string, n: string): boolean {
 export interface ReadyGo {
   /** What a task that asked to mark PRs ready is told, where their words cover it, and the questions
    *  still the person's; undefined: every question is. */
-  take(taskId: string, body: Bodies["report"]): Promise<{ said: string; left: Bodies["report"]["questions"] } | undefined>;
+  take(taskId: string, body: Bodies["report"], end?: number): Promise<{ said: string; left: Bodies["report"]["questions"] } | undefined>;
   /** What a round of this Auto hears about it. */
   line(keepId: string): string | undefined;
 }
@@ -71,19 +71,13 @@ export function createReadyGo(o: {
   mark: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   judge: () => ReadyJudge | undefined;
   used?: (id: string) => void;
+  /** D1222: they said to ask first, about this task or everything. */
+  asksFirst?: (taskId: string) => boolean;
+  /** D1222: taken when the reading begins; false once they said or changed anything since. */
+  still?: (taskId: string) => () => boolean;
 }): ReadyGo {
   /** Told once that no passing review names the present commit; asked again, it is the person's card. */
   const told = new Set<string>();
-
-  const wordsOf = (taskId: string, n: string, now?: Bodies["report"]): string[] => {
-    const say = (b: Bodies["report"]) => [b.summary, ...b.questions.map((q) => q.text), ...(b.evidence ?? []).map((e) => `${e.label} ${e.ref}`), ...(b.ui ?? []).map((u) => JSON.stringify(u))].join("\n");
-    const past = o.log
-      .read({ stream: `task:${taskId}`, fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["report", "checkpoint"] })
-      .map((e) => (e.kind === "report" ? say(e.body as Bodies["report"]) : (e.body as Bodies["checkpoint"]).text));
-    // A task that was handed only this PR needn't name it each time.
-    const only = o.handoffs().filter((h) => h.taskId === taskId).every((h) => h.item.ref.endsWith(`#${n}`));
-    return [...past, ...(now ? [say(now)] : [])].filter((x) => only || prNumbersIn(x).includes(n)).slice(-6);
-  };
 
   /** The PR and its Auto: handed to this task by one of the Auto's rounds, or this round's own. */
   const covered = (taskId: string, n: string) => {
@@ -100,14 +94,25 @@ export function createReadyGo(o: {
     return pr && auto && o.goFor(auto, pr.split("#")[0]!) ? { n, pr, auto, mine, given } : undefined;
   };
 
-  const one = async (taskId: string, body: Bodies["report"], q: Bodies["report"]["questions"][number]): Promise<string | undefined> => {
+  const inTime = async <T>(p: Promise<T>, end: number | undefined): Promise<T> => {
+    if (end === undefined) return p;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([p, new Promise<never>((_, no) => (t = setTimeout(() => no(new Error("too slow")), Math.max(0, end - Date.now()))))]);
+    } finally {
+      clearTimeout(t);
+    }
+  };
+
+  const one = async (taskId: string, body: Bodies["report"], q: Bodies["report"]["questions"][number], end?: number): Promise<string | undefined> => {
     // The question may name others in passing (merged ones, the issue): the ones asked about are still drafts.
     const nums = prNumbersIn(`${q.text}\n${q.default ?? ""}`);
     const hits = nums.flatMap((x) => covered(taskId, x) ?? []);
     const judge = o.judge();
+    const still = o.still?.(taskId);
     if (!hits.length || nums.length > 12 || !judge) return undefined;
     const repo = hits[0]!.pr.split("#")[0]!;
-    const seen = new Map(await Promise.all(nums.map(async (x) => [x, await o.read(hits.find((h) => h.n === x)?.pr ?? `${repo}#${x}`).catch(() => undefined)] as const)));
+    const seen = new Map(await Promise.all(nums.map(async (x) => [x, await inTime(o.read(hits.find((h) => h.n === x)?.pr ?? `${repo}#${x}`), end).catch(() => undefined)] as const)));
     if (hits.some((h) => !seen.get(h.n))) return undefined;
     const drafts = nums.filter((x) => seen.get(x)?.open && seen.get(x)?.draft);
     if (drafts.length !== 1) return undefined;
@@ -121,14 +126,15 @@ export function createReadyGo(o: {
     try {
       const now = seen.get(n);
       if (!now?.open || !now.draft || !/^[0-9a-f]{40}$/.test(now.head) || now.labels.some((l) => HOLD.test(l))) return undefined;
-      const reviews = reviewer ? wordsOf(reviewer, n, reviewer === taskId ? body : undefined) : [];
+      const reviews = reviewer ? wordsOnPr(o, reviewer, n, reviewer === taskId ? body : undefined) : [];
       const named = reviews.some((x) => x.toLowerCase().includes(now.head.slice(0, 7)));
-      if (!named || !(await judge({ pr, head: now.head, reviews }))) {
+      if (!named || !(await inTime(judge({ pr, head: now.head, reviews }), end))) {
         const key = `${taskId} ${pr} ${now.head}`;
         if (told.has(key)) return undefined;
         told.add(key);
         return `Not sent to the user: they already said ${pr} may leave draft without asking once another task than its writer has reviewed its present commit (${now.head.slice(0, 10)}) and nothing is left to fix, and Ducter found no such review. Get it reviewed (or fix what the review found), with the reviewer naming that commit in its report, then ask again with step pr_ready. Meanwhile go on with the rest. If only the user can settle it, ask once more and it goes to them.`;
       }
+      if (o.asksFirst?.(taskId) || still?.() === false || !o.goFor(auto, pr.split("#")[0]!)) return undefined; // said while it was read
       const r = await o.mark(taskId, pr, now.head);
       if (!r.ok || !r.ref) return undefined;
       o.used?.(go.id);
@@ -146,12 +152,12 @@ export function createReadyGo(o: {
       if (!goes.length) return undefined;
       return `The user lets this work's pull requests in ${goes.flatMap((g) => g.orgs ?? []).join(", ")} leave draft without asking, once another task than the writer has reviewed the present commit and nothing is left to fix (their words: "${goes.at(-1)!.text}"). Whoever finishes that review asks as usual, report_to_main needs_input with step pr_ready, one question per pull request and nothing else in it; Ducter checks it and marks it ready with no card. When you hand a pull request over for review, say this, and never tell them to keep it a draft once its review passes. Approving follows the repository's rules; never merge.`;
     },
-    async take(taskId, body) {
-      if (body.state !== "needs_input" || o.from(taskId).some((x) => x !== "agent")) return undefined;
+    async take(taskId, body, end) {
+      if (body.state !== "needs_input" || o.asksFirst?.(taskId) || o.from(taskId).some((x) => x !== "agent")) return undefined;
       const said: string[] = [];
       const left: Bodies["report"]["questions"] = [];
       for (const q of body.questions) {
-        const r = q.step === "pr_ready" ? await one(taskId, body, q) : undefined;
+        const r = q.step === "pr_ready" ? await one(taskId, body, q, end) : undefined;
         if (r) said.push(r);
         else left.push(q);
       }

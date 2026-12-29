@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.335 - 2026-12-29
+
+<!-- whats-new
+zh: 交代过的事，小问题少来问你；拿不准的，还是会问你一句
+en: Fewer questions about work you handed over; when unsure, it still asks you
+-->
+
+**Fewer questions**
+- Once you hand work over, your partner and its tasks stop asking about the small steps inside it: pushing the work's
+  own branch, opening its pull request, a comment on it, or how to do something that can be undone.
+- What you already answered in words isn't asked again. If something really changed, the question says what is new.
+- **Done for you** lists what was decided without asking, with your own words it went by and how to undo it. The task
+  also names it in its next report, in one line you can answer.
+- Merging, messages to people, publishing, deleting, spending and keys still ask. When Ducter isn't sure, it asks too, so
+  some small questions will still reach you.
+- Say "ask me first", about one task or everything, and it holds until you take it back. To turn all of this off:
+  **Settings › Partner › Goes ahead inside what you handed over**.
+- If Ducter restarts just as a task asks you something, the task now hears that and asks again.
+- A task you put down stays down: a last report from it no longer brings it back as needing you.
+- When someone else talks to one of your partners, only your own words set what a teammate or a channel may hand an Auto,
+  or change the rules kept in its file.
+
 ## 0.1.334 - 2026-12-29
 
 <!-- whats-new

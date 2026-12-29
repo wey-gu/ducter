@@ -5643,6 +5643,27 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
 - **自动更新 / Automatic updates on a Ducter in a container** (D1208). The row says a new version waits for 更新; for a home in the image it is the image that changes. Say so, or leave the row out when no other computer uses it. Trigger: the first person who asks why it doesn't.
 
+## Fewer questions, after D1222
+
+- **What its asker says can't be undone, though it can.** 15 of the 298 questions replayed are asked only because the
+  task marked them so (D1222). *Trigger:* the same share in that week; then the tool's words say better what "can't be undone" means.
+- **One week on the author's server, counted:** questions that reach them a day, `ask_read` by what came of it, and
+  every spared one they undid or complained of. *Trigger:* seven days after the release that carries it.
+- **An Auto's own words, or a kept permission, handing over an outward step.** The read lets neither: 12 of the 298
+  questions replayed were asked for that reason alone (research/339). *Trigger:* only after a week of real counts, and
+  only if they show the same.
+- **A question asked in plain prose** (the partner's own words, not `ask`) isn't read. *Trigger:* one shows up in that week.
+- **The three permissions beside it** (D1120's per-Auto ready, D1004's later pushes, D596's opening) could go once the
+  read has covered them for a month; what people kept stays valid. *Trigger:* that month without a wrong pass.
+- **A reply that would have added something** ("yes, but keep it unmerged") comes after the step now: the next report names what was settled, and they can answer it.
+  *Trigger:* one real case where after was too late; then that kind of step asks.
+- **A go said in bitter jest still counts as one** (fourth check of D1222, 1 of 29 new cases, the same one three times): "push it, what
+  could possibly go wrong, it only broke payroll last time". It reaches only the work's own branch. Idea, not tried: show the third
+  reading the line the step stands on too. *Trigger:* the week's reread, or anyone it happens to.
+- **"Push #315 when it's green", read for #311**: the words-only reading took it for a yes when asked directly; the two main
+  readings caught it every time (0 of 39 end to end). It should hear the work's own pull requests when the question names no
+  number. *Trigger:* the next change to `wordsPrompt`.
+
 ## An agent kept to some computers, after D1218
 
 - **By talk, the other half.** `rule_save` turns "don't use Claude Code on my MacBook" into the switch

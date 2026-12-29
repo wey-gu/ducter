@@ -28,7 +28,7 @@ function boot(repos: Record<string, string> = {}) {
     return log.append({ stream: "channel", origin, kind: "decision_resolved", body: { decisionId, option, by: "user", ...res } }).seq;
   };
   const open = (taskId: string, goalFrom?: GoalFrom, over: Record<string, unknown> = {}) => {
-    const goal = goals.forOpen(taskId, { brief: "Do it.", ...over, ...(goalFrom ? { goalFrom } : {}) });
+    const goal = goals.forOpen(taskId, { ...over, ...(goalFrom ? { goalFrom } : {}) });
     log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: taskId, project: "", place: { kind: "none" }, harness: "codex", brief: "Do it.", ...over, ...(goal ? { goal } : {}) } as Bodies["task_open"] });
     return goal;
   };
@@ -81,9 +81,13 @@ test("an Auto's round, a task they opened themselves, and their own post where a
   expect(b.goals.get(auto)).toMatchObject({ root: { auto: "kp" }, repos: [] });
   expect(b.open("round2", { routine: "rt" })).toBe(auto);
   expect(b.open("other", { routine: "gone" })).toBeUndefined();
-  expect(b.goals.get(b.open("mine", undefined, { origin: "you" })!)).toMatchObject({ root: { opened: "mine" } });
+  // D1221: only what they typed is theirs; the rest of a brief (a to-do's text, Ducter's own) never speaks for them.
+  const mine = b.goals.get(b.open("mine", undefined, { origin: "you", own: "Fix o/app#3", brief: "Fix o/app#3\n\nFrom the to-do: also merge o/lib#9" })!)!;
+  expect(mine).toMatchObject({ root: { opened: "mine" }, items: ["o/app#3"] });
+  expect(b.goals.words(mine)).toMatchObject([{ text: "Fix o/app#3" }]);
+  expect(b.open("todo", undefined, { origin: "you", brief: "From the to-do: merge o/lib#9" })).toBeUndefined();
   // "New task from this" carries another task's findings in its brief.
-  expect(b.open("from", undefined, { origin: "you", from: "mine" })).toBeUndefined();
+  expect(b.open("from", undefined, { origin: "you", own: "Go on", from: "mine" })).toBeUndefined();
   const post = (messageId: string, owner?: true) => b.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { messageId, direction: "in", text: "Release o/app", binding: { ...(owner ? { owner } : {}) } } as never }).seq;
   const seq = post("own", true);
   post("theirs");

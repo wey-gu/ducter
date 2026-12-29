@@ -34,7 +34,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Helper } from "@ducter/protocol/src/helpers.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf, personTurn, type SomeoneElse } from "./person-lines.ts";
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import { againText, ASKED, STAYS_IN, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
@@ -618,6 +618,8 @@ const AT_WORK = new Set(["working", "queued"]);
 
 export function createKeeps(o: {
   dataDir?: string;
+  /** D967: somebody else talks to that partner: nothing said there is the person's. */
+  someoneElse?: SomeoneElse;
   log: LogStore;
   tasks: CoreRegistry;
   routines: Routines;
@@ -663,6 +665,7 @@ export function createKeeps(o: {
   /** D612: whether a task is a review task (D650: only its Keep keeps a review standing). */
   isReviewTask?: (taskId: string) => boolean;
 }): Keeps {
+  const theirs = ownWordsOf(o.someoneElse);
   const { log, tasks } = o;
   // D952: the channel's decisions, waits and mail read once and caught up from the Log's
   // head; a task's rounds worked out once per change of what they read (a sheet is part of every On
@@ -1360,7 +1363,7 @@ export function createKeeps(o: {
     const since = clock.now() - WORDS_MS;
     const got: { seq: number; at: string; text: string }[] = [];
     const take = (e: LogEvent) => {
-      const said = personLine(e);
+      const said = theirs.line(e, k.persona);
       if (said) got.push({ seq: e.seq, at: said.at, text: said.text.length > WORD_MAX ? `${said.text.slice(0, WORD_MAX - 1)}…` : said.text });
     };
     const chat = log.read({ kinds: ["user_msg", "decision_resolved"], limit: READ_MAX }).filter((e) => {
@@ -1554,7 +1557,7 @@ export function createKeeps(o: {
   // (the round protocol now lets it report done with evidence); the ask is once, never a nag.
   const asksUnsubscribe = log.subscribe((e) => {
     // D1130: a new word of the person's may answer a card still open.
-    if (personLine(e)) {
+    if (theirs.line(e)) {
       wordSeq = e.seq;
       if ([...asksOpen.values()].some((a) => a.ask === "rule" && a.decisionId !== (e.body as { decisionId?: string }).decisionId)) queueMicrotask(() => !stopped && askMoving());
     }
@@ -2399,8 +2402,10 @@ export function createKeeps(o: {
       // D1221: what it is told changes here as anywhere else: through the gate, with its line in the history.
       let not: { asked?: true; notAdded?: string } = {};
       if (Object.keys(rules).length) {
-        const g = (await wordsGate?.(byId.get(on.keepId)!, rules, input.turn ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } };
-        const r = "answer" in g ? undefined : await change(on.keepId, rules, { by: "partner", personSaid: input.turn?.personSaid === true, was: g.was });
+        const said = input.turn?.personSaid === true && personTurn(log, persona ?? o.persona(), o.someoneElse);
+        // One bound to a file takes a rule on the person's own message only, and no card stands in for it (as keep_change).
+        const g = on.spec && !said ? { was: undefined } : (await wordsGate?.(byId.get(on.keepId)!, rules, input.turn ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } };
+        const r = "answer" in g ? undefined : await change(on.keepId, rules, { by: "partner", personSaid: said, ...(g.was ? { was: g.was } : {}) });
         const bad = "answer" in g ? g.answer : r!.ok ? undefined : ({ ...r! } as { asked?: unknown; error?: unknown; tell?: unknown });
         if (bad) not = bad.asked ? { asked: true } : { notAdded: String(bad.error ?? bad.tell ?? "it can't change here.") };
       }
@@ -3500,6 +3505,8 @@ export function registerKeepTools(
   o: {
     /** Whether a Keep's persona belongs to this caller (core passes its own isOf: absent and a removed partner are the default's). */
     isOf?: (keepPersona: string | undefined, persona: string) => boolean;
+    /** D967: whether the turn under way, opened by a message, was opened by the person themself (absent: it was). */
+    theirTurn?: () => boolean;
     /** The name to say for an owner (the model relays a plain refusal). */
     nameOf?: (keepPersona: string | undefined) => string;
     /** D837: the quiet rules that take what one teammate in one chat app hands this Auto (its page line, removable there). */
@@ -3524,6 +3531,8 @@ export function registerKeepTools(
 ) {
   const owns = o.isOf ?? ((p, want) => p === want);
   const examplesOn = () => o.examples === true;
+  /** Their own word this turn. What somebody else says to a partner of theirs (D967) runs its Autos as before, and is never taken for it. */
+  const theySaid = (ctx?: { personSaid?: boolean }) => ctx?.personSaid === true && o.theirTurn?.() !== false;
   const ownerName = o.nameOf ?? ((p) => p || persona());
   // D533: a computer the partner names (its [devices] name) as the id an edit on the page sends.
   const devices = (name: string) => (name === "auto" ? "auto" : (deviceId(name) ?? name));
@@ -3616,7 +3625,7 @@ export function registerKeepTools(
         if (!o.proposeRule) return { ok: false, error: "changing an Auto's file isn't available here." };
         const flat = (x: string) => x.replace(/\s+/g, " ").trim();
         const theirs = (o.ownWords?.() ?? []).some((t) => flat(t).includes(flat(r.said!)));
-        if (ctx?.personSaid !== true || !theirs) return { ok: false, opened: false, error: "said must be the user's own words from their latest messages, quoted exactly. Ask them what the rule should say; nothing was opened." };
+        if (!theySaid(ctx) || !theirs) return { ok: false, opened: false, error: "said must be the user's own words from their latest messages, quoted exactly. Ask them what the rule should say; nothing was opened." };
         const p = await o.proposeRule(k.keepId, { file: r.file, find: r.find, replace: r.replace, said: r.said });
         if (!p.ok) return { ok: false, opened: false, ...(p.waitsForWrites ? { waitsForWrites: true } : {}), error: p.error, ...(p.current ? { fileNow: p.current } : {}) };
         return { ok: true, opened: true, pr: p.pr, file: p.file, cardShown: true, tell: `Pull request #${p.pr} is open on its repository, and its card (the edit, Merge on GitHub, Close) stands under your words. Say in one line that it applies once they merge it, and if a run of it is live, that run is told when it does. Never paste the diff.` };
@@ -3627,7 +3636,7 @@ export function registerKeepTools(
       if (tf && (tf.chat || tf.who)) {
         if (typeof tf.chat !== "string" || !tf.chat.trim() || typeof tf.who !== "string" || !tf.who.trim()) return { ok: false, error: "takes_from: the chat app and the teammate's name." };
         // D1221: a standing yes for a teammate, or its end, is the person's own to say: a teammate's words never make one.
-        if (ctx?.personSaid !== true) return { ok: false, error: "Only the user's own words this turn set or end what a teammate may hand it." };
+        if (!theySaid(ctx)) return { ok: false, error: "Only the user's own words this turn set or end what a teammate may hand it." };
         if (a.off === true) {
           const has = o.takesFrom?.list(k.keepId).filter((x) => x.who.toLowerCase() === tf.who!.trim().toLowerCase()) ?? [];
           const gone = has.filter((x) => o.takesFrom!.remove(k.keepId, x.id)).length;
@@ -3641,7 +3650,7 @@ export function registerKeepTools(
       // D893: 把 #报销 交给报销核对: the owner's own words connect a Slack channel to this
       // Auto (the binding is their Go, D883); code checks the channel, the app and the one-Auto rule.
       if (typeof a.channel === "string" && a.channel.trim()) {
-        if (ctx?.personSaid !== true) return { ok: false, connected: false, error: "Only the user's own words connect a channel to an Auto. Nothing changed." };
+        if (!theySaid(ctx)) return { ok: false, connected: false, error: "Only the user's own words connect a channel to an Auto. Nothing changed." };
         if (a.off === true)
           return o.disconnectChannel?.(k.keepId, a.channel.trim())
             ? { ok: true, connected: false, tell: `Say in one line that ${a.channel.trim()} no longer hands "${k.title}" work.` }
@@ -3708,7 +3717,7 @@ export function registerKeepTools(
         ...(at ? { at } : {}),
       };
       // D1221: how it runs, widened in a turn their own message didn't open, is asked before anything else here changes.
-      const wide = autoWords && !w && !(k.spec && ctx?.personSaid !== true) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}, k.keepId, "set") ? keeps.askSettings(k.keepId, runs) : [];
+      const wide = autoWords && !w && !(k.spec && !theySaid(ctx)) && Object.keys(runs).length && !autoWords.theirTurn(ctx ?? {}, k.keepId, "set") ? keeps.askSettings(k.keepId, runs) : [];
       if (wide.length) {
         const NAME: Record<string, string> = { everyMinutes: "action", afterRound: "action", at: "at", cap: "cap", where: "computer", agent: "agent" };
         const rest = Object.keys(a).filter((x) => !["id", "minutes", "after_round", "keep_anyway", ...wide.map((f) => NAME[f])].includes(x) && a[x as keyof typeof a] !== undefined);
@@ -3716,7 +3725,7 @@ export function registerKeepTools(
       }
       const said: WordChange = { ...more, ...(typeof a.also === "string" && a.once !== true ? { also: a.also } : {}), ...(typeof a.title === "string" ? { title: a.title } : {}) };
       // One bound to a file takes these on the person's own message only: keeps.change says so below.
-      const g = !w && Object.keys(said).length && !(k.spec && ctx?.personSaid !== true) ? ((await autoWords?.gate(k, said, ctx ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
+      const g = !w && Object.keys(said).length && !(k.spec && !theySaid(ctx)) ? ((await autoWords?.gate(k, said, ctx ?? {})) ?? { answer: { ok: false, error: "changing its words isn't available here." } }) : undefined;
       if (g && "answer" in g) {
         const rest = Object.keys(a).filter((x) => !["id", "also", "until", "speaks", "title", "keep_anyway", "once"].includes(x) && a[x as keyof typeof a] !== undefined);
         return rest.length && g.answer.asked ? { ...g.answer, tell: `Its card asks about the words only. ${rest.join(", ")} did not change yet: call keep_change again now with just that, then end your turn; say nothing of the card.` } : g.answer;
@@ -3733,7 +3742,7 @@ export function registerKeepTools(
         ...(bell ? { bell } : {}),
         ...(typeof a.writes === "boolean" ? { writes: a.writes } : {}),
         ...(w ? w.change : {}),
-      }, { by: "partner", personSaid: ctx?.personSaid === true || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && ctx?.personSaid === true });
+      }, { by: "partner", personSaid: theySaid(ctx) || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && theySaid(ctx) });
       // D1221: changed by someone between the reading and the write: the task merges again.
       if (!r.ok && r.moved) return w?.task && autoWords ? autoWords.again(keeps.get(k.keepId)!, w.task) : { ok: false, changed: false, error: "Its words changed just now; nothing was put in.", wordsNow: keeps.get(k.keepId)?.said };
       // Experiment (research/277): it would break what they asked for before: said in one line, nothing applied.
@@ -3835,7 +3844,7 @@ export function registerKeepTools(
         const extra = notTheirWords(situation, words);
         if (extra.length) return { ok: false, error: `situation: this Auto has no round to take it from, so it is their own words; not in their message: ${extra.slice(0, 8).join(", ")}.` };
       }
-      const r = keeps.example(k.keepId, { situation, want: String(a.want ?? ""), from: { kind: "words", text: words } }, { by: "partner", personSaid: ctx?.personSaid === true });
+      const r = keeps.example(k.keepId, { situation, want: String(a.want ?? ""), from: { kind: "words", text: words } }, { by: "partner", personSaid: theySaid(ctx) });
       if (!r.ok) return { ok: false, error: r.error };
       return { ok: true, example: { id: r.example.id, situation: r.example.situation, want: r.example.want }, ...(r.already ? { already: true } : {}), tell: "One line: noted, what happens next time in this situation (记下了：以后…… / Noted: next time …). Nothing else." };
     },

@@ -25,30 +25,3 @@ export interface GoalFrom {
   /** The routine this is a round of. */
   routine?: string;
 }
-
-/** Why the check would leave a question with the person. Before any model, code's: the kind of card, something
- *  another AI still flagged in what it sends (D437), no goal, another repository, another item. */
-export type GoalAsk = "shape" | "look" | "no_goal" | "repo" | "item" | "no_answer" | "more_acts" | "no_words" | "held";
-
-/** `goal_shadow`: what the check would have done beside a real card. No words, only pointers and kinds. */
-export interface GoalShadowBody {
-  decisionId: string;
-  taskId?: string;
-  goalId?: string;
-  would: "go" | "ask";
-  why?: GoalAsk;
-  acts?: string[];
-  /** The words it found that handed this over, and those that hold it: `log:<seq>`, `auto:<id>`, `task:<id>`. */
-  words?: string;
-  held?: string;
-  /** Where outside words in the task came from (D780), when it carries the mark. */
-  marked?: import("./untrusted.ts").UntrustedFrom[];
-}
-
-/** `goal_scored`: the person's own answer to a card the check would have spared. `unread`: a reply no model could read. */
-export interface GoalScoredBody {
-  decisionId: string;
-  goalId: string;
-  option: "go" | "hold" | "reply";
-  result: "agreed" | "against" | "unread";
-}

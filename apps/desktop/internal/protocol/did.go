@@ -33,6 +33,8 @@ type DidGo struct {
 	Words string `json:"words,omitempty"`
 	// Tapped (D774, #353): by "said", but the go was a tap; Words is the label.
 	Tapped bool `json:"tapped,omitempty"`
+	// Answered (D1222): Words is what they answered when asked this before.
+	Answered bool `json:"answered,omitempty"`
 }
 
 // DidWhere is where it happened: computer, phone, ducter_phone, line,
@@ -119,6 +121,21 @@ type DidItem struct {
 	TakeBack *DidTakeBack `json:"takeBack,omitempty"`
 	NoUndo   bool         `json:"noUndo,omitempty"`
 	Undone   bool         `json:"undone,omitempty"`
+	// UndoHow (D1222): settled without asking: how it is undone, in words; empty: by saying so.
+	UndoHow *string `json:"undoHow,omitempty"`
+	// Decided (D1222): something was settled and nothing changed by it; never
+	// counted as a change.
+	Decided bool `json:"decided,omitempty"`
+	// LetGo (D1222, with Decided): a step that leaves the task was let go and
+	// nobody saw whether it was taken: never said as sent.
+	LetGo bool `json:"letGo,omitempty"`
+	// Asked (D1222, sub auto): the question Line was decided on.
+	Asked string `json:"asked,omitempty"`
+	// Step (D1222): a step Ducter took itself, and it went, on To when known:
+	// open_pr | mark_ready | push_own_branch.
+	Step string `json:"step,omitempty"`
+	// Says (D1222): Line is a step, "allowed" or "refused"; empty: the answer itself.
+	Says string `json:"says,omitempty"`
 }
 
 // DidQuery narrows the list; every field optional.

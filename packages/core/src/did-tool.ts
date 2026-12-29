@@ -9,7 +9,8 @@ const hm = (iso: string) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-const ALLOWED = { you: "the user agreed", default: "nobody answered; it went ahead as the card said it would", before: "agreed there earlier", said: "the user said it goes without asking", paid: "the user paid it themselves at the checkout Ducter stopped at", words: "the user's own words said what to send and to whom", standin: "Ducter answered it for the user from what they had already said" } as const;
+const ALLOWED = {
+  handed: "inside work the user handed over, in their own earlier words", you: "the user agreed", default: "nobody answered; it went ahead as the card said it would", before: "agreed there earlier", said: "the user said it goes without asking", paid: "the user paid it themselves at the checkout Ducter stopped at", words: "the user's own words said what to send and to whom", standin: "Ducter answered it for the user from what they had already said" } as const;
 
 /** One action as the partner reads it: short, no ids it can't use. */
 function compact(it: DidItem, withDay: boolean): Record<string, unknown> {
@@ -20,6 +21,9 @@ function compact(it: DidItem, withDay: boolean): Record<string, unknown> {
     ...(it.to ? { to: it.sub === "agent" ? `${it.to} (an AI agent)` : it.to } : {}),
     ...(it.via ? { via: it.via } : {}),
     ...(it.line ? { what: it.line } : {}),
+    // D1222: a step of Ducter's own that went; one only let go; what was decided, on which question.
+    ...(it.step ? { state: "done by Ducter itself" } : it.says === "refused" ? { state: "not done: the user had said no" } : it.letGo || it.says === "allowed" ? { state: "the task may do it; not known whether it did" } : {}),
+    ...(it.sub === "auto" && it.asked ? { decided_on: it.asked } : {}),
     ...(it.amount ? { amount: it.amount } : {}),
     ...(it.count ? { count: it.count } : {}),
     ...(it.unsure ? { unsure: it.unsure } : {}),

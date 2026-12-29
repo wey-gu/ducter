@@ -7,7 +7,7 @@
 // message's whole text (DID_LINE characters of its start), except a send in the person's own words
 // (D832, research/271 §4.1): its whole text, so they can see what went in their name.
 import type { Bodies, CalChange, EventKind, DidGo, DidItem, DidKind, DidQuery, DidSub, DidWhere, DidWho, DetailKey, FolderSummary, LogEvent, SavedUse } from "@ducter/protocol";
-import { DETAIL_KEYS, DID_KINDS, DID_LINE, OWN_PHONE, readBack, wordsRecipient } from "@ducter/protocol";
+import { DETAIL_KEYS, DID_KINDS, DID_LINE, DID_STEPS, OWN_PHONE, readBack, wordsRecipient } from "@ducter/protocol";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 
 const isDetailKey = (k: string): k is DetailKey => (DETAIL_KEYS as string[]).includes(k);
@@ -37,7 +37,7 @@ export interface Did {
 }
 
 const WEEK = 7 * 24 * 3600_000;
-const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled"];
+const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled", "ask_read"];
 
 const clip = (s: string | undefined, n = DID_LINE): string | undefined => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
@@ -106,6 +106,10 @@ function addressee(input: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** D1222: a yes to a step that leaves the task (a push, a pull request, a comment), or one whose acts nobody noted; a review handed to an agent of theirs stays here. */
+const wentOut = (b: Bodies["ask_read"]): boolean =>
+  (b.would === "go" || b.would === "answer") && !b.no && (!b.acts?.length || b.acts.some((a) => a !== "own_work" && a !== "hand_to_own_agent"));
 
 export function createDid(d: DidDeps): Did {
   const now = d.now ?? Date.now;
@@ -185,7 +189,8 @@ export function createDid(d: DidDeps): Did {
         return { by: b.by === "default" ? "default" : "you", at: a.ts };
       };
 
-      const items: DidItem[] = [];
+      const taken = new Set<string>();
+      let items: DidItem[] = [];
       const reads = new Map<string, DidItem>();
       const calls = new Map<string, LogEvent<"phone_call">>();
       const bridge = new Map<string, { e: LogEvent<"bridge_msg">; sent: boolean; unsure?: DidItem["unsure"] }>();
@@ -301,6 +306,25 @@ export function createDid(d: DidDeps): Did {
             // D596: a PR Ducter opened under the person's standing go: the task did it, on their words.
             const rule = b.by === "rule";
             items.push({ id: `e${e.seq}`, kind: "changed", sub: b.act === "merge" ? "merge" : "pr", at: e.ts, ...(branch ? { to: branch } : {}), who: rule ? who(b.taskId) : { by: "you", ...(b.taskId ? { taskId: b.taskId } : {}), ...(c?.title ? { title: c.title } : {}) }, go: rule ? { by: "said", at: e.ts, ...(b.said ? { words: b.said } : {}) } : { by: "you", at: e.ts }, ...(rule ? { via: "GitHub" } : {}), ...(deviceOf(b.taskId) ? { where: deviceOf(b.taskId)! } : {}), ...(b.taskId ? { taskId: b.taskId } : {}), ...(b.act === "open_pr" && b.ref && /^https:\/\//.test(b.ref) ? { link: b.ref } : {}) });
+            break;
+          }
+          // D1222: a step taken, or a question answered, without asking, on their own earlier words.
+          case "ask_read": {
+            const b = e.body as Bodies["ask_read"];
+            if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
+            // Said as done only when Ducter took the step itself: what a task was told to do, nobody saw it do.
+            const out = wentOut(b);
+            const acts = b.done && out ? b.acts ?? [] : [];
+            const took = DID_STEPS.filter((x) => acts.includes(x) && !(x === "push_own_branch" && acts.includes("open_pr")));
+            if (took.length && b.ref) taken.add(b.ref);
+            const link = b.ref && /^https:/.test(b.ref) ? b.ref : undefined;
+            const pr = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(b.ref ?? "");
+            const base = { sub: "auto" as const, at: e.ts, undoHow: b.undo ?? "", who: who(b.taskId), go: { by: "handed" as const, at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(link ? { link } : {}) };
+            took.forEach((step, n) => items.push({ ...base, id: n ? `e${e.seq}.${n}` : `e${e.seq}`, kind: "sent", line: clip(b.does || b.question)!, step, ...(pr ? { to: `${pr[1]}#${pr[2]}` } : {}) }));
+            if (took.length) break;
+            // What was decided, and the question it was decided on; a step only let go, or refused, says itself.
+            const answer = b.would === "go" ? undefined : clip(b.answer);
+            items.push({ ...base, id: `e${e.seq}`, kind: "changed", line: answer ?? clip(b.does || b.question)!, decided: true, ...(out ? { letGo: true as const } : {}), ...(answer ? { asked: clip(b.question)! } : { says: b.no ? ("refused" as const) : ("allowed" as const) }) });
             break;
           }
           case "report": {
@@ -441,15 +465,18 @@ export function createDid(d: DidDeps): Did {
         });
       }
 
+      // A pull request Ducter opened as a question's step is that question's card, never a second one.
+      if (taken.size) items = items.filter((i) => !(i.sub === "pr" && i.link && taken.has(i.link)));
+
       const counts: Partial<Record<DidKind, number>> = {};
       // D832 (research/271 §4.1): a send in their words taken back in its window never went: not counted.
-      for (const it of items) if (!(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
+      for (const it of items) if (!it.decided && !(it.undone && it.text !== undefined)) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
 
       const kinds = (q.kinds ?? []).filter((k) => (DID_KINDS as readonly string[]).includes(k));
       const words = (q.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-      const hay = (it: DidItem) => [it.line, it.to, it.via, it.amount, it.who.title, it.who.routine, it.where?.name].filter(Boolean).join("\n").toLowerCase();
+      const hay = (it: DidItem) => [it.line, it.asked, it.to, it.via, it.amount, it.who.title, it.who.routine, it.where?.name].filter(Boolean).join("\n").toLowerCase();
       const matched = items
-        .filter((it) => !kinds.length || kinds.includes(it.kind))
+        .filter((it) => !kinds.length || (kinds.includes(it.kind) && !it.decided))
         .filter((it) => !words.length || words.every((w) => hay(it).includes(w)))
         .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || (a.id < b.id ? 1 : -1));
       const limit = Math.max(1, Math.min(q.limit ?? 500, 2000));

@@ -132,6 +132,10 @@ describe("Batch B: the Partner pane in three tiers", () => {
     const p = src("partner-story.tsx");
     const trust = p.slice(p.indexOf("function TrustRows"), p.indexOf("export function MoreTier"));
     expect(trust).toContain('<path d="M5 10.5l3.5 3.5L15 6.5" />');
-    expect(trust).toContain("M7 4.5h6"); // the asks list's bubble, in the same quiet stroke as the check
+    expect(p).toContain('const ASK_MARK = "M7 4.5h6');
+    expect(trust).toContain("<path d={ASK_MARK} />"); // the asks list's bubble, in the same quiet stroke as the check
+    // D1222: "ask me first" stands under 先问你 with the bubble, never under 不用问我的.
+    expect(trust).toContain('cls === "asks" && firsts.map(');
+    expect(p.slice(p.indexOf("function StandingList"), p.indexOf("function TrustRows"))).toContain('x.action !== "ask_first"');
   });
 });

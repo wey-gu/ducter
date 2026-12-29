@@ -3,20 +3,25 @@
 // One record per such root, by pointer; task_open and hand-offs carry its id. A brief, a report, another
 // agent's message, and relayed, forwarded, shared or thread words never make one; when more than one
 // thing woke a turn and they don't agree, there is none. A hand-off narrows a goal to its item and never
-// takes it to another repository. Nothing acts on a goal yet: the silent check (goal-check.ts) reads it.
+// takes it to another repository. The read before a question reaches the person (ask-gate.ts, D1222) goes by it.
 import type { Bodies, HandoffBody, LogEvent } from "@ducter/protocol";
 import type { GoalBody, GoalFrom, GoalRoot } from "@ducter/protocol/src/goal.ts";
 import type { HandoffFrom, HandoffItem } from "@ducter/protocol/src/handoff.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
-import { personLine } from "./person-lines.ts";
+import { ownWordsOf, type SomeoneElse } from "./person-lines.ts";
 
 /** Words a goal or a hold can stand on, with where they are. */
 export interface GoalWords {
   /** `log:<seq>`, `task:<id>` or `auto:<id>`. */
   id: string;
   at: string;
+  /** What the person typed; empty for a tap. */
   text: string;
+  /** What those words were about, in an AI's words: never theirs. */
+  on?: string;
+  /** A tap on a card: the pull requests and issues that card named, `owner/repo#n`. A yes to one never stands for another. */
+  tap?: string[];
 }
 
 /** What one task may count as its goal: the record, the repositories it reaches there, the items it is held to. */
@@ -36,7 +41,7 @@ export interface GoalAuto {
 export interface Goals {
   get(goalId: string): GoalBody | undefined;
   /** The goal of a task about to open, from the facts its door knows. */
-  forOpen(taskId: string, input: { brief: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: GoalFrom }): string | undefined;
+  forOpen(taskId: string, input: { own?: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: GoalFrom }): string | undefined;
   /** The one goal the events that woke a turn belong to. */
   ofEvents(seqs: readonly number[]): string | undefined;
   /** The goal a new hand-off carries. */
@@ -70,8 +75,11 @@ export function createGoals(o: {
   autoOfRoutine: (routineId: string) => string | undefined;
   /** The repository a task works in, `owner/repo`. */
   repoOf: (taskId: string) => string | undefined;
+  /** A partner someone else talks to: what is said there is no goal of the person's. */
+  someoneElse?: SomeoneElse;
 }): Goals {
   const { log } = o;
+  const theirs = ownWordsOf(o.someoneElse);
   const byId = new Map<string, GoalBody>();
   const byRoot = new Map<string, GoalBody>();
   const keep = (g: GoalBody) => (byId.set(g.goalId, g), byRoot.set(JSON.stringify(g.root), g), g);
@@ -87,11 +95,12 @@ export function createGoals(o: {
   };
 
   const openOf = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined;
-  const question = (decisionId: string) => log.read({ kinds: ["decision"], text: decisionId, limit: 20 }).map((e) => e.body as Bodies["decision"]).find((d) => d.decisionId === decisionId);
+  const asked = (decisionId: string) => log.read({ kinds: ["decision"], text: decisionId, limit: 20 }).find((e) => (e.body as Bodies["decision"]).decisionId === decisionId);
+  const question = (decisionId: string) => asked(decisionId)?.body as Bodies["decision"] | undefined;
   const goOn = (decisionId: string) =>
     log.read({ kinds: ["decision_resolved"], text: decisionId, limit: 20 }).find((e) => {
       const b = e.body as Bodies["decision_resolved"];
-      return b.decisionId === decisionId && b.by === "user" && b.option === "go" && !b.relayed && e.origin === "user";
+      return b.decisionId === decisionId && b.by === "user" && b.option === "go" && !b.relayed && e.origin === "user" && !theirs.other(e, asked(decisionId)?.persona);
     });
   const cardWords = (d: Bodies["decision"]) => `${d.question}\n${d.goLabel}`;
   /** Their Go on a card that named the work. "Always take from X" and "let this agent write to me" name none. */
@@ -112,7 +121,7 @@ export function createGoals(o: {
       const b = e.body as Bodies["user_msg"];
       if (b.shared || b.thread) return undefined;
     }
-    return personLine(e)?.text;
+    return theirs.line(e)?.text;
   };
   const message = (messageId: string) => log.read({ stream: "channel", kinds: ["bridge_msg"], text: messageId, limit: 50 }).find((e) => ((b) => b.messageId === messageId && b.direction === "in")(e.body as Bodies["bridge_msg"]));
   /** The goal a message's hand-offs carry, when every one of them carries the same. */
@@ -187,8 +196,8 @@ export function createGoals(o: {
       const keepId = f?.routine ? o.autoOfRoutine(f.routine) : undefined;
       const auto = keepId ? o.auto(keepId) : undefined;
       if (keepId && auto) return make({ auto: keepId }, `${auto.said}\n${auto.limits ?? ""}`);
-      // A task they opened themselves: its brief is their words, unless it carries another task's or session's.
-      if (!f && input.origin === "you" && !input.from && !input.adopt && !input.untrusted && input.brief.trim()) return make({ opened: taskId }, input.brief);
+      // A task they opened themselves: what they typed in it is their words (D1221: `own`, never the rest of the brief), unless it carries another task's or session's.
+      if (!f && input.origin === "you" && !input.from && !input.adopt && !input.untrusted && input.own?.trim()) return make({ opened: taskId }, input.own);
       return undefined;
     }),
     forHandoff: safe(({ from, messageId, item, goal }) => {
@@ -214,10 +223,10 @@ export function createGoals(o: {
     words(goal) {
       const r = goal.root;
       if ("said" in r) return r.said.flatMap((seq) => ((e, text) => (e && text ? [{ id: `log:${seq}`, at: e.ts, text }] : []))(at(seq), ((e) => e && own(e))(at(seq))));
-      if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: `[tapped go on "${d.question}"]` }] : []))(goOn(r.go), question(r.go));
-      if ("opened" in r) return ((e) => (e ? [{ id: `task:${r.opened}`, at: e.ts, text: (e.body as Bodies["task_open"]).brief }] : []))(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]);
+      if ("go" in r) return ((e, d) => (e && d ? [{ id: `log:${e.seq}`, at: e.ts, text: "", on: d.question, tap: goal.items }] : []))(goOn(r.go), question(r.go));
+      if ("opened" in r) return ((e, text) => (e && text ? [{ id: `task:${r.opened}`, at: e.ts, text }] : []))(...((e) => [e, e && theirs.line(e)?.text] as const)(log.read({ stream: `task:${r.opened}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]));
       const a = o.auto(r.auto);
-      return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `[the user's standing work "${a.title}"] ${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}` }] : [];
+      return a ? [{ id: `auto:${r.auto}`, at: a.at, text: `${a.said}${a.limits ? `\nLimits: ${a.limits}` : ""}`, on: `their standing work "${a.title}"` }] : [];
     },
   };
 }

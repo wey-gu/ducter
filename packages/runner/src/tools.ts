@@ -511,13 +511,6 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       // (its own writer, never this task), once its words are checked as the owner's.
       let ruleNote = "";
       if (body.ruleChange && opts.ruleChange) ruleNote = ` ${await opts.ruleChange(ctx.taskId, body.ruleChange).catch((err) => `The rule change wasn't opened: ${(err as Error).message}.`)}`;
-      // D1120: marking a reviewed PR ready that the person's standing words for its Auto cover: done, no card.
-      const readied = body.state === "needs_input" ? await core.readyOnWords?.(ctx.taskId, body) : undefined;
-      if (readied && !readied.left.length) return readied.said;
-      if (readied) {
-        body.questions = readied.left;
-        ruleNote += ` ${readied.said}`;
-      }
       const persona = core.tasks.get(ctx.taskId)?.persona;
       // D602: what it lets go is let go now, whatever the report's state (each PR's next owned_news).
       const at = new Date().toISOString();
@@ -578,7 +571,21 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
         const checked = await inTime(opts.checkEvidence(ctx.taskId, body.evidence));
         if (checked?.length === body.evidence.length) body.evidence = body.state === "done" ? checked : body.evidence.map((e, i) => (checked[i]!.sha ? { ...e, sha: checked[i]!.sha } : e));
       }
+      // D1120: marking a reviewed PR ready that the person's standing words for its Auto cover: done, no card.
+      // D1222: last of what takes time: its answer goes back to the task at once, with nothing in between that
+      // could make it old, or send the report back and lose it. What the user has to look at is never read here.
+      const readied = body.state === "needs_input" ? await core.readyOnWords?.(ctx.taskId, body) : undefined;
+      if (readied) {
+        body.questions = readied.left;
+        ruleNote += ` ${readied.said}`;
+        // D1222: every question was kept from the person: what it says it did stays on the record, and it goes on.
+        if (!readied.left.length) (body.state = "progress"), (body.spared = true);
+      }
       const card = core.tasks.get(ctx.taskId);
+      /** Where the report leaves its task. One the person put down stays down: its last words are kept, and wake nothing. */
+      const stands = (a: Attention) => {
+        if (core.tasks.get(ctx.taskId!)?.attention !== "dropped") core.tasks.setState(ctx.taskId!, a, card?.residency ?? "hot");
+      };
       // D609: a helper's task sends the work back with why (returned or declined) before the report:
       // the sender hears it once, in its own place, and the auto outcome that follows is not a second word.
       let backNote = "";
@@ -590,7 +597,7 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       // D339: the same wait said again, with no word from the person since, is not a new report: on
       // hel a phone task said 在等 three times in a row after a Stop (once per note it was told).
       if (!docAgain && sameWaitAgain(core, ctx.taskId, body)) {
-        core.tasks.setState(ctx.taskId, ATTENTION[body.state], card?.residency ?? "hot");
+        stands(ATTENTION[body.state]);
         return "Already reported: this says the same as your last report, and the user hasn't written since, so nothing new was sent to them. End your turn now; any answer will arrive as a new message.";
       }
       // D437: a result that changed code, or something a Go would send, is read once by another AI first.
@@ -599,14 +606,18 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       const plainDirect = body.direct && body.state === "done" && !body.questions.some((q) => q.blocking) && !opts.freshLook?.waiting?.(ctx.taskId);
       if (!plainDirect && opts.freshLook?.take(ctx.taskId, body, docAgain)) {
         const notShown = refused.length ? ` Not shown: ${refused.join("; ")}.` : "";
-        return `${docAgain && opts.freshLook.heldWithDocWords ? opts.freshLook.heldWithDocWords : opts.freshLook.heldWords}${notShown}`;
+        return `${docAgain && opts.freshLook.heldWithDocWords ? opts.freshLook.heldWithDocWords : opts.freshLook.heldWords}${notShown}${ruleNote}`; // D1222: what was answered already is said now, not lost with the look
       }
       // The look won't read it: the document's findings go back as the tool's answer (D439).
-      if (docAgain) return docAgain.words + (refused.length ? ` Not shown: ${refused.join("; ")}.` : "");
+      if (docAgain) return docAgain.words + (refused.length ? ` Not shown: ${refused.join("; ")}.` : "") + ruleNote;
+      // D1222: what was settled without asking is said by Ducter in the next report the person sees, where they can answer it.
+      const went = body.state === "progress" ? undefined : core.owedWords?.(ctx.taskId);
+      if (went) (body.went = went), (body.summary = `${body.summary}\n\n${went}`);
       core.log.append({ persona, stream: `task:${ctx.taskId}`, origin: "task", kind: "report", body });
       // No reason text: task_state.reason is user-facing copy (decisions.ts sets blocked/failed ones).
-      core.tasks.setState(ctx.taskId, body.state === "done" && core.askedAside?.(ctx.taskId) ? "needs_you" : ATTENTION[body.state], card?.residency ?? "hot");
+      stands(body.state === "done" && core.askedAside?.(ctx.taskId) ? "needs_you" : ATTENTION[body.state]);
       const notShown = refused.length ? ` Not shown: ${refused.join("; ")}.` : "";
+      if (body.spared) return `Your report is kept; its questions were not sent.${notShown}${notLetGo}${backNote}${ruleNote}`;
       return body.state === "progress"
         ? `Reported.${notShown}${notLetGo}${backNote}${ruleNote} Keep working.`
         : `Reported.${notShown}${notLetGo}${backNote}${ruleNote} End your turn now; any answer will arrive as a new message.`;

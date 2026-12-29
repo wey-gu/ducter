@@ -7,6 +7,8 @@ import { realClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { editActionOf } from "../src/connections.ts";
 import { createDid, rangeOf, writeKind } from "../src/did.ts";
+import { join } from "node:path";
+import { openLog } from "../src/log.ts";
 import { tempDir } from "./helpers.ts";
 import { seedDidDay } from "./did-day.ts";
 
@@ -267,4 +269,42 @@ test("only what came back: a PR logged with a branch name isn't listed; a said s
   const after = did.query({ since: new Date(Date.now() - 60_000).toISOString() }).items;
   expect(after.filter((i) => i.go?.by === "said").map((i) => i.unsure)).toEqual([undefined]);
   expect(after.filter((i) => i.kind === "changed" && i.sub === "pr" && !i.go?.by.startsWith("said")).length).toBe(1);
+});
+
+test("D1222: a row says what was decided and on which question, a step as done only when Ducter took it, newest first", () => {
+  const t = tempDir();
+  const log = openLog({ path: join(t.dir, "d.db"), persona: "default" });
+  try {
+    const read = (b: object) => log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a", taskId: "t1", question: "The question?", why: "handed", ...b } } as never);
+    const ref = "https://github.com/acme/board/pull/41";
+    read({ would: "asked", answer: "Loosen no check" });
+    read({ would: "own", answer: "Guard in the exporter", undo: "revert it" });
+    read({ would: "answer", no: true, does: "Post the results", acts: ["progress_comment"] });
+    read({ would: "go", does: "Post the results", acts: ["progress_comment"] });
+    read({ would: "go", does: "Fix the next", acts: ["own_work"] });
+    read({ would: "go", does: "Mark #41 ready", acts: ["mark_ready"], done: true, ref });
+    read({ would: "go", does: "Push, then open the PR", acts: ["push_own_branch", "open_pr"], done: true, ref });
+    read({ would: "go", does: "Mark #41 ready and post the results", acts: ["mark_ready"], done: true, ref });
+    read({ would: "go", does: "Mark #41 ready and post the results", acts: ["progress_comment"] });
+    const { items, counts } = createDid({ log, tasks: { get: () => undefined } as never }).query({});
+    const of = (x: (typeof items)[number]) => [x.kind, x.line, x.asked, x.step, x.to, x.says, x.decided].map((v) => v ?? "").join("|");
+    expect(items.map(of).sort()).toEqual([
+      "changed|Fix the next||||allowed|true",
+      "changed|Guard in the exporter|The question?||||true",
+      "changed|Loosen no check|The question?||||true",
+      "changed|Mark #41 ready and post the results||||allowed|true",
+      "changed|Post the results||||allowed|true",
+      "changed|Post the results||||refused|true",
+      "sent|Mark #41 ready and post the results||mark_ready|acme/board#41||",
+      "sent|Mark #41 ready||mark_ready|acme/board#41||",
+      "sent|Push, then open the PR||open_pr|acme/board#41||",
+    ]);
+    expect(counts).toEqual({ sent: 3 });
+    expect(new Set(items.map((x) => x.id)).size).toBe(items.length);
+    const at = items.map((x) => Date.parse(x.at));
+    expect(at).toEqual([...at].sort((a, b) => b - a));
+  } finally {
+    log.close();
+    t.cleanup();
+  }
 });

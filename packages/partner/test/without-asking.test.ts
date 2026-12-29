@@ -101,3 +101,30 @@ test("words relayed through the CLI never count as theirs: not a message, not a 
   expect(core.decisions.resolution(d.decisionId)).toMatchObject({ by: "said", said: "推送这类直接推，不用再问" });
   expect(core.decisions.resolution(d.decisionId)!.said).not.toContain("转达");
 });
+
+// D1222: ask_first holds over whatever was let go.
+test("ask_first stops every kept go at once, for everything or one task, until it is taken back", async () => {
+  for (const s of core.standing.list()) core.standing.revoke(s.id);
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "review 直接发。从现在起什么都先问我。这个任务先问我。不用先问了" } });
+  await call({ do: "keep", action: "pr_review", said: "review 直接发" });
+  expect((await call({ do: "keep", action: "ask_first", said: "从现在起什么都先问我" })).ok).toBe(true);
+  expect(core.standing.allows("pr_review", "acme/board#1")).toBeUndefined();
+  expect((await call({ do: "take_back", action: "ask_first", said: "不用先问了" })).ok).toBe(true);
+  expect(core.standing.allows("pr_review", "acme/board#1")).toBeDefined();
+  await call({ do: "keep", action: "branch_push", said: "review 直接发" });
+  await call({ do: "keep", action: "ask_first", task: "bs1", said: "这个任务先问我" });
+  expect(core.standing.covers("branch_push", { taskId: "bs1" })).toBeUndefined();
+  expect(core.standing.covers("branch_push", { taskId: "bs2" })).toBeDefined();
+});
+
+// D1222: the partner said "I'll ask first from now on" after a take_back that stored nothing of the kind.
+test("a take_back never passes for \"ask me first about everything\": what isn't stored is said to it", async () => {
+  for (const s of core.standing.list()) core.standing.revoke(s.id);
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "从现在起往外发任何东西之前都先问我" } });
+  const said = "往外发任何东西之前都先问我";
+  expect(await call({ do: "take_back", action: "ask_first", said })).toMatchObject({ ok: false, error: expect.stringContaining("do: keep, action: ask_first") });
+  expect((await call({ do: "take_back", action: "pr_review", said })).note).toContain("do: keep, action: ask_first");
+  expect((await call({ do: "keep", action: "ask_first", said })).ok).toBe(true);
+  expect(core.standing.asksFirst()).toBeDefined();
+  expect((await call({ do: "take_back", action: "ask_first", said: "先问我" })).note).toContain("goes ahead again");
+});

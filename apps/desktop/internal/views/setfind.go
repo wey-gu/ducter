@@ -86,6 +86,13 @@ var setIndex = []setEntry{
 	{id: "talk", tab: TabPartner, key: "settings.talk.row", near: "partner.talk.title"},
 	{id: "records", tab: TabPartner, key: "records.look", near: "records.title"},
 	{id: "trust", tab: TabPartner, key: "partner.trust.title"},
+	// D1222's switch, in 要不要先问's group; a home from before it lands on the group's heading.
+	{id: "handed", tab: TabPartner, key: "handed.row", near: "partner.trust.title", value: sfSet(func(a *App) string {
+		if h := a.S.Settings.HandedGo; h != nil {
+			return sfOnOff(a, *h)
+		}
+		return ""
+	})},
 	{id: "nightasks", tab: TabPartner, key: "nightasks.row", near: "partner.more", value: sfSet(func(a *App) string {
 		p := a.S.Settings.Peers
 		return sfOnOff(a, p != nil && p.KnowledgeAsks != nil && *p.KnowledgeAsks)

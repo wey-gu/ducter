@@ -234,12 +234,22 @@ func (a *App) didField(c *ui.Context) ui.Element {
 	return in
 }
 
-// didChips is the one row of filters on a sunk track: All, then each kind,
-// with its count for the range when there is one (its own element).
+// didChips is the one row of filters on a sunk track: All, then each kind the
+// range has something of, with its count (its own element).
 func (a *App) didChips(c *ui.Context, res *protocol.DidFrame) {
 	t := a.T
 	ds := &a.did
-	kinds := append([]string{""}, protocol.DidKinds...)
+	// Only kinds there is something of, and no bar with one kind only: it would
+	// filter nothing. A chosen one stays, so it can be left.
+	kinds := []string{""}
+	for _, k := range protocol.DidKinds {
+		if res.Counts[k] > 0 || ds.kind == k {
+			kinds = append(kinds, k)
+		}
+	}
+	if len(kinds) < 3 && ds.kind == "" {
+		return
+	}
 	const pad = float32(3)
 	ui.Row(c.Key("did-chips-row")).Children(func() {
 		ui.ScrollHorizontal(c.Key("did-chips-scroll")).Shrink(1).MinWidth(0).Children(func() {
@@ -388,16 +398,21 @@ func (a *App) didDayName(day, now time.Time) string {
 // then the empty day or its cards.
 func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 	t := a.T
-	counts := map[string]int{}
+	counts, decided, letGo := map[string]int{}, 0, false
 	for _, it := range g.items {
+		if it.Decided {
+			decided++
+			letGo = letGo || it.LetGo
+		}
 		// D832 (research/271 §4.1): a send in their words taken back in its window never went.
-		if it.Undone && it.Text != "" {
+		if it.Decided || it.Undone && it.Text != "" {
 			continue
 		}
 		counts[it.Kind]++
 	}
 	outward := counts["sent"] + counts["paid"] + counts["called"]
-	isToday := pastDayDiff(g.day, now) == 0
+	// Said only when it is known: a step let go that nobody saw the end of leaves the claim out.
+	empty := pastDayDiff(g.day, now) == 0 && outward == 0 && !letGo && !a.didNarrowed()
 	ui.Column(c.Key("day:" + g.day.Format("2006-01-02"))).Gap(t.S3).Children(func() {
 		ui.Row(c.Key("head")).Gap(t.S3).AlignItems(ui.Center).MinHeight(24).Padding(0, t.S2).Wrap().Children(func() {
 			uiText(c, a.didDayName(g.day, now)).Font(t.Display).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).SingleLine()
@@ -411,8 +426,13 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 				uiText(c.Key("n:"+k.kind), k.n).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
 					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
 			}
+			// Under the empty day's character it is said there, not twice.
+			if decided > 0 && !empty {
+				uiText(c.Key("n:decided"), a.L.N("did.empty.decided", decided, decided)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").
+					Padding(2, t.S2).Radius(t.RadiusXS).Background(t.SurfaceSunken).SingleLine()
+			}
 		})
-		if isToday && outward == 0 && !a.didNarrowed() {
+		if empty {
 			a.didEmptyDay(c, g.items)
 		} else if outward == 0 && counts["read"] == len(g.items) && len(g.items) > 0 {
 			uiText(c.Key("reads-only"), a.L.T("did.reads.only")).FontSize(t.SM).TextColor(t.InkMuted).Padding(0, t.S2)
@@ -432,11 +452,13 @@ func (a *App) didDaySection(c *ui.Context, g didDayGroup, now time.Time) {
 func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 	t := a.T
 	accounts := map[string]bool{}
-	changes := 0
+	changes, decided := 0, 0
 	for _, it := range items {
-		switch it.Kind {
-		case "read":
+		switch {
+		case it.Kind == "read":
 			accounts[firstNonEmpty(it.Via, it.To, it.ID)] = true
+		case it.Decided:
+			decided++
 		default:
 			changes++
 		}
@@ -455,7 +477,10 @@ func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 			if changes > 0 {
 				fact("changed", a.L.N("did.empty.changed", changes, changes))
 			}
-			if len(accounts) == 0 && changes == 0 {
+			if decided > 0 {
+				fact("decided", a.L.N("did.empty.decided", decided, decided))
+			}
+			if len(accounts) == 0 && changes == 0 && decided == 0 {
 				fact("nothing", a.L.T("did.empty.nothing"))
 			}
 		})
@@ -491,7 +516,15 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.N("did.l.changed.files", n, n)
 	case k == "sent" && s == "message" && it.To == "":
 		return l.T("did.l.sent.message.none")
-	case k == "changed" && s == "auto" && it.Line != "":
+	case s == "auto" && it.Step != "" && it.To != "": // D1222: Ducter took it, and it went
+		return l.T("did.l.step."+it.Step, it.To)
+	case s == "auto" && it.Step != "":
+		return l.T("did.l.step." + it.Step + ".none")
+	case s == "auto" && it.Says == "refused":
+		return l.T("did.l.refused", it.Line)
+	case s == "auto" && (it.LetGo || it.Says == "allowed") && it.Line != "":
+		return l.T("did.l.letGo", it.Line) // D1222: let go, and nobody saw it done
+	case (k == "changed" || k == "sent") && s == "auto" && it.Line != "":
 		return it.Line // D850: the act itself is the title
 	}
 	// The ones that name what they reached, or what they went through.
@@ -554,6 +587,16 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 			} else {
 				out = append(out, l.T("did.go.said", g.Words))
 			}
+		case "handed": // D1222: inside work they handed over
+			if g.Answered {
+				out = append(out, l.T("did.go.answered"))
+			} else if g.Words != "" {
+				out = append(out, l.T("did.go.handed", g.Words))
+			} else if it.UndoHow != nil && *it.UndoHow != "" {
+				out = append(out, l.T("did.go.method"))
+			} else {
+				out = append(out, l.T("did.go.earlier"))
+			}
 		case "standin": // D965: answered as they said, in their words
 			if g.Words == "" { // D967 phase 2: a default rests on no quote
 				out = append(out, l.T("did.go.standin.default"))
@@ -607,6 +650,12 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 	} else if it.NoUndo {
 		out = append(out, l.T("did.noUndo"))
 	}
+	// D1222: settled without asking: how it is taken back.
+	if it.UndoHow != nil && *it.UndoHow != "" {
+		out = append(out, l.T("did.undoHow", *it.UndoHow))
+	} else if it.UndoHow != nil {
+		out = append(out, l.T("did.undoTell"))
+	}
 	return out
 }
 
@@ -628,12 +677,22 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 		ui.Column(c.Key("main")).Grow(1).Shrink(1).MinWidth(0).Gap(t.S1 + 1).Children(func() {
 			// The line, then the amount in its one place, the trailing slot before the time
 			// (D850 addendum: the same on every card at every width).
-			ui.Row(c.Key("l1")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).MinHeight(22).Children(func() {
+			long := it.Sub == "auto" && it.Asked != "" // D1222: an answer is read whole
+			row := ui.Row(c.Key("l1")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).MinHeight(22)
+			if long {
+				row.AlignItems(ui.Start)
+			}
+			row.Children(func() {
 				ink := t.Ink
 				if faded { // faded by colour (D374)
 					ink = t.InkMuted
 				}
-				uiText(c, keepWords(autospace(line))).FontSize(t.MD).FontWeight(600).TextColor(ink).SingleLine().Shrink(1).MinWidth(0).Tooltip(line)
+				title := uiText(c, keepWords(autospace(line))).FontSize(t.MD).FontWeight(600).TextColor(ink).Shrink(1).MinWidth(0).Tooltip(line)
+				if long {
+					title.LineHeight(leadingFor(line, 1.4)).MaxLines(4)
+				} else {
+					title.SingleLine()
+				}
 				if it.Unsure != "" {
 					uiText(c.Key("unsure"), a.L.T("did.unsure."+it.Unsure)).FontSize(t.XS).FontWeight(700).TextColor(t.NeedsYou.Ink).
 						Padding(1, t.S2).Radius(t.RadiusXS).Background(t.NeedsYou.Surface).SingleLine().Shrink(0)
@@ -646,7 +705,7 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 				uiText(c.Key("at"), i18n.Clock(store.ParseTime(it.At))).FontSize(t.XS).TextColor(t.InkMuted).FontFeatures("tnum").SingleLine().Shrink(0)
 			})
 			if s := strings.TrimSpace(a.didOwn(it)); s != "" {
-				uiText(c.Key("own"), keepWords(autospace(s))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(leadingFor(s, 1.45)).MaxLines(2).MinWidth(0)
+				uiText(c.Key("own"), keepWords(autospace(s))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(leadingFor(s, 1.45)).MaxLines(map[bool]int{false: 2, true: 5}[it.Sub == "auto"]).MinWidth(0)
 			}
 			// D832 (research/271 §4.1): a send in their own words: the whole text that went, a quiet block.
 			if s := strings.TrimSpace(it.Text); s != "" {
@@ -799,6 +858,9 @@ func (a *App) didLink(c *ui.Context, key string) {
 // language (电话, not the store's "Phone") (D443).
 func (a *App) didOwn(it *protocol.DidItem) string {
 	if it.Sub == "auto" {
+		if it.Asked != "" { // D1222: what was decided, then the question
+			return a.L.T("did.asked", it.Asked)
+		}
 		return "" // its line is the title already
 	}
 	if it.Detail != "" {

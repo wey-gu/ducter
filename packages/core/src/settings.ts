@@ -13,6 +13,9 @@ import type { PushStore } from "./push.ts";
 import { geminiDecisionKeyStore } from "./gemini-decision.ts";
 import { jevKeyStore } from "./jev.ts";
 
+/** D1222: on for everybody once the replay against the author's real answers held (research/339). */
+export const HANDED_GO_DEFAULT = true;
+
 export const SETTINGS_FILE = "settings.json";
 export const PERSONA_FILE = "persona.json";
 const NOTED_SHOWN = 12;
@@ -79,6 +82,8 @@ interface SettingsFile {
   memToday?: boolean;
   /** D969, D1158: typed decision backend at the chat-app doors (off by default; keys are in their own files). */
   decide?: { jev?: boolean; backend?: DecideBackendKind };
+  /** D1222: goes ahead inside what they handed over; absent: HANDED_GO_DEFAULT. */
+  handedGo?: boolean;
   /** D965: 代你答 (absent: on). off: the person turned it off; since: when they last turned it on (the guard counts from there). */
   standIn?: { off?: true; since?: string };
   /** D298: false after 别再看了 / Stop looking: the first words never read the person's own agents' records. */
@@ -353,6 +358,7 @@ export function openSettings(opts: {
       ...(data.memTalk ? { memTalk: true } : {}),
       ...(data.memToday ? { memToday: true } : {}),
       ...(jevOffered() || decideWanted() !== "model" ? { decide: { jev: decideBackend() === "jev", key: jevKeys.has(), backend: decideBackend(), ...(geminiKeys.has() ? { geminiKey: true as const } : {}), offered: true as const } } : {}),
+      handedGo: data.handedGo ?? HANDED_GO_DEFAULT,
       ...(data.standIn?.off || data.standIn?.since ? { standIn: { ...(data.standIn.off ? { off: true as const } : {}), ...(data.standIn.since ? { since: data.standIn.since } : {}) } } : {}),
       // D822: the offer only while it waits: switch off, memory on, never answered.
       ...(typeof data.memTalkOffer === "number" && !data.memTalk && !opts.memoryPinnedOff && data.memory !== false ? { memTalkOffer: data.memTalkOffer } : {}),
@@ -785,6 +791,7 @@ export function openSettings(opts: {
         const kept = next === "gemini" ? { jev: false, backend: next } : { jev: next === "jev" };
         if (next !== decideWanted()) (data.decide = kept), did.push("decide");
       }
+      if (typeof patch.handedGo === "boolean" && patch.handedGo !== (data.handedGo ?? HANDED_GO_DEFAULT)) (data.handedGo = patch.handedGo), did.push("handedGo");
       // D965: the person's own switch; turning it on again starts the guard's count afresh.
       if (patch.standIn && typeof patch.standIn === "object" && !!data.standIn?.off !== !!patch.standIn.off) {
         data.standIn = patch.standIn.off ? { off: true } : { since: new Date().toISOString() };

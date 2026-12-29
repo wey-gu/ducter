@@ -149,6 +149,13 @@ export const SETTABLE: Record<string, Settable> = {
     card: { zh: ["夜里让我替你问同事的伙伴？只问问题，不请他们做事。", "打开"], en: ["Let me ask colleagues' partners for you at night? Questions only, never asks to act.", "Turn it on"] },
     undo: (s) => ({ peers: { knowledgeAsks: !!s.peers?.knowledgeAsks } as PeersSettings }),
   },
+  handed: {
+    what: "inside work they handed over, a task goes on without asking: pushing its own branch, opening its pull request, comments and checks on it, and questions that don't need their call; never a merge, a message to a person, publishing, deleting, spending or keys (\"ask me first\" about one task or everything is without_asking ask_first, not this)",
+    now: (s) => onOff(!!s.handedGo),
+    values: "on | off",
+    patch: (v) => (bool(v) === undefined ? undefined : { handedGo: bool(v)! }),
+    undo: (s) => ({ handedGo: !!s.handedGo }),
+  },
   standin: {
     what: "when a task asks something they already answered (their own words in the conversation, the run's thread, or a rule they kept), Ducter answers it in their words, labeled, with Take back; never payments, deleting, skipping checks or OKs that must be theirs",
     now: (s) => onOff(!s.standIn?.off),

@@ -29,7 +29,7 @@ import type { Clock } from "./clock.ts";
 import { plainAsk, plainShape, type Decisions } from "./decisions.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import type { Past } from "./past.ts";
-import { personLine } from "./person-lines.ts";
+import { personLine, type SomeoneElse } from "./person-lines.ts";
 import { DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 
 /**
@@ -98,11 +98,13 @@ export interface StandInDeps {
   needsYou: (taskId: string) => void;
   /** Questions a task asks that never reach the stand-in, by structure (an Auto's gate, a marked task). */
   skip?: (d: Bodies["decision"]) => boolean;
+  /** D1222: "ask me first" stands for this task or everything: it answers nothing. */
+  asksFirst?: (taskId?: string) => boolean;
   /**
    * D967 (谁在跟它说话): this conversation belongs to a partner someone else talks to: what was said
    * there is that person's, never the owner's words (absent: every conversation is the person's).
    */
-  someoneElse?: (persona: string | undefined) => boolean;
+  someoneElse?: SomeoneElse;
   /** D967 phase 2: whether the person is here now (a client seen lately): a default doesn't count down then. */
   present?: () => boolean;
   /** D967: the hub its read-only tools are served on (absent: it judges from what it is given). */
@@ -248,13 +250,13 @@ export function createStandIn(d: StandInDeps): StandIn {
     const g: StandInGround = { source: "said", text: said.text, at: said.at, where: "ducter", id: `log:${e.seq}` };
     if (e.kind === "user_msg") {
       const p = partnerOf(e);
-      if (d.someoneElse?.(p)) return undefined;
+      if (d.someoneElse?.(p, e.seq)) return undefined;
       const name = p && p !== DEFAULT_PARTNER ? d.partnerName?.(p) ?? p : undefined;
       return { ...g, ...(name ? { label: `to ${name}` } : {}) };
     }
-    if (e.kind === "decision_resolved") return d.someoneElse?.(e.persona) ? undefined : g;
+    if (e.kind === "decision_resolved") return d.someoneElse?.(e.persona, e.seq) ? undefined : g;
     const taskId = taskOf(e);
-    if (!taskId || othersTask(taskId)) return undefined;
+    if (!taskId || d.someoneElse?.(d.card?.(taskId)?.persona, e.seq)) return undefined;
     return { ...g, label: e.kind === "task_open" ? `the brief they wrote for the task "${cut(titleOf(taskId), 60)}"` : `to the task "${cut(titleOf(taskId), 60)}"` };
   }
   /** The person's own lines in one task, oldest first (its brief when they wrote it, what they typed into it). */
@@ -564,7 +566,7 @@ export function createStandIn(d: StandInDeps): StandIn {
     // D1007: or the partner's own plain question (no task): never an offer, a round's end, an Auto's
     // start or rule change, a write in their name, someone else's hand-over (plainShape and the keys below).
     const own = !q.taskId;
-    if (!(own ? partnerAsk(q, persona) : plainAsk(q)) || q.stop || q.record || q.again || q.rulePr || d.skip?.(q)) return;
+    if (!(own ? partnerAsk(q, persona) : plainAsk(q)) || q.stop || q.record || q.again || q.rulePr || d.asksFirst?.(q.taskId) || d.skip?.(q)) return;
     const ask = d.ask();
     const t = q.taskId ? d.task(q.taskId) : undefined;
     if (!ask || (!own && !t?.open)) return;
@@ -617,7 +619,7 @@ export function createStandIn(d: StandInDeps): StandIn {
       return;
     }
     // Still open, still on, still not narrowed: the person may have answered while it thought.
-    if (stopped || !d.decisions.isPending(q.decisionId) || !standInActs(d.settings()).length || narrowed()) return;
+    if (stopped || !d.decisions.isPending(q.decisionId) || !standInActs(d.settings()).length || narrowed() || d.asksFirst?.(q.taskId)) return;
     // D967 phase 2: an undoable default waits first (while the person is there, it doesn't count down).
     // D1007: the partner's own question is answered only from what they already said, never by a default.
     if (own && held.undo !== undefined) return;
@@ -705,7 +707,7 @@ export function createStandIn(d: StandInDeps): StandIn {
     const b = e.body as Bodies["standin_default"];
     const again = () => waiting.set(id, d.clock.setTimeout(() => look(id), CHECK_MS));
     // Off, or stopped by the guard: it waits for the person, as any question does.
-    if (!standInActs(d.settings()).length || narrowed()) return;
+    if (!standInActs(d.settings()).length || narrowed() || d.asksFirst?.(d.decisions.get(id)?.taskId)) return;
     if (d.present?.()) {
       // Where the person is, they answer: no countdown (the card says what it would do if they were away).
       if (b.goesAt) d.log.append({ stream: "standin", origin: "system", kind: "standin_default", body: { ...b, goesAt: undefined } });

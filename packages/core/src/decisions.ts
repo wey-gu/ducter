@@ -12,7 +12,7 @@ import { keyReadyText, keyRefusedText } from "./saved/key-words.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { outwardCard, outwardChoice } from "@ducter/protocol/src/outward-ask.ts";
 import { laterable, laterRefusal } from "@ducter/protocol/src/later.ts";
-import { settlesByDefault } from "@ducter/protocol/src/open-asks.ts";
+import { settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
 import { conversationOf, createReadPositions } from "./read-positions.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
@@ -85,6 +85,8 @@ export interface Decisions {
   takeUnforwarded(): { taskId: string; text: string; decisionId: string; from: "user" | "ducter"; logged?: number }[];
   /** D481: every question open now (On hand's openAsks: the one source of truth for "open"). */
   openIds(): string[];
+  /** D1222: they said "ask me first": cards whose Go would go by itself lose that, and wait. */
+  holdDefaults(): void;
   /** D481: the Log seqs that make a question what it is: its decision event, then its later/back/seen and its resolution. */
   seqsOf(decisionId: string): number[];
   /** D481: the resolution of a question, once it has one. */
@@ -150,6 +152,8 @@ export function plainShape(d: Bodies["decision"]): boolean {
   // D780: a task that started from untrusted content asking for an outward step: the floor.
   if (d.untrusted) return false;
   if (d.look?.left.length) return false;
+  // D1221: what an Auto is told or may do is the person's own Go, always: nothing answers it, withholds it or lets it go for them.
+  if (d.keep?.ask === "words" || d.keep?.ask === "set") return false;
   return !destructiveChoice(d.question, d.goLabel);
 }
 
@@ -282,6 +286,8 @@ export function createDecisions(opts: {
   defaultDelayMs?: number;
   /** The user's setting (D71), read when a decision is asked; defaultDelayMs (env, tests) wins. */
   delayMs?: () => number;
+  /** D1222: they said to ask first, about this task or everything: no Go goes by itself, and no earlier one is used again. */
+  asksFirst?: (taskId?: string) => boolean;
   onDecision?: DecisionHook;
   /** A task whose done reports don't finish it (a keep-going loop that is still on, D113). */
   holds?: (taskId: string) => boolean;
@@ -304,7 +310,7 @@ export function createDecisions(opts: {
    * card), and the step Ducter takes on the person's own Go (push its branch, or push and open its
    * PR), answering with what the task hears of it.
    */
-  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string }>;
+  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string; ref?: string }>;
   /** D939 (H): a task that is an Auto's run (a bound channel's item): its relayed answers carry AUTO_ANSWER_SCOPE. */
   autoRun?: (taskId: string) => boolean;
 }): Decisions {
@@ -365,6 +371,15 @@ export function createDecisions(opts: {
   // after that ran it again.
   const dropped = (taskId: string | undefined) => !!taskId && tasks.get(taskId)?.attention === "dropped";
 
+  /** D1222: a Go that would go by itself, while they said to ask first; or its countdown was taken off for that ("" kept). */
+  const heldGo = (d: Bodies["decision"]) => d.defaultOption === "go" && (restarted.get(d.decisionId) === "" || !!opts.asksFirst?.(d.taskId));
+  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !heldGo(d);
+  /** "Ask me first" said: every open card it covers loses its countdown, for every client, and stays until answered. */
+  const holdDefaults = () => {
+    for (const d of all.values())
+      if (!resolved.has(d.decisionId) && settlesAlone(d) && d.defaultOption === "go" && restarted.get(d.decisionId) !== "" && opts.asksFirst?.(d.taskId))
+        log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: d.decisionId, defaultAt: "" } });
+  };
   const schedule = (d0: Bodies["decision"]) => {
     const r = restarted.get(d0.decisionId);
     const d = r ? { ...d0, defaultAt: r } : d0;
@@ -380,7 +395,7 @@ export function createDecisions(opts: {
     const ms = Date.parse(d.defaultAt!) - clock.now();
     const fire = () => {
       timers.delete(d.decisionId);
-      settleDefault(d);
+      if (settlesByDefault(d)) settleDefault(d);
     };
     timers.set(d.decisionId, clock.setTimeout(fire, Math.max(0, ms)));
   };
@@ -430,7 +445,7 @@ export function createDecisions(opts: {
         // card for them, never one with findings on it).
         const outward = (!!q.step && TASK_STEP_ACTIONS.includes(q.step)) || outwardChoice(q.text, q.default);
         const goAlone = !r.look?.left.length && (!outward || !!r.look);
-        const hasDefault = named && !destructiveChoice(q.text, q.default) && goAlone;
+        const hasDefault = named && !opts.asksFirst?.(r.taskId) && !destructiveChoice(q.text, q.default) && goAlone;
         const body: Bodies["decision"] = {
           decisionId: q.write?.decisionId ?? newId(),
           taskId: r.taskId,
@@ -441,6 +456,7 @@ export function createDecisions(opts: {
           goLabel: named ? q.default!.trim() : words(GO_PLAIN, langOf(r.taskId, q.text)),
           defaultOption: hasDefault ? "go" : "hold",
           reversible: q.reversible,
+          ...(q.askRead ? { askRead: q.askRead } : {}), // D1222
           ...(q.signIn ? { signIn: q.signIn } : {}),
           // D1077: a form is answered by its own Send, never by a default or a bare Go.
           ...(q.form ? { form: q.form, goLabel: q.form.submit ?? words(FORM_SEND, langOf(r.taskId, q.text)), defaultOption: "hold" as const } : {}),
@@ -522,11 +538,12 @@ export function createDecisions(opts: {
       // answered before this reaction ran (a fast Go, a reply), the task is acting on that answer;
       // a stale 等你 must not move it back (the answer already left needs-you the moment it arrived).
       later(() => {
-        if (made.some((id) => !resolved.has(id))) setAttention(r.taskId, "needs_you");
+        if (!dropped(r.taskId) && made.some((id) => !resolved.has(id))) setAttention(r.taskId, "needs_you");
       });
       return;
     }
     later(() => {
+      if (dropped(r.taskId)) return; // put down by the person: its last report brings it back to nobody
       switch (r.state) {
         case "blocked":
           return setAttention(r.taskId, "blocked", r.summary.slice(0, 120));
@@ -538,6 +555,8 @@ export function createDecisions(opts: {
           // D279: a progress report written after it armed its own wait (a loop's "back at
           // 21:59") doesn't put it back on Working; the wake does.
           if (opts.rests?.(r.taskId) && tasks.get(r.taskId)?.attention === "blocked") return;
+          // D1222: a question was kept from the person because an earlier one of its is still in front of them.
+          if (r.spared && tasks.pendingDecisions(r.taskId).some((id) => all.has(id) && !resolved.has(id))) return setAttention(r.taskId, "needs_you");
           return setAttention(r.taskId, "working");
         case "done":
           // A try of a keep-going loop (D113): the loop decides when it is done, not the try.
@@ -606,7 +625,7 @@ export function createDecisions(opts: {
   /** D1004: per task, the branch a Go covers later pushes to (its own branch, or the clone it named), and that Go. */
   const covered = new Map<string, { branch: string; dir?: string; r: Bodies["decision_resolved"] }>();
   const onCoveredPush = (taskId: string, at: { dir: string; branch: string } | undefined): boolean => {
-    const c = covered.get(taskId);
+    const c = opts.asksFirst?.(taskId) ? undefined : covered.get(taskId);
     if (!c) return false;
     const p = tasks.get(taskId)?.place;
     const branch = at?.branch ?? (p?.kind === "repo" ? p.branch : undefined);
@@ -639,7 +658,7 @@ export function createDecisions(opts: {
   };
   /** The task asks a step its person already said Go to and that didn't go: taken on that Go (true), never a second card. */
   const onEarlierGo = (taskId: string, step: string, at: { dir: string; branch: string } | undefined, words: string): boolean => {
-    const o = owed.get(taskId);
+    const o = opts.asksFirst?.(taskId) ? undefined : owed.get(taskId);
     if (!o || o.step !== step || clock.now() - o.ts > OWED_MS) return false;
     // D1118: a Go for one PR never stands for another the task asks about next.
     if (step === "pr_ready" && prNumbersIn(words).some((n) => !prNumbersIn(cardWords(o.r)).includes(n))) return false;
@@ -679,7 +698,7 @@ export function createDecisions(opts: {
   /** Its countdown again, as long as it was first given (no countdown, none). */
   const restartAt = (id: string): string | undefined => {
     const d = all.get(id);
-    if (!d?.reversible || !d.defaultAt) return undefined;
+    if (!d?.reversible || !d.defaultAt || heldGo(d)) return undefined;
     if (d.defaultOption === "go" && !goMayApplyItself(d)) return undefined;
     const asked = askedTs.get(id);
     const len = asked !== undefined && Number.isFinite(asked) ? Math.max(60_000, Date.parse(d.defaultAt) - asked) : delay();
@@ -694,7 +713,7 @@ export function createDecisions(opts: {
   /** Its countdown, once it needs one, from the first read past its return. */
   const counts = (id: string) => {
     const d = all.get(id);
-    return !!d?.reversible && !!d.defaultAt && (d.defaultOption !== "go" || goMayApplyItself(d));
+    return !!d?.reversible && !!d.defaultAt && !heldGo(d) && (d.defaultOption !== "go" || goMayApplyItself(d));
   };
   const seen = () => {
     for (const [id, seq] of [...unseen]) {
@@ -873,6 +892,7 @@ export function createDecisions(opts: {
 
   // D382: put-off questions wait for their time again (one past it while down comes back now).
   queueMicrotask(() => {
+    holdDefaults(); // said just before the home went down
     for (const id of [...laterAt.keys()]) armWake(id);
     seen(); // read past its return while down (the countdown was never logged): it runs from now
     // D481: a task that finished with a question still open (before D481 nothing closed it): closed now.
@@ -963,6 +983,7 @@ export function createDecisions(opts: {
     // and one put off for later; what it does not include is a default already due, which the home
     // settles at that time (the count and every list read `askOpen`, which excludes offers too).
     openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !(settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now())).map((d) => d.decisionId),
+    holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),
     resolution: (id) => answers.get(id),
     close(decisionId) {

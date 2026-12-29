@@ -70,6 +70,8 @@ export interface StandingStore {
   tapWrite(conn: ConnGo, at: string, label: string): StandingView | undefined;
   /** D1120: this Auto's reviewed PRs in these repositories (owner/repo) may leave draft without asking. */
   keepReady(a: { keepId: string; keepTitle: string; repos: string[]; quote: string; at: string; seq?: number }): StandingView | undefined;
+  /** D1222: "ask me first" stands for this task, or for everything. */
+  asksFirst(taskId?: string): StandingView | undefined;
   /** D1120: the kept words for this Auto, and for one repository of it. */
   readyGoes(keepId: string): StandingView[];
   /** 收回 / Take back, by id. */
@@ -97,6 +99,7 @@ interface File {
   /** D596: one-time notes already given (key → ISO time). */
   told?: Record<string, string>;
 }
+
 
 /** D1120: a kept pr_ready names one Auto and whole repositories; anything wider is not one. */
 const goodReady = (x: StandingView) => x.action === "pr_ready" && typeof x.keepId === "string" && !!x.keepId && !x.taskId && Array.isArray(x.orgs) && x.orgs.length > 0 && x.orgs.every((r) => /^[\w.-]+\/[\w.-]+$/.test(r));
@@ -154,16 +157,25 @@ export function openStanding(o: {
   };
   const ownerOf = (ref: string) => ref.split("/")[0]!.toLowerCase();
   /** D499: a permission kept for one task holds while that task is open. */
-  const live = (s: StandingView) => !s.taskId || !o.alive || o.alive(s.taskId);
+  // "Ask me first" ends only when they take it back (D1222): their work goes on after a task says it is done.
+  const live = (s: StandingView) => !s.taskId || s.action === "ask_first" || !o.alive || o.alive(s.taskId);
 
+  const asksFirst = (taskId?: string) => {
+    // Said on one of a routine's rounds, it is about every round of it, and outlives that one.
+    const routine = taskId ? o.roundOf?.(taskId) : undefined;
+    return st.items.find((s) => s.action === "ask_first" && (!s.taskId || s.taskId === taskId || (!!routine && o.roundOf?.(s.taskId) === routine)));
+  };
   const store: StandingStore = {
     list: () => st.items.filter(live),
+    asksFirst,
     allows(action, ref) {
+      if (asksFirst()) return undefined;
       const owner = ownerOf(ref);
       const repo = ref.split("#")[0]!.toLowerCase();
       return st.items.find((s) => s.action === action && !s.taskId && !s.keepId && (!s.orgs?.length || s.orgs.includes(owner) || s.orgs.includes(repo)));
     },
     covers(action, at) {
+      if (asksFirst(at.taskId)) return undefined;
       const owner = at.owner?.toLowerCase();
       const repo = at.repo?.toLowerCase();
       // D596: a go for opening the PR covers pushing its branch.
@@ -173,6 +185,7 @@ export function openStanding(o: {
       return mine ?? st.items.find((s) => s.action === action && !s.taskId && !s.keepId && holds(s)) ?? st.items.find((s) => fits(s) && !s.taskId && holds(s));
     },
     coversWrite(connectionId, action, account) {
+      if (asksFirst()) return undefined;
       return st.items.find((s) => s.action === "connection_write" && s.conn?.connectionId === connectionId && s.conn.action === action && (!s.conn.account || s.conn.account === account));
     },
     tapWrite(conn, at, label) {
@@ -185,7 +198,7 @@ export function openStanding(o: {
       return kept;
     },
     tap(action, where, at, label, opts) {
-      if (!STANDING_ACTIONS.includes(action) || action === "connection_write") return undefined;
+      if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "ask_first") return undefined;
       const orgs = [...new Set(where.map((x) => x.toLowerCase()).filter(Boolean))];
       if (!orgs.length) return undefined; // a tap holds where the card acted, never everywhere
       const had = st.items.find((x) => x.action === action && !x.taskId);
@@ -203,7 +216,7 @@ export function openStanding(o: {
       if (!STANDING_ACTIONS.includes(s0.action)) return undefined;
       // D931: said on one of a routine's rounds: about the routine's work, never
       // that one round (a round ends within the hour; what they said is for every round).
-      const round = s0.taskId && s0.action !== "connection_write" ? o.roundOf?.(s0.taskId) : undefined;
+      const round = s0.taskId && s0.action !== "connection_write" && s0.action !== "ask_first" ? o.roundOf?.(s0.taskId) : undefined;
       let s: StandingSaying = s0;
       if (round) {
         const lifted = { ...s0 } as StandingSaying & { taskTitle?: string };
@@ -279,7 +292,7 @@ export function openStanding(o: {
       if (!o.roundOf) return 0;
       let n = 0;
       for (const x of [...st.items]) {
-        if (!x.taskId || x.action === "connection_write") continue;
+        if (!x.taskId || x.action === "connection_write" || x.action === "ask_first") continue;
         const routine = o.roundOf(x.taskId);
         if (!routine) continue;
         n++;
@@ -307,7 +320,7 @@ export function openStanding(o: {
       changed();
       return kept;
     },
-    readyGoes: (keepId) => st.items.filter((x) => goodReady(x) && x.keepId === keepId),
+    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId),
     revoke(id) {
       const n = st.items.length;
       st.items = st.items.filter((x) => x.id !== id);

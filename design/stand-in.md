@@ -17,6 +17,11 @@ Pebble's. Prototypes: the author's canvas (`design/ui.md` lists it).
 model turn of the partner (PR #645, not merged). This design makes the stand-in its own agent. The branch's guards, words, UI
 and replay carry over, and only its engine changes.
 
+**Since D1222** most questions are read once before a card exists ([`goal-go.md`](goal-go.md)): what the
+person answered already never becomes a card, and a question found to be theirs is not read again here. The
+stand-in still answers what that read doesn't take: another person's agent, an Auto's thread, a question
+whose read was slow or failed, and every question while that switch is off.
+
 ## The person first
 
 - **The heavy developer** hands a release to an Auto and goes to dinner. At 21:40 the run asks:
@@ -165,6 +170,10 @@ agent, Mem's conflict pairs.
   stand-in's grounds and `said_find` skip every word said in a conversation whose partner someone
   else talks to; the default partner is always the person's own. Changing it gets one line from the
   partner (好，跟{name}说的话算那个人的，不会拿来替你答。).
+- **Nor are they the owner's word to an Auto** (2026-12-29, `personTurn`, `ownWordsOf`). That person still runs their
+  partner's Autos: pause, resume, a piece of work, a change on its card. What a tool takes as the owner's own word is not
+  theirs to give: a rule of an Auto's file, a teammate's standing yes or its end, a channel, an example, a change that
+  breaks one. A quote is found only in what the owner typed.
 
 ## It learns, and the person sees it
 

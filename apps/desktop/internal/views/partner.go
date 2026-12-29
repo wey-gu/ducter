@@ -707,7 +707,7 @@ func (a *App) trustRows(c *ui.Context) {
 	}
 	// Batch B: both headings keep the ink; both lists are in the quiet ink, never the needs colour (the review's 先问你
 	// note): a check for what it does itself, a speech bubble for what it asks first.
-	list := func(head string, prefix string, glyph func(ui.Color) func(p *ui.Painter, r ui.Rect)) {
+	list := func(head string, prefix string, glyph func(ui.Color) func(p *ui.Painter, r ui.Rect), said []protocol.StandingView) {
 		ui.Column(c).Gap(t.S3).MinWidth(0).Children(func() {
 			uiText(c, head).FontSize(t.MD).FontWeight(800).TextColor(t.Ink)
 			for i := 1; i <= 4; i++ {
@@ -716,15 +716,20 @@ func (a *App) trustRows(c *ui.Context) {
 					uiText(c, a.L.T(prefix+itoa(int64(i)))).FontSize(t.MD).LineHeight(a.leading(1.45)).Grow(1).MinWidth(0)
 				})
 			}
+			for _, x := range said {
+				a.standingRow(c, x)
+			}
 		})
 	}
 	// Batch B: both lists keep one left edge (the row title's): stacked, never a second column.
 	// D774 (#353): each list is a group, its header (先问你) standing off the list above (S6, as the web).
+	first, _ := a.standingSplit()
 	ui.Column(c).Gap(t.S6).Padding(t.S5).Children(func() {
-		list(a.L.T("partner.trust.own"), "partner.trust.own.", drawCheck)
-		list(a.L.T("partner.trust.asks"), "partner.trust.asks.", drawAsk)
+		list(a.L.T("partner.trust.own"), "partner.trust.own.", drawCheck, nil)
+		list(a.L.T("partner.trust.asks"), "partner.trust.asks.", drawAsk, first)
 	})
 	a.standingList(c)
+	a.handedSwitch(c)  // D1222: 在你交代的事里直接做 / Goes ahead inside what you handed over
 	a.standInSwitch(c) // D965: 按你说过的答 / Answered as you said, the person's own switch
 	a.standInKinds(c)  // D967: 你交给它的 / What you've handed it
 	a.saidLine(c, "trust")
@@ -789,7 +794,13 @@ func (a *App) moreGroup(c *ui.Context, st *protocol.Settings) {
 		handoffLine = a.L.T("handoff.row")
 	}
 	trustLine := a.L.T("partner.trust.state")
-	if n := len(a.S.Standing); n > 0 {
+	waived := 0
+	for _, x := range a.S.Standing {
+		if x.Action != "ask_first" { // D1222: the other way round
+			waived++
+		}
+	}
+	if n := waived; n > 0 {
 		trustLine += "\n" + a.L.T("partner.trust.state.waived", n)
 	}
 	// Settings sweep 2: one order on both clients (moreOrder; the web's MoreTier). The three rows
@@ -863,85 +874,112 @@ func (a *App) moreGroup(c *ui.Context, st *protocol.Settings) {
 	})
 }
 
+// standingSplit is what the person said to ask about first (D1222), and what they let go.
+func (a *App) standingSplit() (first, kept []protocol.StandingView) {
+	for _, x := range a.S.Standing {
+		if x.Action == "ask_first" {
+			first = append(first, x)
+		} else {
+			kept = append(kept, x)
+		}
+	}
+	return first, kept
+}
+
+// standingRow is one thing the person said, kept, with 收回 / Take back.
+// "Ask me first" (D1222) carries the ask mark and stands under 先问你.
+func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
+	t := a.T
+	sep := a.L.T("standing.sep")
+	mark := drawCheck(t.Done.Ink)
+	if x.Action == "ask_first" {
+		mark = drawAsk(t.InkMuted)
+	}
+	where := "" // D424: "PRs that ask for your review" is what the title already means
+	switch {
+	case x.KeepID != "": // D1120: one Auto's reviewed PRs, in these repositories
+		where = a.L.T("standing.where.auto", x.KeepTitle, strings.Join(x.Orgs, sep))
+	case x.TaskID != "": // D499: kept for one task, by its name
+		name := x.TaskTitle
+		if name == "" {
+			name = x.TaskID
+		}
+		where = a.L.T("standing.where.task", name)
+	case len(x.Orgs) > 0 && x.Action == "pr_review":
+		where = a.L.T("standing.where.orgs", strings.Join(x.Orgs, sep))
+	case len(x.Orgs) > 0:
+		where = a.L.T("standing.where.owners", strings.Join(x.Orgs, sep))
+	}
+	title := a.L.T("standing." + x.Action)
+	undo := ""
+	// D774 (#353): one write on one connection: the action, where
+	// (the connection, one account when bound) and whether Done for you
+	// can undo it.
+	if x.Action == "connection_write" && x.Conn != nil {
+		title = a.writeName(x.Conn.Title, x.Conn.Kind, x.Conn.Connection, false)
+		where = "" // the connection is in the name when the service gives the action none
+		if x.Conn.Title != "" {
+			where = a.L.T("standing.write.where", x.Conn.Connection)
+		}
+		if x.Conn.Account != "" {
+			where = a.L.T("standing.write.account", x.Conn.Connection, x.Conn.Account)
+		}
+		undo = a.L.T("standing.write.noUndo")
+		if x.Conn.Inverse != nil {
+			undo = a.L.T("standing.write.undo")
+		}
+	}
+	ui.Row(c.Key("standing:" + x.ID)).Gap(t.S3).AlignItems(ui.Start).Children(func() {
+		ui.Box(c).Size(20, 20).Draw(mark).Shrink(0).Margin(1, 0, 0, 0)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+			uiText(c, title).FontSize(t.MD).LineHeight(a.leading(1.45))
+			if undo != "" {
+				// Where, and whether Done for you can undo it: two facts, one line (D291).
+				ui.Row(c.Key("where:" + x.ID)).Gap(t.S2).Wrap().Children(func() {
+					if where != "" {
+						uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					}
+					uiText(c.Key("undo:"+x.ID), undo).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				})
+			} else if where != "" {
+				uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			}
+			if x.By == "tap" {
+				// D601: kept by a tap, said as a tap with its day; never as words they didn't say.
+				ui.Row(c.Key("tapped:" + x.ID)).Gap(t.S2).Wrap().Children(func() {
+					uiText(c, a.L.T("standing.tapped", x.Text)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					uiText(c, i18n.Day(a.L.Lang, store.ParseTime(x.CreatedAt), a.Now())).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				})
+			} else {
+				uiText(c, a.L.T("standing.said", x.Text)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			}
+		})
+		if a.quietDanger(c, "standing:"+x.ID, a.L.T("standing.revoke"), title) {
+			a.send(protocol.StandingRevoke{T: "standing_revoke", ID: x.ID})
+			back := "standing.revoked"
+			if x.Action == "ask_first" { // D1222: what they let go goes ahead again
+				back = "standing.revoked.ask_first"
+			}
+			a.say("trust", a.L.T(back))
+		}
+	})
+}
+
 // standingList is 不用问我的 / Without asking (D413), the third list in
 // 要不要先问's card, in the done ink: what the person said may go without
 // asking, where, in their words, each with 收回 / Take back. Nothing at
 // all until they say one.
 func (a *App) standingList(c *ui.Context) {
-	if len(a.S.Standing) == 0 && len(a.S.Nevers) == 0 {
+	_, kept := a.standingSplit()
+	if len(kept) == 0 && len(a.S.Nevers) == 0 {
 		return
 	}
 	t := a.T
-	sep := a.L.T("standing.sep")
 	ui.Box(c).Height(1).Margin(0, t.S5).Background(t.LineSoft).Shrink(0)
 	ui.Column(c.Key("standing")).Gap(t.S3).Padding(t.S4, t.S5, t.S5, t.S5).Children(func() {
 		uiText(c, a.L.T("standing.title")).FontSize(t.MD).FontWeight(800).TextColor(t.Done.Ink)
-		for _, x := range a.S.Standing {
-			x := x
-			where := "" // D424: "PRs that ask for your review" is what the title already means
-			switch {
-			case x.KeepID != "": // D1120: one Auto's reviewed PRs, in these repositories
-				where = a.L.T("standing.where.auto", x.KeepTitle, strings.Join(x.Orgs, sep))
-			case x.TaskID != "": // D499: kept for one task, by its name
-				name := x.TaskTitle
-				if name == "" {
-					name = x.TaskID
-				}
-				where = a.L.T("standing.where.task", name)
-			case len(x.Orgs) > 0 && x.Action == "pr_review":
-				where = a.L.T("standing.where.orgs", strings.Join(x.Orgs, sep))
-			case len(x.Orgs) > 0:
-				where = a.L.T("standing.where.owners", strings.Join(x.Orgs, sep))
-			}
-			title := a.L.T("standing." + x.Action)
-			undo := ""
-			// D774 (#353): one write on one connection: the action, where
-			// (the connection, one account when bound) and whether Done for you
-			// can undo it.
-			if x.Action == "connection_write" && x.Conn != nil {
-				title = a.writeName(x.Conn.Title, x.Conn.Kind, x.Conn.Connection, false)
-				where = "" // the connection is in the name when the service gives the action none
-				if x.Conn.Title != "" {
-					where = a.L.T("standing.write.where", x.Conn.Connection)
-				}
-				if x.Conn.Account != "" {
-					where = a.L.T("standing.write.account", x.Conn.Connection, x.Conn.Account)
-				}
-				undo = a.L.T("standing.write.noUndo")
-				if x.Conn.Inverse != nil {
-					undo = a.L.T("standing.write.undo")
-				}
-			}
-			ui.Row(c.Key("standing:" + x.ID)).Gap(t.S3).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Size(20, 20).Draw(drawCheck(t.Done.Ink)).Shrink(0).Margin(1, 0, 0, 0)
-				ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-					uiText(c, title).FontSize(t.MD).LineHeight(a.leading(1.45))
-					if undo != "" {
-						// Where, and whether Done for you can undo it: two facts, one line (D291).
-						ui.Row(c.Key("where:" + x.ID)).Gap(t.S2).Wrap().Children(func() {
-							if where != "" {
-								uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-							}
-							uiText(c.Key("undo:"+x.ID), undo).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-						})
-					} else if where != "" {
-						uiText(c, where).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-					}
-					if x.By == "tap" {
-						// D601: kept by a tap, said as a tap with its day; never as words they didn't say.
-						ui.Row(c.Key("tapped:" + x.ID)).Gap(t.S2).Wrap().Children(func() {
-							uiText(c, a.L.T("standing.tapped", x.Text)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-							uiText(c, i18n.Day(a.L.Lang, store.ParseTime(x.CreatedAt), a.Now())).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-						})
-					} else {
-						uiText(c, a.L.T("standing.said", x.Text)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
-					}
-				})
-				if a.quietDanger(c, "standing:"+x.ID, a.L.T("standing.revoke"), title) {
-					a.send(protocol.StandingRevoke{T: "standing_revoke", ID: x.ID})
-					a.say("trust", a.L.T("standing.revoked"))
-				}
-			})
+		for _, x := range kept {
+			a.standingRow(c, x)
 		}
 		// D774 (#353): Never, the connection's own deny, with 收回 / Take back.
 		for _, n := range a.S.Nevers {

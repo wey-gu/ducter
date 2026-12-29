@@ -83,6 +83,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   afterGo: "row", // said after the answer
   direct: "row", // who words it
   goal: "row", // whose work it is part of
+  askRead: "row", // what was read of it before it was asked
   offer: "read", form: "read", record: "read", media: "read", routineId: "read", forApp: "read", unsure: "read", loop: "read",
   partnerDraft: "read", moveIn: "read", setting: "read", rulesRemove: "read", handover: "read",
   keep: "read", // with all it holds: a change to an Auto is its lines (words.lines) or its settings from and to (set.edits), never only its question

@@ -23,7 +23,9 @@ export type DidKind = (typeof DID_KINDS)[number];
  *     account (a sign-in tap in an app);
  *   changed: calendar, merge (merged into its base), pr (a draft PR opened), files (a folder
  *     task's changes), setting (a setting in an app or on a phone), install, write (any other
- *     write to an account), memory (two memories the partner settled, D961);
+ *     write to an account), approve (a reviewed PR approved for its repository's bot to merge, D1222),
+ *     auto (an act whose own words are its title: an Auto's for a teammate, a step inside handed-over
+ *     work, D1222), memory (two memories the partner settled, D961);
  *   deleted: calendar (an event cancelled), item (anything else deleted);
  *   read: account (one account looked at, counted per day).
  */
@@ -58,12 +60,14 @@ export interface DidGo {
   /** D413: said = under a standing permission the person said (不用问我的), with their words.
    *  words (D832, research/271 §4.1): the person said what to send and to whom in this turn,
    *  so those words were the Go for one send; `words` is their quote. */
-  by: "you" | "default" | "before" | "said" | "paid" | "words" | "standin"; // paid (D436): the person paid it themselves and said so at `at`; standin: 代你答 answered from their earlier words (`words`, said at `saidAt`)
+  by: "you" | "default" | "before" | "said" | "paid" | "words" | "standin" | "handed"; // handed (D1222): inside work they handed over, or answered already: `words` is their quote; paid (D436): the person paid it themselves and said so at `at`; standin: 代你答 answered from their earlier words (`words`, said at `saidAt`)
   at?: string;
   /** said: the person's own words that allowed it. words: the quote they grounded the send on. */
   words?: string;
   /** D774 (#353): said, but the go was a tap on Always do this: `words` is the button's label (你点过「…」). */
   tapped?: true;
+  /** D1222: `words` is what they answered when asked this before. */
+  answered?: true;
   /** D965: when the person said the words the stand-in stood on. */
   saidAt?: string;
 }
@@ -129,13 +133,27 @@ export interface DidItem {
   undoMem?: { seq: number };
   /** D774 (#353): done without asking and nothing takes it back here: said plainly. */
   noUndo?: true;
+  /** D1222: settled without asking: how it is undone, in words; empty: by telling the task (or the partner). */
+  undoHow?: string;
+  /** D1222: something was settled, and nothing is known to have changed by it (a way of working, an answer they had given, a no, a step only let go): never counted as sent or changed. */
+  decided?: true;
+  /** D1222, with `decided`: a step that leaves the task was let go, and nobody saw whether it was taken: never said as sent, and no day with one says nothing went out. */
+  letGo?: true;
+  /** D1222, sub auto: a step Ducter took itself, and it went: said as done, on `to` (owner/repo#n) when that is known. */
+  step?: DidStep;
+  /** D1222, sub auto: `line` is a step: let go (nobody saw it done), or refused by what they had said. Neither: `line` is the answer itself. */
+  says?: "allowed" | "refused";
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
   undone?: true;
   /** D965: an answer the stand-in gave: 撤回 / Take back while its task is open (`standin_undo`). */
   takeBack?: { decisionId: string };
-  /** D965: the question it answered (sent · answer). */
+  /** D965: the question it answered (sent · answer); D1222: the one `line` was decided on (sub auto). */
   asked?: string;
 }
+
+/** D1222: the steps Ducter takes by itself, the furthest first. */
+export const DID_STEPS = ["open_pr", "mark_ready", "push_own_branch"] as const;
+export type DidStep = (typeof DID_STEPS)[number];
 
 export const DID_LINE = 140;
 
@@ -158,7 +176,7 @@ export type DidServerFrame = {
   id?: string;
   /** Newest first. */
   items: DidItem[];
-  /** How many of each kind in the range (before kinds and words narrow it). */
+  /** How many of each kind in the range (before kinds and words narrow it; `decided` in none). */
   counts: Partial<Record<DidKind, number>>;
   since: string;
   before: string;

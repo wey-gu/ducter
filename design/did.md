@@ -126,6 +126,7 @@ its own element (D291: never joined with " · "):
 | changed · install | 在{via}里装了东西 | Installed something in {via} |
 | changed · write | 在{via}里改了东西 | Changed something in {via} |
 | changed · auto (D850) | the act itself, e.g. 把 {person} 的报销 {claim} 记为同意 | Marked {person}'s claim {claim} agreed |
+| changed · auto (D1222, a step inside handed-over work) | what was decided, then **问的是：{question} / The question: {question}**; or a step, as done only when Ducter took it (**把 {pr} 标成了可以审查 / Marked {pr} ready for review**), else **放行了：… / Allowed: …** or **没有做：… / Not done: …**; with **你交代过：「…」 / You handed this over: “…”**, **你之前说过行 / You said Go to it before**, **你上次就是这么答的 / Your own answer when asked before** or **做法它自己定的 / Its own choice of method**; then **要改回：… / To undo: …** or **不合适就说一声，照你说的改 / Not what you wanted? Say so and it gets changed** | |
 | changed · memory (D961) | 理顺了两条记忆 | Settled two memories |
 | deleted · calendar | 取消了日程 | Cancelled an event |
 | deleted · item | 在{via}里删了东西 | Deleted something in {via} |
@@ -148,11 +149,11 @@ sheet, a centred panel when wide, the whole screen on a phone. Not a Settings pa
 | The Mac's menu | **替你做过的… / Done for You…** (⌘⇧Y) in the same menu as Past Tasks |
 | The partner | "你今天替我发了什么？" answered from the same list (the `did_list` tool), in one or two lines |
 
-The top: the title; one large field **找一条：发给谁、付给谁、哪个任务… / Find one: who it went to,
-who was paid, which task…** (searches as you type); one row of filters on a sunk track (the chosen
+The top: the title; one large field **按人或任务找 / Find by person or task** (searches as you type); one row of filters on a sunk track (the chosen
 one the knob, D270): **全部 / All · 发出的 / Sent · 付款 / Paid · 电话 / Calls · 登录和填写 /
 Sign-ins and fills · 改动 / Changed · 删除 / Deleted · 看过的 / Looked at**, each with its count
-for the range when there is one.
+for the range, and only those there is something of. With one kind only there is no row: it would filter
+nothing (a chosen filter stays, so it can be left).
 
 Then the days, newest first: **今天 / Today · 昨天 / Yesterday · {weekday, date}**. Each day's
 header has its counts as separate small facts (**发了 {n} / {n} sent · 付了 {n} 笔 / {n} paid ·
@@ -162,8 +163,17 @@ last seven days come first; **更早的 / Earlier** adds seven more.
 **The empty day.** Today with nothing sent, paid or called: the clay character with its notebook
 (`idle`), **今天没有替你发出、付过或打过什么。/ Nothing sent, paid or called for you today.**, and
 under it what did happen, as facts: **看了 {n} 个账户 / Looked at {n} accounts**, **下面有 {n} 处改动 /
-{n} things changed, below** (the cards follow; the day's header then says no counts of its own), or **其他也没有 / Nothing else either**. A filter or words with no match: **没有找到 /
-Nothing found** and **全部 / All** to clear.
+{n} things changed, below** (the cards follow; the day's header then says no counts of its own),
+**替你定了 {n} 个问题 / {n} things decided for you**, or **其他也没有 / Nothing else either**. A filter or
+words with no match: **没有找到 / Nothing found** and **全部 / All** to clear.
+
+**What was settled without asking (D1222)** says only what is known:
+- A step Ducter took itself (it marked a pull request ready, pushed or opened one for a task) is **sent**, on
+  one card; a pull request it opened for it isn't listed twice.
+- A step a task was only told it may take is **放行了：{step} / Allowed: {step}**. Nobody saw whether it was
+  taken, so it is counted as decided, never as sent or changed, and a day that has one doesn't claim that
+  nothing went out: no character, only the cards and **替你定了 {n} 个问题** on the day's header.
+- A choice of method, an answer given before and a no change nothing outside: decided, and the claim stands.
 
 Esc clears the field, then goes back to where it came from.
 

@@ -501,7 +501,7 @@ const CASES: Record<string, Case> = {
   async "folder.finish"(s) {
     put(s.dir, "f/a.txt", "a");
     await s.ops.folder.prepare("t1", join(s.dir, "f"));
-    put(s.dir, "f/a.txt", "b");
+    put(s.dir, "f/a.txt", "bb"); // another size: Linux's clock for files ticks every 4 ms, and this comes sooner
     const r = [await s.ops.folder.finish("t1"), await s.ops.folder.finish("nobody"), (await s.ops.folder.changes("t1", { files: true }))?.files];
     put(s.dir, "f/a.txt", "the person's, after it"); // known as theirs only since the task's end was marked
     const asks = await s.ops.folder.undo("t1");

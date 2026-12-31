@@ -17,12 +17,13 @@ import { Avatar, Conversation, OnHand, Places, Sheets, TaskView, Toasts } from "
 import { LiveView } from "./live.tsx";
 import { makeMove, MovePage, moveSheets, moveShown, startMove } from "./move.tsx";
 import { TasksFull } from "./board.tsx";
+import { ThingsFull } from "./things-wide.tsx";
 import { sidebarKey } from "./sidebar.tsx";
 import { deskNow, useColumnWidth } from "./desk.tsx";
 import { isLayout } from "./desk-model.ts";
 import { openKey, ROOMY_BENCH, ROOMY_LIST, useRoomy } from "./wide.ts";
 import { PartnerList, clayFilter, partnerKey } from "./partners.tsx";
-import { backOne, escUp, layerUp, phoneNow, syncBack, syncBackSoon, tabTitle, useFill, usePhone, useSplit, useWide } from "./wide.ts";
+import { backOne, escUp, layerUp, phoneNow, syncBack, syncBackSoon, tabTitle, useFill, usePhone, useSplit, useWide, thingsWide } from "./wide.ts";
 import { convFindKey } from "./conv-find.tsx";
 import { benchKey, benchOpen, benchShown, listBeside, tabOf, Workbench } from "./workbench.tsx";
 import { liveInBench } from "./live.tsx";
@@ -113,7 +114,9 @@ function App() {
   const split = useSplit();
   // D184: On hand, or an opened task, can take the whole screen as the Mac shows it; the two
   // panes stay the default and come back in one move (⌘2, the header's button, Esc).
-  const fill = useFill();
+  // D1263: a home that knows the things asked for: their list, and beside it what is open.
+  const byThings = wide && !split && thingsWide();
+  const fill = useFill() || (byThings && r.name === "task");
   const winW = useColumnWidth();
   // D1154: the opened task stands in its group's layout at the whole screen.
   const several = r.name === "task" && fill && isLayout(deskNow()!);
@@ -148,7 +151,12 @@ function App() {
   if (A.settling()) return <main class="boot" aria-busy="true" />;
   return (
     <>
-      {fill ? (
+      {byThings ? (
+        <div class={`full things-full${benched && !several ? " benched" : ""}`}>
+          <ThingsFull width={winW} bench={benched} tight={benched && !!benchTask && !(tabOf(benchTask) === "list" ? roomyList : roomyBench)} />
+          {benched && benchTask && !several && <Workbench key={benchTask.id} task={benchTask} sheet={false} />}
+        </div>
+      ) : fill ? (
         <div class={`${book ? `full ${split!.kind}` : "full"}${benched && !bookFold && !several ? " benched" : ""}`}>
           <TasksFull task={r.name === "task" ? { id: r.id, it: benchTask } : undefined} width={winW} bench={benched} tight={benched && !(tabOf(benchTask!) === "list" ? roomyList : roomyBench)} book={book} />
           {benched && benchTask && !several && <Workbench key={benchTask.id} task={benchTask} sheet={bookFold} />}

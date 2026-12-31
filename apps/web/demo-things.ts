@@ -56,6 +56,8 @@ async function wait(id: string, ago: number, reason: string) {
 
 if (few) {
   await open("hotel", w("订京都的酒店，两晚", "Book a hotel in Kyoto, two nights"), 20 * MIN);
+  say("hotel", w("下周末去京都，订两晚酒店，离岚山近一点。", "We're in Kyoto next weekend; book two nights, close to Arashiyama."), "user");
+  await at(12 * MIN);
   say("hotel", w("岚山附近有三家，正在比退订的条件。", "Three near Arashiyama; comparing how late each can be cancelled."));
   await open("gift", w("给妈妈挑生日礼物", "Pick a birthday present for Mum"), 3 * HOUR);
   await done("gift", HOUR, w("挑了三样，都能在周五前送到。", "Three ideas, all there by Friday."));

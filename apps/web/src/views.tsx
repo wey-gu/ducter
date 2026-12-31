@@ -112,7 +112,7 @@ import { DEFAULT_PARTNER, isFigure } from "@ducter/protocol/src/partners.ts";
 import { pointCount } from "@ducter/protocol/src/ask-words.ts";
 import { appPush, disablePush, enablePush } from "./push-client.ts";
 import { inApp, unsupportedKey } from "./native.ts";
-import { upFrom, useSplit, useWide } from "./wide.ts";
+import { thingsWide, upFrom, useSplit, useWide } from "./wide.ts";
 import { AutofillSettings, CopyKeyBody, copyKeyAnswer, copyKeyEnd, copyKeyTitle, FillBody, fillEnd, fillTitle, KeyBody, keyEnd, keyTask, PayBody, payEnd } from "./autofill.tsx";
 import { CheckoutBody, checkoutEnd, StepBody, stepEnd } from "./errand.tsx";
 
@@ -2676,7 +2676,8 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
           <button class="name" onClick={() => A.openSettings("partner")} aria-label={t("nav.partner.about", A.S.personaName)} title={t("nav.partner.about", A.S.personaName)}>
             {A.S.personaName}
           </button>
-          <Counts />
+          {/* D1263: beside the list of things, the list says how the whole stands. */}
+          {!thingsWide() && <Counts />}
         </span>
       </div>
       {/* D838 (#437): the phone's header has the magnifier; wide, ⌘F is the way. */}
@@ -3276,6 +3277,7 @@ function DoorLine({ scroller }: { scroller: preact.RefObject<HTMLElement> }) {
     return () => el.removeEventListener("scroll", f);
   }, [scroller.current]);
   if (!A.S.welcomed) return null;
+  if (thingsWide()) return null; // D1263: the list beside it says what waits
   const p = barDoorPartner();
   const items = doorItems(p);
   if (!items.length) return null;
@@ -3744,7 +3746,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
     const el = scroller.current;
     if (!el || !task?.historyLoaded || restore.current.done) return;
     // D1263: an opened thing begins with its name, its question and what it came to, not at the end of its steps.
-    if (!column && !full && !wideNow && pageOfThing(id) && !stepsOpen.has(id)) {
+    if (!column && (thingsWide() || (!full && !wideNow)) && pageOfThing(id) && !stepsOpen.has(id)) {
       scroll.current.following = false;
       restore.current.done = scrollSettled.current = true;
       return;
@@ -3876,7 +3878,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   // D1154: where no sidebar stands, what is pinned is one row of tabs under the bar.
   const tabs = !column && !full;
   // D1263: by things the list is one place, a press back: no row of tabs says it again over an opened one.
-  const byThing = tabs && !wideNow && !!A.S.onHand?.things;
+  const byThing = !column && !!A.S.onHand?.things && (thingsWide() || (tabs && !wideNow));
   const ofThing = byThing && !!task && pageOfThing(id);
   useTabSwipe(tabs && !wideNow && !byThing, scroller);
   if (!task)
@@ -4068,7 +4070,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         </>
         )}
       </main>
-      {full && !column && !agentJob && <Locator task={task} scroller={scroller} onJump={() => { scroll.current.detach(); scheduleSave(); }} />}
+      {full && !column && !agentJob && !(ofThing && !stepsOpen.has(id)) && <Locator task={task} scroller={scroller} onJump={() => { scroll.current.detach(); scheduleSave(); }} />}
       {away && !agentJob && (
         <div class="jump-dock">
           <button class="jump" aria-label={t("jump.latest")} title={t("jump.latest")} onClick={() => jumpToEnd(true)}>

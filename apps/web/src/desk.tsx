@@ -69,7 +69,11 @@ const ahead = () => ({ pair: F.pair, joining: F.joining, out: F.out, layouts: Ob
 const known = (id: string) => (A.route.name === "task" && A.route.id === id) || !["dropped", "superseded"].includes(((x) => (x ? attention(x) : ""))(A.S.tasks.get(id)));
 
 /** The desk a task stands on. */
-export const deskFor = (id: string): Desk => deskOf(id, groups(), view(), ahead(), known);
+export const deskFor = (id: string): Desk => {
+  const d = deskOf(id, groups(), view(), ahead(), known);
+  // D1263: beside the list of things a thing opens by itself; its heading's others stand beside it only where the person put them side by side.
+  return d.group && A.S.onHand?.things && d.cols.length < 2 && !F.joining ? { key: `task:${id}`, cols: [[id]] } : d;
+};
 /** The desk on the right now; undefined when no task is open. */
 export const deskNow = (): Desk | undefined => (A.route.name === "task" ? deskFor(A.route.id) : undefined);
 /** A group's tasks in the order they stand in its layout (the sidebar lists them so). */

@@ -14,6 +14,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact
 import { autoAskLead, KeepPageView, K, openKeep } from "./keep.tsx";
 import { still } from "./nav.ts";
 import { wideNow } from "./fold.ts";
+import { thingsWide } from "./wide.ts";
 import { autosOnDuty, bgRunning, callEnded, cutAtWord, helperGlance, isLent, looseMatch, type Bodies, type HelperWork, type KeepSheet, type LogEvent, type PartnerAsk, type Place, type ProjectChange, type TruthAttr, type TruthItem } from "@ducter/protocol";
 import { blocksOf, type Block } from "@ducter/protocol/src/transcript.ts";
 import { sayable, proofLabel } from "@ducter/protocol/src/say.ts";
@@ -1229,7 +1230,7 @@ function BoardTop({ lens, groups, findable, room, full, shown }: { lens: string;
             <Btn kind="text" size="sm" label={t("sidebar.field.cancel")} onClick={closeFind} />
           </div>
         )}
-        {!L.find.trim() && <ThingsHead />}
+        {!L.find.trim() && <ThingsHead room={room} />}
       </div>
     );
   return (
@@ -1909,8 +1910,8 @@ let earlierShown = false;
 /** On hand's list, in any room (D216, D261): under the project lens, by state, with the strip's
  *  filter; what needs you first and taking no room when there is none; a wait quiet for a day and
  *  a result you have seen folded away. */
-export function OnHandList({ room }: { room: Room }) {
-  useKeys(room);
+export function OnHandList({ room, aside }: { room: Room; /** D1263: the list beside whatever is open: never a page itself. */ aside?: boolean }) {
+  useKeys(aside ? "phone" : room);
   // D290: on its first paint the rows come in one after another (app.css .entering), then never again.
   const [entering, setEntering] = useState(true);
   useEffect(() => {
@@ -1930,7 +1931,7 @@ export function OnHandList({ room }: { room: Room }) {
   // D1234: opened anew (not back from a task), nothing has stopped working under the person's eyes yet.
   useState(() => void (A.onhandTop || workSeen.board.clear()));
   // D511: a Keep's page takes the board's place.
-  if (K.open) return <KeepPageView room={room} />;
+  if (K.open && !aside) return <KeepPageView room={room} />;
   const groups = lensGroups();
   const q = L.find.trim();
   const finding = !!q;
@@ -2339,6 +2340,7 @@ export function OnHandList({ room }: { room: Room }) {
 export function TodoPart({ room, filtered }: { room: Room; filtered: boolean }) {
   if (sidebarShown(room) || filtered || narrowedTo()) return null;
   const n = (sidebarView().todos ?? []).filter((x) => !x.doneAt).length;
+  if (room === "side" && thingsWide() && !sidebarView().todos.length && !SB.todoAdd) return null; // D1263: the list's ＋ begins one
   return (
     <Section name={t("sidebar.todo")} n={n || undefined}>
       <TodoSheet />

@@ -4156,7 +4156,8 @@ class AppState {
     // D290: a level deeper, back, or one task to the next moves as its kind says (nav.ts).
     // Wide, the conversation and On hand beside it look the same: nothing moves between them.
     const k = wideNow() && was.name !== "task" && r.name !== "task" ? undefined : kindOf(was, r);
-    if (k === "task" || (k && isFull(was) && isFull(r))) return swapIn(() => this.applyRoute(r), r.name === "task" ? r.id : undefined);
+    // D1263: beside the list of things only what is open changes; the list holds still.
+    if (k === "task" || (k && canFillNow("task") && this.S.onHand?.things) || (k && isFull(was) && isFull(r))) return swapIn(() => this.applyRoute(r), r.name === "task" ? r.id : undefined);
     if (k) return navMove(k, () => this.applyRoute(r), r.name === "task" ? r.id : was.name === "task" ? was.id : undefined);
     this.applyRoute(r);
   }

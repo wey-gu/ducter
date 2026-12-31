@@ -11,7 +11,8 @@ import { useResting } from "./alive.tsx";
 import { A } from "./app.ts";
 import { useSwipeAway, type Finished } from "./away.tsx";
 import { Btn, Chev, Facts, IconBtn, TaskLink } from "./controls.tsx";
-import { autoAskLead, openKeep } from "./keep.tsx";
+import { autoAskLead, K, openKeep } from "./keep.tsx";
+import { thingsWide } from "./wide.ts";
 import { splitOutcome, stamp } from "./format.ts";
 import { markdown } from "./markdown.ts";
 import { MediaBlock } from "./media.tsx";
@@ -36,7 +37,7 @@ const n1 = (key: string, n: number) => t(n === 1 ? `${key}.one` : key, n);
 
 /** Whether the page stands by things: a home that knows them, and nothing narrowing or arranging it another way. */
 export const thingsShown = (lens: string, room: Room, find = L.find): boolean =>
-  room === "phone" && !!A.S.onHand?.things && L.by === "state" && !L.compact && !find.trim() && !lens && !L.group && filterCount(L.tfilter, L.source) === 0;
+  (room === "phone" || (room === "side" && thingsWide())) && !!A.S.onHand?.things && L.by === "state" && !L.compact && !find.trim() && !lens && !L.group && filterCount(L.tfilter, L.source) === 0;
 
 /** The phone's page stands by things now. */
 export const thingsHere = (): boolean => thingsShown(narrowedTo(), "phone");
@@ -60,6 +61,8 @@ const asksOf = (x: ThingView): ThingAsk[] => (x.state === "needs_you" ? (x.asks 
 
 /** The question by itself, never cut: the short one taken from its own words, or its words when they are short. */
 function askWhole(a: ThingAsk, d: DecisionState | undefined): string {
+  // A wait of a task's own is said as what they can do; the press only opens it.
+  if (a.act && !a.decisionId) return t("things.act", a.act);
   const q = plainWords(d?.said || (d && !autoAskLead(d) && !d.cal ? d.question : "")).trim();
   if (a.short && !barely(a.short, q)) return a.short;
   return q && !q.includes("\n") && nameWidth(q) <= ASK_MAX ? q : "";
@@ -127,7 +130,10 @@ export function thingSays(x: ThingView, w = weigh(x), now = Date.now()): string 
     // Being fixed is said only while a task is on it; one at work on something else says that.
     if (x.failing?.some((f) => f.on)) return failSays(x);
     if (x.workDone) return t(x.checking ? "things.checking" : "things.rest");
-    return (front && signOf(front) === "working" && says(front).sentence) || (x.via ? t("things.via", x.via.name) : t(now - Date.parse(x.askedAt) < 10 * 60_000 ? "things.new" : "things.quiet"));
+    // What it does now, as core says it in one short phrase; else the state alone, never a report's front half.
+    if (x.doing) return x.doing;
+    if (front && signOf(front) === "working") return t("things.busy");
+    return (x.via ? t("things.via", x.via.name) : t(now - Date.parse(x.askedAt) < 10 * 60_000 ? "things.new" : "things.quiet"));
   }
   const came = front ? says(front).sentence : "";
   // Done is one line: its report when that is short, never the front half of a longer one ("fixed, but not tried yet").
@@ -142,6 +148,8 @@ const DONE_MAX = 28;
 const placed: Placed = new Map();
 /** What each was when last drawn, for one that joins another while they look. */
 const drawn = new Map<string, ThingView>();
+/** Two quiet minutes: long enough that no row moves under a reader. */
+const SETTLE_MS = 120_000;
 const afresh = () => (placed.clear(), was.clear(), drawn.clear());
 const was = new Map<string, Weight>();
 const madeAt = new Map<string, number>();
@@ -150,23 +158,39 @@ let earlierOn = false;
 
 /** The partner over the page: how the whole stands in one sentence, and one quieter line under it. Its numbers are
  *  core's, things and never tasks. */
-export function ThingsHead() {
+export function ThingsHead({ room }: { room: Room }) {
   const { counts: n, back } = A.S.onHand!.things!;
   const mood = moodOf([n.needs_you + n.failed, n.working, n.waiting, n.done_today]);
   const say = n.needs_you ? n1("things.say.needs", n.needs_you) : n.failed ? n1("things.say.failed", n.failed) : t(`things.say.${n.working ? "working" : n.waiting ? "waiting" : n.done_today ? "done" : "idle"}`);
   const since = back ? [back.done.length ? t("things.back.done", back.done.length) : "", back.failed?.length ? t("things.back.failed", back.failed.length) : "", back.told?.line ?? ""].filter(Boolean) : [];
   const now = [n.needs_you && n.failed && t("things.sub.failed", n.failed), n.working && t("things.sub.working", n.working), n.waiting && t("things.sub.waiting", n.waiting), n.done_today && t("things.sub.done", n.done_today)].filter((s): s is string => !!s);
+  const side = room === "side";
+  const talking = side && A.route.name === "conv";
+  // Beside what is open, the partner is the door to the conversation, and its own field stays in sight (0 of 8 pressed
+  // the face alone to talk to it, 24 of 24 found the field).
+  const talk = () => A.command("composer");
   return (
-    <div class={`oh-head m-${mood}`}>
-      <span class="oh-face">
-        <Avatar size={64} state={mood} who={A.speakerFor().name} wear={A.shownWear()} />
-      </span>
+    <div class={`oh-head m-${mood}${talking ? " on" : ""}`}>
+      {side ? (
+        <button type="button" class="oh-face" aria-label={t("nav.conversation")} aria-current={talking ? "page" : undefined} onClick={() => A.go({ name: "conv" })}>
+          <Avatar size={56} state={mood} who={A.speakerFor().name} wear={A.shownWear()} />
+        </button>
+      ) : (
+        <span class="oh-face">
+          <Avatar size={64} state={mood} who={A.speakerFor().name} wear={A.shownWear()} />
+        </span>
+      )}
       <div class="oh-words">
         <p class="oh-say" aria-live="polite">
           {say}
         </p>
         {since.length ? <p class="oh-sub">{since.join(A.L.style.spaced ? " " : "")}</p> : now.length > 0 && <p class="oh-sub"><Facts items={now} /></p>}
       </div>
+      {side && !talking && (
+        <button type="button" class="tw-talk" onClick={() => (A.go({ name: "conv" }), talk())}>
+          {t("composer.placeholder.short", A.speakerFor().name)}
+        </button>
+      )}
     </div>
   );
 }
@@ -175,17 +199,17 @@ export function ThingsHead() {
 export const thingsBar = (): boolean => thingsShown(narrowedTo(), "phone", "");
 
 /** The bar's Find, once there is enough to look through, and ⋯ (by project, Compact, filter, views; the other places). */
-export function ThingsTools() {
-  if (!thingsBar()) return null;
+export function ThingsTools({ side }: { /** Beside what is open (D1263): Find stands by itself there and the places are in the bar. */ side?: boolean }) {
+  if (!side && !thingsBar()) return null;
   const tasks = A.S.board().lanes.slice(0, 4).flat();
   return (
     <>
-      {tasks.length >= FIND_FROM && (
+      {!side && tasks.length >= FIND_FROM && (
         <IconBtn cls="find-open" label={t("onhand.find.placeholder")} onClick={openFind}>
           <FindGlyph />
         </IconBtn>
       )}
-      <ArrangeMenu dots places={placeItems()} arrange={arrangeShown()} tasks={tasks} filter={L.tfilter} source={L.source} onFilter={(f) => ((L.tfilter = f), A.changed())} onSource={(x) => ((L.source = x), A.changed())} />
+      <ArrangeMenu dots {...(side ? {} : { places: placeItems() })} arrange={arrangeShown()} tasks={tasks} filter={L.tfilter} source={L.source} onFilter={(f) => ((L.tfilter = f), A.changed())} onSource={(x) => ((L.source = x), A.changed())} />
     </>
   );
 }
@@ -196,12 +220,14 @@ export function openThing(x: ThingView, room: Room) {
   const id = x.main ?? x.tasks[0];
   if (!id) return;
   L.focus = id;
-  A.go({ name: "task", id, full: room === "full" });
+  A.go({ name: "task", id, full: room !== "phone" });
 }
+/** It is what stands beside the list, or a part of it does. */
+const isOpen = (x: ThingView) => (A.route.name === "task" ? x.tasks.includes(A.route.id) || x.main === A.route.id : A.route.name === "onhand" && !!x.auto && x.auto === K.open);
 const ThingLink = ({ x, room, cls, children }: { x: ThingView; room: Room; cls: string; children: ComponentChildren }) => {
   const id = x.main ?? x.tasks[0] ?? "";
   return (
-    <TaskLink class={cls} id={id} full={room === "full"} {...(x.auto ? { href: `#keep=${encodeURIComponent(x.auto)}` } : {})} onPick={(e) => pickClick(e, id, room)} onOpen={() => openThing(x, room)}>
+    <TaskLink class={cls} id={id} current={room === "side" && isOpen(x)} full={room !== "phone"} {...(x.auto ? { href: `#keep=${encodeURIComponent(x.auto)}` } : {})} onPick={(e) => pickClick(e, id, room)} onOpen={() => openThing(x, room)}>
       {children}
     </TaskLink>
   );
@@ -257,7 +283,9 @@ function Thing({ r, room }: { r: Row; room: Room }) {
     const go = () => (ask.taskId && !x.auto ? A.go({ name: "task", id: ask.taskId, full: room === "full" }) : openThing(x, room));
     const fix = front && !d ? rowFix(front, "needs", name, room) : { d, acts: <AskActs d={d} yes={ask.yes ?? ""} about={name} onOpen={go} />, hov: false };
     const whole = askWhole(ask, d);
-    const q = whole || said?.sentence || (d ? autoAskLead(d) || d.question : "") || item?.waitsFor || item?.line || t("needs.ask.generic");
+    // Beside the list the question is answered where it opens: the row says it, and only that it waits once it is open.
+    const beside = room === "side";
+    const q = (beside && isOpen(x) && t("things.asks.here")) || whole || said?.sentence || (d ? autoAskLead(d) || d.question : "") || item?.waitsFor || item?.line || t("needs.ask.generic");
     return (
       <NeedCard
         id={x.id}
@@ -266,8 +294,8 @@ function Thing({ r, room }: { r: Row; room: Room }) {
         persona={other(x)}
         ask={q}
         whole={!!whole}
-        d={fix.d}
-        acts={fix.acts ?? <AskActs about={name} onOpen={() => openThing(x, room)} />}
+        d={beside ? undefined : fix.d}
+        acts={beside ? undefined : fix.acts ?? <AskActs about={name} onOpen={() => openThing(x, room)} />}
         more={asks.length > 1 ? t("things.asks.more", asks.length - 1) : undefined}
         link={(cls, inner) => (
           <ThingLink x={x} room={room} cls={cls}>
@@ -413,6 +441,18 @@ export function ThingsBoard({ room, own, others, needs, goAll }: { room: Room; o
   // Opened anew (not back from a thing), it stands by what is true now.
   useState(() => void (A.onhandTop || afresh()));
   const [, tick] = useState(0);
+  // Beside what is open the list never leaves, so it settles once nobody has pointed or typed for a while.
+  useEffect(() => {
+    if (room !== "side") return;
+    let last = Date.now();
+    const moved = () => void (last = Date.now());
+    const h = setInterval(() => Date.now() - last > SETTLE_MS && (moved(), afresh(), tick((n) => n + 1)), 30_000);
+    for (const k of ["pointermove", "keydown", "wheel"]) addEventListener(k, moved, { passive: true });
+    return () => {
+      clearInterval(h);
+      for (const k of ["pointermove", "keydown", "wheel"]) removeEventListener(k, moved);
+    };
+  }, [room]);
   // The press of a finished mark ends by itself.
   useLayoutEffect(() => {
     if (![...madeAt.values()].some((at) => Date.now() - at < 900)) return;
@@ -511,7 +551,7 @@ export function ThingsBoard({ room, own, others, needs, goAll }: { room: Room; o
         <TodoPart room={room} filtered={false} />
         <TodoGroup lens="" />
       </Carded.Provider>
-      <PastLinks />
+      {room !== "side" && <PastLinks />}
     </Carded.Provider>
   );
 }

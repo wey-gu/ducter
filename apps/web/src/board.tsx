@@ -3,19 +3,21 @@
 // 全部任务 / All tasks, one task, or a group in its layout. Wide, the conversation with a pane beside it
 // stays the default. The Mac app draws the same (apps/desktop/internal/views/onhand.go, desk.go).
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { BackGlyph, Facts, IconBtn, NavBtn, PlusMark } from "./controls.tsx";
+import { Menu, MenuItem } from "./menu.tsx";
 import { spoken, when } from "./format.ts";
 import { LANE, title } from "./store.ts";
 import { nameWords } from "./task-name.tsx";
 import { shortTitle } from "./transcript.tsx";
 import { Avatar, Places, stateSentenceOf } from "./views.tsx";
-import { useCanFill, useFill } from "./wide.ts";
+import { useCanFill, useFill, upFrom } from "./wide.ts";
+import { aboutThing } from "./things.tsx";
 import { RoutineShelf } from "./work.tsx";
 import { narrowedTo, OnHandList, Peek, wholeTasks } from "./onhand.tsx";
 import { Arrange } from "./onhand-list.tsx";
-import { SB, Sidebar, sidebarStands, toggleSidebar } from "./sidebar.tsx";
+import { addTodo, SB, Sidebar, sidebarStands, toggleSidebar } from "./sidebar.tsx";
 import { BesideButton, DeskRow, layoutName } from "./desk.tsx";
 import { barKey, TaskHeadActs, useBarTight } from "./task-head.tsx";
 import { TaskMenu } from "./task-menu.tsx";
@@ -59,7 +61,7 @@ export function FillButton({ level }: { level: "onhand" | "task" }) {
 // ---------- the header at the whole screen: the Mac's crumbs ----------
 
 /** 对话 / 全部任务 [/ the task, or its group]: each crumb but the last goes there; the last is the title. */
-export function FullTop({ task, layout, children }: { task?: Task; /** The group whose layout is open. */ layout?: string; children?: ComponentChildren }) {
+export function FullTop({ task, layout, pane, children }: { task?: Task; /** D1263: over what is open beside the list of things: the way back and no trail, for the list is there. */ pane?: boolean; /** The group whose layout is open. */ layout?: string; children?: ComponentChildren }) {
   // D535: on a Keep's page the breadcrumb is the way back: 对话 / 全部任务 / the Keep.
   const keep = !task && K.open ? (K.pages.get(K.open)?.title ?? A.S.onHand?.keeps?.find((k) => k.id === K.open)?.title ?? t("keep.section")) : "";
   // D1154: All tasks narrowed to a project or a group is a step in too, and the crumb the way out.
@@ -71,14 +73,15 @@ export function FullTop({ task, layout, children }: { task?: Task; /** The group
   // D544: a bar too narrow for the trail (a book fold's half, a pane) says only the way up, as a
   // phone's does (D535); the place's name is its page's own head. CSS picks one.
   const over = !!(task || keep || part);
-  const up = via ?? (over ? { label: t("onhand.all"), go: toBoard } : { label: t("nav.conversation"), go: () => A.go({ name: "conv" }) });
+  const back = pane ? upFrom(A.route) : undefined;
+  const up = via ?? (pane ? { label: back?.name === "task" ? aboutThing(back.id) : t("nav.conversation"), go: () => (keep ? closeKeep() : undefined, A.go(back ?? { name: "conv" })) } : over ? { label: t("onhand.all"), go: toBoard } : { label: t("nav.conversation"), go: () => A.go({ name: "conv" }) });
   return (
-    <header class={`top crumbs${layout ? " of-group" : task ? "" : " of-board"}`}>
+    <header class={`top crumbs${layout ? " of-group" : task ? "" : " of-board"}${pane ? " in-pane" : ""}`}>
       <button class="back crumb-up" aria-label={up.label} onClick={up.go}>
         <BackGlyph />
         {up.label}
       </button>
-      <nav class="trail" aria-label={t("nav.onhand")}>
+      {!pane && <nav class="trail" aria-label={t("nav.onhand")}>
         <button class="crumb" onClick={() => A.go({ name: "conv" })}>
           {t("nav.conversation")}
         </button>
@@ -104,14 +107,14 @@ export function FullTop({ task, layout, children }: { task?: Task; /** The group
         <h1 class="here" title={layout || (task ? title(task) : keep || part || undefined)}>
           {name}
         </h1>
-      </nav>
+      </nav>}
       {!task && !keep && <Arrange />}
       {/* D262: the bar's one anatomy: this place's own actions, then the way to the other places. */}
       <span class="acts">
         {children}
-        {!layout && <FillButton level={task ? "task" : "onhand"} />}
+        {!layout && !pane && <FillButton level={task ? "task" : "onhand"} />}
         {/* D290: Devices and Settings open over the board; the knob goes there and comes back. */}
-        <Places here={A.sheet?.kind === "settings" ? (A.sheet.page === "devices" ? "devices" : "settings") : task ? undefined : "onhand"} />
+        <Places here={A.sheet?.kind === "settings" ? (A.sheet.page === "devices" ? "devices" : "settings") : task || pane ? undefined : "onhand"} onHand={!pane} />
       </span>
     </header>
   );
@@ -174,7 +177,7 @@ const SidebarMark = () => (
   </svg>
 );
 /** The way to the sidebar while it is folded, at the bar's left, where it comes back. */
-function SidebarButton() {
+export function SidebarButton() {
   const label = `${t("keys.sb.toggle")} (${keyHint("⌃⌘S")})`;
   return (
     <IconBtn cls="sb-show" label={label} tip={label} onClick={toggleSidebar}>
@@ -207,6 +210,38 @@ export function TasksFull({ task, width, bench, tight, book }: { task?: { id: st
         {task ? <DeskRow width={book ? 0 : width} bench={bench} tight={narrow} /> : <AllTasks />}
       </div>
     </>
+  );
+}
+
+/** An Auto's page beside the list of things (D1263). */
+export const KeepPane = () => (
+  <main class="scroll board">
+    <div class="board-wrap">
+      <div class="board-col keep">
+        <OnHandList room="full" />
+      </div>
+    </div>
+  </main>
+);
+
+/** The list's one ＋ (D1263): a task, or a to-do of one's own. */
+export function NewMenu() {
+  const [open, setOpen] = useState(false);
+  const at = useRef<HTMLSpanElement>(null);
+  const label = t("newtask.button");
+  const pick = (f: () => void) => () => (setOpen(false), f());
+  return (
+    <span class="more-menu tw-new" ref={at}>
+      <button type="button" class="btn secondary sm nav icon" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <PlusMark />
+      </button>
+      {open && (
+        <Menu class="pmenu" label={label} anchor={at} focusFirst onClose={() => setOpen(false)}>
+          <MenuItem keys={keyHint("⌘N")} onClick={pick(() => A.openNewTask())}>{t("newtask.title")}</MenuItem>
+          <MenuItem keys="⇧T" onClick={pick(() => addTodo("recent"))}>{t("sidebar.todo")}</MenuItem>
+        </Menu>
+      )}
+    </span>
   );
 }
 

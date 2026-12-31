@@ -4,6 +4,7 @@
 // groups and each project as an automatic group. Opening anything changes only which row is lit. The
 // parts come from sidebar-model.ts; the Mac draws the same (apps/desktop/internal/views/sidebar.go).
 // design/on-hand.md "One place, laid out by the person".
+import { thingsWide } from "./wide.ts";
 import { leftOf } from "./work-list.tsx";
 import { Fragment, type ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
@@ -348,8 +349,8 @@ const typing = () => {
 export function sidebarKey(e: KeyboardEvent) {
   if (e.defaultPrevented || A.sheet) return;
   const r = A.route;
-  const there = r.name === "onhand" || r.name === "task";
-  if (!there || !r.full) return;
+  // D1263: beside the list of things the conversation is one of its places, and its rows take the arrows.
+  if (!thingsWide() && ((r.name !== "onhand" && r.name !== "task") || !r.full)) return;
   if (e.ctrlKey && e.metaKey && !e.shiftKey && !e.altKey && e.code === "KeyS") {
     e.preventDefault();
     toggleSidebar();
@@ -394,7 +395,7 @@ export function sidebarKey(e: KeyboardEvent) {
   }
   const dir = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0;
   if (dir && !e.altKey) {
-    const all = [...document.querySelectorAll<HTMLElement>(".sb .sb-main, .sb .sb-chev")];
+    const all = [...document.querySelectorAll<HTMLElement>(".sb .sb-main, .sb .sb-chev, .tw button.oh-face, .tw .tw-talk, .tw :is(.nc-main, .ti-main, a.tl-main, .fold-line)")];
     const i = all.indexOf(document.activeElement as HTMLElement);
     const next = all[Math.max(0, Math.min(all.length - 1, i + dir))];
     if (next) (e.preventDefault(), next.focus());
@@ -591,8 +592,8 @@ function RowMenu({ it, close }: { it: SbItem; close: () => void }) {
               </MenuItem>
             ))}
           {inG && <MenuItem onClick={go(() => takeOut(it.task!.id))}>{t("focus.out")}</MenuItem>}
-          <MenuSep />
-          <MenuItem onClick={go(() => ((SB.taskName = it.task!.id), (SB.taskNameDraft = nameOf(it.task!)), A.changed()))}>{t("sidebar.task.rename")}</MenuItem>
+          {!thingsWide() && <MenuSep />}
+          {!thingsWide() && <MenuItem onClick={go(() => ((SB.taskName = it.task!.id), (SB.taskNameDraft = nameOf(it.task!)), A.changed()))}>{t("sidebar.task.rename")}</MenuItem>}
           {/* D966: 放下 / Put down from any state it still runs or waits in; the toast undoes it. */}
           {!finished(it.task) && !["dropped", "superseded", "done"].includes(attention(it.task)) && (
             <>
@@ -658,6 +659,21 @@ function HeadMenu({ p, close }: { p: SbPart; close: () => void }) {
 }
 
 /** The one menu open, where the pointer was or under its ⋯. */
+/** D1263: a row's menu in the list of things, a right-click or the menu key on it: what its task's row offers here. */
+export function thingMenu(e: MouseEvent) {
+  const row = (e.target as HTMLElement).closest?.<HTMLElement>("[data-row]");
+  const x = row && A.S.onHand?.things?.list.find((y) => y.id === row.dataset.row);
+  const id = x && !x.auto ? (x.main ?? x.tasks[0]) : undefined;
+  if (!id || !A.S.tasks.has(id)) return;
+  e.preventDefault();
+  menuAt(`task:${id}`)(e);
+}
+export const ThingMenu = () => {
+  const id = SB.menu?.key.startsWith("task:") ? SB.menu.key.slice(5) : "";
+  const task = A.S.tasks.get(id);
+  return task ? <OpenMenu parts={[{ key: "recent", name: "", rows: [{ kind: "task", id, task, part: "recent", done: finished(task), at: "" }] }]} /> : null;
+};
+
 function OpenMenu({ parts }: { parts: SbPart[] }) {
   const m = SB.menu;
   if (!m) return null;

@@ -719,7 +719,7 @@ export function createKeeps(given: {
   const byFrom = new Map<string, string>();
   /** D892: an inbox Auto's own clock (its routine's id) to the Auto. */
   const byClock = new Map<string, string>();
-  let quiet = false; // make() in progress: its own Keep is written by make, never by a sync it sets off
+  let making = 0; // make() in progress (two may overlap): its own Keep is written by make, never by a sync it sets off
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["keep"] })) {
     const b = e.body as KeepBody;
     if (!b?.keepId || !b.from) continue;
@@ -968,7 +968,7 @@ export function createKeeps(given: {
 
   let booted = false;
   function sync(): { made: number; changed: number } {
-    if (quiet) return { made: 0, changed: 0 };
+    if (making) return { made: 0, changed: 0 };
     let made = 0;
     let changed = 0;
     const now = clock.now();
@@ -2527,7 +2527,7 @@ export function createKeeps(given: {
       const k = byId.get(on.keepId)!;
       return { ok: true, keep: k, card: cardOfKeep(k), already: true, ...not };
     }
-    quiet = true;
+    making++;
     try {
       if (input.wake.address) {
         const hs = o.helpers?.();
@@ -2576,7 +2576,7 @@ export function createKeeps(given: {
       const where = [device, folder].filter(Boolean).join(" ") || undefined;
       return { ok: true, keep: k, card: { id: k.keepId, title: k.title, when: v.triggerWords, ...(k.speaks ? { speaks: k.speaks } : {}), ...(k.until ? { until: k.until } : {}), ...(where ? { where } : {}), ...(v.nextAt ? { next: v.nextAt } : {}), ...(first ? { first } : {}), ...(firstEver ? { firstEver } : {}) } };
     } finally {
-      quiet = false;
+      making--;
       o.onChange?.();
     }
   }

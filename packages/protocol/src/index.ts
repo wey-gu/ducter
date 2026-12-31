@@ -2450,6 +2450,9 @@ export type ClientFrame =
   // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
   // changes while the socket stays; asking for another task's ends that.
   | { t: "task_list"; taskId: string }
+  // D1271: the paths this window looks at from now on (paths.ts), each a piece of work's tasks under an id of its own; none ends it.
+  // Answered with a paths frame, and with one more whenever something of them changes. After a new hello it asks again.
+  | { t: "paths_look"; paths: { id: string; tasks: string[] }[] }
   // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id); good without one: all that was made is good, taken only when nothing is left unmade.
   // rest: its maker says it is done and some of it was never made: those are to be made now.
   | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string }
@@ -3083,6 +3086,7 @@ export type ServerFrame =
   | { t: "task_index"; taskId: string; index: import("./session.ts").SessionIndex; fromSeq?: number }
   // list absent: this task has none (any more).
   | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
+  | { t: "paths"; paths: import("./paths.ts").PathChange[] }
   // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more); of rest and again also: its maker couldn't be told, and the tap is there still.
   | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string; ok: boolean }
   // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
@@ -5013,6 +5017,8 @@ export interface OwnedSeen {
    *  needed, or the person ended the task). Ducter stops watching it, it no longer holds the task
    *  open or a Keep's item, and it stays open on GitHub until someone closes it there. */
   letGo?: PrLetGo;
+  /** D1271: merged, and the first release it went out in. */
+  released?: { tag: string; at: string; url?: string };
 }
 
 /**
@@ -5025,6 +5031,8 @@ export interface OwnedFact {
   kind: "comment" | "review" | "changes" | "ci" | "ci_failed" | "push" | "merged" | "closed" | "other";
   /** Who wrote it (a comment, a review, a request for changes). */
   by?: string;
+  /** D1271: review: how many new notes on lines of the code came with it (answers to a note are none). Absent before D1271. */
+  notes?: number;
   /** CI's end: how many of how many passed. */
   passed?: number;
   total?: number;
@@ -5050,6 +5058,8 @@ export interface OwnedStanding {
   /** The PR's own title as GitHub has it (a Keep's held PR is named by it). */
   title?: string;
   head?: string;
+  /** D1271: when it was opened, by GitHub: before the task began, it is work taken over. */
+  opened?: string;
   /** The branch it goes into. */
   base?: string;
   /** The branch it is on. */
@@ -5129,6 +5139,7 @@ export * from "./refusals.ts";
 export * from "./truth.ts";
 export * from "./backstory.ts";
 export * from "./on-hand-change.ts";
+export * from "./paths.ts";
 
 /** D1053: where a home's CPU went over a window: shares of samples by function, the heaviest stacks. */
 export interface ProfileReport {

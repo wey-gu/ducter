@@ -15,6 +15,7 @@
 // means. News waits while the task is in a turn or has an open question for the person, and goes
 // with its next look. What was delivered is
 // logged (`owned_news` on the task's stream), so a restart neither repeats nor loses it.
+import { createReleases, RELEASES_EVERY_MS } from "./releases.ts";
 import { offer } from "@ducter/protocol/src/offer.ts";
 import type { Bodies, CheckSpec, LogEvent, OwnedFact, OwnedSeen, OwnedStanding, PrLetGo } from "@ducter/protocol";
 import { HANDOFF_TERMINAL, type HandoffBody } from "@ducter/protocol/src/handoff.ts";
@@ -66,6 +67,8 @@ export interface Owned {
   on(ref: string): string[];
   /** One look at every owned PR now (tests; the timer otherwise). */
   sweep(): Promise<void>;
+  /** D1271: one look at which merged PRs were released since (its timer does it, and a test). */
+  lookReleases(): Promise<void>;
   /** D650 (B10): this task reviewed these PRs; they are never its own (nor a reason to keep waiting). */
   reviewed(taskId: string, refs: string[]): void;
   stop(): void;
@@ -153,7 +156,7 @@ const one = (s: unknown, n = 400) => {
   return t.length <= n ? t : t.slice(0, n - 1) + "…";
 };
 
-interface Item { id?: number | string; by?: string; at?: string; text?: string; path?: string; line?: number; state?: string; on?: string }
+interface Item { id?: number | string; by?: string; at?: string; text?: string; path?: string; line?: number; state?: string; on?: string; /** The note it answers. */ re?: number }
 
 export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () => Runner | undefined; talk: Talk; /** D1225: a line for a task that may not go yet. */ hand?: (from: string, to: string, text: string) => void; check: Check; clock?: Clock; everyMs?: number }): Owned {
   const { log, tasks } = o;
@@ -315,7 +318,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     // D677: each line told is also a fact, so the opened task says it in the person's words.
     const facts: OwnedFact[] = [];
     const next: OwnedSeen = { ...seen, ids: [...(seen.ids ?? [])] };
-    const head = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}`, "--jq", "{head: .head.sha, ref: .head.ref, base: .base.ref, title: .title, state: .state, merged: .merged, draft: .draft, merge: .mergeable_state, awaiting: [.requested_reviewers[]?.login], labels: [.labels[]?.name]}"])) as { labels?: string[]; head?: string; ref?: string; base?: string; title?: string; state?: string; merged?: boolean; draft?: boolean; merge?: string; awaiting?: string[] };
+    const head = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}`, "--jq", "{head: .head.sha, ref: .head.ref, base: .base.ref, title: .title, opened: .created_at, state: .state, merged: .merged, draft: .draft, merge: .mergeable_state, awaiting: [.requested_reviewers[]?.login], labels: [.labels[]?.name]}"])) as { labels?: string[]; head?: string; ref?: string; base?: string; title?: string; opened?: string; state?: string; merged?: boolean; draft?: boolean; merge?: string; awaiting?: string[] };
     // D508: a PR its report named is its own only when it was made from the task's branch.
     const place = tasks.get(taskId)?.place;
     const branch = place?.kind === "repo" ? place.branch : undefined;
@@ -330,7 +333,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     };
     const fresh = (x: Item, kind: string) => !!x.at && x.at >= since && mark(`${kind}:${x.id}`);
     const comments = (await call(taskId, ["gh", "api", `repos/${repo}/issues/${n}/comments?since=${since}&per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .created_at, text: .body[0:600]}]"])) as Item[];
-    const notes = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}/comments?since=${since}&per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .created_at, path, line, text: .body[0:600]}]"])) as Item[];
+    const notes = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}/comments?since=${since}&per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .created_at, path, line, re: .in_reply_to_id, text: .body[0:600]}]"])) as Item[];
     const reviews = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}/reviews?per_page=100`, "--jq", "[.[] | {id, by: .user.login, at: .submitted_at, state, on: .commit_id, text: .body[0:600]}]"])) as Item[];
     const sha = String(head?.head ?? "");
     // D496: each reviewer's latest decisive review, whenever it was written. A request for changes
@@ -345,11 +348,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const onOf = (x: Item) => (x.on ? fill(w.changeOn, { sha: String(x.on).slice(0, 10), later: sha && x.on !== sha ? w.changeLater : "" }) : "");
     const by = (x: Item) => ({ by: one(x.by, 40) });
     for (const x of comments ?? []) if (fresh(x, "c")) lines.push(fill(w.comment, { by: one(x.by, 40), at: one(x.at, 25), where: "", text: one(x.text) })), facts.push({ kind: "comment", ...by(x) });
-    for (const x of notes ?? []) if (fresh(x, "n")) facts.push({ kind: "comment", ...by(x) }), lines.push(fill(w.comment, { by: one(x.by, 40), at: one(x.at, 25), where: x.path ? ` (${one(x.path, 120)}${x.line ? `:${x.line}` : ""})` : "", text: one(x.text) }));
+    const noted = new Map<string, number>(); // D1271: new notes on the code, by who wrote them
+    for (const x of notes ?? []) if (fresh(x, "n")) !x.re && noted.set(one(x.by, 40), (noted.get(one(x.by, 40)) ?? 0) + 1), facts.push({ kind: "comment", ...by(x) }), lines.push(fill(w.comment, { by: one(x.by, 40), at: one(x.at, 25), where: x.path ? ` (${one(x.path, 120)}${x.line ? `:${x.line}` : ""})` : "", text: one(x.text) }));
     for (const x of reviews ?? []) {
       if (changes.includes(x)) {
         if (mark(`r:${x.id}`)) lines.push(fill(w.changeNew, { by: one(x.by, 40), at: one(x.at, 25), on: onOf(x), text: one(x.text) || "-" })), facts.push({ kind: "changes", ...by(x) });
-      } else if (fresh(x, "r")) lines.push(fill(w.review, { by: one(x.by, 40), at: one(x.at, 25), state: one(x.state, 30), text: one(x.text) || "-" })), facts.push({ kind: "review", ...by(x) });
+      } else if (fresh(x, "r")) lines.push(fill(w.review, { by: one(x.by, 40), at: one(x.at, 25), state: one(x.state, 30), text: one(x.text) || "-" })), facts.push({ kind: "review", ...by(x), notes: noted.get(one(x.by, 40)) ?? 0 });
     }
     if (next.ids!.length > SEEN_IDS) next.ids = next.ids!.slice(-SEEN_IDS);
     if (sha && seen.head && sha !== seen.head && !ownCommit(taskId, sha)) lines.push(fill(w.push, { head: sha.slice(0, 10) })), facts.push({ kind: "push" });
@@ -408,6 +412,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       at: new Date(clock.now()).toISOString(),
       ...(head?.title ? { title: one(head.title, 200) } : seen.standing?.title ? { title: seen.standing.title } : {}),
       ...(sha ? { head: sha } : {}),
+      ...(head?.opened ? { opened: head.opened } : {}),
       ...(head?.base ? { base: head.base } : {}),
       ...(head?.ref ? { branch: head.ref } : {}),
       ...(head?.draft ? { draft: true } : {}),
@@ -678,6 +683,26 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const c = tasks.get(taskId);
     return c?.attention === "failed" && !!c.cant?.resume && clock.now() - Date.parse(c.updatedAt) < COULDNT_REST_MS;
   }
+  // D1271: which release a merged PR went out in. Quiet: nobody is told, and its own standing stays as it was.
+  const releases = createReleases({ call, now: () => clock.now() });
+  async function lookReleases() {
+    const merged = [...owns].filter(([id]) => (tasks.get(id)?.attention ?? "dropped") !== "dropped").flatMap(([taskId, m]) => [...m].map(([pr, seen]) => ({ taskId, pr, seen })));
+    for (const { taskId, pr, released } of await releases.look(merged)) {
+      const now = owns.get(taskId)?.get(pr);
+      if (stopped || !now || now.released) continue;
+      const seen = { ...now, released };
+      owns.get(taskId)!.set(pr, seen);
+      log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen } });
+    }
+  }
+  let releaseTimer: unknown;
+  const releaseTick = () => {
+    if (stopped) return;
+    void lookReleases().finally(() => {
+      if (!stopped) releaseTimer = clock.setTimeout(releaseTick, RELEASES_EVERY_MS);
+    });
+  };
+  releaseTimer = clock.setTimeout(releaseTick, RELEASES_EVERY_MS);
   const unsubscribe = log.subscribe(onEvent);
   let timer: unknown;
   const tick = () => {
@@ -729,10 +754,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
         })
         .filter((x) => x.refs.length),
     sweep,
+    lookReleases,
     stop() {
       stopped = true;
       unsubscribe();
       if (timer !== undefined) clock.clearTimeout(timer);
+      clock.clearTimeout(releaseTimer);
     },
   };
 }

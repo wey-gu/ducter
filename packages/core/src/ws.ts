@@ -20,6 +20,8 @@ const NO_RUNNER = { en: "Tasks can't run right now.", zh: "现在开不了任务
 import type { DevicesView } from "./devices.ts";
 import { redactDeep } from "@ducter/protocol/src/redact.ts";
 import { PROJECTED_KINDS, isActive, taskStream } from "./registry.ts";
+import { PATHS_MAX, PATH_TASKS_MAX } from "@ducter/protocol/src/paths.ts";
+import { createPaths } from "./paths.ts";
 import { briefOf, placeForRepo } from "./task-sources/index.ts";
 import { sessionIndexes } from "./session-index.ts";
 import { indexFrom } from "@ducter/protocol/src/session.ts";
@@ -71,6 +73,8 @@ export interface WsData {
   connections?: boolean;
   /** The task whose list it shows, and the list it was last sent. */
   list?: { taskId: string; sent: string };
+  /** D1271: the paths of the work it shows. */
+  paths?: import("./paths.ts").PathLook;
   /** D276: asked for the chat apps: gets a fresh channels frame whenever they change. */
   channels?: boolean;
   /** D341: subscribed to 待办来源 / To-do sources. */
@@ -152,6 +156,8 @@ export interface WsDeps {
    */
   home?: { fp: string; ways(): ServerFrame & { t: "ways" }; sleeping?(device: { id: string }): void; socketsChanged?(): void; /** D1211: the key this device knew this address by before the move it asked for. */ was?(device: string | undefined): string | undefined; /** D1211: what its first screen is, if not the conversation. */ move?(): "new" | "arrived" | "leaving" | undefined };
   core: CoreApi;
+  /** D1271: the task whose work this one was opened to look at (registry.ts). */
+  workOf?: (taskId: string) => string | undefined;
   /** D627: freeze / status / unfreeze for `ducter move`; absent in tests that don't need it. */
   move?: import("@ducter/protocol").MoveControl;
   decisions: Decisions;
@@ -852,6 +858,7 @@ export function createWsHandler(deps: WsDeps) {
     listDue.add("due");
     queueMicrotask(() => (listDue.clear(), stopped || [...sockets].forEach(sendList)));
   });
+  const paths = createPaths({ log, checkOf: (id) => deps.workOf?.(id), round: (id) => tasks.get(id)?.role?.as === "round", working: (id) => tasks.get(id)?.attention === "working" });
   const offNoted = log.subscribe((e) => {
     if (e.kind !== "memory_noted" || !deps.settings) return;
     const subs = [...sockets].filter((ws) => ws.data.settings);
@@ -3903,6 +3910,15 @@ export function createWsHandler(deps: WsDeps) {
         sendList(ws);
         return;
       }
+      case "paths_look": {
+        const asks = (Array.isArray(f.paths) ? f.paths : [])
+          .filter((p) => typeof p?.id === "string" && !!p.id && p.id.length <= 200 && Array.isArray(p.tasks))
+          .slice(0, PATHS_MAX)
+          .map((p) => ({ id: p.id, tasks: p.tasks.filter((x) => typeof x === "string" && !!x).slice(0, PATH_TASKS_MAX) }))
+          .filter((p) => p.tasks.length);
+        (ws.data.paths ??= paths.look((changes) => send(ws, { t: "paths", paths: changes }))).set(asks);
+        return;
+      }
       case "task_list_act": {
         const op = (["off", "on", "good", "again", "rest"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
@@ -4291,6 +4307,7 @@ export function createWsHandler(deps: WsDeps) {
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
         sockets.delete(ws);
+        ws.data.paths?.stop();
         if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}`);
         if (ws.data.sink) void deps.browser?.live.drop(ws.data.sink);
         if (ws.data.phoneSink) void deps.ownPhone?.drop(ws.data.phoneSink);
@@ -4403,7 +4420,7 @@ export function createWsHandler(deps: WsDeps) {
       if (ownTimer) clearTimeout(ownTimer);
       offLook?.();
       if (lookTimer) clearTimeout(lookTimer);
-      offRest?.(), offLists();
+      offRest?.(), offLists(), paths.stop();
       offNoted();
       offStandIn();
       indexes.close();

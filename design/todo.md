@@ -5897,3 +5897,13 @@ A finished task on a worker left eight phone emulators and their helpers running
   reports it, or the openings show it in more than one run in ten.
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
+
+## A piece of work's path, after D1271
+
+- **"Booked" and "the money is back" when the task did it itself** (on a page, in a shell). No field of a report says so: `evidence` has a
+  kind of file and free words, and code never reads meaning out of words. The smallest addition: one optional field on an evidence item,
+  `proves: "booked" | "paid" | "refunded" | "sent"`, its `ref` the confirmation. It changes `report_to_main`, so it carries a fresh eval.
+  *Trigger:* the pictures that need it are chosen.
+- **A second pull request a task opened on another branch** is taken for somebody else's when only its report names it (D508), so its merge
+  is not on the path (1 of 66 merges in the author's week). `commits_made` could tell. *Trigger:* it is seen again.
+- **Releases that are only a tag,** or that go out from another repository, aren't seen: only GitHub's releases are looked at.

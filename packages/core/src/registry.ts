@@ -90,6 +90,8 @@ export interface CoreRegistry extends TaskRegistry {
   /** D1226: every task of a partner's under way, as its lists have it now (`as`: a check of other work). */
   nameRows(persona: string): { taskId: string; title: string; name?: string; as?: string }[];
   titleOf(taskId: string): string | undefined;
+  /** D1271: the task whose work this one was opened to look at; none: it does work of its own, or nobody knows whose. */
+  workOf(taskId: string): string | undefined;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
   /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
@@ -351,7 +353,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           return;
         }
         // D602: a PR the task let go keeps its row (it may still be open on GitHub) and holds nothing open.
-        const pr: TaskPR = { pr: b.pr, url: prUrl(b.pr), state: state ?? "open", at: e.ts, ...(b.seen.standing ? { standing: b.seen.standing } : {}), ...(b.seen.letGo ? { letGo: b.seen.letGo } : {}), ...(was?.merge && (mergedElsewhere(was) || ((state ?? "open") === "open" && !b.seen.letGo && (was.merge.state === "waiting" || mergeStopStands(was.merge, was.standing, b.seen.standing)))) ? { merge: was.merge } : {}) };
+        const pr: TaskPR = { pr: b.pr, url: prUrl(b.pr), state: state ?? "open", at: b.seen.released && was?.state === state ? was!.at : e.ts, ...(b.seen.standing ? { standing: b.seen.standing } : {}), ...(b.seen.letGo ? { letGo: b.seen.letGo } : {}), ...(was?.merge && (mergedElsewhere(was) || ((state ?? "open") === "open" && !b.seen.letGo && (was.merge.state === "waiting" || mergeStopStands(was.merge, was.standing, b.seen.standing)))) ? { merge: was.merge } : {}) };
         c.prs = [...rest, pr];
         if (pr.state !== "open" && was?.state !== pr.state) c.updatedAt = e.ts; // a let-go changes nothing about when its work ended (D602)
         break;
@@ -654,6 +656,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const underWay = (c: TaskCard) => !c.imported && !neverStarted(c) && (isActive(c.attention) || pinnedOf(c.taskId) || goingOf(c.taskId));
 
   return {
+    workOf: (taskId) => worksNow().of.get(taskId),
     toName() {
       const out = new Map<string, { taskId: string; title: string; persona: string; tries: number; name?: string }>();
       for (const c of cards.values()) {

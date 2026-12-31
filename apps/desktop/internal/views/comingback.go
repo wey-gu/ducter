@@ -1,8 +1,6 @@
 package views
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -256,25 +254,9 @@ func (a *App) quietNow(c *ui.Context) {
 	task := a.S.Task(l.Body.TaskID)
 	ui.Row(c.Key("nowline")).PassThrough().Absolute().Left(0).Right(0).Bottom(2).Padding(0, t.S5).Justify(ui.Center).Children(func() {
 		ui.Row(c).PassThrough().Grow(1).MaxWidth(convWidth).Children(func() {
-			row := ui.Row(c.Key("line:"+itoa(l.Seq))).Gap(t.S2).AlignItems(ui.Center).Height(nowRoom-4).Padding(0, t.S1).Shrink(1).MinWidth(0).Label(strings.TrimSpace(l.Body.Title + " " + l.Body.Line))
-			if task != nil {
-				row.Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer)
-				if row.Clicked() {
-					a.OpenTask(task.ID)
-				}
+			if a.newsLine(c, "line:"+itoa(l.Seq), l.Body.Title, l.Body.Line, task != nil) {
+				a.OpenTask(task.ID)
 			}
-			if !c.Preferences().ReduceMotion {
-				row.Opacity(row.AnimateTo("in", 1, t.Hover))
-			}
-			row.Children(func() {
-				if l.Body.Title != "" {
-					uiText(c.Key("title"), autospace(l.Body.Title)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
-				}
-				uiText(c.Key("words"), autospace(l.Body.Line)).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
-				if task != nil {
-					ui.Box(c.Key("chev")).Size(12, 12).Shrink(0).AccessHidden(true).Draw(drawChevron(t.InkMuted, false))
-				}
-			})
 		})
 	})
 }

@@ -954,3 +954,26 @@ func (a *App) entryWait(e *store.Entry) (kind string, wait time.Duration, all bo
 	}
 	return kind, wait, all
 }
+
+// newsLine is one quiet line of news (D1284): what it is about, the newest words, and a chevron
+// where it leads somewhere. It says whether it was pressed.
+func (a *App) newsLine(c *ui.Context, key, title, words string, goes bool) bool {
+	t := a.T
+	row := ui.Row(c.Key(key)).Gap(t.S2).AlignItems(ui.Center).Height(nowRoom-4).Padding(0, t.S1).Shrink(1).MinWidth(0).Label(spoken(a.L, title, words))
+	if goes {
+		row.Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer)
+	}
+	if !c.Preferences().ReduceMotion {
+		row.Opacity(row.AnimateTo("in", 1, t.Hover))
+	}
+	row.Children(func() {
+		if title != "" {
+			uiText(c.Key("title"), autospace(title)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
+		}
+		uiText(c.Key("words"), autospace(words)).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+		if goes {
+			ui.Box(c.Key("chev")).Size(12, 12).Shrink(0).AccessHidden(true).Draw(drawChevron(t.InkMuted, false))
+		}
+	})
+	return goes && row.Clicked()
+}

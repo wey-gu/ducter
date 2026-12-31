@@ -206,6 +206,8 @@ func TestComingBackShots(t *testing.T) {
 			}
 		}
 		tt := cbDraw(app, x.w, x.dark)
+		tt.Advance(time.Second) // the page's ground has faded to its theme
+		tt.Frame()
 		writeSubjectShot(t, filepath.Join(dir, fmt.Sprintf("mac-%s-%s-%d-%s.png", x.stage, langName(x.lang), x.w, paper)), tt.Image())
 	}
 }

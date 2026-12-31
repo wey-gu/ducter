@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { join } from "node:path";
 import { CHROME, rendered, type Tab, withChrome } from "./chrome-probe.ts";
-import { type Demo, startDemo } from "./demo.ts";
+import { type Demo, OLDER_HOME, startDemo } from "./demo.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,6 +43,8 @@ describe.if(!!CHROME)("in the real client", () => {
   const zone = `Etc/GMT${noon > 0 ? "-" : "+"}${Math.abs(noon)}`;
   const start = async (tab: Tab, w: number, hash: string, keep: Record<string, string> = {}) => {
     await tab.send("Emulation.setTimezoneOverride", { timezoneId: zone });
+    // D1263: from 1000 px this is the layout of a home from before things; with them it is things-wide-d1263.test.ts's.
+    if (w >= 1000) await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: OLDER_HOME });
     await tab.send("Emulation.setDeviceMetricsOverride", { width: w, height: w < 1000 ? 844 : 900, deviceScaleFactor: 1, mobile: w < 1000 });
     await tab.open(`${url}/app?a=${Math.random()}`, "!!document.querySelector('header.top')");
     await tab.probe(`(localStorage.clear(), Object.entries(${JSON.stringify({ "ducter.lang": "en", ...keep })}).forEach(([k, v]) => localStorage.setItem(k, v)), 1)`);

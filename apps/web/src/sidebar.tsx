@@ -671,7 +671,7 @@ export function thingMenu(e: MouseEvent) {
 export const ThingMenu = () => {
   const id = SB.menu?.key.startsWith("task:") ? SB.menu.key.slice(5) : "";
   const task = A.S.tasks.get(id);
-  return task ? <OpenMenu parts={[{ key: "recent", name: "", rows: [{ kind: "task", id, task, part: "recent", done: finished(task), at: "" }] }]} /> : null;
+  return task ? <OpenMenu parts={[{ key: "recent", name: "", rows: [{ kind: "task", id, task, part: "recent", done: finished(task), at: 0 }] }]} /> : null;
 };
 
 function OpenMenu({ parts }: { parts: SbPart[] }) {

@@ -8,7 +8,7 @@ import { SidebarApps } from "./apps-shelf.tsx";
 import { FullTop, KeepPane, NewMenu, SidebarButton } from "./board.tsx";
 import { useBarTight, barKey, TaskHeadActs } from "./task-head.tsx";
 import { FindOpener } from "./controls.tsx";
-import { BesideButton, CarryGhost, DeskRow, layoutName } from "./desk.tsx";
+import { BesideButton, CarryGhost, carryRow, DeskRow, dropRow, layoutName } from "./desk.tsx";
 import { K } from "./keep.tsx";
 import { keyHint } from "./keys-label.ts";
 import { OnHandList, PastLinks } from "./onhand.tsx";
@@ -19,6 +19,37 @@ import { TaskMenu } from "./task-menu.tsx";
 import { Conversation, stateSentenceOf } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
+
+/** A row carried over what is open stands beside it where the light is (D1154); with a mouse, past a few pixels. */
+function carry(e: PointerEvent) {
+  const row = (e.target as HTMLElement).closest<HTMLElement>("[data-row]");
+  const x = row && A.S.onHand?.things?.list.find((y) => y.id === row.dataset.row);
+  const id = x && !x.auto ? (x.main ?? x.tasks[0]) : undefined;
+  if (e.button !== 0 || e.pointerType === "touch" || !id) return;
+  const x0 = e.clientX, y0 = e.clientY;
+  let moved = false;
+  const move = (ev: PointerEvent) => {
+    if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+    moved = true;
+    carryRow(id, ev.clientX, ev.clientY);
+    A.changed();
+  };
+  const end = (put: boolean) => {
+    for (const [k, f] of [["pointermove", move], ["pointerup", up], ["pointercancel", off], ["keydown", key]] as const) removeEventListener(k, f as EventListener);
+    if (!moved) return;
+    dropRow(put);
+    // The press that carried it is not a press on the row.
+    const stop = (ev: Event) => (ev.preventDefault(), ev.stopPropagation());
+    addEventListener("click", stop, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", stop, { capture: true }), 0);
+    A.changed();
+  };
+  const up = () => end(true), off = () => end(false), key = (ev: KeyboardEvent) => void (ev.key === "Escape" && moved && (ev.preventDefault(), off()));
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  addEventListener("pointercancel", off);
+  addEventListener("keydown", key);
+}
 
 /** The list, on the deeper ground: Find and ＋, the partner's sentence, the things, and the way to what is past. */
 function ThingsSide() {
@@ -34,7 +65,7 @@ function ThingsSide() {
         <NewMenu />
       </div>
       <div class="sb-list">
-        <div class="sb-in tw-in" ref={box} onContextMenu={thingMenu}>
+        <div class="sb-in tw-in" ref={box} onContextMenu={thingMenu} onPointerDown={carry} onDragStart={(e) => e.preventDefault()}>
           <OnHandList room="side" aside />
           <SidebarApps />
         </div>

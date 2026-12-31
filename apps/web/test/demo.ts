@@ -41,3 +41,6 @@ export async function startDemo(script: string, env: Record<string, string>): Pr
     throw new Error(`${(e as Error).message}: ${said.slice(-800)}`);
   }
 }
+
+/** A home from before the things asked for (D1259), for a page that opens next: the layouts it keeps (D1263). */
+export const OLDER_HOME = `(() => { const P = JSON.parse; JSON.parse = function (s, r) { const v = P(s, r); if (v && v.onHand) delete v.onHand.things; if (v && v.t === "on_hand_change" && v.set) delete v.set.things; return v; }; })()`;

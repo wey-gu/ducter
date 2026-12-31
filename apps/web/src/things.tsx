@@ -5,12 +5,13 @@
 // know things keeps the rows of tasks (onhand.tsx).
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { plainWords, type EvidenceRef, type ThingAsk, type ThingView } from "@ducter/protocol";
+import { plainWords, type TaskGroupView, type EvidenceRef, type ThingAsk, type ThingView } from "@ducter/protocol";
 import { nameWidth, shortTitle } from "@ducter/protocol/src/names.ts";
 import { useResting } from "./alive.tsx";
 import { A } from "./app.ts";
 import { useSwipeAway, type Finished } from "./away.tsx";
 import { Btn, Chev, Facts, IconBtn, TaskLink } from "./controls.tsx";
+import { BesideGlyph, openAlone, openGroup, sideBySide } from "./desk.tsx";
 import { autoAskLead, K, openKeep } from "./keep.tsx";
 import { thingsWide } from "./wide.ts";
 import { splitOutcome, stamp } from "./format.ts";
@@ -168,7 +169,7 @@ export function ThingsHead({ room }: { room: Room }) {
   const talking = side && A.route.name === "conv";
   // Beside what is open, the partner is the door to the conversation, and its own field stays in sight (0 of 8 pressed
   // the face alone to talk to it, 24 of 24 found the field).
-  const talk = () => A.command("composer");
+  const talk = () => (A.go({ name: "conv" }), setTimeout(() => A.command("composer"), 60)); // once the conversation stands
   return (
     <div class={`oh-head m-${mood}${talking ? " on" : ""}`}>
       {side ? (
@@ -187,7 +188,7 @@ export function ThingsHead({ room }: { room: Room }) {
         {since.length ? <p class="oh-sub">{since.join(A.L.style.spaced ? " " : "")}</p> : now.length > 0 && <p class="oh-sub"><Facts items={now} /></p>}
       </div>
       {side && !talking && (
-        <button type="button" class="tw-talk" onClick={() => (A.go({ name: "conv" }), talk())}>
+        <button type="button" class="tw-talk" onClick={talk}>
           {t("composer.placeholder.short", A.speakerFor().name)}
         </button>
       )}
@@ -220,6 +221,7 @@ export function openThing(x: ThingView, room: Room) {
   const id = x.main ?? x.tasks[0];
   if (!id) return;
   L.focus = id;
+  openAlone();
   A.go({ name: "task", id, full: room !== "phone" });
 }
 /** It is what stands beside the list, or a part of it does. */
@@ -397,9 +399,15 @@ function Things({ b, room, after }: { b: Block; room: Room; after?: ComponentChi
   );
 }
 
-const Head = ({ name, own, children }: { name?: string; own?: boolean; children: ComponentChildren }) => (
+/** beside: things of it the person put side by side, one press on its heading's button. */
+const Head = ({ name, own, beside, children }: { name?: string; own?: boolean; beside?: TaskGroupView; children: ComponentChildren }) => (
   <section class="th-sec" aria-label={name}>
     {name && <h2 class={own ? "own" : undefined}>{name}</h2>}
+    {beside && (
+      <IconBtn cls="th-beside" label={t("things.beside", name)} tip={t("desk.beside")} onClick={() => openGroup(beside)}>
+        <BesideGlyph />
+      </IconBtn>
+    )}
     {children}
   </section>
 );
@@ -512,7 +520,7 @@ export function ThingsBoard({ room, own, others, needs, goAll }: { room: Room; o
         .map((b) => {
           const held = b.group!.members.filter((m) => "key" in m).length;
           return (
-            <Head key={b.key} name={b.group!.name} own>
+            <Head key={b.key} name={b.group!.name} own beside={room === "side" && sideBySide(b.group!) ? b.group : undefined}>
               <Things b={b} room={room} after={held > 0 && <p class="th-queued">{t("things.queued", held)}</p>} />
             </Head>
           );

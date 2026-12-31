@@ -31669,3 +31669,6 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .tw-foot .past-link { margin: 4px 0; padding-inline: 8px; }
 .top.crumbs.in-pane .crumb-up, .top.crumbs.in-pane .acts .places { display: flex; }
 .top.crumbs.in-pane .acts { margin-inline-start: auto; }
+.tw .th-sec { position: relative; }
+.tw .th-sec:has(> .th-beside) > h2 { padding-inline-end: 44px; }
+.tw .th-beside { position: absolute; inset-block-start: -10px; inset-inline-end: -4px; color: var(--ink-muted); }

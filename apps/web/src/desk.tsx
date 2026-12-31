@@ -7,6 +7,7 @@
 // so the composer, the workbench, links and Back work as on any opened task. Where no sidebar stands (a
 // phone, an upright iPad, the pane beside the conversation) what is pinned is one row of tabs, 全部 / All
 // first. design/on-hand.md "One place, laid out by the person"; the Mac draws the same.
+import { thingsWide } from "./wide.ts";
 import type { ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -38,7 +39,7 @@ const RECENT = 60;
 /** How long a change asked for is drawn before the home has said it, when it never does. */
 const AHEAD_MS = 15_000;
 /** recent: the tasks looked at, newest last (each column's tab in front, and where a group opens). */
-const F: { recent: string[]; joining?: Joining; pair?: Pair; out?: Joining } = { recent: [] };
+const F: { recent: string[]; whole?: string; joining?: Joining; pair?: Pair; out?: Joining } = { recent: [] };
 try {
   const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as { recent?: unknown };
   if (Array.isArray(v.recent)) F.recent = v.recent.filter((x): x is string => typeof x === "string").slice(-RECENT);
@@ -69,10 +70,11 @@ const ahead = () => ({ pair: F.pair, joining: F.joining, out: F.out, layouts: Ob
 const known = (id: string) => (A.route.name === "task" && A.route.id === id) || !["dropped", "superseded"].includes(((x) => (x ? attention(x) : ""))(A.S.tasks.get(id)));
 
 /** The desk a task stands on. */
+const wholeDesk = (id: string): Desk => deskOf(id, groups(), view(), ahead(), known);
 export const deskFor = (id: string): Desk => {
-  const d = deskOf(id, groups(), view(), ahead(), known);
-  // D1263: beside the list of things a thing opens by itself; its heading's others stand beside it only where the person put them side by side.
-  return d.group && A.S.onHand?.things && d.cols.length < 2 && !F.joining ? { key: `task:${id}`, cols: [[id]] } : d;
+  const d = wholeDesk(id);
+  // D1263: a thing opened from the list stands by itself; its heading's side by side is one press on the heading.
+  return d.group && thingsWide() && F.whole !== d.group.id && !F.joining ? { key: `task:${id}`, cols: [[id]] } : d;
 };
 /** The desk on the right now; undefined when no task is open. */
 export const deskNow = (): Desk | undefined => (A.route.name === "task" ? deskFor(A.route.id) : undefined);
@@ -108,10 +110,17 @@ function lastFront(): string | undefined {
   return d && opensOn(d);
 }
 
+/** A thing pressed in the list opens by itself. */
+export const openAlone = () => void (F.whole = undefined);
+const arranged = (g: TaskGroupView) => !!(asked.get(g.id) ?? view().layouts?.[g.id]);
+/** Whether the person put some of a heading's things side by side. */
+export const sideBySide = (g: TaskGroupView): boolean => arranged(g) && groupDesk(g, view(), ahead(), known).cols.length > 1;
+
 /** A group opens in its layout, on the tab looked at last; one with no task narrows All tasks to it. */
 export function openGroup(g: TaskGroupView): boolean {
   const d = groupDesk(g, view(), ahead(), known);
   if (!d.cols.length) return false;
+  F.whole = g.id;
   A.go({ name: "task", id: opensOn(d), ...(canFillNow("task") ? { full: true } : {}) });
   return true;
 }
@@ -122,6 +131,7 @@ A.deskFirst = () => (takeKeptFocus() ? lastFront() : undefined);
 // ---------- changing a layout ----------
 
 function layout(groupId: string, cols: string[][]) {
+  F.whole = groupId;
   asked.set(groupId, cols);
   sidebar({ op: "layout", groupId, cols });
 }
@@ -200,8 +210,10 @@ function pairName(a: string, b: string): string {
 export function deskPut(withId: string, id: string, to: TabTo, o: { show?: boolean; quiet?: boolean } = {}) {
   const show = () => o.show !== false && A.showTab(id);
   if (id === withId) return;
-  const d = deskFor(withId);
+  // The heading a thing is under holds, though it was opened alone (D1263).
+  const d = wholeDesk(withId);
   if (d.cols.some((c) => c.includes(id))) {
+    if (d.group && thingsWide() && !arranged(d.group)) return layout(d.group.id, moveTab([[withId]], id, to)), show();
     place(d, id, to);
     return show();
   }
@@ -363,7 +375,7 @@ function PickBeside({ at, desk, withId, to, label }: { at: { current: Element | 
   );
 }
 
-const BesideGlyph = () => (
+export const BesideGlyph = () => (
   <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
     <rect x="3" y="4" width="14" height="12" rx="2.6" />
     <path d="M10 4v12" />

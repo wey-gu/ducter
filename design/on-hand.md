@@ -1043,8 +1043,9 @@ Missing means an older home, never "nothing on hand".
 
 On a phone Tasks is drawn from `things` (`apps/web/src/things.tsx`; its order and folds are pure, in `things-view.ts`):
 needs-you cards, a sheet for what is stuck or moving, bare lines for what waits, then 今天做完, to-dos and the way to Past
-tasks. 按项目, 紧凑, a filter, a view and Find draw the rows described above, unchanged. The wide web and the Mac still draw
-those rows until their steps land. An opened thing (`ThingStory`, its rule in `story.ts`) is its name, where it stands, its
+tasks. 按项目, 紧凑, a filter, a view and Find draw the rows described above, unchanged. From 1000 px the same list stands at
+the left of whatever is open (`things-wide.tsx`, `thingsWide()` in `wide.ts`); with a fold in view, at an older home, and on
+the Mac until its step lands, today's rows and panes stay. An opened thing (`ThingStory`, its rule in `story.ts`) is its name, where it stands, its
 question, its parts, and the story: words the person typed, and the last thing each came to, from the session index when
 the turn isn't held (D320); 看每一步 / See every step opens the transcript under it. No row of tabs stands over it. The design, with every rule and what readers made of it: [tasks-page.md](tasks-page.md).
 

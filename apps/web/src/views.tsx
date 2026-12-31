@@ -3749,6 +3749,8 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
     if (!column && (thingsWide() || (!full && !wideNow)) && pageOfThing(id) && !stepsOpen.has(id)) {
       scroll.current.following = false;
       restore.current.done = scrollSettled.current = true;
+      el.scrollTop = 0;
+      syncTop(el);
       return;
     }
     const land = resolveTaskLanding(saved.current, {

@@ -25,9 +25,9 @@ picked out and briefly lit up. Tap again for the next one; after the last, it st
 The way back is always at the top: **Conversation / All tasks / …** on a Mac or a wide screen, **‹**
 on a phone or a narrow window. Esc goes back one step.
 
-## On a phone: what you asked for
+## What you asked for, on a phone or in a wide browser window
 
-On a phone, Tasks has one row for each thing you asked for. The reviews and checks that belong to it are inside it, not
+On a phone, and in a browser on a wide window, Tasks has one row for each thing you asked for. The reviews and checks that belong to it are inside it, not
 rows of their own.
 
 - A raised card needs you. The question and its answers are on it.
@@ -38,6 +38,10 @@ rows of their own.
 
 Things you put in a group are under that group's name; everything else is under **Other**. Open one to see its parts and
 to say something about it.
+
+On a wide window the list stays at the left, and what you open shows beside it. A question is answered there, so you can go
+from one to the next. **‹ Conversation** at the top goes back to your partner, and so does the field under its picture.
+Right-click a row to pin it, put it in a group, open it side by side or put it down.
 
 ## What a question remembers
 

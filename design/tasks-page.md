@@ -1,6 +1,6 @@
 # The Tasks page: one card for each thing you asked for
 
-**Status: agreed 2026-12-31 (D1263). Built: the phone's page and an opened thing. Not yet: the wide page (4b), the leaks (4d),
+**Status: agreed 2026-12-31 (D1263). Built: the phone's page, an opened thing and the wide page (4b; from 1600 the conversation beside the thing is not). Not yet: the leaks (4d),
 the Mac, and 单独放 (the home answers it; no client offers it yet).** Numbers come from one real home, read only, and from a made-up board; no name or text
 of the real home is in this file. Pictures: `.shots/tasks-page/` (the design's rounds), `.shots/things-page/` (the build).
 
@@ -188,6 +188,11 @@ Drawn with the lights at 1000, 1280 and full screen (1728), in both themes, zh a
 thing open, 0 of 8 readers pressed it to talk to Ducter: all 8 typed in the thing's own box, 直接跟它说…, which never says who
 它 is. Now that box says 说说首页改版…, and Ducter's field is always in sight: 24 of 24 found each. The other seven places
 were found by 16 of 16. The phone keeps today's way: 对话 at the top left.
+
+**As built.** What asks is answered in the pane, so its row in the list has no buttons. A thing opens alone even when its
+heading has a side-by-side: that opens from a button on the heading, or a thing would open among twelve tabs. A right-click
+on a row pins, groups, puts beside and puts down. To-dos stand under their heading at the foot once there is one; ＋ makes
+the first. Not yet: a heading's own menu (rename, ungroup) in this list, and the conversation beside a thing from 1600.
 
 On a phone and at 744 it is one column. The devices, apps and settings are reached from the conversation, as now.
 

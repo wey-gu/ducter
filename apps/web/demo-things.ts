@@ -43,6 +43,7 @@ async function open(id: string, title: string, ago: number, more: Partial<Bodies
   log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title, project: place.kind === "repo" ? "shop" : "", place, harness: "claude-code", model: "opus", brief: title, ...more } as Bodies["task_open"] });
   seed.tasks.setState(id, "working", "hot");
 }
+const does = (id: string, doing: string) => log.append({ stream: `task:${id}`, origin: "core", kind: "task_gist", body: { taskId: id, reportSeq: log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "progress", summary: doing, evidence: [], questions: [] } as never }).seq, text: doing, doing } as never });
 async function done(id: string, ago: number, summary: string) {
   await at(ago);
   report(id, { state: "done", summary, evidence: [] });
@@ -59,6 +60,7 @@ if (few) {
   say("hotel", w("下周末去京都，订两晚酒店，离岚山近一点。", "We're in Kyoto next weekend; book two nights, close to Arashiyama."), "user");
   await at(12 * MIN);
   say("hotel", w("岚山附近有三家，正在比退订的条件。", "Three near Arashiyama; comparing how late each can be cancelled."));
+  does("hotel", w("在比三家的退订条件", "comparing how late three can be cancelled"));
   await open("gift", w("给妈妈挑生日礼物", "Pick a birthday present for Mum"), 3 * HOUR);
   await done("gift", HOUR, w("挑了三样，都能在周五前送到。", "Three ideas, all there by Friday."));
   await open("cv", w("英文简历改到一页", "Get the CV down to one page"), 4 * HOUR);
@@ -88,6 +90,7 @@ if (few) {
   say("coupon", w("有客人说优惠码输了没反应，查一下。", "Customers say the coupon code does nothing. Have a look."), "user");
   await at(2 * MIN);
   say("coupon", w("原因是满减先算了，已经换过来，正在补两处检查。", "The discount was taken off first; swapped them, adding two checks."));
+  does("coupon", w("正在补两处检查", "adding two checks"));
   await open("img", w("商品图压缩", "Smaller product pictures"), 6 * HOUR, {}, shop("img"));
   await wait("img", 40 * MIN, w("商品图的自动检查跑完", "the picture checks finish"));
   await open("mail", w("新品订阅邮件", "New arrivals newsletter"), 26 * HOUR);
@@ -104,6 +107,7 @@ if (few) {
   await open("price", w("竞品价格表", "A table of competitors' prices"), 3 * HOUR);
   await at(MIN);
   say("price", w("正在查最后一家，已经有 32 款的价格。", "On the last shop; 32 prices so far."));
+  does("price", w("在查最后一家的价格", "on the last shop's prices"));
   await open("tax", w("把去年的发票按月整理", "Sort last year's invoices by month"), 9 * HOUR);
   await at(4 * HOUR);
   report("tax", { state: "failed", summary: w("六月的文件夹打不开，说没有权限。", "June's folder won't open: no permission."), evidence: [] });
@@ -120,6 +124,7 @@ if (few) {
   await open("round", w("每天回客人的留言", "Answer customers' messages"), 6 * MIN);
   log.append({ stream: "routine:rt_0", origin: "system", kind: "routine_run", body: { routineId: "rt_0", runId: "rr0", scheduledFor: iso(-6 * MIN), state: "started", taskId: "round" } });
   say("round", w("回了 7 条，正在看一条退货的。", "Answered 7; reading one about a return."));
+  does("round", w("在看一条退货的留言", "reading one about a return"));
 }
 if (many) {
   // Sixty things and five hundred tasks: each with its reviews, most of them finished.

@@ -37,54 +37,9 @@ function home(reads?: (prompt: string) => string, before: object[] = []) {
   const call = (args: unknown) => core.mcp.call({ role: "partner" } as never, "without_asking", args) as Promise<{ ok: boolean; error?: string; note?: string }>;
   return { core, say, task, ask, call, asked, sent: fake.sent };
 }
-const yes = () => '{"allowed":"it","fits":true}';
+const yes = (p = "") => (p.includes("<the_questions>") ? '{"answers":[1]}' : '{"allowed":"it","fits":true}');
 const no = () => '{"allowed":"something else","fits":false}';
 const open = (core: Core, id: string) => core.decisions.isPending(id);
-
-const QUESTIONS = [
-  { name: "a release's tag as a push", said: "按新的规矩继续发版吧", q: "创建并推送 v2.4.0-rc3 标签？", does: "打标签并推送", action: "branch_push" },
-  { name: "a comment to a named person", said: "复审过、检查全绿的 PR 你可以直接批准", q: "在 acme/lamp#12 留言，请 Mei 看一下接口？", does: "发这条留言", action: "pr_comment" },
-  { name: "a post, two pull requests and a rebuild", said: "以后推送都不用再问我", q: "在发版的讨论里说明原因，再给两个仓库各开一个修复 PR，并重新打包？", does: "照这样做", action: "pr_open" },
-];
-for (const s of QUESTIONS)
-  test(`a question their words don't answer stays theirs: ${s.name}`, async () => {
-    const h = home(no);
-    h.task("r1", "发 2.4.0");
-    h.say(s.said);
-    const id = h.ask("r1", s.q, s.does);
-    expect((await h.call({ do: "answer", action: s.action, ask: id, said: s.said })).ok).toBe(false);
-    expect([open(h.core, id), h.core.standing.list()]).toEqual([true, []]);
-    expect(h.asked.at(-1)).toContain(s.does); // read against what the question would do, not against a word for it
-    // With a permission of that name kept already, a question that names no step is read all the same.
-    h.core.standing.hear("k", { kind: "grant", action: s.action as never, quote: s.said }, new Date().toISOString());
-    expect((await h.call({ do: "answer", action: s.action, ask: id })).ok).toBe(false);
-    expect(open(h.core, id)).toBe(true);
-  });
-
-test("the step claimed has to be the question's own: no reading can make it another", async () => {
-  const h = home(yes);
-  h.task("r1", "发 2.4.0");
-  h.say("推送不用再问我");
-  h.core.standing.hear("k", { kind: "grant", action: "pr_comment", quote: "推送不用再问我", taskId: "r1" }, new Date().toISOString());
-  const id = h.ask("r1", "把修复推上去？", "推送", { step: "branch_push" });
-  expect((await h.call({ do: "answer", action: "pr_comment", ask: id })).ok).toBe(false);
-  expect((await h.call({ do: "answer", action: "pr_comment", ask: id, said: "推送不用再问我" })).ok).toBe(false);
-  expect([open(h.core, id), h.asked.length]).toEqual([true, 0]);
-  expect((await h.call({ do: "answer", action: "branch_push", ask: id, said: "推送不用再问我" })).ok).toBe(true);
-});
-
-test("words that do answer it: this question goes, once, and nothing is kept", async () => {
-  const h = home(yes);
-  h.task("r1", "修台灯");
-  h.say("这个 PR 你自己推进到能合并，这些都别问我");
-  const id = h.ask("r1", "重跑 E2E？", "重跑");
-  expect((await h.call({ do: "answer", action: "ci_rerun", ask: id, said: "这些都别问我" })).ok).toBe(true);
-  expect(h.core.standing.list()).toEqual([]);
-  const r = h.core.decisions.resolution(id)!;
-  expect([r.option, r.by, r.said, r.standing]).toEqual(["go", "said", "这些都别问我", undefined]);
-  const second = h.ask("r1", "在 PR 下回复评审？", "回复");
-  expect(open(h.core, second)).toBe(true);
-});
 
 const KEPT = [
   { name: "an Auto's files on words about a follow-up issue", said: "后续的问题你开个 issue 就行", action: "auto_write" },
@@ -168,6 +123,7 @@ test("a message of the partner's before the person said anything is no answer: t
   expect([pr.ok, pr.error]).toEqual([false, expect.stringContaining("haven't answered")]);
   h.say("可以，推吧");
   told("他说可以");
+  await Bun.sleep(5);
   expect(open(h.core, id)).toBe(false);
 });
 
@@ -200,9 +156,7 @@ test("a permission from before: words that mean the step go on as they did, read
   await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
   await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
   expect([h.asked.length, h.asked[0]]).toEqual([1, expect.stringContaining("every task's work in acme")]);
-  const id = pushes(h, "r1");
-  await Bun.sleep(0);
-  expect(h.core.decisions.resolution(id)).toMatchObject({ option: "go", by: "said", standing: "st_old" });
+  expect(h.core.standing.covers("branch_push", { taskId: "r1", owner: "acme" })?.id).toBe("st_old");
 });
 
 test("a permission from before whose words don't mean it: the card comes, says them once, and the row stays", async () => {

@@ -112,13 +112,13 @@ test("a routine round's review_report posts under the org go, through the audite
   expect(b.core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.src?.kind === "reviews")).toEqual([]);
 });
 
-test("「以后 review 直接发」 said on a routine round is the routine's go: it outlives the round and makes its rounds review tasks", async () => {
+test("「以后 review 直接发」 said on a routine round and kept for its Auto (D1282): it outlives the round, makes its rounds review tasks, and reaches no other task", async () => {
   const b = boot();
-  const { routineId, round } = await reviewKeep(b, false);
+  const { keep, routineId, round } = await reviewKeep(b, false);
   expect(round.needs).toBeUndefined();
-  const r = b.core.standing.hear("tool:round", { kind: "grant", action: "pr_review", quote: ROUND_SAID, taskId: round.taskId, taskTitle: "18:51 的评审" }, new Date(NOW).toISOString(), 2);
-  expect(r?.kept?.taskId).toBeUndefined();
-  expect(r?.kept?.text).toBe(ROUND_SAID);
+  b.core.standing.hear("tool:round", { kind: "grant", action: "pr_review", quote: ROUND_SAID, keepId: keep.keepId, keepTitle: keep.title }, new Date(NOW).toISOString(), 2);
+  const at = (taskId: string) => ({ taskId, owner: "nowledge-co", repo: "nowledge-co/mem" });
+  expect([!!b.core.standing.covers("pr_review", at(round.taskId)), !!b.core.standing.covers("pr_review", at("elsewhere"))]).toEqual([true, false]);
   // The round ends; the go stays.
   b.core.tasks.setState(round.taskId, "done", "warm");
   expect(b.core.standing.list().map((s) => s.text)).toContain(ROUND_SAID);
@@ -130,32 +130,7 @@ test("「以后 review 直接发」 said on a routine round is the routine's go:
   expect(next.taskId).not.toBe(round.taskId);
   expect(next.needs).toEqual({ reviews: true });
   expect(next.brief).toContain(ROUND_SAID);
-});
-
-test("goes kept before this for single routine rounds are lifted on load: dropped under a wider go, else the routine's", () => {
-  const t = tempDir();
-  stops.push(t.cleanup);
-  mkdirSync(t.dir, { recursive: true });
-  const at = new Date(NOW).toISOString();
-  const items = [
-    { id: "st_800f641b6a", action: "pr_review", orgs: ["nowledge-co"], text: ORG_SAID, createdAt: at },
-    ...Array.from({ length: 16 }, (_, i) => ({ id: `st_round${i}`, action: "pr_review", taskId: `run${i}`, taskTitle: `第 ${i} 轮`, text: `别问我，直接发 ${i}`, createdAt: at })),
-    { id: "st_other", action: "branch_push", taskId: "fixer", taskTitle: "修 flaky", text: "推吧", createdAt: at },
-    { id: "st_loneround", action: "ci_rerun", taskId: "run99", taskTitle: "第 99 轮", text: "重跑别问我", createdAt: at },
-  ];
-  writeFileSync(join(t.dir, STANDING_FILE), JSON.stringify({ items, heard: {} }));
-  const lifted: string[] = [];
-  const s = openStanding({ dataDir: t.dir, reviewOrgs: () => ["nowledge-co"], alive: () => false, roundOf: (id) => (id.startsWith("run") ? "rt_01ae95a83d" : undefined), lifted: (rid, a) => void lifted.push(`${rid}:${a}`) });
-  expect(s.liftRounds()).toBe(17);
-  const now = s.list();
-  // The sixteen are inside the org go already: one go, the person's words of it unchanged.
-  expect(now.filter((x) => x.action === "pr_review")).toEqual([{ id: "st_800f641b6a", action: "pr_review", orgs: ["nowledge-co"], text: ORG_SAID, createdAt: at }]);
-  // A round's go with nothing wider becomes the routine's (no task, outlives the round).
-  expect(now.find((x) => x.id === "st_loneround")).toMatchObject({ action: "ci_rerun", text: "重跑别问我" });
-  expect(now.find((x) => x.id === "st_loneround")!.taskId).toBeUndefined();
-  // A plain task's own go is untouched (it ends with that task).
-  expect(s.liftRounds()).toBe(0);
-  expect(lifted.filter((x) => x.endsWith(":pr_review"))).toHaveLength(16);
+  expect(await reviewReport(b, next.taskId, { prs: [{ ref: "nowledge-co/mem#12223", head: HEAD, changed: true, body: "Reviewed 4aa1e8e: nothing blocking." }] })).toContain("without asking");
 });
 
 test("a Ducter-paused review Keep still holds new review requests: no offer card, and the reply resumes it", async () => {
@@ -214,24 +189,3 @@ test("createReviewCover: a system-paused Keep covers, one the person paused does
 // hel 0.1.216/0.1.217 logged 「[standing] couldn't lift round goes: Cannot access 'taskSourcesRef' before
 // initialization」 on every start: the lift read the org reviews through a `let` declared further down
 // core, so a round's go was never lifted on a real home. Started again over a round's go, it is.
-test("on a restart, a go kept on a routine's round is lifted to the routine, with no start-order error", async () => {
-  const first = boot();
-  const { routineId, round } = await reviewKeep(first, false);
-  first.core.stop();
-  const at = new Date(NOW).toISOString();
-  writeFileSync(join(first.dir, "data", STANDING_FILE), JSON.stringify({ items: [{ id: "st_round1", action: "pr_review", taskId: round.taskId, taskTitle: "18:51 的评审", text: ROUND_SAID, createdAt: at }], heard: {} }));
-  const warned: string[] = [];
-  const was = console.warn;
-  console.warn = (...a: unknown[]) => void warned.push(a.map(String).join(" "));
-  try {
-    const again = boot(first.dir);
-    await flush();
-    expect(warned.filter((w) => w.includes("couldn't lift"))).toEqual([]);
-    const kept = again.core.standing.list().find((x) => x.id === "st_round1");
-    expect(kept).toMatchObject({ action: "pr_review", text: ROUND_SAID });
-    expect(kept!.taskId).toBeUndefined();
-    expect(again.core.work.routines.get(routineId)).toBeDefined();
-  } finally {
-    console.warn = was;
-  }
-});

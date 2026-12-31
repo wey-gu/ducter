@@ -86,12 +86,12 @@ export interface Decisions {
    * own words (by "user") came in the task itself: resolved `inTask`, so they wake nobody (the
    * partner answered "都有哪些 space?" in the conversation while the task answered it too, hel 11-22).
    */
-  answeredByMessage(taskId: string, text: string, by: "user" | "partner", /** D1282: just these of them. */ only?: string[]): void;
+  answeredByMessage(taskId: string, text: string, by: "user" | "partner"): void;
   /**
    * D499: Go for the person, under what they said (a kept 不用问我的 covering this step): only a
    * task's plain question (plainAsk), open; forwarded to the task as their go, with the words.
    */
-  goOnTheirWord(decisionId: string, w: { said: string; action: StandingAction; /** The kept permission it goes under; absent: their words answer this one question (D1282). */ standing?: string }): LogEvent<"decision_resolved">;
+  goOnTheirWord(decisionId: string, w: { said: string; /** What it does, when a permission can cover that. */ action?: StandingAction; /** The kept permission it goes under; absent: their words answer this one question (D1282). */ standing?: string }): LogEvent<"decision_resolved">;
   /**
    * Answers resolved before a restart that never reached their task (the process died between
    * decision_resolved and the forward, or #363: the forward was logged and didn't get through).
@@ -225,7 +225,7 @@ function answerText(d: Bodies["decision"], r: Bodies["decision_resolved"]): stri
   if (r.option === "go" && r.always && d.always) return alwaysForward(d.goLabel, d.always);
   // D499: answered for the person by their own word: the task goes, and learns not to ask about it again.
   // D1282: their words for this one question are no permission: the next one is asked again.
-  if (r.option === "go" && r.by === "said" && r.action && !r.standing)
+  if (r.option === "go" && r.by === "said" && !r.standing && !d.handset)
     return `Go: ${d.goLabel}. Ducter answered this for the user from their own words ("${(r.said ?? "").slice(0, 200)}"). It is for just what this question asked, this once; anything more, and the next one, you ask again.`;
   if (r.option === "go" && r.by === "said" && r.action)
     return `Go: ${d.goLabel}. Ducter answered this for the user: they already allowed ${STEP_WORDS[r.action]} ("${(r.said ?? "").slice(0, 200)}"). From now on in this task, do that without asking and say it in your report; anything else that reaches other people still asks.`;
@@ -330,11 +330,9 @@ export function createDecisions(opts: {
    * D601: what a task's card carries for Always do this (always.ts dress): its second choice, or
    * the standing permission that covers its step already (then Ducter says Go for them, D499).
    */
-  /** D1282: the repository a task works in (owner/repo), for the step its question names. */
-  whereOf?: (taskId: string) => string | undefined;
-  /** D1282: which of a task's several open questions (by place) a message to it settles; none when it doesn't say. */
-  settles?: (questions: string[], text: string) => Promise<number[]>;
-  dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; covered?: StandingView; doubt?: string };
+  /** D1282: which of a task's open questions (by place) a message to it settles; none when it doesn't say. */
+  settles?: (questions: string[], text: string, by: "user" | "partner") => Promise<number[]>;
+  dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; doubt?: string };
   /**
    * D780: a task that started from untrusted content: whether it is marked (the registry's
    * card), and the step Ducter takes on the person's own Go (push its branch, or push and open its
@@ -574,11 +572,11 @@ export function createDecisions(opts: {
         const from = q.write ? tasks.get(r.taskId)?.untrusted?.from : undefined;
         if (from) body.untrusted = { from };
         if (q.reversible && hasDefault && !q.write && !q.deviceSignIn && !q.form && !body.untrusted) body.defaultAt = new Date(clock.now() + delay()).toISOString();
-        // D601: a step a tap may keep: its second choice; one the person already let go: Go for them.
+        // D601: a step a tap may keep: its second choice.
         const dressed = opts.dress?.(body, q.step);
         if (dressed?.always) body.always = dressed.always;
         if (dressed?.doubt) (body.question += `\n\n${dressed.doubt}`), (body.doubt = dressed.doubt); // D1282
-        if (q.step) body.asks = { step: q.step, ...((w) => (w ? { where: w } : {}))(opts.whereOf?.(r.taskId)) }; // D1282
+        if (q.step) body.asks = { step: q.step }; // D1282
         // 前因后果 / How we got here, from the Log at the moment it is asked: the person's own
         // words that started this subject, the task's reports since, their earlier answers, and
         // the partner's lines. Computed once; it travels with the card to every surface.
@@ -591,11 +589,6 @@ export function createDecisions(opts: {
         if (lent)
           later(() => {
             if (!resolved.has(body.decisionId) && !dropped(r.taskId)) log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: body.decisionId, option: "go", by: "said", said: lent.text } });
-          });
-        const covered = dressed?.covered;
-        if (covered && q.step)
-          later(() => {
-            if (!resolved.has(body.decisionId)) api.goOnTheirWord(body.decisionId, { said: covered.text, action: q.step!, standing: covered.id });
           });
       }
       // D712: the card says needs-you only while the question is still open. If the person
@@ -1002,37 +995,35 @@ export function createDecisions(opts: {
 
   const api: Decisions = {
     stillTheirs: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id) && !saidSince(id, taskId)),
-    answeredByMessage(taskId, text, by, only) {
-      const open = tasks.pendingDecisions(taskId).filter((id) => !only || only.includes(id));
-      // D1282: an answer answers one question. Several open: which of them the partner's words settle is read; not
-      // known, they stay open on their cards.
-      const theirsNow = by === "partner" && !only ? open.filter((id) => all.has(id) && !resolved.has(id) && saidSince(id, taskId)) : [];
-      if (theirsNow.length > 1) {
-        void opts
-          .settles?.(theirsNow.map((id) => askedText(all.get(id)!)), text)
-          .then((ns) => ns.length && api.answeredByMessage(taskId, text, by, ns.flatMap((n) => theirsNow[n] ?? [])))
-          .catch((err: Error) => console.warn(`[decisions] ${taskId}: ${err.message}`));
-        return;
-      }
-      for (const id of open) {
-        if (resolved.has(id) || !all.has(id)) continue;
+    answeredByMessage(taskId, text, by) {
+      const open = tasks.pendingDecisions(taskId).filter((id) => {
+        const d = resolved.has(id) ? undefined : all.get(id);
         // D233: a key is never answered by a message (a key never goes through the conversation):
         // its card stays until the person gives it or says no.
-        if (all.get(id)!.key || all.get(id)!.copyKey || all.get(id)!.bring || all.get(id)!.write) continue; // D1134: nor what goes out: a word to the task is no answer to it
+        if (!d || d.key || d.copyKey || d.bring || d.write) return false; // D1134: nor what goes out: a word to the task is no answer to it
         // D1050: nor a push or PR card of a task that started from untrusted content (D780): only the
         // person's own Go takes that step, so a word sent to the task (the partner's, the stand-in's)
         // never settles it. Settled as "reply", it pushed nothing and left the person no card to tap
         // (hel 2026-12-15: the 0.10.139 website PR card, closed twice that way).
-        if (all.get(id)!.untrusted?.step) continue;
-        if (by === "partner" && !saidSince(id, taskId)) continue;
-        silent.add(id);
-        log.append({
-          stream: "channel",
-          origin: by,
-          kind: "decision_resolved",
-          body: { decisionId: id, option: "reply", text: hideMemSecrets(text.slice(0, 2000)).text, by: "user", ...(by === "user" ? { inTask: true as const } : {}), ...(all.get(id)?.write ? { write: all.get(id)!.write } : {}) },
-        });
-      }
+        if (d.untrusted?.step) return false;
+        return by === "user" || saidSince(id, taskId);
+      });
+      if (!open.length) return;
+      // D1282: a message settles the questions it answers, one or none of them; which is read. Not known, they stay on their cards.
+      void Promise.resolve(opts.settles?.(open.map((id) => askedText(all.get(id)!)), text, by))
+        .then((ns) => {
+          for (const id of (ns ?? []).flatMap((n) => open[n] ?? [])) {
+            if (resolved.has(id)) continue;
+            silent.add(id);
+            log.append({
+              stream: "channel",
+              origin: by,
+              kind: "decision_resolved",
+              body: { decisionId: id, option: "reply", text: hideMemSecrets(text.slice(0, 2000)).text, by: "user", ...(by === "user" ? { inTask: true as const } : {}) },
+            });
+          }
+        })
+        .catch((err: Error) => console.warn(`[decisions] ${taskId}: ${err.message}`));
     },
     goOnTheirWord(decisionId, w) {
       const d = all.get(decisionId);
@@ -1040,7 +1031,7 @@ export function createDecisions(opts: {
       if (resolved.has(decisionId)) throw new Error("That was answered already.");
       if (!plainAsk(d)) throw new Error("Only a task's plain question can be answered for the user.");
       if (dropped(d.taskId)) throw new Error("That task was dropped.");
-      return log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "go", by: "said", said: w.said.slice(0, 400), action: w.action, ...(w.standing ? { standing: w.standing } : {}) } });
+      return log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "go", by: "said", said: w.said.slice(0, 400), ...(w.action ? { action: w.action } : {}), ...(w.standing ? { standing: w.standing } : {}) } });
     },
     decide(decisionId, option, text, extra) {
       if (!all.has(decisionId)) throw new Error(`unknown decision ${decisionId}`);

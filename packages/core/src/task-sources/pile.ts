@@ -149,7 +149,7 @@ export interface PileDeps {
   /** The service's one path out: a write, logged as source_write (Done for you). */
   write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
   /** D413: what the person said may go without asking (不用问我的): the review posting it covers. */
-  standing?: { allows(ref: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string): string; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
+  standing?: { allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
   /** Open a task for a to-do and bind it (the person handed it over). */
   openTask?: (item: SourceItem, brief: string) => Promise<{ ok: boolean; taskId?: string; error?: string }>;
   /** The repository's own review guide, when its folder is on this computer (a review skill, REVIEW.md). */
@@ -844,7 +844,7 @@ export function createPile(d: PileDeps): Pile {
       src: { kind: "reviews", item: items[0]!.item, taskId, items },
     };
     // D601: 以后直接发 / Always post beside 发到 GitHub (where these PRs' owners are).
-    const doubt = items.map((i) => d.standing?.doubt?.("pr_review", i.item.ref)).find(Boolean); // D1282
+    const doubt = items.map((i) => d.standing?.doubt?.("pr_review", i.item.ref, taskId)).find(Boolean); // D1282
     if (doubt) body.question += `\n\n${doubt}`;
     const always = d.standing?.dress?.(body);
     if (always) body.always = always;
@@ -863,8 +863,8 @@ export function createPile(d: PileDeps): Pile {
       if (x.byTask !== taskId || x.state !== "drafted" || !hasReview(x)) continue;
       // D495: every draft the round made where the permission holds, a mention too: the routine
       // reviews what the person asked it to, and code never narrows what they said.
-      await d.standing.settled?.(x.ref);
-      const s = d.standing.allows(x.ref);
+      await d.standing.settled?.(x.ref, taskId);
+      const s = d.standing.allows(x.ref, taskId);
       if (!s) continue;
       const w = await d.write(prItem(x), "review", { by: "rule", taskId, standing: s.id, said: s.text, text: reviewText(x) });
       if (!w.ok) continue; // it stays drafted: the card asks for it

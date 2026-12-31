@@ -169,7 +169,7 @@ export interface TaskSourcesDeps {
   /** Tell a task something in Ducter's words (runner.send(..., "ducter")). */
   tell?: (taskId: string, text: string) => void;
   /** D413: what the person said may go without asking (不用问我的): the review posting it covers. */
-  standing?: { allows(ref: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string): string; allowsComment?(ref: string): StandingView | undefined; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
+  standing?: { allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; allowsComment?(ref: string): StandingView | undefined; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
   /** Stop a task (Go on "closed there; stop?"). */
   stop?: (taskId: string) => Promise<void>;
   /** Today in the person's zone (the Tasks ✅ date). */

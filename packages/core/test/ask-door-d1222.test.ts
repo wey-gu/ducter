@@ -50,7 +50,7 @@ function boot(over: Partial<AskDoorDeps> & { say?: string[]; standing?: Standing
       // "W": the person's line whose words the test names, wherever it stands in the list.
       return { text: JSON.stringify({ ...READ, ...next }) };
     },
-    covered: () => false,
+    rows: { any: () => false, settled: async () => {}, covers: () => undefined, takenBack: () => false },
     marked: () => [],
     branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
     canWrite: async () => true,

@@ -904,6 +904,8 @@ func (a *App) standingWords(x protocol.StandingView) (title, where string) {
 			return title, ""
 		}
 		return title, a.L.T("standing.write.where", x.Conn.Connection)
+	case x.KeepID != "" && orgs == "": // D1282: a step in every round of one Auto
+		return title, a.L.T("standing.where.task", x.KeepTitle)
 	case x.KeepID != "": // D1120: one Auto's reviewed PRs, in these repositories
 		return title, a.L.T("standing.where.auto", x.KeepTitle, orgs)
 	case x.TaskID != "": // D499: kept for one task, by its name

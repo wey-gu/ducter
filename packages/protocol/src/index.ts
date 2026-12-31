@@ -768,9 +768,8 @@ export interface Bodies {
     always?: AlwaysAsk;
     // D1282: the line at the end of `question` that quotes older words of theirs (askedText leaves it out).
     doubt?: string;
-    // D1282: the step the task said this Go takes, and where: words of the person's answer the question
-    // only when they allow that step. Absent: a question like any other, which never becomes a permission.
-    asks?: { step: StandingAction; where?: string };
+    // D1282: the step the task said this Go takes: while it is open, that step stays shut at its own door.
+    asks?: { step: StandingAction };
     // 前因后果 / How we got here: how this subject got to this question, as Log facts (the person's
     // origin words, the task's report gists since, the person's earlier answers, the partner's
     // lines). Computed by core at ask time; travels with the card to every surface.

@@ -72,7 +72,7 @@ test("the 17:53 card: a push-and-PR Go with another AI's finding still open wait
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
   expect(core.decisions.openIds()).toContain(d.decisionId);
   // A kept permission answers no card with findings on it, whatever step the task named.
-  expect(await core.answerFor!(d.decisionId, "pr_open")).toMatchObject({ ok: false });
+  expect(await core.answerFor!(d.decisionId)).toMatchObject({ ok: false });
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
   // Brought back by the person (现在就定): still no countdown to a Go nobody approved.
   core.decisions.later(d.decisionId, null);

@@ -20,7 +20,7 @@ afterEach(async () => {
 const grant = (quote: string, orgs?: string[]): StandingSaying => ({ kind: "grant", action: "pr_review", ...(orgs ? { orgs } : {}), quote });
 let keyN = 0;
 /** As the partner's without_asking tool records it. */
-const keep = (s: { hear: (k: string, x: StandingSaying, at: string) => unknown }, x: StandingSaying) => s.hear(`tool:${++keyN}`, x, new Date().toISOString());
+const keep = (s: { hear: (k: string, x: StandingSaying, at: string) => unknown }, x: StandingSaying) => (Bun.sleepSync(2), s.hear(`tool:${++keyN}`, x, new Date().toISOString()));
 
 test("store: bounded by where the routine looks, a mention inside it too (D495), taken back by tap or words", () => {
   const t = tempDir();

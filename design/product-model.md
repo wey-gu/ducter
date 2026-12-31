@@ -611,8 +611,8 @@ Two primitives plus one property cover every case.
   - **Review rounds (D931):** a routine whose rounds review other people's pull
     requests (the partner's judgment when it is made, or the person's go to post reviews said on
     one of its rounds) opens each run as a review task; its scope names the person's kept go as
-    the one exception to "nothing goes out". A go said on one of its rounds holds for the
-    routine's work, never that one round.
+    the one exception to "nothing goes out". A go said on one of its rounds holds for every
+    round when the words are about the work, for that one when they aren't sure to be (D1282).
   - **Visibility:** the condition is always shown in plain words; the compiled code is
     visible once the task is opened.
   - **Safety:** each routine has a fixed effect scope, and anything beyond it becomes an

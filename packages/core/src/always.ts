@@ -35,7 +35,7 @@ export interface Always {
    * offer), or `covered`: the standing permission that already lets its step go (D499's go on their
    * word, said or tapped). Nothing for a card a tap can't keep.
    */
-  dress(d: Bodies["decision"], step?: StandingAction): { always?: AlwaysAsk; covered?: StandingView; /** D1282: why it is asked although they had said something. */ doubt?: string };
+  dress(d: Bodies["decision"], step?: StandingAction): { always?: AlwaysAsk; /** D1282: why it is asked although they had said something. */ doubt?: string };
   /** D774 (#353): a connection write's second choice, with GQ4's `often` when it is due. */
   offer(a: { action: StandingAction; where: string[]; conn?: AlwaysAsk["conn"] }): AlwaysAsk;
   /** The tap: keep the permission and say Go to this card, once. */
@@ -109,10 +109,6 @@ export function createAlways(o: {
     dress(d, step) {
       const k = kindOf(d, step);
       if (!k) return {};
-      if (d.taskId && d.src?.kind !== "reviews") {
-        const covered = o.standing.covers(k.action, stepAt(d.taskId, k.where[0]));
-        if (covered) return { covered };
-      }
       const doubt = d.taskId && d.src?.kind !== "reviews" ? o.standing.doubt(k.action, stepAt(d.taskId, k.where[0])) : "";
       return { ...(doubt ? { doubt } : {}), always: { action: k.action, where: k.where, ...(often(k.action, k.where) ? { often: true as const } : {}) } };
     },
@@ -138,7 +134,7 @@ export function createAlways(o: {
       const at = new Date(o.now()).toISOString();
       // A review round's card posts its own drafts on this Go: the permission is kept quietly, so
       // nothing else posts them at the same moment.
-      const s = o.standing.tap(d.always.action, d.always.where, at, alwaysLabel(d.always.action, o.lang()), { quiet: d.src?.kind === "reviews" });
+      const s = o.standing.tap(d.always.action, d.always.where, at, alwaysLabel(d.always.action, o.lang()), { quiet: d.src?.kind === "reviews", ...(d.taskId && d.src?.kind !== "reviews" ? { at: stepAt(d.taskId, d.always.where[0]) } : {}) });
       if (!s) return { ok: false, error: "This one is asked each time." };
       decisions.decide(decisionId, "go", undefined, { always: true, standing: s.id });
       return { ok: true, standing: s };

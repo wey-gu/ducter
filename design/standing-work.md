@@ -224,8 +224,9 @@
   routine Keep whose rounds review pull requests (`reviews` at keep_make / routine_propose, or the
   person's go to post reviews said on one of its rounds) opens each run with `needs.reviews`, so
   `review_report` and the audited post reach it; the run's scope names the kept go as the exception,
-  never a bare "send nothing out". A go said on a round binds to the Keep's work, never that round;
-  goes kept for single rounds before this are lifted on start. (3) *Paused by Ducter, it still holds
+  never a bare "send nothing out". A go said on a round is kept for
+  the whole Auto when the words are about the work, for that round when they aren't sure to be (D1282);
+  one kept for a single round is never widened later. (3) *Paused by Ducter, it still holds
   its requests:* a review request where it reviews is held for it (no offer card); words on an older
   offer card that hand the reviewing over resume it. Paused by the person, it holds nothing.
 - **D711, one owner of the cadence.** The mechanism a Keep runs on owns every wake: a

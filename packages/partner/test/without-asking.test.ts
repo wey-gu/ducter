@@ -9,12 +9,21 @@ import { startCore, type Core } from "../../core/src/core.ts";
 import { createPartner, type PartnerHandle } from "../src/partner.ts";
 import { fakeRunner } from "./fakes.ts";
 
+/** A question's reading (D1222): the act, and the line that says not to ask, whoever wrote it. */
+const questions = async (p: string) => {
+  const q = /<question[^>]*>([\s\S]*?)<\/question>/.exec(p)?.[1];
+  // The line read alone, as the user typed it: it does ask for the step.
+  if (q === undefined) return { text: '{"1":true}' };
+  const line = p.split("\n").findLast((l) => /^W\d+ /.test(l) && /别问我|不用再问/.test(l));
+  return { text: JSON.stringify({ acts: [/重跑/.test(q) ? "rerun_ci" : "push_own_branch"], kind: "step", handed: /^W\d+/.exec(line ?? "")?.[0] ?? null, settled: null, held: null, outside: false, can: "asker", same: null, changed: null, way: null, undo: null, finding: false, theirs: false, limit: false, unread: null, topic: "一步" }) };
+};
+
 let dir: string;
 let core: Core;
 let partner: PartnerHandle;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ducter-without-asking-"));
-  core = startCore({ earnedAsk: async () => ({ text: '{"allowed":"it","fits":true}' }), dataDir: dir, port: 0, push: false, platform: "darwin" });
+  core = startCore({ prMergeGh: { run: async () => ({ code: 0, out: "true", err: "" }) }, askRead: questions, earnedAsk: async () => ({ text: '{"allowed":"it","fits":true}' }), dataDir: dir, port: 0, push: false, platform: "darwin" });
   partner = createPartner(core as never, fakeRunner(() => {}).runner, { prewarm: false, spine: false, persistState: false, onError: () => {} });
 });
 afterAll(async () => {

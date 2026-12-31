@@ -790,7 +790,7 @@ export const standingStep = (x: StandingView) => (x.conn ? writeName(x.conn, "go
 export function standingWhere(x: StandingView): string {
   const orgs = (x.orgs ?? []).join(t("standing.sep"));
   if (x.conn) return x.conn.account ? t("standing.write.account", x.conn.connection, x.conn.account) : x.conn.title ? t("standing.write.where", x.conn.connection) : "";
-  if (x.keepId) return t("standing.where.auto", x.keepTitle ?? x.keepId, orgs);
+  if (x.keepId) return orgs ? t("standing.where.auto", x.keepTitle ?? x.keepId, orgs) : t("standing.where.task", x.keepTitle ?? x.keepId);
   if (x.taskId) return t("standing.where.task", x.taskTitle ?? x.taskId);
   if (orgs) return t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", orgs);
   return t(x.action === "pr_review" ? "standing.where.reviews" : "standing.where.all");

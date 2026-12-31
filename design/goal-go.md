@@ -192,67 +192,58 @@ with no such Go asks every time.
 
 ## A go for the person is earned (D1282)
 
-The partner can say Go for the person (`without_asking` answer), and keep a permission (keep). Both rest on words
-the person typed. The partner says which words; it doesn't get to say what they mean.
+The partner can keep a permission (`without_asking` keep) and say that a question is answered already (answer). Both rest
+on words the person typed. The partner says which words; it doesn't get to say what they mean. Seven rules hold it:
 
-| | Held by code (`core/src/earned.ts`, `standing.ts`, `decisions.ts`) | Judged by one short reading |
+| | Rule | Where |
 |---|---|---|
-| **Whose words** | a line of the person's own: typed to this partner, to a task, or under a card. Never the partner's, a task's, a shared page's, or relayed by the CLI | |
-| **When** | not from before they took that permission back, there or somewhere it reaches, in any wording; looked at again **after** the reading: a newer word of theirs, and nothing is kept or answered until the turn that reads it | |
-| **Which step** | a question carries the step it asks about (`decision.asks`), written when it is asked; another step claimed is refused with no reading | a question that names no step: do the words allow all that a yes would do? |
-| **How much** | an answer is for that question, once, and keeps nothing; of several open questions of one task, those it answers | a permission: do the words say this step goes without asking, and as far as it would hold (one task, one owner, everywhere)? If less far: where, of the places the words themselves name |
+| **A** | **By effect, not by the name of a step.** What a step does (pushes, opens a pull request, comments, publishes…) comes from what will really run; a question in words is read for every act a yes would do. A permission must cover each one, and a take-back of one stops every step that has it. What the task or the partner calls the step counts for nothing. Can't tell: it asks | `effectsOf`, `going`; `verdict.all` |
+| **B** | **A permission never grows.** What was kept for a task, a repository or an owner stays that, whoever comes after. A round of an Auto may keep it for the whole Auto when the words are about the work and not this once; chosen once, from the words, and shown in the row. A tap makes its own row for this task beside a wide one | `core.reach`, `tap` |
+| **C** | **One place decides.** Everything is read first; then one look at the facts of that moment: Stop, a take-back, words since, in this task or to the partner, through whichever door. Words to another task don't touch it | `ask-door.settle`, `createSaid` |
+| **D** | **One message is one moment.** A take-back is as old as its message, and an exception in the same message stands beside it | `after` |
+| **E** | **A condition in the words counts only when code checks it.** "Reviewed, then /lgtm" lets nothing go by itself; `/lgtm` and a merge go by `pr_finish`'s own facts (below) | `ask-door` |
+| **F** | **One message, the question it answers.** With several open, those it clearly answers, never all; with one open, words that don't answer it leave it open. Couldn't be read: it stays open | `answeredByMessage` |
+| **G** | **Few readings.** Code picks the rows by effect and place first; at most two are read at once, none for Ducter's own act, whose effect code knows | `standing.settled` |
 
-**The reading only holds back.** It sees the whole line and what stood just before it, so a short "yes" means what was
-proposed. "No", no answer in two tries, or nobody to read it: nothing is kept, nothing goes, and the card stays. A "no" is
-remembered for those very words. It is asked of the partner's own model.
+**Two readings, each for one thing.** *A question* is read once, by the reading it already gets (above): what it does, what
+hands it over, what settled it. The partner's `answer` asks for that same reading again, with no word of its own. *A
+permission* is read when it is kept, or once at its first use when it was kept before this: do the words let this step go
+without asking, as far as the row would reach, and if less far, in which of the places they name. That reading sees the
+whole line and what stood just before it, so a short "yes" means what was proposed. It only holds back: "no", or no answer
+in two tries, keeps nothing and lets nothing go. Any brain but Opus and Sonnet has to say yes twice, and Claude Code's
+smallest keeps a permission for one task at most (`earnedTrust`).
 
-**One saying, one row.** The same words used for another step or place are read again and stand as a row of their own,
-with their own words, time and places, so taking one back leaves the others. What was on disk as one row is split once at the
-first start (`standing.json.before-split` keeps the old file), only where the old words are still in the Log; a place no
-saying names isn't carried over.
+**One saying, one row,** with its own words, time and places, so taking one back leaves the others. What was on disk as one
+row is split once at the first start (`standing.json.before-split` keeps the old file), only where the old words are still in
+the Log. Under the reply, one line says what was kept and how far it reaches, in the words Settings uses, with Take back.
 
-**Said as wide as it is.** Under the reply, one line says what was kept and how far it reaches, in the words Settings uses
-(*Kept: Push its own branch without asking / In every task / Take back*). A broad, impatient "all of it, stop asking me" is a
-real wish and is kept as one; they see it then, and can take it back there.
+**A take-back keeps its time and place** (`back`): nothing said before it lets that effect go there again, not a row, not an
+older sentence. Words after it can. Taken back in one round of an Auto that has it for all of them, it is over for all.
 
-**Their own tap is the strongest word.** "Always do this" makes its own row for what the card says, whatever was read before.
+**It narrows before it asks.** Kept everywhere on words about acme, it becomes acme's, once, with no card. The reading picks
+only from places the words name and what the row already holds; code makes the row. When its words don't say it, the row
+stays in the list, lets nothing go, and the first card says the words it stood on.
 
-**A small model reads less.** Opus and Sonnet let nothing through on one yes. Any other brain has to say yes twice, and
-Claude Code's smallest keeps a permission for one task at most: it let "just this one file" through even so (`earnedTrust`).
+**Marked work never goes on a kept permission** (D780): what outsiders' words steer asks each time.
 
-**News is no answer.** What the partner tells a waiting task before the person has said anything closes no question. The
-task gets it with a line that says so, and `open_pr` refuses while its own question about opening the pull request is open.
+**News is no answer.** What the partner tells a waiting task before the person has said anything closes no question, and
+`open_pr` waits while its own question is open.
 
-**Measured** on 40 made-up sayings (`packages/core/eval/earned/run.ts`), 21 that don't allow the step and 19 that do: Opus let none
-through and asked none again for nothing, twice; Haiku let none of 63 through and asked 3 of 57 again, all three on one saying.
+**Checked** by a generated table (`packages/partner/test/goes-d1282.test.ts`): each effect, let go, taken back, taken back in
+part, narrowed, conditional or stopped, through each door, in each order, against a plain model of what is right written
+beside it. It runs with a reader that understands and with one that always says yes: with the second, nothing they stopped
+may go.
 
-**Kept before this.** A permission from before was never read. It is read once, when it is next used, for just what it
-holds (`standing.settled`); not at a start, not in bulk. Until then, and when its words don't say it, it lets nothing go. It
-stays in the list, and the first card asked because of it says the words it stood on, and only that it can't tell whether they
-cover this. A tap needs no reading. **It narrows before it asks:** kept everywhere on words about acme, it becomes acme's, once, and the step goes
-on with no card; said to one task, it becomes that task's. The reading picks only from places the words name and the task they
-were said to; code makes the row. Rows are read side by side within the time the task's report has; one that isn't read by then
-is a card, and what was read is kept for next time. No line of theirs found: nothing goes, and no card claims they said it.
-
-**On a real home**, with the partner's own model there (Opus), counts only: of 125 permissions ever kept, none of the 7 that don't
-fit was let through, nor 20 of 30 that were wider than said; 8 of the 88 that fit would have been asked once more, most of them words
-about `/lgtm` kept as any comment. Of 20 answers, the 3 that didn't fit were held, and 3 of 13 good ones. Of 27 that stand and would
-be read now, 11 would ask; none of the 11 had ever been used. On 30 sayings from a model that never saw the prompt
-(`unseen.ts`), run once: Opus let none of 15 through and asked 1 of 15 again; Haiku let 2 through and asked none again.
-
-**Narrowing, measured.** 18 made-up sayings (`narrow.ts`): Opus (twice) and Sonnet named every right place and no wrong one;
-Haiku never named a wrong one and asked four again. On the real home, the 36 kept wider than one task, read once more: 18 fit as they stand,
-18 are held, none became narrower. There the words don't reach less *far*, they say another *step* ("reviewed, then /lgtm" kept as any
-comment) or nothing about asking. In the two weeks before, 8 of 782 cards had been answered on one of the held rows: at most so many
-more questions.
-
-**Said before it was asked.** A choice they made in plain words settles a question that comes later, whichever message holds it: the
-conversation, this task, another one, a typed answer to a card. That is the one reading a question already gets (D1222), not a
-new one (`answered-before.test.ts`). If that reading failed, the partner can still put their exact words to it.
+**Measured, with real models, before the seven rules.** The reading of a permission is the same but for the Auto as a place
+to choose, which no real model has read yet. On 40 made-up sayings (`packages/core/eval/earned/run.ts`) Opus let none of 21
+through and asked none of 19 again, twice; on 30 from a model that never saw the prompt (`unseen.ts`), none of 15 and 1 of
+15. On a real home, counts only: of 125 permissions ever kept, none of the 7 that don't fit was let through, nor 20 of 30
+that were wider than said; 8 of the 88 that fit would have been asked once more. Of 27 that stand and would be read now, 11
+would ask; none had ever been used. Of the 36 wider than one task 18 fit, 18 are held, none narrows; 8 of the last two
+weeks' 782 cards had gone on a held one. The numbers for `answer` belonged to a reading that is gone.
 
 **What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
-carries outside words (D780): there the wait rests on what the task is told. A CLI message relayed from another agent
-still counts as something said for closing a question, though never as words that earn a Go.
+carries outside words (D780): there the wait rests on what the task is told.
 
 ## Finishing what was reviewed: a permission the person keeps
 

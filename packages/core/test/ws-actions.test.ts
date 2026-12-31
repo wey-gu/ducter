@@ -4,6 +4,7 @@ import type { Bodies, ServerFrame } from "@ducter/protocol";
 import { RefusedError, refuse } from "@ducter/protocol/src/refusals.ts";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore, type Core } from "../src/core.ts";
+import { reads } from "./fake-reads.ts";
 import { openTask, report, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -14,7 +15,7 @@ afterEach(async () => {
 
 function boot(): Core {
   const t = tempDir();
-  const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5 });
+  const core = startCore({ earnedAsk: reads(() => []), dataDir: t.dir, port: 0, batchMs: 5 });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   return core;

@@ -41,7 +41,7 @@ function boot(o: { say?: string; read?: (prompt: string) => Read | Promise<Read>
   const prompts: string[] = [];
   const door = createAskDoor({
     log, goals, handoffs: () => [], owned: (id) => (id === "t1" ? ["acme/board#41"] : ["quarry/charts#12"]), repoOf: (id) => (id === "t1" ? "acme/board" : "quarry/charts"), standing: () => [],
-    on: () => true, asksFirst: () => false, covered: () => false, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
+    on: () => true, asksFirst: () => false, rows: { any: () => false, settled: async () => {}, covers: () => undefined, takenBack: () => false }, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
     ask: () => async (p) => wordsAlone(p) ?? (prompts.push(p), { text: JSON.stringify({ ...READ, ...(await (o.read?.(p) ?? { handed: "W1" })) }) }),
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),
     pr: async () => ({ open: true, draft: true, head: HEAD, labels: [], branch: "fix/a" }),
@@ -158,17 +158,19 @@ test("somebody else who talks to one of the partners gives no word of the person
 
 test("a kept permission reaches only its owners, its Auto and its task, and a tapped one's label is no word of theirs", async () => {
   const rule = (more: Partial<StandingView>): StandingView => ({ id: "s1", action: "branch_push", text: "pushing a branch needs no question", createdAt: "2026-01-01T00:00:00Z", ...more });
+  /** Whether the reading gets it as a line they said. */
   const at = async (r: StandingView) => {
-    const b = boot({ say: "Find out why acme/board#41 is red", deps: { standing: () => [r], autoOf: (id) => (id === "t1" ? "k1" : undefined) }, read: (p) => ({ settled: { by: idOf(p, "pushing a branch"), quote: "pushing a branch needs no question", says: "yes" } }) });
+    let got = "";
+    const b = boot({ say: "Find out why acme/board#41 is red", deps: { standing: () => [r], autoOf: (id) => (id === "t1" ? "k1" : undefined) }, read: (p) => ((got = idOf(p, "pushing a branch")), {}) });
     await b.take(b.q("q", PUSH));
-    return b.last()!.would;
+    return got !== "W99";
   };
-  expect(await at(rule({}))).toBe("answer");
-  expect(await at(rule({ orgs: ["acme"] }))).toBe("answer");
-  expect(await at(rule({ orgs: ["quarry"] }))).toBe("ask");
-  expect(await at(rule({ keepId: "k1" }))).toBe("answer");
-  expect(await at(rule({ keepId: "k9" }))).toBe("ask");
-  expect(await at(rule({ by: "tap" }))).toBe("ask");
+  expect(await at(rule({}))).toBe(true);
+  expect(await at(rule({ orgs: ["acme"] }))).toBe(true);
+  expect(await at(rule({ orgs: ["quarry"] }))).toBe(false);
+  expect(await at(rule({ keepId: "k1" }))).toBe(true);
+  expect(await at(rule({ keepId: "k9" }))).toBe(false);
+  expect(await at(rule({ by: "tap" }))).toBe(false);
 });
 
 test("what its asker says can't be undone is no small choice of its own", async () => {
@@ -183,18 +185,20 @@ test("what its asker says can't be undone is no small choice of its own", async 
 // ---- B. Still so, right before every step and every answer.
 
 test("anything the person says, taps or stops while it is read or checked: asked, never the old reading", async () => {
-  const moves: [string, (b: ReturnType<typeof boot>) => void][] = [
+  const moves: [string, (b: ReturnType<typeof boot>) => void, number?][] = [
     ["a line in the conversation", (b) => b.say("wait with that")],
     ["a line to the task", (b) => b.tell("t1", "hold on")],
-    ["an answer on another card", (b) => b.answer("d7", "hold")],
+    ["an answer on another card of this task", (b) => b.answer("d8", "hold")],
+    ["an answer on another task's card", (b) => b.answer("d7", "hold"), 0], // about that one (D1282)
   ];
-  for (const [what, move] of moves)
+  for (const [what, move, left] of moves)
     for (const when of ["read", "write access"]) {
       let b!: ReturnType<typeof boot>;
       b = boot({ read: () => (when === "read" && move(b), { handed: "W1" }), deps: { canWrite: async () => (when !== "read" && move(b), true) } });
       b.card("d7", "t7", "Go on with the charts?");
-      expect([what, when, await b.take(b.q("q", PUSH))]).toEqual([what, when, undefined]);
-      expect(b.last()?.why).toBe("moved");
+      b.card("d8", "t1", "Which colour for the header?");
+      expect([what, when, (await b.take(b.q("q", PUSH)))?.left.length]).toEqual([what, when, left]);
+      expect(b.last()?.why).toBe(left === 0 ? "handed" : "moved");
     }
   // An AI's words, or an agent's, move nothing.
   let b!: ReturnType<typeof boot>;

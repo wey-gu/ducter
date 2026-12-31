@@ -6612,6 +6612,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // never be named). A kept go posts what waits inside it at once (core's onGrant).
   if (core.standing) {
     const standingStore = core.standing;
+    /** A permission before it is kept: the step, and where it would hold (D1282). */
+    type KeptRow = Omit<StandingView, "id" | "createdAt" | "text">;
     // D1282: how wide it is, in Settings' own words, under this very reply, with Take back: written by code.
     const WIDE = "Under your line they see the exact step and width with Take back.";
     const sayKept = (standing: StandingView) => core.settingTalk?.kept({ standing, persona: core.persona.id, ...(turn?.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) });
@@ -6653,7 +6655,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
      */
     const connectionGo = async (
       args: { do?: unknown; connection?: unknown; write?: unknown; account?: unknown; undo?: unknown },
-      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string; unearned: (a: { action: StandingAction; where: string; step?: string; of?: { conn: { connectionId: string; action: string; account?: string } } }) => Promise<{ ok: false; error: string } | undefined> },
+      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string; earned: (row: KeptRow) => Promise<{ ok: false; error: string } | { ok: true; row: KeptRow }> },
     ) => {
       const conns = core.connections;
       const connection = typeof args.connection === "string" ? args.connection.trim() : "";
@@ -6685,10 +6687,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!u || u.destructive || u.floor || u.action === f.action) return { ok: false, error: `${undo} can't be its Undo here (it must be another action on ${f.connection}, not destructive, not deleting). Nothing was kept.` };
         inverse = { action: u.action, by: "you" };
       }
-      const no = await c.unearned({ action: "connection_write", step: `running "${f.title ?? f.action}" on ${f.connection} (in their own data only)`, where: `each time, on ${f.connection}${account ? `, account ${account}` : ""}`, of: { conn: bound } });
-      if (no) return no;
+      const conn = { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind };
+      const e = await c.earned({ action: "connection_write", conn });
+      if (!e.ok) return e;
       conns.setNever?.(f.connectionId, f.action, false);
-      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind } }, c.at, c.seq);
+      const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn }, c.at, c.seq);
       if (!r?.kept) return { ok: false, error: "Nothing was kept." };
       sayKept(r.kept);
       return {
@@ -6725,24 +6728,25 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const theirs = () => !!said && saidInConversation(said, heardForStanding(turn));
         const notTheirs = { ok: false as const, error: "Those words aren't in what the user said (their messages, card replies, words to a task). Copy their exact words, or don't keep it. Nothing was kept." };
         const quote = [...said].length <= 90 ? said : `${[...said].slice(0, 89).join("").trimEnd()}…`;
-        const at = new Date().toISOString();
-        const seq = turn ? replyToFor(turn) : undefined;
+        // D1282: a permission, and a take-back, are as old as the words that say them.
+        const line = said ? core.lineOf?.(said, core.persona.id) : undefined;
+        const at = line?.at ?? new Date().toISOString();
+        const seq = line?.seq ?? (turn ? replyToFor(turn) : undefined);
         // Unique per call: a keep and a take_back in the same millisecond are two sayings.
         const key = `tool:${at}:${action}:${randomBytes(3).toString("hex")}`;
         // D774 (#353): one write on one connection. Code decides from what the service declares
         // whether it can stand (own data, not destructive, not the floor); the model never does.
-        // D1282: words earn a permission only when they say it, that wide. The reading never lifts, only holds back.
+        // D1282: words earn a permission only when they say it, as wide as they say it.
         const unreadOwn = () => queue.some((e) => personSaidOf({ triggers: [e] }));
-        const unearned = async (a: { action: StandingAction; where: string; step?: string; taskId?: string; of?: { orgs?: string[]; keepId?: string; conn?: { connectionId: string; action: string; account?: string } } }): Promise<{ ok: false; error: string } | undefined> => {
-          const read = unreadOwn() ? "newer" : ((await core.earns?.({ ...a, said, quote, persona: core.persona.id })) ?? "unread");
+        const earned = async (row: KeptRow): Promise<{ ok: false; error: string } | { ok: true; row: KeptRow }> => {
+          const read = unreadOwn() ? "newer" : ((await core.earns?.({ said, persona: core.persona.id, row })) ?? "unread");
           if (read === "newer" || unreadOwn()) return { ok: false, error: "They have written since, and it may be about this. Nothing was kept: read their new words first, in the turn that brings them." };
-          if (read === "fits") return undefined;
+          if (read === "fits" || typeof read === "object") return { ok: true, row: { ...row, ...(read === "fits" ? {} : read) } };
           if (read === "nobody") return notTheirs;
           if (read === "one_task") return { ok: false, error: "The model in use here is too small to be trusted with a permission this wide: it can keep one for a single task (pass task). Nothing was kept. Tell them in one short line that this kind still asks, and that the card's own button for it (Always do this) lets it go from then on." };
-          const why = read === "ended" ? "The user took that back after they said those words" : read === "not" ? "Those words don't say this step may go without asking, or not that widely" : "Whether those words say it couldn't be read now";
-          return { ok: false, error: `${why}. Nothing was kept, so it keeps asking; never say it won't. If they did say it for one task or one owner, keep it for just that. Else, only if they just asked for this, ask them once in one short line that names the step and where.` };
+          return { ok: false, error: `${read === "not" ? "Those words don't say this step may go without asking, or not that widely" : "Whether those words say it couldn't be read now"}. Nothing was kept, so it keeps asking; never say it won't. If they did say it for one task or one owner, keep it for just that. Else, only if they just asked for this, ask them once in one short line that names the step and where.` };
         };
-        if (action === "connection_write") return connectionGo(args, { theirs, notTheirs, quote, at, seq, key, unearned });
+        if (action === "connection_write") return connectionGo(args, { theirs, notTheirs, quote, at, seq, key, earned });
         if (args?.do === "never") return { ok: false, error: "never is for connection_write only." };
         // D1120: one Auto's reviewed PRs leave draft: that Auto and whole repositories, nothing wider.
         if (action === "pr_ready") {
@@ -6751,13 +6755,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const k = core.keeps?.get(String(args?.keep ?? "").trim());
           if (!k) return { ok: false, error: "Which Auto? Pass keep: its id from keep_list. Nothing was changed." };
           if (args?.do === "take_back") {
-            const gone = (standingStore.list?.() ?? []).filter((g) => g.action === "pr_ready" && g.keepId === k.keepId).filter((g) => standingStore.revoke?.(g.id));
+            const gone = (standingStore.list?.() ?? []).filter((g) => g.action === "pr_ready" && g.keepId === k.keepId).filter((g) => standingStore.revoke?.(g.id, at));
             return { ok: true, note: gone.length ? "Taken back: each PR of this Auto asks before it leaves draft again. Say so in one short line." : "Nothing was standing for that; it already asks each time." };
           }
           const repos = Array.isArray(args?.owners) ? args.owners.map((x) => String(x).trim().toLowerCase()) : [];
-          const no = await unearned({ action, where: `every reviewed pull request of the Auto "${k.title}" in ${repos.join(", ")}`, of: { keepId: k.keepId, orgs: repos } });
-          if (no) return no;
-          const kept = standingStore.keepReady?.({ keepId: k.keepId, keepTitle: k.title, repos, quote, at, ...(seq !== undefined ? { seq } : {}) });
+          const e = await earned({ action, keepId: k.keepId, keepTitle: k.title, orgs: repos });
+          if (!e.ok) return e;
+          const kept = standingStore.keepReady?.({ keepId: k.keepId, keepTitle: k.title, repos: e.row.orgs ?? repos, quote, at, ...(seq !== undefined ? { seq } : {}) });
           if (!kept) return { ok: false, error: "Name the repositories as owner/repo in owners: it never covers all of an owner. Nothing was kept." };
           sayKept(kept);
           return { ok: true, kept: { action, keep: k.keepId, owners: kept.orgs }, note: `Kept for the Auto "${k.title}" on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking): once another task than the writer has reviewed a PR's present commit and nothing is left to fix, Ducter marks it ready with no card; anything short of that still asks. Merging stays with the repository. Say it back in one short line, no card.` };
@@ -6778,34 +6782,31 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const a = core.askOf?.(askId);
           if (!a || !core.answerFor) return { ok: false, error: "No open question from a task with that id. Use the id in [task … asks (ask d_…)]." };
           if (!a.open) return { ok: false, error: "That question was answered already." };
-          if (said) {
-            if (!theirs()) return notTheirs;
-          }
-          const r = await core.answerFor(askId, action, { ...(said ? { said } : {}), persona: core.persona.id, unread: unreadOwn });
+          if (said && !theirs()) return notTheirs;
+          const r = await core.answerFor(askId, { persona: core.persona.id, unread: unreadOwn });
           if (!r.ok) return { ok: false, error: `${r.error} Nothing was answered.` };
           return { ok: true, went: r.question, note: `Ducter said Go for them on their word ("${r.said}"); it is in Done for you. Its card shows it went ahead on their word; at most one short line (e.g. "按你说的，让它直接重跑了 E2E。"). No question, no card.` };
         }
         if (!theirs()) return notTheirs;
+        const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
         const taskId = typeof args?.task === "string" ? args.task.trim() : "";
         const card = taskId ? core.tasks.get(taskId) : undefined;
         if (taskId && !card) return { ok: false, error: "No task with that id. Nothing was kept." };
         if (args?.do === "take_back") {
-          const r = standingStore.hear(key, { kind: "revoke", action, quote, ...(card ? { taskId } : {}) }, at, seq);
+          const r = standingStore.hear(key, { kind: "revoke", action, quote, ...(card ? { taskId } : owners.length ? { orgs: owners } : {}) }, at, seq);
           // D1222: "ask me first about everything" is something to keep. Said back as done while nothing was kept, it is a promise nobody holds.
           if (action === "ask_first" && !r?.revoked?.length) return { ok: false, error: "Nothing was stored: there was no \"ask me first\" to end. If they want everything asked first from now on, call this again with do: keep, action: ask_first, before you tell them so." };
           const one = action === "ask_first" ? "What they let go before goes ahead again." : `Only this one kind (${action}) asks again; the rest is as it was. If they said everything should ask first, that isn't stored yet: call this again with do: keep, action: ask_first, before you tell them so.`;
-          return r?.revoked?.length ? { ok: true, note: `Taken back. ${one} Say so in one short line.` } : { ok: true, note: `Nothing was standing for that; it already asks each time. ${one}` };
+          return { ok: true, note: `${action === "ask_first" ? "Taken back." : `From now on that asks first${card ? " in that task" : owners.length ? ` in ${owners.join(", ")}` : ""}.`} ${one} Say so in one short line.` };
         }
-        const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
-        if (action !== "ask_first") {
-          const no = await unearned({ action, where: card ? `this one task only: "${card.title}"` : owners.length ? `every task's work in ${owners.join(", ")}` : "every task's work, everywhere", ...(card ? { taskId } : owners.length ? { of: { orgs: owners } } : {}) });
-          if (no) return no;
-        }
-        const r = standingStore.hear(key, { kind: "grant", action, ...(owners.length && !card ? { orgs: owners } : {}), quote, ...(card ? { taskId, taskTitle: card.title } : {}) }, at, seq);
+        const row = { action, ...(card ? { taskId, taskTitle: card.title } : owners.length ? { orgs: owners } : {}) } as KeptRow;
+        const e = action === "ask_first" ? { ok: true as const, row } : await earned(row);
+        if (!e.ok) return e;
+        const r = standingStore.hear(key, { kind: "grant", quote, ...e.row } as Parameters<typeof standingStore.hear>[1], at, seq);
         const kept = r?.kept;
-        if (!kept) return { ok: false, error: "Nothing was kept." };
+        if (!kept) return { ok: false, error: "The user took that back after they said those words. Nothing was kept, so it keeps asking." };
         if (action !== "ask_first") sayKept(kept);
-        const where = kept.taskId ? ` for task ${kept.taskId} only` : kept.orgs?.length ? ` on ${kept.orgs.join(", ")}` : "";
+        const where = kept.keepId ? ` in every round of the Auto "${kept.keepTitle}"` : kept.taskId ? ` for task ${kept.taskId} only` : kept.orgs?.length ? ` on ${kept.orgs.join(", ")}` : "";
         if (action === "ask_first") return { ok: true, kept: { action, ...(kept.taskId ? { task: kept.taskId } : {}) }, note: `From now on every step ${kept.taskId ? "of that task" : "of every task"} that leaves their computers asks them first, whatever they let go before. It stays until they say otherwise (take_back ask_first; Settings › Partner, Without asking).${kept.taskId ? " Tell the task (task_send) so it asks before its next step." : ""} Say so in one short line.` };
         return {
           ok: true,

@@ -404,8 +404,8 @@ export interface CoreApi {
     hear(
       key: string,
       s:
-        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; conn?: import("./standing.ts").ConnGo }
-        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; conn?: { connectionId: string; action: string; account?: string } },
+        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; keepId?: string; keepTitle?: string; conn?: import("./standing.ts").ConnGo }
+        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; orgs?: string[]; conn?: { connectionId: string; action: string; account?: string } },
       at: string,
       seq?: number,
     ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[] } | undefined;
@@ -418,7 +418,7 @@ export interface CoreApi {
     /** D1120: one Auto's reviewed PRs in named repositories may leave draft without asking; its kept words; taken back by id. */
     keepReady?(a: { keepId: string; keepTitle: string; repos: string[]; quote: string; at: string; seq?: number }): import("./standing.ts").StandingView | undefined;
     readyGoes?(keepId: string): import("./standing.ts").StandingView[];
-    revoke?(id: string): boolean;
+    revoke?(id: string, at?: string): boolean;
   };
   /** D1227: puts up the card that keeps `pr_finish`, for owners or repositories said by their whole names; undefined: one wasn't. */
   finishCard?(a: { orgs: string[]; said: string; persona?: string; seq?: number }): { orgs: string[]; already?: true } | undefined;
@@ -428,11 +428,14 @@ export interface CoreApi {
    */
   /** D965: the stand-in (代你答): take back an answer it gave; whether its guard stopped it; settle what is in flight (tests). */
   standIn?: { undo(decisionId: string): { ok: true; again: string } | { ok: false; error: string }; narrowed(): boolean; kinds(): import("./stand-in.ts").StandInKindView[]; prepared(): import("./stand-in.ts").StandInPrepared[]; move(kind: string, dir: "up" | "down"): { ok: true } | { ok: false; error: string }; idle(): Promise<void>; stop(): void };
-  answerFor?(decisionId: string, action: import("./standing.ts").StandingAction, /** D1282: words of theirs read against this one question; nothing is kept. */ words?: { /** Absent: only a kept permission. */ said?: string; persona: string; /** They have written something no turn has read yet. */ unread?: () => boolean }): Promise<{ ok: true; /** Absent: their words, for this one question. */ standing?: import("./standing.ts").StandingView; said: string; question: string } | { ok: false; error: string }>;
+  /** D1282: the partner says their words answer this open question: it is read once more, as any is, and goes when they do. */
+  answerFor?(decisionId: string, words?: { persona: string; /** They have written something no turn has read yet. */ unread?: () => boolean }): Promise<{ ok: true; said: string; question: string } | { ok: false; error: string }>;
   /** D1282: a question of this task is open, and the person has said nothing since it was asked. */
   stillTheirs?(taskId: string): boolean;
-  /** D1282: whether words may keep a permission: nobody (the person never said them), ended (taken back since), not (they don't say it, or not that wide), unread. */
-  earns?(a: { said: string; /** As kept (cut). */ quote?: string; persona: string; action: import("./standing.ts").StandingAction; /** Another name for the step (a connection's action). */ step?: string; where: string; taskId?: string; /** Where it would hold, when that is no one task. */ of?: { orgs?: string[]; keepId?: string; conn?: { connectionId: string; action: string; account?: string } } }): Promise<"fits" | "not" | "unread" | "nobody" | "ended" | /** They wrote something while it was read. */ "newer" | /** The model in use may keep it for one task only (earnedTrust). */ "one_task">;
+  /** D1282: when they said these words (their latest such line), or undefined: no line of theirs. */
+  lineOf?(said: string, persona: string): { at: string; seq?: number } | undefined;
+  /** D1282: how far their words let this permission go: all of it, only so far (one reading, chosen once, never wider than the row but for the Auto whose round it was said in), or why nothing is kept: nobody (they never said it), newer (they wrote while it was read), one_task (the model in use may keep it for one task only). */
+  earns?(a: { said: string; persona: string; row: Omit<import("./standing.ts").StandingView, "id" | "createdAt" | "text"> }): Promise<"fits" | "not" | "unread" | "nobody" | "newer" | "one_task" | Pick<import("./standing.ts").StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">>;
   /**
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.

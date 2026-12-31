@@ -98,6 +98,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   kind?: string;
   /** Every reading of it named only work in the asker's own place (D1254). */
   inside?: true;
+  /** Every act any reading of it named: what a kept permission has to cover (D1282). */
+  all?: string[];
   /** The two readings name different steps, and these are what both name: only Ducter, taking them itself, does no more than that. */
   part?: true;
 }
@@ -451,7 +453,7 @@ export async function readAsk(ask: (prompt: string) => Promise<string | undefine
   const seen: (readonly string[] | undefined)[] = [];
   const v = await readings(ask, p, f, (x) => void seen.push(x.acts));
   // What they agree on is less than what one of them saw: silence goes by all of it (D1254).
-  return seen.every(onlyInside) ? { ...v, inside: true } : v;
+  return { ...v, all: [...new Set(seen.flatMap((x) => x ?? []))], ...(seen.every(onlyInside) ? { inside: true as const } : {}) };
 }
 /** Acts were named, and none but work in the asker's own place. */
 export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));

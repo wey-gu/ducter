@@ -286,6 +286,9 @@ func TestSetSaidKept(t *testing.T) {
 				}})
 				tt := d329Tester(app, w, 760, dark)
 				step, where := app.standingWords(protocol.StandingView{Action: "ci_rerun"})
+				if _, auto := app.standingWords(protocol.StandingView{Action: "branch_push", KeepID: "k1", KeepTitle: "Morning fixes"}); auto != L.T("standing.where.task", "Morning fixes") {
+					t.Fatalf("an Auto's permission reads %q", auto)
+				}
 				_, owner := app.standingWords(protocol.StandingView{Action: "branch_push", Orgs: []string{"acme"}})
 				for _, x := range []string{L.T("setsaid.kept", step), where, owner, L.T("standing.revoke")} {
 					if x == "" || !hasText(tt, x) {

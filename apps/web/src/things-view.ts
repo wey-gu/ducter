@@ -1,7 +1,7 @@
 // D1263 (design/tasks-page.md §4a): how the things the person asked for stand on the Tasks page, as data. What each
 // one weighs, which heading of the person's own it stands under, and which waits fold. Pure, so a test reads it
 // without a DOM; things.tsx draws it. Core says what a thing is and how it stands (D1259); nothing here works that out.
-import { ownGroup, type TaskGroupView, type ThingView } from "@ducter/protocol";
+import { type Attention, ownGroup, type TaskGroupView, type ThingView } from "@ducter/protocol";
 
 /** What a thing weighs, the heaviest first: a raised card, a row that stands still, a row that breathes, a line, a ticked line. */
 export type Weight = "needs" | "stuck" | "moving" | "waiting" | "done";
@@ -86,6 +86,10 @@ function share(x: ThingView, was: ThingView, tasks: string[], ended: (taskId: st
   const state = asks?.length ? "needs_you" : now?.length ? "working" : over ? (was.state === "failed" ? "failed" : "done") : ["needs_you", "working", "done"].includes(was.state) ? "waiting" : was.state;
   return { ...as, tasks, state, ...(asks?.length ? { asks } : {}), ...(now?.length ? { now } : {}), ...(state === "done" && (over || doneToday) ? { doneToday: true as const } : {}) };
 }
+
+/** Whether an ask of it still stands by how its task is now. What only they can do (a permission, a sign-in) has no
+ *  question to answer, and its task still says it waits: core's word holds until the task goes on. */
+export const asksStill = (a: { decisionId?: string }, now: Attention): boolean => now === "needs_you" || (!a.decisionId && now === "blocked");
 
 /** The page from the top: what asks and is under no heading, the person's headings, the rest, what got done. */
 export function thingBlocks(i: ThingsIn): Block[] {

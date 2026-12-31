@@ -28,7 +28,7 @@ import { partnerHere, rowSays, signOf } from "./row-says.ts";
 import { statusOf } from "./seen.ts";
 import { sidebarView } from "./sidebar.tsx";
 import { attention, finished, reportOf, type DecisionState, type Task } from "./store.ts";
-import { holdJoins, thingBlocks, type Block, type Placed, type Row, type Weight } from "./things-view.ts";
+import { asksStill, holdJoins, thingBlocks, type Block, type Placed, type Row, type Weight } from "./things-view.ts";
 import { Avatar, DecisionCard, placeItems, ProofLine } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -54,7 +54,7 @@ const ASK_MAX = 160;
 function stillAsks(a: ThingAsk): boolean {
   if (a.decisionId && A.S.decisions.get(a.decisionId)?.resolved) return false;
   const task = taskOf(a.taskId);
-  return !task || attention(task) === "needs_you" || waitsForYou(task);
+  return !task || waitsForYou(task) || asksStill(a, attention(task));
 }
 const asksOf = (x: ThingView): ThingAsk[] => (x.state === "needs_you" ? (x.asks ?? []).filter(stillAsks) : []);
 

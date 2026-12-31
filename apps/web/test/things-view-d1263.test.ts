@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import type { TaskGroupView, ThingView } from "@ducter/protocol";
 import { storyFold, storyItems } from "../src/story.ts";
 import { thingsWords } from "../src/i18n-things.ts";
-import { holdJoins, thingBlocks, headingOf, type Placed, type Weight } from "../src/things-view.ts";
+import { asksStill, holdJoins, thingBlocks, headingOf, type Placed, type Weight } from "../src/things-view.ts";
 
 const thing = (id: string, w: Weight = "waiting", more: Partial<ThingView> = {}): ThingView & { w: Weight } => ({ id, main: id, persona: "default", name: id, tasks: [id], state: "waiting", askedAt: "2026-12-31T00:00:00Z", w, ...more });
 const group = (id: string, members: string[], more: object = {}) => ({ id, name: id, by: "you", members: members.map((taskId) => ({ taskId })), ...more }) as unknown as TaskGroupView;
@@ -101,6 +101,12 @@ test("the story: what they typed, and the last thing it came to before they spok
   const f = storyFold(long, false);
   expect([f.first[0]!.seq, f.hidden, f.rest[0]!.seq, f.rest.length]).toEqual([0, 21, 22, 8]);
   expect(storyFold(long, true).rest).toHaveLength(30);
+});
+
+test("what only they can do still asks while its task says it waits, and no longer once it goes on", () => {
+  expect([asksStill({}, "blocked"), asksStill({}, "needs_you"), asksStill({}, "working"), asksStill({}, "done")]).toEqual([true, true, false, false]);
+  // A question they answered is gone at once, though the snapshot still has it.
+  expect(asksStill({ decisionId: "d" }, "blocked")).toBe(false);
 });
 
 test("both languages have the same words", () => {

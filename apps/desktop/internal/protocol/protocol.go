@@ -389,6 +389,8 @@ type Decision struct {
 	Keep *KeepAsk `json:"keep,omitempty"`
 	// D650: a routine paused by Ducter for the month's budget: Go raises it.
 	Budget *BudgetAsk `json:"budget,omitempty"`
+	// RoundPlace (D1283): an Auto with nowhere to work asks where, on its Form; its facts stay off the card.
+	RoundPlace *struct{} `json:"roundPlace,omitempty"`
 	// SignIn marks a sign-in card (D151): Go is 好了 / Done in the live view of
 	// Ducter's browser.
 	SignIn *SignInAsk `json:"signIn,omitempty"`

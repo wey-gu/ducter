@@ -904,7 +904,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {open && <WroteLine at={d.wrote} />}
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
-      {d.routineId && <RoutineFacts routineId={d.routineId} />}
+      {d.routineId && !d.roundPlace && <RoutineFacts routineId={d.routineId} />}
       {d.cal && <CalFacts d={d} />}
       {d.src && <SourceCardBody src={d.src} />}
       {/* D1134: a write in their account: who it goes to and its exact words. */}
@@ -1928,7 +1928,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
       {/* A routine's proposal card (D29, D114): what it would do, before one Go. */}
-      {d.routineId && open && <RoutineFacts routineId={d.routineId} />}
+      {d.routineId && !d.roundPlace && open && <RoutineFacts routineId={d.routineId} />}
       {open && d.later ? (
         // D382: put off: when it asks again, and Decide now.
         <LaterAway d={d} about={about} />

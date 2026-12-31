@@ -921,7 +921,7 @@ export function createRoutines(opts: {
       form: {
         fields: [
           ...(computers.length > 1 ? [{ id: "computer", kind: "one" as const, label: w.placeComputer, options: computers.map((c) => c.name), ...(at ? { value: at } : {}) }] : []),
-          { id: "folder", kind: "text" as const, label: l.remote && l.what ? clip(fill(w.placeFolderOr, { what: l.what }), FORM_LIMITS.label - 1) : w.placeFolder },
+          { id: "folder", kind: "text" as const, label: l.remote && l.what && computers.length > 1 ? clip(fill(w.placeFolderOr, { what: l.what }), FORM_LIMITS.label - 1) : w.placeFolder },
         ],
         submit: w.placeGo,
       },

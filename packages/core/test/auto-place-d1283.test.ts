@@ -221,6 +221,13 @@ test("a place that names no folder is refused in words where it would be planned
   for (const p of [broken, { kind: "repo", device: "dev_a", repoPath: "" }, { kind: "folder", device: "dev_a" }] as unknown as Place[]) await expect(planPlace(p, "t1", "x", "/tmp/none")).rejects.toThrow(/names no (repository )?folder/);
 });
 
+test("with one computer there is no other to offer: the folder alone is asked, never its missing code", async () => {
+  const w = world({ local: {} });
+  const s = old(w, { ...broken, device: "local" } as Place);
+  await hours(w, 1);
+  expect(s.asks()[0]!.form!.fields).toEqual([{ id: "folder", kind: "text", label: "Folder" }]);
+});
+
 test("ended by the person, the ask closes", async () => {
   const w = world({ local: {}, dev_a: {} });
   const s = old(w, broken);

@@ -81,6 +81,10 @@ keeps the rules as they are. Every change, yours or your partner's, is written a
 ("You changed every 45 minutes to every hour"); undoing a change takes its line away. Its next round follows it. No change, by hand
 or in words, lets it send, pay or delete without asking you.
 
+If the folder or code an Auto works in is gone, Ducter looks for the code again on the same computer.
+When it can't find it, the Auto pauses and one card asks where to work: pick a computer, type a folder,
+or leave it stopped. Once you pick, the round it missed runs.
+
 Ducter pauses one by itself if three rounds in a row don't work, or if three things it told or asked
 you have gone unread for three days (rounds that found nothing new don't count). That second pause
 ends by itself, with one line, as soon as you read them, here or in your chat app. After 30 days it

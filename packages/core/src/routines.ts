@@ -43,6 +43,8 @@ import { actingPersona } from "./acting.ts";
 import { conversationOf as conversationOfStream, createReadPositions } from "./read-positions.ts";
 import { lookAfterOf, LOOK_AGAIN_MS } from "./loops.ts";
 import { roundFacts } from "./round-facts.ts";
+import { FORM_LIMITS } from "@ducter/protocol/src/form.ts";
+import type { PlaceLack, RoundPlaces } from "./repo-where.ts";
 import { openingOf, KEY_LANG, type Rule } from "./said-so-far.ts";
 
 /** D312: a routine made while another partner acts (its tool call, its New task) is that partner's. */
@@ -256,6 +258,8 @@ export interface Routines {
   rebrief(routineId: string, brief: string): boolean;
   /** D533: where its runs go and who does them, from its next run ("auto": Ducter picks). False: it ended. */
   relocate(routineId: string, to: { device?: string; harness?: string }): boolean;
+  /** D1283: paused with nowhere to work: its rounds go on this computer from now on, where its code or folder is; else why not. */
+  workOn(routineId: string, device: string): Promise<{ ok: true } | { ok: false; error: string }>;
   /** D1027: what its runs may touch (a widening only after the person's Go, which keeps.ts holds). */
   setEffect(routineId: string, effect: RoutineBody["effect"]): boolean;
   end(routineId: string): boolean;
@@ -344,6 +348,8 @@ interface State {
    * first). A quiet round (nothing new, nothing sent, nothing said after it) is never here.
    */
   unseen: { seq: number; conv: string; at: number }[];
+  /** D1283: what the round that had nowhere to work was started by: the one that runs once it has. */
+  missed?: { observed?: string; detail?: string };
   /** The last done round while it is still quiet: a word the partner says after it makes it a telling one. */
   quiet?: { seq: number; conv: string; at: number };
 }
@@ -384,6 +390,19 @@ const W = {
     budgetAsk: "「{name}」这个月的用量到了上限（{n}）。要放宽到 {to} 吗？",
     budgetGo: "放宽到 {to}",
     budgetHold: "先这样",
+    // D1283: its rounds have nowhere to work: what isn't there, on which computer.
+    lackUnnamedRepo: "没记下要在哪个代码文件夹里做",
+    lackUnnamedFolder: "没记下要在哪个文件夹里做",
+    lackMissing: "{computer} 上找不到 {what}",
+    lackAccess: "{computer} 上没有 {what} 的代码，也拉不下来",
+    lackGone: "它用的那台电脑已经不在了",
+    lackAway: "{computer} 现在连不上，找不到 {what} 的代码",
+    placeAsk: "「{name}」没法继续：{lack}。换个地方做？",
+    placeComputer: "电脑",
+    placeFolder: "文件夹",
+    placeFolderOr: "文件夹（空着就用 {what} 的代码）",
+    placeGo: "就在这里做",
+    placeHold: "让它先停着",
     budgetFirst: "「{name}」第一次跑了 {n} 个 token。这个月默认 {month}，一轮最多 {cap}；这个月可以在它的页面上改。",
     budgetStop: "「{name}」这一轮用到了单轮上限（{cap}），先停在这里；下一轮照常。",
   },
@@ -399,6 +418,18 @@ const W = {
     budgetAsk: "“{name}” has used this month's limit ({n}). Raise it to {to}?",
     budgetGo: "Raise it to {to}",
     budgetHold: "Leave it",
+    lackUnnamedRepo: "no code folder was recorded for it to work in",
+    lackUnnamedFolder: "no folder was recorded for it to work in",
+    lackMissing: "{computer} has no {what}",
+    lackAccess: "{computer} has no copy of {what} and can't download it",
+    lackGone: "the computer it used is no longer here",
+    lackAway: "{computer} can't be reached, so {what} wasn't found",
+    placeAsk: "“{name}” can't go on: {lack}. Work somewhere else?",
+    placeComputer: "Computer",
+    placeFolder: "Folder",
+    placeFolderOr: "Folder (blank: use {what}'s code)",
+    placeGo: "Work here",
+    placeHold: "Leave it stopped",
     budgetFirst: "“{name}” cost {n} tokens its first run. This month starts at {month}, and a run stops at {cap}; the month can be changed on its page.",
     budgetStop: "“{name}” reached its per-round limit ({cap}) and stopped here; its next round runs as usual.",
   },
@@ -439,6 +470,8 @@ export function createRoutines(opts: {
    * with the previous run's task are shared with this one as it opens (read only, as before).
    */
   carryReads?: (fromTaskId: string, toTaskId: string) => void;
+  /** D1283: whether a place can be worked in now, and where its code is when it moved (repo-where.ts). */
+  places?: () => RoundPlaces | undefined;
 }): Routines {
   const { log, tasks, waiters } = opts;
   const clock = opts.clock ?? realClock;
@@ -543,7 +576,7 @@ export function createRoutines(opts: {
 
   const setState = (s: State, patch: Partial<RoutineBody>) => {
     const next = { ...s.r, ...patch };
-    if (next.state !== "paused") delete next.pausedBy, delete next.pauseReason;
+    if (next.state !== "paused") delete next.pausedBy, delete next.pauseReason, delete next.lastError;
     if (!("news" in patch)) delete next.news; // said once, on its own snapshot
     if ("backoff" in patch && !patch.backoff) delete next.backoff;
     s.r = next;
@@ -726,6 +759,7 @@ export function createRoutines(opts: {
       return r.place;
     })();
     const harness = r.harness ? undefined : good?.harness;
+    const cur = { runId, scheduledFor: at, attempt, acted: false, coalesced, tokens: 0, ...(extra.observed ? { observed: extra.observed } : {}), ...(extra.detail ? { detail: extra.detail } : {}) };
     // D963: the task of the round before this one (read before this one's "started" replaces it).
     const prevTask = s.lastRun?.taskId;
     const carry = (taskId: string) => {
@@ -748,11 +782,13 @@ export function createRoutines(opts: {
       const note = [`This is one run of something the user set to repeat: ${r.triggerWords}. Scheduled for ${at}.${folded}`, lateLine, retryLine, s.lastRun?.taskId ? `The previous run was task ${s.lastRun.taskId}; read it with log_read if you need what it found.` : ""].filter(Boolean).join(" ");
       const yourBrief = once ? [r.brief, ...(lateLine ? ["", `(${lateLine})`] : [])].join("\n") : [r.brief, "", `(${note})`, "", ...(sitesFor(r, opts.goal?.(r.routineId)) ? [SITES_BRIEF] : []), ASK_NOT_PAUSE].join("\n");
       try {
+        const at = await whereNow(s, place, cur);
+        if (at === "nowhere") return;
         const card = await runner.openTask({
           persona: r.persona ?? opts.persona,
           title: once ? r.name : runTitle,
           brief: yourBrief,
-          ...(place ? { place } : {}),
+          ...(at ? { place: at } : {}),
           project: r.project ?? "",
           ...(r.projectKey ? { projectKey: r.projectKey, ...(r.projectName ? { projectName: r.projectName } : {}) } : {}),
           ...(r.harness ? { harness: r.harness, ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}) } : harness ? { harness } : {}),
@@ -773,7 +809,7 @@ export function createRoutines(opts: {
         });
         if (once) setState(s, { state: "ended" });
       } catch (err) {
-        afterFailure(s, { runId, scheduledFor: at, attempt, acted: false, coalesced, tokens: 0 }, (err as Error).message);
+        afterFailure(s, cur, (err as Error).message);
         if (once && s.r.state === "active") setState(s, { state: "ended" });
       }
       return;
@@ -825,17 +861,128 @@ export function createRoutines(opts: {
     try {
       // D533: the agent the person picked on its Keep's page, when they did.
       // D931: a routine whose rounds review PRs opens each as a review task (D612's one flag).
-      const card = await runner.openTask({ persona: r.persona ?? opts.persona, title: runTitle, brief, ...(place ? { place } : {}), project: r.project ?? "", ...(r.projectKey ? { projectKey: r.projectKey, ...(r.projectName ? { projectName: r.projectName } : {}) } : {}), ...(r.harness ? { harness: r.harness } : harness ? { harness } : {}), ...(r.reviews ? { needs: { reviews: true } } : {}), unattended: true, goalFrom: { routine: r.routineId }, ...replaces });
+      const at = await whereNow(s, place, cur);
+      if (at === "nowhere") return;
+      const card = await runner.openTask({ persona: r.persona ?? opts.persona, title: runTitle, brief, ...(at ? { place: at } : {}), project: r.project ?? "", ...(r.projectKey ? { projectKey: r.projectKey, ...(r.projectName ? { projectName: r.projectName } : {}) } : {}), ...(r.harness ? { harness: r.harness } : harness ? { harness } : {}), ...(r.reviews ? { needs: { reviews: true } } : {}), unattended: true, goalFrom: { routine: r.routineId }, ...replaces });
       started(card.taskId);
     } catch (err) {
-      afterFailure(s, { runId, scheduledFor: at, attempt, acted: false, coalesced, tokens: 0, ...(extra.observed ? { observed: extra.observed } : {}), ...(extra.detail ? { detail: extra.detail } : {}) }, (err as Error).message);
+      afterFailure(s, cur, (err as Error).message);
     }
   }
 
-  const failed = (s: State) => {
-    s.fails++;
-    if (s.fails >= FAILS_TO_PAUSE) pause(s.r.routineId, "system", "failures");
+  // ---------- D1283: a round with nowhere to work ----------
+
+  /** What isn't there, as the person reads it (the run's reason, and in its card's question). */
+  const lackWords = (s: State, l: PlaceLack): string => {
+    const w = words(W, langOfText(s.r.name));
+    const v = { computer: l.computer ?? "", what: l.what ?? "" };
+    if (l.why === "gone") return w.lackGone;
+    if (l.why === "unnamed") return l.kind === "repo" ? w.lackUnnamedRepo : w.lackUnnamedFolder;
+    return fill(l.why === "missing" ? w.lackMissing : l.why === "away" ? w.lackAway : w.lackAccess, v);
   };
+  /**
+   * Its place as it is now. Code that moved, or was recorded by its address alone, is found again and
+   * kept, said to nobody. Nothing there: the round fails in plain words, with no try again (nothing would
+   * be different), the Auto pauses, and one card asks where to work.
+   */
+  async function whereNow(s: State, place: Place | undefined, cur: Omit<Running, "taskId">): Promise<Place | undefined | "nowhere"> {
+    const places = opts.places?.();
+    if (!places || !place) return place;
+    const r = await places.settle(place);
+    if (r.ok) {
+      if (s.r.place && s.r.place.kind === r.place.kind && !samePlace(s.r.place, r.place)) setState(s, { place: r.place });
+      return r.place;
+    }
+    // Only away: it may be back at the next round, so it fails as any round does.
+    if (r.lack.why === "away") throw new Error(lackWords(s, r.lack));
+    afterFailure(s, cur, lackWords(s, r.lack), { noRetry: true, counts: false });
+    pause(s.r.routineId, "system", "place");
+    s.missed = { ...(cur.observed ? { observed: cur.observed } : {}), ...(cur.detail ? { detail: cur.detail } : {}) };
+    askPlace(s, r.lack);
+    return "nowhere";
+  }
+  const samePlace = (a: Place, b: Place) => (a.device || "local") === (b.device || "local") && (a.kind === "repo" && b.kind === "repo" ? a.repoPath === b.repoPath && a.clone === b.clone : a.kind === "folder" && b.kind === "folder" ? a.path === b.path : true);
+
+  /** The open asks about where to work: decision -> routine and its form's computers. */
+  const placeAsks = new Map<string, { routineId: string } & NonNullable<Bodies["decision"]["roundPlace"]>>();
+  function askPlace(s: State, l: PlaceLack) {
+    if (s.r.state !== "paused" || [...placeAsks.values()].some((a) => a.routineId === s.r.routineId)) return;
+    const w = words(W, langOfText(s.r.name));
+    // The one it was on first, by names a person can tell apart, as many as a form holds.
+    const all = (opts.places?.()?.computers() ?? []).map((c) => ({ ...c, name: clip(c.name, FORM_LIMITS.option - 1) }));
+    const computers = [...all.filter((c) => c.id === l.device), ...all.filter((c) => c.id !== l.device)].filter((c, i, xs) => xs.findIndex((x) => x.name === c.name) === i).slice(0, FORM_LIMITS.options[1]);
+    const at = computers.find((c) => c.id === l.device)?.name;
+    const id = newId("d");
+    const body: Bodies["decision"] = {
+      decisionId: id,
+      question: fill(w.placeAsk, { name: s.r.name, lack: lackWords(s, l) }),
+      goLabel: w.placeGo,
+      holdLabel: w.placeHold,
+      form: {
+        fields: [
+          ...(computers.length > 1 ? [{ id: "computer", kind: "one" as const, label: w.placeComputer, options: computers.map((c) => c.name), ...(at ? { value: at } : {}) }] : []),
+          { id: "folder", kind: "text" as const, label: l.remote && l.what ? clip(fill(w.placeFolderOr, { what: l.what }), FORM_LIMITS.label - 1) : w.placeFolder },
+        ],
+        submit: w.placeGo,
+      },
+      defaultOption: "hold",
+      reversible: false,
+      routineId: s.r.routineId,
+      roundPlace: { computers, ...(l.device ? { at: l.device } : {}), ...(l.remote ? { remote: l.remote } : {}) },
+    };
+    placeAsks.set(id, { routineId: s.r.routineId, ...body.roundPlace! });
+    log.append({ stream: "channel", origin: "schedule", kind: "decision", body, ...(s.r.persona ? { persona: s.r.persona } : {}) } as never);
+  }
+  /** The computer and folder they picked, or a computer alone: checked, kept, and the round it missed runs now. */
+  async function workAt(s: State, device: string, folder: string, remote?: string): Promise<PlaceLack | undefined> {
+    const places = opts.places?.();
+    const was = s.r.place;
+    if (!places || !was || (was.kind !== "repo" && was.kind !== "folder")) return undefined;
+    const base = was.kind === "repo" && was.baseBranch ? { baseBranch: was.baseBranch } : {};
+    // Its code by its address: what the record says, or the origin read for the folder it had.
+    const now = await places.settle(was);
+    const known = remote ?? (now.ok ? undefined : now.lack.remote);
+    const at = (kind: "repo" | "folder", path: string) => (kind === "repo" ? { kind, device, repoPath: path, ...base } : { kind, device, path }) as Place;
+    // It is there again, where it was: that is where it works.
+    let r = now.ok && !folder && (now.place.device || "local") === device ? now : await places.settle(at(was.kind, folder || (was.kind === "folder" ? was.path : "")), folder ? {} : { ...(known ? { remote: known } : {}) });
+    // A plain folder they chose for code is where they want it to work.
+    if (!r.ok && was.kind === "repo" && folder) r = ((f) => (f.ok ? f : r))(await places.settle(at("folder", folder)));
+    if (!r.ok) return r.lack;
+    if (s.r.state !== "paused") return void setState(s, { place: r.place });
+    const missed = s.missed ?? {};
+    s.missed = undefined;
+    s.fails = 0;
+    setState(s, { state: "active", place: r.place });
+    closeAsks(s.r.routineId);
+    s.lastScheduled = Math.max(s.lastScheduled ?? 0, clock.now());
+    void startRun(s, clock.now(), missed).finally(() => arm(s));
+    return undefined;
+  }
+
+  const failed = (s: State, reason: string) => {
+    s.fails++;
+    if (s.fails >= FAILS_TO_PAUSE) pause(s.r.routineId, "system", "failures", undefined, clip(reason, 200));
+  };
+
+  /** D1283: what the maker of an Auto (a model) can do about its place. */
+  const lackForMaker = (l: PlaceLack): string =>
+    l.why === "gone"
+      ? "there is no such computer here; name one as [devices] lists it."
+      : l.why === "unnamed"
+        ? l.kind === "repo" ? "the place names no repository: give its remote (owner/name), or its repoPath on that computer." : "the place names no folder: give its path."
+        : l.why === "missing"
+          ? `${l.computer} has no ${l.kind === "repo" ? "git repository at" : "folder"} ${l.what}. Never guess a path: give ${l.kind === "repo" ? "the repository's remote (owner/name) and Ducter finds its copy" : "one that is there"}, or ask the user.`
+          : l.why === "away"
+            ? `${l.computer} is away, so ${l.what} can't be found there now; name another computer, or ask the user.`
+            : `no copy of ${l.what} was found, so it has to be downloaded: give place.device, a computer whose git can read it, or ask the user where.`;
+  /** The place an Auto is made with, as its rounds will find it; one they can't is refused to its maker. */
+  async function placeToKeep(place: Place | undefined): Promise<Place | undefined> {
+    const places = opts.places?.();
+    if (!place || !places) return place;
+    const r = await places.settle(place, place.kind === "repo" && !place.repoPath && (!place.device || place.device === "local") ? { anywhere: true } : {});
+    if (r.ok) return r.place;
+    throw new Error(`Not made: ${lackForMaker(r.lack)}`);
+  }
 
   /** Whether a regular firing comes within `ms` from now (time triggers; a watch: never). */
   const firingWithin = (s: State, ms: number) => {
@@ -890,7 +1037,7 @@ export function createRoutines(opts: {
       // The second account error in a row is said once; a single blip stays quiet.
       setState(s, { backoff: { trouble, reason: clip(reason, 200), since: b?.since ?? iso(now), nextTryAt: iso(now + stepMs), stepMs, failures }, ...(failures === 2 ? { news: "stuck" as const } : {}) });
     }
-    if (counts && opt.counts !== false) failed(s);
+    if (counts && opt.counts !== false) failed(s, reason);
     if (retryAt !== undefined) arm(s); // the try again goes first
   }
 
@@ -1155,12 +1302,12 @@ export function createRoutines(opts: {
     }
   }
 
-  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked", stop?: number): boolean {
+  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked", stop?: number, lastError?: string): boolean {
     const s = states.get(routineId);
     if (!s || s.r.state !== "active") return false;
     disarm(s);
     s.pending = undefined;
-    setState(s, { state: "paused", pausedBy: by, pauseReason: reason, stop });
+    setState(s, { state: "paused", pausedBy: by, pauseReason: reason, stop, ...(lastError ? { lastError } : {}) });
     // D650 (B11): Ducter's own pause (the month's budget) asks in words, with its number, once.
     if (by === "system" && reason === "budget") askBudget(s);
     return true;
@@ -1194,10 +1341,11 @@ export function createRoutines(opts: {
     budgetAsks.set(id, s.r.routineId);
   }
   /** The ask is over (a resume, an end, or the question answered): nothing stays in 待你处理. */
-  function closeBudgetAsks(routineId: string) {
-    for (const [id, rid] of [...budgetAsks]) {
+  function closeAsks(routineId: string) {
+    for (const [id, rid] of [...budgetAsks, ...[...placeAsks].map(([id, a]) => [id, a.routineId] as const)]) {
       if (rid !== routineId) continue;
       budgetAsks.delete(id);
+      placeAsks.delete(id);
       log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: id, option: "hold", by: "ended", settled: true } } as never);
     }
   }
@@ -1210,6 +1358,7 @@ export function createRoutines(opts: {
   const noteDecision = (d: Bodies["decision"], origin: string) => {
     if (d.stalled && d.taskId) return void stalledAsks.set(d.decisionId, d.taskId);
     if (!d.routineId || origin !== "schedule") return;
+    if (d.roundPlace) return void placeAsks.set(d.decisionId, { routineId: d.routineId, ...d.roundPlace });
     if (d.unsure) {
       if (!unsureAsks.has(d.decisionId)) unsureAsks.set(d.decisionId, { routineId: d.routineId, observed: "", at: "" });
       const s = states.get(d.routineId);
@@ -1234,6 +1383,18 @@ export function createRoutines(opts: {
         stalledAsks.delete(b.decisionId);
         const s = states.get(byTask.get(left) ?? "");
         if (b.option === "hold" && b.by === "user" && s?.running?.taskId === left) finishRun(s, "failed", e.seq, words(W, langOfText(s.r.name)).leftStopped, { noRetry: true });
+        return;
+      }
+      const where = placeAsks.get(b.decisionId);
+      if (where) {
+        placeAsks.delete(b.decisionId);
+        const s = states.get(where.routineId);
+        // Hold leaves it stopped; words are the partner's to read; a folder that isn't there either is asked again, by its name.
+        if (!s || !b.form) return;
+        const device = where.computers.find((c) => c.name === b.form!.computer)?.id ?? where.at ?? "local";
+        void workAt(s, device, String(b.form.folder ?? "").trim(), where.remote)
+          .then((l) => l && askPlace(s, l))
+          .catch((err) => console.warn(`[routine] ${s.r.routineId}: ${(err as Error).message}`));
         return;
       }
       const brid = budgetAsks.get(b.decisionId);
@@ -1449,6 +1610,7 @@ export function createRoutines(opts: {
     } else {
       const id = (e.body as Bodies["decision_resolved"]).decisionId;
       budgetAsks.delete(id);
+      placeAsks.delete(id);
       reviewDecisions.delete(id);
       const ask = unsureAsks.get(id);
       if (ask) {
@@ -1568,7 +1730,8 @@ export function createRoutines(opts: {
       else if (t.window && validateWindow(t.window)) throw new Error(validateWindow(t.window)!);
       const lang = input.language ?? langOfText(name, input.brief);
       const now = clock.now();
-      const pid = input.place && projectOf ? await projectOf(input.place).catch(() => undefined) : undefined;
+      const place = await placeToKeep(input.place);
+      const pid = place && projectOf ? await projectOf(place).catch(() => undefined) : undefined;
       const r: RoutineBody = {
         routineId: newId("rt"),
         ...personaNow(),
@@ -1576,7 +1739,7 @@ export function createRoutines(opts: {
         trigger: t,
         triggerWords: input.triggerWords?.trim() || describeTrigger(t, lang),
         brief: input.brief.trim(),
-        ...(input.place ? { place: input.place } : {}),
+        ...(place ? { place } : {}),
         ...(pid ? { projectKey: pid.key, projectName: pid.name } : {}),
         reports: input.reports ?? "on_change",
         effect: input.effect ?? "read_only",
@@ -1612,7 +1775,8 @@ export function createRoutines(opts: {
       else if (t.window && validateWindow(t.window)) throw new Error(validateWindow(t.window)!);
       const lang = input.language ?? langOfText(name, input.brief);
       const now = clock.now();
-      const pid = input.place && projectOf ? await projectOf(input.place).catch(() => undefined) : undefined;
+      const place = await placeToKeep(input.place);
+      const pid = place && projectOf ? await projectOf(place).catch(() => undefined) : undefined;
       const r: RoutineBody = {
         routineId: newId("rt"),
         ...personaNow(),
@@ -1620,7 +1784,7 @@ export function createRoutines(opts: {
         trigger: t,
         triggerWords: input.triggerWords?.trim() || describeTrigger(t, lang),
         brief: input.brief.trim(),
-        ...(input.place ? { place: input.place } : {}),
+        ...(place ? { place } : {}),
         ...(pid ? { projectKey: pid.key, projectName: pid.name } : {}),
         reports: input.reports ?? "every",
         effect: input.effect ?? "read_only",
@@ -1763,7 +1927,7 @@ export function createRoutines(opts: {
       const reviewAt = s.r.pauseReason === "review" || Date.parse(s.r.reviewAt) <= clock.now() ? iso(clock.now() + REVIEW_DAYS * DAY) : s.r.reviewAt;
       // The person resumed it: whatever kept it from running, they have seen to it.
       setState(s, { state: "active", reviewAt, backoff: undefined, budgetAsked: undefined });
-      closeBudgetAsks(id);
+      closeAsks(id);
       s.lastScheduled = Math.max(s.lastScheduled ?? 0, clock.now());
       arm(s);
       if (rested) void startRun(s, clock.now()).finally(() => arm(s));
@@ -1829,8 +1993,14 @@ export function createRoutines(opts: {
       disarm(s);
       s.pending = undefined;
       setState(s, { state: s.r.state === "proposed" ? "dismissed" : "ended" });
-      closeBudgetAsks(id);
+      closeAsks(id);
       return true;
+    },
+    async workOn(id, device) {
+      const s = states.get(id);
+      if (!s || s.r.state !== "paused" || s.r.pauseReason !== "place") return { ok: false, error: "Its rounds run where its folder or repository is." };
+      const l = await workAt(s, device, "", [...placeAsks.values()].find((a) => a.routineId === id)?.remote);
+      return l ? { ok: false, error: `Its rounds can't go there: ${lackForMaker(l)}` } : { ok: true };
     },
     get: (id) => {
       const s = states.get(id);

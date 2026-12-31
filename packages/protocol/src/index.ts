@@ -685,6 +685,10 @@ export interface Bodies {
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
     budget?: { monthTokens: number };
+    // D1283: an Auto's rounds have nowhere to work (its folder or repository isn't there, or none was
+    // recorded) and nothing found it again: the form's computer and folder are where they go from now
+    // on, Hold leaves it stopped. `computers`: the form's names, as ids ("local": the home).
+    roundPlace?: { computers: { id: string; name: string }[]; at?: string; remote?: string };
     signIn?: SignInAsk; // D151: a sign-in card; Go = 好了 / Done in the live view
     pay?: PayAsk; // D191: 付款 / Pay: merchant, amount, card; Go pays once, no default
     checkout?: CheckoutAsk; // D436: 去付款 / Go to checkout: the person pays in the live view; Go = 付好了 / I've paid, no default
@@ -2243,7 +2247,9 @@ export interface RoutineBody {
   pausedBy?: "user" | "partner" | "system";
   /** Paused for their word (D1229): where in the Log it is. */
   stop?: number;
-  pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest";
+  pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest" | "place";
+  /** D1283: paused for "failures": what the last round's error was, for the partner that says so. */
+  lastError?: string;
   /** D185: made by the user on the New task card (no proposal card; active at once). Its runs
    *  take the brief as the user's own words, and the agent they picked. */
   by?: "you";

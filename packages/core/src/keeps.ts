@@ -120,7 +120,7 @@ const W = {
     writesQ: "让「{title}」以后每一轮直接改代码？推分支、开 PR 仍按你说过的「不用问我」来，别的往外发的事照旧先问你。",
     writesGo: "让它改",
     writesHold: "先不",
-    pauseWhy: { budget: "这个月的用量到了上限（{n}），等你决定要不要放宽", failures: "连着几次没做成，等你决定", unread: "结果还没看，等你决定", review: "到期了，等你决定", asked: "停了，等你决定", rest: "报告发了，等你说继续" },
+    pauseWhy: { budget: "这个月的用量到了上限（{n}），等你决定要不要放宽", failures: "连着几次没做成，等你决定", place: "找不到它做事的地方，等你选", unread: "结果还没看，等你决定", review: "到期了，等你决定", asked: "停了，等你决定", rest: "报告发了，等你说继续" },
     // D892: a round of an inbox Auto on its own clock: its own words, in the Auto's context.
     clockBrief: "这是「{title}」按自己的时间醒来的一轮（{when}）。这一轮要做：{does}",
     clockDoesSaid: "按下面这段话里说好在这个时间做的事去做。",
@@ -169,7 +169,7 @@ const W = {
     writesQ: "Let “{title}” change code in each round from now on? Pushing branches and opening PRs still follow what you said may go without asking; anything else outward still asks you first.",
     writesGo: "Let it",
     writesHold: "Not now",
-    pauseWhy: { budget: "This month's usage is used up ({n}); waiting for you to decide", failures: "It didn't work several times; waiting for you", unread: "Its results haven't been read; waiting for you", review: "It is due for a review; waiting for you", asked: "It is paused; waiting for you", rest: "It reported; waiting for you to say go on" },
+    pauseWhy: { budget: "This month's usage is used up ({n}); waiting for you to decide", failures: "It didn't work several times; waiting for you", place: "The place it works in isn't there; waiting for you to pick one", unread: "Its results haven't been read; waiting for you", review: "It is due for a review; waiting for you", asked: "It is paused; waiting for you", rest: "It reported; waiting for you to say go on" },
     clockBrief: "This is a round of “{title}” on its own clock ({when}). This round: {does}",
     clockDoesSaid: "Do what the words below say is done at this time.",
     clockContext: "What “{title}” is for, in the person's words: “{said}”\nThe pieces of work handed to its inbox each have their own task; leave them alone this round and do only the timed work.",
@@ -2534,9 +2534,9 @@ export function createKeeps(o: {
       // The first round now, when it can: a watch already looked once (its dry run); a time Keep runs one round.
       if (trigger.kind === "time" && input.lookNow) o.routines.runNow(v.routineId);
       const first = v.dryRun?.summary ? firstLine(v.dryRun.summary) : undefined;
-      const folder = input.place && input.place.kind !== "none" ? (input.place.kind === "repo" ? input.place.repoPath : input.place.kind === "folder" ? input.place.path : undefined) : undefined;
+      const folder = v.place?.kind === "repo" ? v.place.repoPath : v.place?.kind === "folder" ? v.place.path : undefined;
       // D1043: the card's where names the computer too (a routine with no folder runs on one).
-      const device = input.place?.device ? (o.deviceName?.(input.place.device) ?? input.place.device) : undefined;
+      const device = input.place && v.place?.device ? (o.deviceName?.(v.place.device) ?? v.place.device) : undefined;
       const where = [device, folder].filter(Boolean).join(" ") || undefined;
       return { ok: true, keep: k, card: { id: k.keepId, title: k.title, when: v.triggerWords, ...(k.speaks ? { speaks: k.speaks } : {}), ...(k.until ? { until: k.until } : {}), ...(where ? { where } : {}), ...(v.nextAt ? { next: v.nextAt } : {}), ...(first ? { first } : {}), ...(firstEver ? { firstEver } : {}) } };
     } finally {
@@ -2588,7 +2588,7 @@ export function createKeeps(o: {
     if (f.kind === "helper") out.push("cap", "address", ...(k.spec ? [] : (["where", "agent"] as KeepField[])));
     else {
       out.push("limits", "agent");
-      if (f.kind === "loop" || (r?.place ?? { kind: "none" }).kind === "none") out.push("where");
+      if (f.kind === "loop" || (r?.place ?? { kind: "none" }).kind === "none" || r?.pauseReason === "place") out.push("where");
     }
     return out;
   }
@@ -2822,7 +2822,13 @@ export function createKeeps(o: {
     const moveTo = { ...(c.where !== undefined && c.where !== (before.device ?? "auto") ? { device: c.where } : {}), ...(c.agent !== undefined && c.agent !== (before.agent ?? "auto") ? { harness: c.agent } : {}) };
     if (Object.keys(moveTo).length) {
       if (f.kind === "routine") {
-        if (!o.routines.relocate(f.routineId, moveTo)) return { ok: false, error: "Its rounds can't go there." };
+        // D1283: nowhere to work: the computer picked on its page answers its card too.
+        if (moveTo.device !== undefined && moveTo.device !== "auto" && o.routines.get(f.routineId)?.pauseReason === "place") {
+          const r = await o.routines.workOn(f.routineId, moveTo.device);
+          if (!r.ok) return r;
+          delete moveTo.device;
+        }
+        if (Object.keys(moveTo).length && !o.routines.relocate(f.routineId, moveTo)) return { ok: false, error: "Its rounds can't go there." };
       } else if (f.kind === "loop") {
         const r = o.move ? await o.move(f.taskId, moveTo) : { ok: false, message: "Moving it isn't available here." };
         if (!r.ok) return { ok: false, error: r.message ?? "It didn't move." };

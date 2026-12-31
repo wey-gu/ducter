@@ -200,6 +200,10 @@ card:
 - **An Auto's round** left stopped is over: it counts as a round that didn't work, with no retry, and the next
   one is a new task. The third such round pauses the Auto as any failure does (`routines.ts`). The card says
   which of the two it would be.
+- **An Auto with nowhere to work** (D1283) never gets as far as a task: before each round `routines.ts` reads its
+  place (`createRoundPlaces`, `repo-where.ts`). Its repository is found again by its address on the same computer,
+  or cloned there, and kept; otherwise the Auto pauses at once and one card asks for a computer and a folder, or to
+  leave it stopped. No try again, since nothing would be different.
 - **Somebody else's word** in its chat thread is kept, and they are told there, once a pause, that it has
   stopped and whose decision it is (`channel-door.ts`).
 

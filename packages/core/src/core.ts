@@ -234,7 +234,7 @@ import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs,
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { folderInfo, projectShortName, realGit as realGitInfo, type FolderInfo } from "@ducter/protocol/src/folder-info.ts";
-import { createPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
+import { createPlaces, createRoundPlaces, type RoundPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
 import { newProjectFolder, type NewFolderResult } from "@ducter/protocol/src/new-folder.ts";
 import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import { createGhInstaller, useOwnTools, type GhInstaller } from "./gh-install.ts";
@@ -853,7 +853,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "routine") {
     const r = e.body as Bodies["routine"];
     if (r.news) return r.state === "active";
-    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review";
+    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review" && r.pauseReason !== "place"; // D1283: its card says it
   }
   // D587: a done made in a turn the person opened in the task (direct) wakes nobody: they read it
   // there, the card says it, and an ask it carries is its own card.
@@ -1395,7 +1395,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   const ranFor = new Map<string, number>();
   let bringRef: BringFiles | undefined;
   let browserRef: DucterBrowser | undefined;
+  let roundPlacesRef: RoundPlaces | undefined;
   const work = createWork({
+    roundPlaces: () => roundPlacesRef,
     hand: (...a) => bringRef?.hand(...a),
     log,
     tasks,
@@ -3291,6 +3293,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     return out;
   };
+  // D1283: where an Auto's rounds work, from the same facts.
+  const folderOn = (dev: string, path: string, ms: number) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const));
+  roundPlacesRef = createRoundPlaces({ where: repoWhere, computers: whereComputers, folder: folderOn, remoteOf: (p) => projectIdentities.of(p).remote });
   api.places = createPlaces({
     where: repoWhere,
     computers: whereComputers,
@@ -3309,7 +3314,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     staged: () => taskSourcesRef?.stagedItem(),
     fs: { isDir: (p) => realFs.isDir(p), readText: (p) => realFs.readText?.(p), home: homedir() },
     // D472: a folder task's folder looked for there first.
-    folder: (dev, path, ms) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const)),
+    folder: folderOn,
     // D477: the person's word on where, as the partner recorded it on the task (its task_open's bound).
     boundKept: (id) => {
       for (const e of log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).reverse()) {

@@ -20,7 +20,7 @@ import type { Bodies } from "./index.ts";
  * Whether a decision_resolved must reach the partner at all, besides the rule `triggersPartner` /
  * `isTrigger` already keep (write, ended, said, inTask, a reply's own wake).
  */
-export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<Bodies["decision_resolved"], "option">): boolean {
+export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<Bodies["decision_resolved"], "option" | "form">): boolean {
   // Unknown (an older Log, a decision this home didn't project): keep today's rule.
   if (!d) return true;
   // D808: a drawn partner's Add it / Not now: Ducter carries it out by code (the new partner
@@ -29,6 +29,8 @@ export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<B
   // D837: a teammate's ask to hand work to an Auto: Ducter hands the record by code (or not, on
   // Not now) and says nothing to anyone; no partner turn.
   if (d.handFrom) return false;
+  // D1283: where an Auto's rounds work, picked on its card or left stopped: the round goes by code. Words of theirs still reach it.
+  if (d.roundPlace && (r?.form || r?.option === "hold")) return false;
   // D869 phase 2: 从 ChatGPT 带进来: Ducter brings it in by code and says how it went on the card.
   if (d.moveIn) return false;
   // D891 (hel, 0.1.194): an Auto file's ask (a file that does more, one that

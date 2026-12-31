@@ -17,11 +17,13 @@ const (
 
 // SubjectCard is one subject's living card.
 type SubjectCard struct {
-	Key      string `json:"key"`
-	MsgSeq   int64  `json:"msgSeq"`
-	Title    string `json:"title"`
-	State    string `json:"state"`
-	Line     string `json:"line"`
+	Key    string `json:"key"`
+	MsgSeq int64  `json:"msgSeq"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	Line   string `json:"line"`
+	// Outside (D1284), with state "waiting": nothing left to do is the person's.
+	Outside  bool   `json:"outside,omitempty"`
 	Progress string `json:"progress,omitempty"`
 	// Info (research/247 Brief A) is one information-only fact on the card; the newest
 	// one is kept, its own quiet line, never the partner's speech.
@@ -30,6 +32,17 @@ type SubjectCard struct {
 	Took   int64  `json:"took,omitempty"`
 	TaskID string `json:"taskId,omitempty"`
 	At     string `json:"at"`
+}
+
+// SubjectOutside is how a waiting card is drawn when nothing left is the person's (D1284).
+const SubjectOutside = "outside"
+
+// Shown is the state the card is drawn in.
+func (c SubjectCard) Shown() string {
+	if c.State == SubjectWaiting && c.Outside {
+		return SubjectOutside
+	}
+	return c.State
 }
 
 // SubjectCardBody is the body of a subject_card Log event.

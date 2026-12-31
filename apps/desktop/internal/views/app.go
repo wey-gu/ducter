@@ -402,6 +402,9 @@ type App struct {
 	// livingAway remembers, per living message, whether it came while
 	// the user was away.
 	livingAway map[int64]bool
+	// askedIn is the row that drew each open question last (D1284): the line over the composer
+	// says nothing of one that is on screen.
+	askedIn map[string]int64
 	// headRows are the rows that stood first while older messages could
 	// still come (D509, older.go): they keep the look they had there.
 	headRows map[int64]bool
@@ -643,6 +646,7 @@ func New(s *store.Store, t *theme.Tokens, l *i18n.Strings) *App {
 		open:          map[string]bool{},
 		historyAsked:  map[string]bool{},
 		livingAway:    map[int64]bool{},
+		askedIn:       map[string]int64{},
 	}
 	return app
 }

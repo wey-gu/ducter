@@ -325,6 +325,11 @@ func (a *App) conversation(c *ui.Context) {
 					if saidIn {
 						a.saidIn(c, e)
 					}
+					for id, seq := range a.askedIn {
+						if seq == e.FirstSeq {
+							delete(a.askedIn, id)
+						}
+					}
 					a.entry(c, e)
 				})
 			})
@@ -917,7 +922,7 @@ func (a *App) entry(c *ui.Context, e *store.Entry) {
 	case e.Job != nil:
 		a.job(c, e)
 	case e.Living != nil:
-		a.living(c, e)
+		a.living(c, e) // notes the questions it draws (askedIn)
 	case e.Finds != nil:
 		a.findsEntry(c, e)
 	case e.Set != nil:
@@ -925,6 +930,7 @@ func (a *App) entry(c *ui.Context, e *store.Entry) {
 	case e.Decision != nil:
 		if d := a.S.Decisions[e.Decision.DecisionID]; d != nil {
 			a.ask(c, d, "")
+			a.askedIn[d.DecisionID] = e.FirstSeq
 		}
 	case e.Words != nil:
 		a.wordsLine(c, e.Words)

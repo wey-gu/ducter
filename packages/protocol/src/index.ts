@@ -1450,6 +1450,12 @@ export interface Bodies {
   // D967: a shadow verdict held against the person's own answer: whether they agreed (a model judges
   // the words; a hold for a question it left to them agrees by structure).
   standin_scored: { decisionId: string; kind: string; matched: boolean; rung: import("./stand-in.ts").StandInRung };
+  // D1284: words the partner said in a turn the person didn't open, and what would have become of them: a message
+  // of their own (own), or the one line of their subject in "While you were away". On the "fold" stream, never
+  // shown and never the words themselves. by: what decided it. why: the reason the partner gave. said: the second
+  // look's answer. loose: a correction that names nothing they were told before.
+  // lines: how many unread lines stand for its subject now. ms: how long it took.
+  folded: { msgSeq: number; stream: string; subject: string; own: boolean; by: "card" | "files" | "question" | "why" | "same" | "look" | "no_look"; why?: "needs" | "result" | "change"; said?: "do" | "yes" | "unsure" | "no"; loose?: true; lines?: number; ms: number };
   // D967: the person moved a kind of question a rung (only their tap raises one; `down` is their own lowering).
   standin_rung: { kind: string; up?: true; down?: true };
   // D967: the shadow reveal was said (its ai_msg carries the words): the next one counts from here.

@@ -48,6 +48,12 @@ const TIERS: Tier[] = [
 ];
 
 /**
+ * D1284: the partner's own agent on its fast named model (Claude Code: sonnet): for a reading made many
+ * times a day where the smallest model is wrong too often (research/351). None in the table: its own model.
+ */
+export const fastModel = (harness: string, own?: string) => TIERS.find((t) => t.harness === harness && t.kind === "fast" && t.model && !t.listed)?.model ?? own;
+
+/**
  * D157: one computer that runs tasks, as the ranking sees it (from the devices frame: computersOf).
  * sites: the sites Ducter's own browser there is signed in to (Signed-in sites, D151).
  */

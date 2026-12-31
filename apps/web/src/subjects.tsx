@@ -16,9 +16,10 @@ import { browserHeldOn, deviceWait, replacesReason } from "./where.ts";
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
 /** The state as the mark the rest of the app uses, and its one word. */
-function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed" | "left"; word: string } {
+function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed" | "left" | "waiting"; word: string } {
   switch (c.state) {
     case "waiting":
+      if (c.outside) return { mark: "waiting", word: t("lane.waiting") }; // D1284: not theirs to do
       return { mark: "needs_you", word: t("subject.waiting") };
     case "left":
       return { mark: "left", word: t("subject.left") }; // D1164
@@ -48,7 +49,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
               aria-label={`${c.title}: ${s.word}`}
               onClick={() => (held ? mendBrowser(held) : c.taskId && A.openTaskPage(c.taskId))}
             >
-              {s.mark === "left" ? <RowMark k="stopped" /> : <AskMark state={s.mark} />}
+              {s.mark === "left" ? <RowMark k="stopped" /> : s.mark === "waiting" ? <RowMark k="waiting" /> : <AskMark state={s.mark} />}
               <span class="subject-text">
                 <span class="subject-head">
                   <span class="subject-title" dir="auto">

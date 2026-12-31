@@ -136,7 +136,7 @@ import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TAS
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { type NeedItem, barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -3295,7 +3295,9 @@ function DoorLine({ scroller }: { scroller: preact.RefObject<HTMLElement> }) {
     return !!r && !!box && r.bottom > box.top && r.top < box.bottom;
   };
   // A partner's own question comes from core as an ask whose id is its decision's (truth.ts), so either id finds its card.
-  if (items.every((i) => !!(i.decisionId ?? i.askId) && inView((i.decisionId ?? i.askId)!))) return null;
+  // A task's item often names only the task: its open question's card, on screen, says it already.
+  const cardOf = (i: NeedItem) => i.decisionId ?? i.askId ?? (i.taskId ? A.S.pendingDecision(i.taskId)?.decisionId : undefined);
+  if (items.every((i) => ((id) => !!id && inView(id))(cardOf(i)))) return null;
   return (
     <div class="door-line">
       <NeedsDoor words={doorLineWords(items)} about={t("door.line.about")} onClick={() => A.openDoor?.(p)} />

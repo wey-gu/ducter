@@ -224,7 +224,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     for (const [k, v] of byKey) if (k !== c.key && v.taskId && v.taskId === c.taskId) byKey.delete(k);
     byKey.set(c.key, c);
     if (quiet) return;
-    const same = prev && prev.msgSeq === c.msgSeq && prev.title === c.title && prev.state === c.state && prev.line === c.line && (prev.progress ?? "") === (c.progress ?? "") && (prev.info ?? "") === (c.info ?? "") && (prev.took ?? 0) === (c.took ?? 0);
+    const same = prev && prev.msgSeq === c.msgSeq && prev.title === c.title && prev.state === c.state && !!prev.outside === !!c.outside && prev.line === c.line && (prev.progress ?? "") === (c.progress ?? "") && (prev.info ?? "") === (c.info ?? "") && (prev.took ?? 0) === (c.took ?? 0);
     if (same) return;
     // D312: the card lives in the task's own partner's conversation (a second partner's task never lands in the default's).
     const persona = c.taskId ? tasks.get(c.taskId)?.persona : undefined;
@@ -356,6 +356,8 @@ export function createSubjects(d: SubjectsDeps): Subjects {
       msgSeq: prevCard?.msgSeq || s.msgSeq, // D1055: a card with no message yet takes the one found later
       title: s.title,
       state,
+      // D1284: its state said again changes nothing about whose step it is; new words are read anew.
+      ...(byState && state === "waiting" && c?.attention === "blocked" && prevCard?.outside && prevCard.line === line ? { outside: true as const } : {}),
       line: line || "",
       ...(progress ? { progress } : {}),
       // D667: an information-only fact stays on the card across reports and a result; the
@@ -521,6 +523,18 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         }
         // The card follows the task's own state (paused, waiting, done) even without a new report.
         put(cardFor(b.taskId, e.ts, undefined, true));
+        break;
+      }
+      case "next_step": {
+        // D1284: a blocked report's card says 等你 only while a step may be the person's. No steps read: nothing is known.
+        const b = e.body as Bodies["next_step"];
+        const c = tasks.get(b.taskId);
+        const card = [...byKey.values()].find((x) => x.taskId === b.taskId);
+        if (!c || card?.state !== "waiting" || c.attention !== "blocked" || c.lastReport?.state !== "blocked" || c.lastReport.questions.length) break;
+        const outside = b.steps.length > 0 && b.steps.every((x) => x.who !== "person");
+        if (outside === !!card.outside) break;
+        const { outside: _, ...rest } = card;
+        put({ ...rest, ...(outside ? { outside: true as const } : {}), at: e.ts });
         break;
       }
       case "routine_run": {

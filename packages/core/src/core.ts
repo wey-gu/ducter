@@ -58,7 +58,7 @@ import { createThemeRuntime } from "./plugins/theme.ts";
 import { createDevLook } from "./plugins/dev.ts";
 import { createTidied, holdOf } from "./tidied.ts";
 import { createResourceProbe, resourcesMoved } from "@ducter/protocol/src/resources.ts";
-import { roomFor } from "./candidates.ts";
+import { fastModel, roomFor } from "./candidates.ts";
 import { loadFull } from "@ducter/protocol/src/room.ts";
 import { createPlacementMem, HINTS_EVERY_MS, type PlacementMemClient } from "./placement-mem.ts";
 import { createRedo } from "./redo.ts";
@@ -78,6 +78,7 @@ import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
 import { withChecksNext } from "./checks-next.ts";
+import { createFold, foldLook, type Fold, type FoldLook } from "./fold.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, giveWay, type Pieces } from "./pieces.ts";
@@ -566,6 +567,8 @@ export interface CoreOptions {
   prFinish?: { gh?: GhRun; judge?: FinishJudge };
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
+  /** D1284: the second look at words nobody asked for (a fake in tests). */
+  foldLook?: FoldLook;
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13), and its check. `on: false`, or DUCTER_PIECES=off, is a way out for an emergency; `check: false` and `ask` are for tests. */
@@ -2126,6 +2129,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   let handoffsForSubjects: ReturnType<typeof createHandoffs> | undefined;
   const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects, autoRound: (taskId) => !!work.routines.ofTask(taskId) });
   log.subscribe((e) => subjects.onEvent(e));
+  // D1284: what the partner says unasked: for now only written down, everything is still shown.
+  const fold: Fold = createFold({
+    log,
+    subjectOf: (id) => subjects.cardOf(id)?.key,
+    openCards: (stream) => tasks.list().filter((c) => channelOf(c.persona) === stream).flatMap((c) => tasks.pendingDecisions(c.taskId).flatMap((id) => decisions.get(id)?.question ?? [])),
+    clock,
+  });
+  log.subscribe((e) => fold.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
   const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}),
@@ -3804,6 +3815,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     groups: (keepId) => chatGroups.of(keepId),
   }));
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
+  if (opts.foldLook) fold.setLook(opts.foldLook);
+  api.fold = (m) => fold.judge(m);
+  // D1284: a blocked report says whose step is next in a hundred ways; the partner is told by the reading (D1214).
+  api.nextRead = (id) => nextSteps?.read(id) ?? Promise.resolve(undefined);
   const steps = (nextSteps = createNextSteps({
     log,
     tasks,
@@ -6226,6 +6241,11 @@ export function startCore(opts: CoreOptions = {}): Core {
         // D1114: whether an Auto's work gets finished, every six rounds.
         if (!opts.keeps?.movingAsk && process.env.NODE_ENV !== "test")
           keepsRef?.setMovingAsk(keepMovingAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-moving", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        // D1284: whether words nobody asked for would be missed as one line. Nothing hangs on it yet.
+        if (!opts.foldLook && process.env.NODE_ENV !== "test") {
+          const it = createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => { const b = brainInUse(); const model = fastModel(b.harness, b.model); return { harness: b.harness, ...(model ? { model } : {}) }; }, dataDir, cheap: false, dir: "fold-look", timeoutMs: 60_000, system: "You answer with one word and nothing else. You never use tools." });
+          fold.setLook(foldLook(async (prompt) => wholeAnswer(await it(prompt))));
+        }
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
 {

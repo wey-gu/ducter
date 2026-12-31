@@ -239,6 +239,17 @@ reached the task is no word to that task any more. Where its agent may have got 
 sent), it stays the task's too, and the partner hears that beside it and looks there before anything is done twice. Walked end to end in `one-work.md` §12.
 A question the task hasn't answered within 45 seconds is the partner's to answer, once, from the record (D1236, `one-work.md` §3a).
 
+## What nobody asked for (D1284)
+
+A turn is *unasked* when only the work opened it: a report, a loop's check, a wait the partner set itself, a letter, a stuck
+Auto (`packages/partner/src/unasked.ts`). Anything of the person's in the batch, a promise it keeps, or a reminder they
+asked for makes it an ordinary turn. The turn's input says so and names the three reasons; `say` carries the one that holds.
+At the turn's end each message is judged once (`packages/core/src/fold.ts`) and a `folded` event on the stream `fold`
+records it, with no words in it: shown by *card, files, question, why, look* or *no_look*; folded by *same* or *look*;
+`lines` is how many unread lines its subject would have. **Phase 1 is a shadow: nothing is held back.** A blocked report waits
+in the partner's queue, up to 120 s, for the reading of whose step is next (`nextRead`); a newer report takes its place, and it
+survives a restart. That reading also decides the card's word: `outside` on a waiting card is 等结果 / Waiting.
+
 ## Several things in one message (D426)
 
 *Who and how it starts (research/175):* anyone who writes the way people write to a colleague,

@@ -26,6 +26,8 @@ func (a *App) subjectStateWord(state string) string {
 	switch state {
 	case protocol.SubjectWaiting:
 		return a.L.T("subject.waiting")
+	case protocol.SubjectOutside:
+		return a.L.T("lane.waiting") // D1284: not theirs to do
 	case protocol.SubjectLeft:
 		return a.L.T("subject.left") // D1164
 	case protocol.SubjectDone:
@@ -59,7 +61,7 @@ func (a *App) subjectCards(c *ui.Context, e *store.Entry) {
 		ui.Column(c.Key("stack")).Gap(4).MaxWidth(t.BubbleMeasure).MaxWidthPercent(76).Children(func() {
 			for _, card := range e.Cards {
 				card := card
-				rt := &replyTo{seq: e.FirstSeq, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line}
+				rt := &replyTo{seq: e.FirstSeq, from: "partner", quote: card.Title, subject: card.Key, state: card.Shown(), cardLine: card.Line}
 				ui.Column(c.Key("card:"+card.Key)).Padding(4, 4, 4, 4).Radius(16).Background(t.Surface).Border(1, t.Line).Children(func() {
 					a.subjectCardRow(c, card, rt)
 				})
@@ -70,10 +72,10 @@ func (a *App) subjectCards(c *ui.Context, e *store.Entry) {
 
 func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *replyTo) {
 	t := a.T
-	word := a.subjectStateWord(card.State)
+	word := a.subjectStateWord(card.Shown())
 	line := a.subjectLine(card.Line)
 	ink := t.InkMuted
-	switch card.State {
+	switch card.Shown() {
 	case protocol.SubjectWaiting:
 		ink = t.NeedsYou.Ink
 	case protocol.SubjectDone:
@@ -118,6 +120,8 @@ func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *reply
 		k := subjectMark(card.State)
 		if card.State == protocol.SubjectLeft {
 			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawStoppedMark(t.InkMuted)) // the row's own glyph
+		} else if card.Shown() == protocol.SubjectOutside {
+			ui.Box(c.Key("mark")).Size(20, 20).Shrink(0).AccessHidden(true).Draw(drawClock(t.Waiting.Ink)) // what a waiting row has
 		} else if k == "working" {
 			ui.Box(c.Key("pulse")).Size(20, 20).Radius(10).Background(t.Working.Surface).Shrink(0).AccessHidden(true).Draw(drawPulseDisc(t.Working.Dot, phaseOf("subject"+card.Key), a.aliveResting(c)))
 		} else {

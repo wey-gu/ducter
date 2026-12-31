@@ -579,3 +579,26 @@ test("D1164: left stopped by the person, the card under their message says that,
   log.append({ stream: "task:rel", origin: "system", kind: "task_state", body: { taskId: "rel", attention: "working", residency: "hot" } });
   expect(subjects.cardOf("rel")!.state).toBe("working");
 });
+
+test("a blocked card says it waits on the person only while a step may be theirs (D1284)", () => {
+  const { log, subjects } = setup();
+  openTask(log, "fix", "修官网下载页的下载按钮");
+  const blocked = (summary: string) => (log.append({ stream: "task:fix", origin: "system", kind: "task_state", body: { taskId: "fix", attention: "blocked", residency: "warm" } }), report(log, "fix", { state: "blocked", summary }));
+  const read = (...who: ("own" | "person" | "agent" | "outside")[]) =>
+    log.append({ stream: "task:fix", origin: "system", kind: "next_step", body: { taskId: "fix", key: String(log.head()), steps: who.map((w) => ({ who: w, what: "x" })), act: { key: "k", at: 0, moved: "", told: 0, since: 0 } } } as never);
+  blocked("在等 CI");
+  expect(subjects.cardOf("fix")).toMatchObject({ state: "waiting" });
+  expect(subjects.cardOf("fix")!.outside).toBeUndefined(); // not read yet: as before
+  read("outside", "agent");
+  expect(subjects.cardOf("fix")).toMatchObject({ state: "waiting", outside: true, line: "在等 CI" });
+  log.append({ stream: "task:fix", origin: "system", kind: "task_state", body: { taskId: "fix", attention: "blocked", residency: "parked", reason: "在等 CI" } });
+  expect(subjects.cardOf("fix")!.outside).toBe(true); // the same state said again
+  read("outside", "person");
+  expect(subjects.cardOf("fix")!.outside).toBeUndefined();
+  read("outside");
+  read(); // nothing read: nothing known
+  expect(subjects.cardOf("fix")!.outside).toBeUndefined();
+  read("outside");
+  blocked("在等 CI，还要换一块盘"); // new words: not read yet
+  expect(subjects.cardOf("fix")!.outside).toBeUndefined();
+});

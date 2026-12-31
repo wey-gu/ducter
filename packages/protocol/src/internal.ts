@@ -544,6 +544,10 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D1284: reads words the partner said in a turn the person didn't open, and writes down what would have become of them. */
+  fold?(m: { seq: number; stream: string; text: string; why?: "needs" | "result" | "change"; before?: string; tasks: string[]; files?: boolean; card?: boolean }): Promise<unknown>;
+  /** D1284: what comes next for a task as its record says it, and whose step each is (D1214); undefined: it can't be read. */
+  nextRead?(taskId: string): Promise<{ steps: { who: "own" | "person" | "agent" | "outside"; what: string; pr?: string }[] } | undefined>;
   /** D1214: the person stopped, paused or ended it, or a part of it, and has said nothing to it since. */
   stoppedByThem?(taskId: string): boolean;
   /** D1229: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */

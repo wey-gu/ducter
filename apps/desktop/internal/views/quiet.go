@@ -745,6 +745,7 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 		for _, x := range head {
 			a.rp.next = a.replyOfAsk(x.d)
 			a.ask(c, x.d, x.it.TaskID)
+			a.askedIn[x.d.DecisionID] = e.FirstSeq
 			asked = true
 		}
 		a.rp.next = nil

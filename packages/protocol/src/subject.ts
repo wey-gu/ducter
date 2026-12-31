@@ -21,6 +21,11 @@ export interface SubjectCard {
   title: string;
   state: SubjectState;
   /**
+   * D1284: with state "waiting", what it waits for is not the person: every step left was read (D1214)
+   * as the task's own, another agent's or something outside. An app that doesn't know this says 等你 / Needs you, as before.
+   */
+  outside?: true;
+  /**
    * The state in one line. While it works, the newest report's line (the gist). Once the partner
    * has said the result, the concrete artifact (a merged PR, the report's evidence) — never the
    * task's report summary, which is the partner's speech (D653 polish).

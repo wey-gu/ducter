@@ -152,8 +152,9 @@ when one carries it all); in each, the newest started first, and a step landing 
   line counts everything on its way, in 置顶 and in groups as well.
 - *A row uses its whole width:* the time stands on the row's right text edge, with the project under it on
   the same edge; nothing moves when the ⋯ takes the time's place.
-- *The second line says where it stands:* a pull request in trouble first, in the failed ink with a cross
-  for a mark (**CI 未通过**, **和 main 有冲突**, **{name} 要求修改**; a task at work keeps its pebble), then
+- *The second line says where it stands:* a pull request in trouble first, in the quiet ink with the waiting
+  mark (**检查没全过，正在改**, **正在重跑**, **等它接着看** or **还没人在改**, **和 main 有冲突**, **{name} 要求修改**; D1260: red is
+  only for what really failed; a task at work keeps its pebble), then
   **这轮做完了**, the pull request's phase, or its own latest words and what it waits for.
 - *Past eight* what waits folds to **还有 n 个 / n more**, never a fold of one. What is at work, still
   going, opened, or a pull request in trouble is never folded and keeps its place (D1234). A row that stops
@@ -1021,9 +1022,13 @@ Missing means an older home, never "nothing on hand".
   twice and both times called it a part (`thing-ask.ts`). So a card may join another moments after it came:
   a client holds it where it is while somebody looks. **单独放 / Show on its own** (`thing_apart`) stands over
   everything.
-- **What it waits for** (`wait`): the wait's own words, else the last report's (`gists.ts`, in the call that
-  writes its line). A wait for the person is never shown as one: it becomes their question (`next-step.ts`),
-  or, when they said to leave it, 你说过先放着.
+- **What it waits for** (`wait`): the newest wait's own words, short (`wait-words.ts`, once per wording), else
+  the last report's (`gists.ts`, in the call that writes its line); at most 24 columns, with the pull request
+  and the check apart. A wait for the person is never shown as one: the thing needs them, the task is told to
+  ask (`next-step.ts`), or, when they said to leave it, 你说过先放着.
+- **A long question** (`asks[].short`): its own whole sentences, word for word (`short.ts` guards them), only for
+  reading; a yes that goes out, pays or can't be undone opens the whole.
+- **What they gave an Auto** is a card of its own with `via`: 交给了 {Auto} / Given to {Auto}.
 - **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
   `things_look` when the page comes in front of them and when it leaves.
 - **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.

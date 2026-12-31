@@ -47,9 +47,8 @@ export const thingOf = (taskId: string): ThingView | undefined => A.S.onHand?.th
 const taskOf = (id: string | undefined) => (id ? A.S.tasks.get(id) : undefined);
 const nameOf = (x: ThingView) => shortTitle(x.name) || t("task.unknown");
 
-type Ask = ThingAsk & { short?: string; yes?: string };
 /** The most columns of a question a card shows whole. */
-const ASK_MAX = 120;
+const ASK_MAX = 160;
 
 /** An open question of it that is still open here: the stream may be ahead of the snapshot. */
 function stillAsks(a: ThingAsk): boolean {
@@ -57,16 +56,18 @@ function stillAsks(a: ThingAsk): boolean {
   const task = taskOf(a.taskId);
   return !task || attention(task) === "needs_you" || waitsForYou(task);
 }
-const asksOf = (x: ThingView): Ask[] => (x.state === "needs_you" ? (x.asks ?? []).filter(stillAsks) : []);
+const asksOf = (x: ThingView): ThingAsk[] => (x.state === "needs_you" ? (x.asks ?? []).filter(stillAsks) : []);
 
 /** The question by itself, never cut: the short one taken from its own words, or its words when they are short. */
-function askWhole(a: Ask, d: DecisionState | undefined): string {
-  if (a.short) return a.short;
+function askWhole(a: ThingAsk, d: DecisionState | undefined): string {
   const q = plainWords(d?.said || (d && !autoAskLead(d) && !d.cal ? d.question : "")).trim();
+  if (a.short && !barely(a.short, q)) return a.short;
   return q && !q.includes("\n") && nameWidth(q) <= ASK_MAX ? q : "";
 }
+/** Taking a word or two out of a question makes it no shorter to read, only less of a question. */
+const barely = (short: string, whole: string) => !!whole && nameWidth(whole) <= ASK_MAX && nameWidth(short) > nameWidth(whole) * 0.75;
 /** The short question of an ask on this page, when its words begin with something else. */
-export const askShort = (d: DecisionState): string => (d.taskId ? ((thingOf(d.taskId)?.asks as Ask[] | undefined)?.find((a) => a.decisionId === d.decisionId)?.short ?? "") : "");
+export const askShort = (d: DecisionState): string => ((s) => (s && !barely(s, plainWords(d.said || d.question).trim()) ? s : ""))(d.taskId ? thingOf(d.taskId)?.asks?.find((a) => a.decisionId === d.decisionId)?.short : "");
 
 /** Something to decide; a task that only stopped, or didn't work out, asks for a tap and not for an answer. */
 const isQuestion = (a: ThingAsk) => ((x) => !x || (attention(x) !== "failed" && x.card?.truth?.needs !== "stopped"))(taskOf(a.taskId));
@@ -94,9 +95,6 @@ function frontOf(x: ThingView, w: Weight): Task | undefined {
   return main ?? tasks.at(-1);
 }
 
-/** The most columns of what a line says it waits for. */
-const WAIT_MAX = 24;
-
 /** A link in a task's own words is its words: a line has no room for an address. */
 const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)\s]*\)?/g, "$1");
 const says = (x: Task) => ((s) => ({ ...s, sentence: plain(s.sentence) }))(rowSays(x, { room: "phone" }));
@@ -104,19 +102,22 @@ const says = (x: Task) => ((s) => ({ ...s, sentence: plain(s.sentence) }))(rowSa
 /** What a waiting one waits for, in one short line: as core says it, and never a report's sentence in its place. Words
  *  too long for the line stay in the opened thing. */
 function waitSays(x: ThingView): string {
-  const w = x.wait as (ThingView["wait"] & { long?: true }) | undefined;
+  const w = x.wait;
   if (x.left) return t("subject.left");
   if (w?.aside) return t("things.wait.aside");
   if (w?.line) return w.line;
-  // A wait's own words say what has to come true ("the home page is live"); a report's name a thing.
-  if (w?.long || (w?.what && nameWidth(w.what) > WAIT_MAX)) return t("things.wait.some");
-  if (w?.what) return x.tasks.some((id) => taskOf(id)?.card?.truth?.wait?.what === w.what) ? waitLine(w.what) : t("things.wait.for", w.what);
+  // A wait that was set in few words says what has to come true ("the home page is live"); core's own name a thing.
+  if (w?.what) return x.tasks.some((id) => taskOf(id)?.card?.truth?.wait?.says === w.what) ? waitLine(w.what) : t("things.wait.for", w.what);
   if (w?.at) return t("things.wait.at", soon(w.at));
-  if (w) return t("things.wait.none");
-  if (x.failing?.length) return t(x.failing.some((f) => f.on) ? "things.failing.on" : "things.failing");
+  if (w?.long) return t("things.wait.some");
+  if (x.failing?.length) return failSays(x);
+  if (x.via) return t("things.via", x.via.name);
   if (x.checking) return t("things.checking");
-  return t(x.state === "stopped" ? "things.stopped" : "things.wait.some");
+  return t(x.state === "stopped" ? "things.stopped" : w ? "things.wait.none" : "things.wait.some");
 }
+
+/** Failed checks, with what happens next (D1260), in the words every list has for them. */
+const failSays = (x: ThingView): string => t(`onhand.prs.failing.${x.failing!.some((f) => f.on) ? "on" : (x.failing!.find((f) => f.next)?.next ?? "none")}`);
 
 /** Its one sentence, never empty for one that moves. */
 export function thingSays(x: ThingView, w = weigh(x), now = Date.now()): string {
@@ -124,12 +125,16 @@ export function thingSays(x: ThingView, w = weigh(x), now = Date.now()): string 
   if (w === "waiting") return waitSays(x);
   if (w === "moving") {
     // Being fixed is said only while a task is on it; one at work on something else says that.
-    if (x.failing?.some((f) => f.on)) return t("things.failing.on");
+    if (x.failing?.some((f) => f.on)) return failSays(x);
     if (x.workDone) return t(x.checking ? "things.checking" : "things.rest");
-    return (front && signOf(front) === "working" && says(front).sentence) || t(now - Date.parse(x.askedAt) < 10 * 60_000 ? "things.new" : "things.quiet");
+    return (front && signOf(front) === "working" && says(front).sentence) || (x.via ? t("things.via", x.via.name) : t(now - Date.parse(x.askedAt) < 10 * 60_000 ? "things.new" : "things.quiet"));
   }
-  return front ? says(front).sentence : "";
+  const came = front ? says(front).sentence : "";
+  // Done is one line: its report when that is short, never the front half of a longer one ("fixed, but not tried yet").
+  return w === "done" && nameWidth(came) > DONE_MAX ? t("things.done") : came;
 }
+/** The most columns of what a finished one came to, beside its name. */
+const DONE_MAX = 28;
 
 // ---------- the page ----------
 

@@ -35,6 +35,14 @@ export interface TruthWait {
   blind?: boolean;
   /** D1259: only the thing, with no "waiting for" and no full stop, when what waits says it itself: "#12's checks". */
   what?: string;
+  /** D1259: the words of the wait itself, as they were set: a card says them short (wait-words.ts). */
+  says?: string;
+  /** D1259: `back` is only when it is looked at again, not when it goes on. */
+  look?: true;
+  /** D1259: it is known, and no short words say it. */
+  long?: true;
+  /** D1259: the pull request it is about. */
+  pr?: string;
   /** D1259: `name` is how it stands, not something it waits for ("Paused…"): said as it is. */
   whole?: true;
   /** The way on when `blind`: where it can be read, or what to install. */
@@ -71,6 +79,8 @@ export interface TaskTruth {
   needs?: TruthNeed;
   /** needs_you: one line, in the task's language, of what it waits for. */
   waitsFor?: string;
+  /** D1260: waitsFor only says that it didn't say: a screen that knows more says that instead. */
+  unsaid?: true;
   /** waiting: the named thing that comes back by itself. working (D1214): its own program, still running while it rests. */
   wait?: TruthWait;
   /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet

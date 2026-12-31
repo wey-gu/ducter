@@ -76,6 +76,7 @@ import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
+import { withChecksNext } from "./checks-next.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, giveWay, type Pieces } from "./pieces.ts";
@@ -250,7 +251,8 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
-import { createThingLinks, thingsOf } from "./things.ts";
+import { createThingLinks, nameOf, thingsOf } from "./things.ts";
+import { createWaitWords } from "./wait-words.ts";
 import { createThingReader } from "./thing-ask.ts";
 import { createThingNames } from "./thing-names.ts";
 import { createThingsBack } from "./things-back.ts";
@@ -581,7 +583,7 @@ export interface CoreOptions {
   /** D1226 test seam: what writes the names of the tasks that came with none (none in tests). */
   names?: { ask?: NameAsk; settleMs?: number };
   /** D1259 test seam: what reads a doubtful join (none in tests). */
-  things?: { ask?: NameAsk; names?: NameAsk; settleMs?: number };
+  things?: { ask?: NameAsk; names?: NameAsk; waits?: NameAsk; settleMs?: number };
   /** D661 demo/test seam: false leaves the old board (no derived truth, no gists), for a before shot. */
   truth?: false;
   /** D522 test seam: the slug writer's model (a fake in tests; else the cheapest model of the partner's agent). */
@@ -1749,6 +1751,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // snapshot's facts. One holder per repo#n first: a PR appears once, under the Keep item that holds
   // it, else the task that opened it, else the hand-off; the others are attributes on that row.
   const cardOf = (id: string) => tasks.get(id);
+  const asksOf = (id: string) => tasks.asksOf(id);
+  const givenName = (id: string) => tasks.givenName(id);
   const truthDecorate = (o: OnHand): OnHand => {
     const holder = holderIndexOf(o.tasks, o.keeps ?? []);
     const pins = sidebar.view().pins;
@@ -1803,7 +1807,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return held ? { ...t, held: { ...held, ...(round ? { round } : {}), ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
-    const tasks = withHolders.map((c) => {
+    const carded = withHolders.map((c) => {
       const it = byTask.get(c.taskId);
       if (!it) {
         // A row held under another (or a never-started task): its card still carries the derived
@@ -1820,30 +1824,34 @@ export function startCore(opts: CoreOptions = {}): Core {
         });
         return { ...c, truth: withHeld(c, t) };
       }
-      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
+      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.unsaid ? { unsaid: true as const } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
+    const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id) });
-    const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (c.role ? c.title : c.name || c.title))(cardOf(id)) || undefined });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName });
+    const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
     thingNames.see(things.list);
+    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.state === "waiting" || c.truth?.state === "stopped" ? c.truth.wait?.says : undefined)));
     return { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things };
   };
   const thingLinks = createThingLinks({ log });
+  const waitWords = createWaitWords({ log, ...(opts.things?.waits ? { ask: opts.things.waits } : {}), ...(opts.things?.settleMs !== undefined ? { settleMs: opts.things.settleMs } : {}) });
   const thingsBack = createThingsBack({ log, ...(opts.clock ? { clock: opts.clock } : {}) });
   /** What is still open: only its joins are worth a reading. */
   const openNow = () => tasks.list().filter((c) => !c.imported && !["done", "done_claimed", "dropped", "superseded", "failed"].includes(c.attention)).map((c) => c.taskId);
   // Their first sentence to it, and what it changes: its pull requests' titles and the last line about it.
   const thingNames = createThingNames({
     log,
+    now: () => clock.now(),
     ...(opts.things ? { ...opts.things, ask: opts.things.names } : {}),
     work: (id) => {
       const c = tasks.mayRename(id) ? tasks.get(id) : undefined;
       if (!c) return undefined;
       const said = ownSaid(id)[0]?.text;
       const does = [...(workRef?.owned.standings(id) ?? []).flatMap((p) => p.standing?.title ?? []), ...(c.gist ? [c.gist.text] : [])].join(" | ");
-      return { id, title: c.title, name: c.name || c.title, ...(said ? { said } : {}), ...(does ? { does } : {}), ...(c.projectName ? { project: c.projectName } : {}) };
+      return { id, title: c.title, name: nameOf(c), ...(said ? { said } : {}), ...(does ? { does } : {}), ...(c.projectName ? { project: c.projectName } : {}) };
     },
   });
   const thingReader = createThingReader({ log, links: thingLinks, open: openNow, ...(opts.things ? { ...opts.things } : {}) });
@@ -3798,6 +3806,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks,
     runner: () => runner,
     clock: workClock,
+    waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
@@ -6212,8 +6221,9 @@ export function startCore(opts: CoreOptions = {}): Core {
         const askOf = (id: string) => asks.get(id) ?? asks.set(id, createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => (id !== persona.id && partners.get(id)?.brain) || brainInUse(), dataDir, cheap: true, dir: "task-names", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })).get(id)!;
         taskNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
         thingReader.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        waitWords.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
         thingNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
-        gists.again(openNow().filter((id) => tasks.get(id)?.attention === "blocked")); // one-time, for what was read before D1259
+        gists.again(openNow().filter((id) => ["blocked", "needs_you"].includes(tasks.get(id)?.attention ?? ""))); // one-time, for what was read before D1259
       }
       // D661 (private research, 2026-11-27 §3.3 rule 4): each report in one line to the person, on the same
       // cheap model as a Keep's round. Not in tests (a fake agent would take it for a task's session).
@@ -6436,6 +6446,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       gists.stop();
       taskNames.stop();
       thingNames.stop();
+      waitWords.stop();
       thingReader.stop();
       thingsBack.stop();
       release.stop();

@@ -211,7 +211,7 @@ describe.if(!!CHROME)("in the real client", () => {
         expect(await tab.probe<number>("document.querySelectorAll('.onhand-list .decision').length")).toBe(0);
         const words = (id: string) => tab.probe<string[]>(`[...document.querySelectorAll('${row(id)} :is(.tr-acts, .nc-acts) .btn .lbl')].map((e) => e.textContent)`);
         expect(await words("n1")).toEqual(["English first", "Reply…"]);
-        expect(await words("n4")).toEqual(w < 1000 ? ["Open", "Reply…"] : ["Open"]);
+        expect(await words("n4")).toEqual(w < 1000 ? ["Continue…", "Reply…"] : ["Open"]);
         if (w < 1000) await until(tab, "a thumb's height, not the whole width", `(() => { const r = ${act("n1", 0)}.getBoundingClientRect(); return r.height >= 44 && r.width < innerWidth * 0.8; })()`);
         // Reply… opens the card's own field under the row, and Cancel takes it back.
         await press(tab, act("n1", 1));

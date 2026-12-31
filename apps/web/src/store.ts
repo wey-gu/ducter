@@ -40,6 +40,8 @@ export interface Entry {
   ai?: Bodies["ai_msg"];
   job?: Job;
   living?: Bodies["living_msg"];
+  /** D1284: a block of 你不在的时候 / While you were away: its lines, oldest first; readAt: when it was read. */
+  away?: { lines: { seq: number; ts: string; body: Bodies["away_line"] }[]; readAt?: string };
   decision?: Bodies["decision"];
   /** D165: a note the partner said by itself; a fold-in or an answer revises it in place. */
   finds?: Bodies["finds"];
@@ -357,6 +359,8 @@ export class Store {
   welcomes = 0;
   channel: Entry[] = [];
   bySeq = new Map<number, Entry | null>();
+  /** D1284: the block of lines nobody has read yet. */
+  private awayOpen?: Entry;
   /**
    * D509: the conversation's paging back. from: the oldest channel seq held (everything from it to
    * the newest is held whole); done: the home said nothing older remains; asked: the beforeSeq of
@@ -924,6 +928,18 @@ export class Store {
         }
         return entry({ living: ev.body as Bodies["living_msg"] });
       }
+      case "away_line": {
+        const line = { seq: ev.seq, ts: ev.ts, body: ev.body as Bodies["away_line"] };
+        const open = this.awayOpen;
+        if (open?.away && !open.away.readAt) {
+          open.away.lines.push(line);
+          open.revision++;
+          return void this.bySeq.set(ev.seq, open);
+        }
+        const e: Entry = { ev, firstSeq: ev.seq, revision: 0, away: { lines: [line] } };
+        this.awayOpen = e;
+        return this.add(e);
+      }
       case "decision":
         this.addDecision(ev as Ev<"decision">);
         // A find's next step lives inside its note (D165).
@@ -1042,6 +1058,7 @@ export class Store {
       }
       case "read_receipt":
         this.readUpTo = Math.max(this.readUpTo, (ev.body as Bodies["read_receipt"]).upToSeq);
+        if (this.awayOpen?.away && this.awayOpen.away.lines.some((l) => l.seq <= this.readUpTo)) (this.awayOpen.away.readAt = ev.ts), (this.awayOpen = undefined);
         return void this.bySeq.set(ev.seq, null);
       default:
         this.bySeq.set(ev.seq, null);

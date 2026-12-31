@@ -48,6 +48,11 @@ func (a *App) rows() []row {
 		if e.Noted != nil {
 			continue
 		}
+		// D1284: a block shows when they were away; its lines stand for the messages they name, and
+		// what waits for them holds the newest one.
+		if a.cameBack.own[e.FirstSeq] && e.AI != nil || e.Away != nil && (!a.cameBack.shown[e.FirstSeq] || a.cameBack.block == e) {
+			continue
+		}
 		rows = append(rows, row{entry: e})
 	}
 	// D470: a request the partner's own next words already say gives way to one quiet origin line over them.
@@ -200,6 +205,7 @@ func (a *App) drawsNothing(e *store.Entry) bool {
 // conversation is the default zoom level: one partner, no machinery.
 func (a *App) conversation(c *ui.Context) {
 	t := a.T
+	a.awayBefore(c)
 	rows := a.rows()
 	if a.lens != nil && a.lens.persona != a.shownPartnerID() {
 		a.lens = nil // a lens is one partner's subject: a switch leaves it
@@ -333,12 +339,13 @@ func (a *App) conversation(c *ui.Context) {
 					a.entry(c, e)
 				})
 			})
-		}).Grow(1).Padding(t.S5, t.S5, t.S4, t.S5).Children(func() {
+		}).Grow(1).Padding(t.S5, t.S5, nowRoom, t.S5).Children(func() {
 			if len(rows) == 0 && a.S.Welcomed && a.sw.to == "" { // D541: not before a switch is answered
 				a.emptyConversation(c)
 			}
 		})
 		a.landOpening(rows)
+		a.quietNow(c)
 		a.wayBack(c, rows)
 		a.olderWait(c) // D509: a page of older messages on its way
 	})
@@ -923,6 +930,11 @@ func (a *App) entry(c *ui.Context, e *store.Entry) {
 		a.job(c, e)
 	case e.Living != nil:
 		a.living(c, e) // notes the questions it draws (askedIn)
+	case e.Away != nil:
+		ui.Column(c.Key("away-block")).Gap(a.T.S4).Children(func() {
+			a.timeLine(c, a.L.T("living.away"), clockOf(e.Event.TS))
+			a.awayBlock(c, e, nil)
+		})
 	case e.Finds != nil:
 		a.findsEntry(c, e)
 	case e.Set != nil:
@@ -1082,7 +1094,7 @@ func (a *App) living(c *ui.Context, e *store.Entry) {
 // row, wherever 15 minutes passed and at the first message of each half
 // hour (D1183: talk that never pauses still says when it is), but not where the away divider is.
 func (a *App) timeLineBefore(prev, e *store.Entry) bool {
-	if e.Living != nil && a.livingAway[e.FirstSeq] {
+	if e.Living != nil && a.livingAway[e.FirstSeq] || e.Away != nil {
 		return false
 	}
 	if prev == nil {

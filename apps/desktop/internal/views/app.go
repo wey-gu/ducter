@@ -402,6 +402,7 @@ type App struct {
 	// livingAway remembers, per living message, whether it came while
 	// the user was away.
 	livingAway map[int64]bool
+	cameBack   comingBack // D1284
 	// askedIn is the row that drew each open question last (D1284): the line over the composer
 	// says nothing of one that is on screen.
 	askedIn map[string]int64

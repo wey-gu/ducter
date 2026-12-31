@@ -700,7 +700,17 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 	// Nothing to show (only hidden progress or blocked lines, or lines already
 	// said in a newer message): no message at all, never a bare "你不在的时候"
 	// divider (seen twice in a row by the author). The web does the same.
-	if len(answered)+len(waiting)+len(news)+len(lines)+len(told) == 0 {
+	var block *store.Entry
+	if a.cameBack.in == e.FirstSeq {
+		block = a.cameBack.block
+		// What the block below says of a task is not said here too.
+		said := map[string]bool{}
+		for _, l := range block.Away.Lines {
+			said[l.Body.TaskID] = true
+		}
+		news = slices.DeleteFunc(news, func(it protocol.LivingItem) bool { return said[it.TaskID] })
+	}
+	if block == nil && len(answered)+len(waiting)+len(news)+len(lines)+len(told) == 0 {
 		return
 	}
 	sort.SliceStable(waiting, func(i, j int) bool { return dueAt(waiting[i].d).Before(dueAt(waiting[j].d)) })
@@ -718,7 +728,11 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 	}
 	ui.Column(c.Key("living")).Gap(t.S4).Label(a.L.T("living.title")).Children(func() {
 		if away {
-			a.timeLine(c, a.L.T("living.away"), clockOf(e.Event.TS))
+			since := e.Event.TS
+			if a.cameBack.in == e.FirstSeq {
+				since = a.cameBack.block.Event.TS // from the first thing that came
+			}
+			a.timeLine(c, a.L.T("living.away"), clockOf(since))
 		}
 		if len(told) > 0 {
 			a.standInStory(c, e.FirstSeq, told, open)
@@ -757,6 +771,13 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 					a.GoOnAllDefaults()
 				}
 			})
+		}
+		if block != nil {
+			ids := map[string]bool{}
+			for _, x := range head {
+				ids[x.it.TaskID] = true
+			}
+			a.awayBlock(c, block, ids)
 		}
 	})
 }

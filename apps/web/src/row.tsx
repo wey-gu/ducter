@@ -25,8 +25,8 @@ const FILLED: Partial<Record<RowSign, string>> = { needs: BANG, failed: CROSS, n
  * clock; a part of a group held in line, a dashed ring; its round done and still going, a ring with its centre lit; asked, `!`; didn't work out, a
  * cross; done, a tick, filled in color until it is seen.
  */
-export function RowMark({ k, beat, still }: { k: RowSign | "held"; beat?: number; still?: boolean }) {
-  const d = k === "held" ? undefined : FILLED[k];
+export function RowMark({ k, beat, still }: { k: RowSign | "held" | "changed"; beat?: number; still?: boolean }) {
+  const d = k === "held" || k === "changed" ? undefined : FILLED[k];
   return (
     <span class={`rmark k-${k}${still ? " still" : ""}`} aria-hidden="true">
       {k === "working" ? (
@@ -44,6 +44,11 @@ export function RowMark({ k, beat, still }: { k: RowSign | "held"; beat?: number
       ) : k === "held" ? (
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <circle cx="10" cy="10" r="7.2" class="rim" stroke-dasharray="2.6 3" />
+        </svg>
+      ) : k === "changed" ? (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.4" class="disc" />
+          <path d="M6.6 8.2h6.8l-2-2M13.4 11.8H6.6l2 2" class="in" />
         </svg>
       ) : k === "rounds" ? (
         <RepeatGlyph task={false} />

@@ -1399,6 +1399,8 @@ func (e LogEvent) Typed() (any, error) {
 		v = &LivingMsg{}
 	case KindSubjectCard:
 		v = &SubjectCardBody{}
+	case KindAwayLine:
+		v = &AwayLine{}
 	case KindDecision:
 		v = &Decision{}
 	case KindDecisionResolved:

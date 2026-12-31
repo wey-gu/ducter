@@ -909,8 +909,13 @@ type markedRow struct {
 	key, name, line string
 	said            string // its state in words, for a screen reader
 	mark            func(c *ui.Context)
-	muted           bool // finished or not begun: the line steps back
-	first           bool // no hairline over it
+	muted           bool   // finished or not begun: the line steps back
+	word            string // its state in a word, at the name's end
+	wordInk         ui.Color
+	whole           bool     // the line is never cut
+	also            []string // more lines, each its own
+	quiet           bool     // a list's last lines: what more there is, where the rest is
+	first           bool     // no hairline over it
 	opens, open     bool
 }
 
@@ -922,7 +927,7 @@ func (a *App) markRow(c *ui.Context, r markedRow) bool {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
 	}
 	if r.opens {
-		row.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, r.name, r.said, r.line)).Expanded(r.open).Focusable()
+		row.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, append([]string{r.name, r.said, r.word, r.line}, r.also...)...)).Expanded(r.open).Focusable()
 		a.rowHover(c, row, groundNeutral().in(14, t.S4), false)
 	}
 	row.Children(func() {
@@ -930,16 +935,33 @@ func (a *App) markRow(c *ui.Context, r markedRow) bool {
 			ui.Box(c).Size(markCol, 22).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true).Children(func() { r.mark(c) })
 		}
 		ui.Column(c).Gap(2).Grow(1).Shrink(1).Basis(0).MinWidth(0).AccessHidden(r.opens).Children(func() {
-			uiText(c, keepWords(autospace(r.name))).FontSize(t.MD).FontWeight(600).TextColor(t.Ink).LineHeight(1.45).MinWidth(0)
+			size, ink := t.MD, t.Ink
+			if r.quiet {
+				size, ink = t.SM, t.InkSoft
+			}
+			name := func() ui.Element {
+				return uiText(c, keepWords(autospace(r.name))).FontSize(size).FontWeight(600).TextColor(ink).LineHeight(1.45).MinWidth(0)
+			}
+			if r.word == "" {
+				name()
+			} else {
+				ui.Row(c.Key("top")).Gap(t.S2).AlignItems(ui.Baseline).Children(func() {
+					name().Grow(1).Shrink(1)
+					uiText(c, r.word).FontSize(t.SM).FontWeight(600).TextColor(r.wordInk).SingleLine().Shrink(0)
+				})
+			}
 			if r.line != "" {
 				ink := t.InkSoft
 				if r.muted {
 					ink = t.InkMuted
 				}
 				l := uiText(c, r.line).FontSize(t.SM).TextColor(ink).LineHeight(1.45).MinWidth(0)
-				if !r.open {
+				if !r.open && !r.whole {
 					l.MaxLines(2)
 				}
+			}
+			for i, x := range r.also {
+				uiText(c.Key("also:"+itoa(int64(i))), x).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(1.45).MinWidth(0)
 			}
 		})
 		if r.opens {

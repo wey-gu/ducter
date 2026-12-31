@@ -1,4 +1,5 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
+import { awayOwn, lastOf, wasAway, type AwayAt } from "@ducter/protocol/src/away.ts";
 import type { TabTo } from "./desk-model.ts";
 import { ACT_WAIT_MS, Acts } from "./acts.ts";
 import { onWbFrame } from "./workbench-ask.ts";
@@ -738,6 +739,14 @@ class AppState {
   toasts: Toast[] = [];
   historyAsked = new Set<string>();
   livingAway = new Map<number, boolean>();
+  /** D1284: the block drawn inside a living message, under its question. */
+  awayIn?: { living: number; block: Entry };
+  /** D1284: the newest folded words while the person is there. */
+  nowLine?: AwayAt;
+  /** D1284: this block shows: it came while they were away (now, or by when it was read). */
+  awayShown(e: Entry): boolean {
+    return !!e.away && (!!this.livingAway.get(e.firstSeq) || wasAway(e.away.lines, e.away.readAt));
+  }
   readSent = 0;
   doneAt = 0;
   dropped?: { id: string; until: number };
@@ -1108,7 +1117,7 @@ class AppState {
     for (const ev of g.events) {
       this.kept.set(ev.seq, ev);
       // Seen before the app closed: never "arrived while away".
-      if (ev.kind === "living_msg") this.livingAway.set(ev.seq, false);
+      if (ev.kind === "living_msg" || ev.kind === "away_line") this.livingAway.set(ev.seq, false);
     }
     this.fromGlance = g.events.length > 0 || !!g.onHand;
     this.bareGlance = !!g.bare && !g.events.length;
@@ -1653,7 +1662,7 @@ class AppState {
     if (f.t === "on_hand" && this.S.welcomed) this.aheadSoon(); // D1068
     if (f.t === "events" || f.t === "on_hand" || f.t === "first_screen" || f.t === "welcome" || f.t === "task_history") this.keepGlance();
     if (f.t === "events") this.noteFirstResult(f.events);
-    if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && ev.kind === "living_msg") this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
+    if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
     this.changed();
@@ -5800,8 +5809,20 @@ class AppState {
     const S = this.S;
     const echoed = new Set<string>();
     let rows: Entry[] = [];
+    // D1284: a block of lines shows when they were away; its lines stand for the messages they name.
+    const last = S.channel.at(-1);
+    const newestAway = lastOf(S.channel, (e) => !!e.away);
+    const inBlock = new Set(S.channel.flatMap((e) => (e.away && this.awayShown(e) ? awayOwn(e.away.lines) : [])));
+    this.nowLine = undefined;
+    if (newestAway && !this.awayShown(newestAway)) {
+      const l = newestAway.away!.lines.at(-1)!;
+      // Until something newer is said, by anyone.
+      if (!l.body.own && (last === newestAway || last!.firstSeq < l.seq)) this.nowLine = l;
+    }
     for (const e of S.channel) {
       if (e.user?.clientId) echoed.add(e.user.clientId);
+      if (e.away && !this.awayShown(e)) continue;
+      if (e.ai && inBlock.has(e.firstSeq)) continue;
       if (e.decision && S.decisionShownInLiving(e.decision.decisionId)) continue;
       rows.push(e);
     }
@@ -5815,6 +5836,14 @@ class AppState {
     const livingItems = (e: Entry) =>
       (e.living?.items ?? []).filter((it) => !((it.kind === "done" || it.kind === "failed") && resultShown.has(it.taskId)) && (it.kind === "decision" || (livingNewest.get(key(it)) ?? 0) <= e.firstSeq));
     rows = rows.filter((e) => !e.living || livingItems(e).length > 0);
+    // What waits for them comes first: the newest block stands under the newest question of the same absence.
+    this.awayIn = undefined;
+    const block = lastOf(rows, (e) => !!e.away);
+    const asks = lastOf(rows, (e) => !!e.living && !!this.livingAway.get(e.firstSeq) && livingItems(e).some((it) => it.kind === "decision"));
+    if (block && asks && this.livingAway.get(block.firstSeq)) {
+      this.awayIn = { living: asks.firstSeq, block };
+      rows = rows.filter((e) => e !== block);
+    }
     const chipOwner = new Map<string, number>();
     // The action row shows once, under the newest message about the task: the ack, then the
     // living message's done line, then the partner's own result.

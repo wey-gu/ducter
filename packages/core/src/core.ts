@@ -569,6 +569,8 @@ export interface CoreOptions {
   readyJudge?: ReadyJudge;
   /** D1284: the second look at words nobody asked for (a fake in tests). */
   foldLook?: FoldLook;
+  /** D1284: folding for real (a test's or a demo's; off everywhere else until the shadow has been read). */
+  foldOn?: boolean;
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13), and its check. `on: false`, or DUCTER_PIECES=off, is a way out for an emergency; `check: false` and `ask` are for tests. */
@@ -2133,6 +2135,12 @@ export function startCore(opts: CoreOptions = {}): Core {
   const fold: Fold = createFold({
     log,
     subjectOf: (id) => subjects.cardOf(id)?.key,
+    ...(opts.foldOn ? { on: true } : {}),
+    about: (id) => {
+      const c = tasks.get(id);
+      const end = c?.attention === "done" || c?.attention === "done_claimed" ? ("done" as const) : c?.attention === "failed" ? ("failed" as const) : undefined;
+      return c ? { title: subjects.cardOf(id)?.title || c.title, ...(end ? { end } : {}) } : undefined;
+    },
     openCards: (stream) => tasks.list().filter((c) => channelOf(c.persona) === stream).flatMap((c) => tasks.pendingDecisions(c.taskId).flatMap((id) => decisions.get(id)?.question ?? [])),
     clock,
   });

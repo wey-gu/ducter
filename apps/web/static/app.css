@@ -30762,6 +30762,7 @@ button.sb-name:hover {
 .rmark .rim { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .rmark.k-needs { color: var(--needs-dot); }
 .rmark.k-failed { color: var(--failed-dot); }
+.rmark.k-changed { color: var(--ink-soft); }
 .rmark.k-new,
 .rmark.k-going { color: var(--done-dot); }
 .rmark.k-done { color: color-mix(in srgb, var(--ink-muted) 70%, transparent); }
@@ -31496,6 +31497,35 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .thing-in p small { display: block; font-size: var(--xs); color: var(--ink-muted); }
 .thing-in .btns { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
 .thing-in .btns:empty { display: none; }
+/* A state's word at a row's end, and lines beside its first. */
+.thing-head { display: flex; align-items: baseline; gap: var(--s2); }
+.thing-head > b { flex: 1; min-width: 0; }
+.thing-head > em { flex: none; font-style: normal; font-size: var(--sm); font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+.thing-head > em.t-done { color: var(--done-ink); }
+.thing-head > em.t-failed { color: var(--failed-ink); }
+.thing-row small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.thing-row small.whole { display: block; }
+.thing-row small.also { color: var(--ink-muted); }
+.thing-row.things-more { align-items: center; justify-content: space-between; border-top: 1px solid var(--line-soft); font-size: var(--sm); line-height: 1.5; font-weight: 600; color: var(--ink-soft); }
+.things-more > .chev-g { margin-top: 0; }
+/* D1284: coming back: as wide as the question's card above it. */
+.things.away { align-self: flex-start; width: min(88%, var(--bubble-measure)); font-size: var(--partner); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 3px 0 var(--line); }
+.away-was { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.away-was li { display: flex; gap: var(--s3); font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.away-was time { flex: none; font-variant-numeric: tabular-nums; }
+.thing-in > .md { font-size: var(--sm); line-height: 1.6; color: var(--ink-soft); }
+/* They are here: one line in the room the end of the conversation always has, so nothing moves when it comes or goes. */
+.scroll:has(> .now-slot) { padding-bottom: 28px; }
+.scroll > .now-slot { position: relative; height: 0; }
+.now-line { position: absolute; top: -8px; left: 0; display: flex; align-items: center; gap: 6px; max-width: 100%; height: 28px; padding: 0 4px; border: 0; background: none; font: inherit; font-size: var(--xs); color: var(--ink-muted); text-align: start; cursor: pointer; }
+.now-line::before { content: ""; position: absolute; inset: -8px 0; }
+.now-line:disabled { cursor: default; }
+.now-in { display: flex; gap: var(--s2); min-width: 0; white-space: nowrap; overflow: hidden; animation: now-in 220ms var(--ease); }
+.now-in > b { flex: 0 1 auto; font-weight: 600; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; }
+.now-in > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.now-line > .chev-g { flex: none; }
+@keyframes now-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .now-in { animation: none; } }
 .things .dc-fold { margin: 0; padding: 0; }
 .things .dc-fold-row { min-height: 44px; padding: 0 var(--s4); border-radius: 0; }
 .things .dc-fold-row b { font-weight: 600; font-size: var(--md); }

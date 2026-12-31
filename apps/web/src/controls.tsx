@@ -544,19 +544,37 @@ export function StepRow({ mark, title, sub, open, onClick }: { mark: ComponentCh
 }
 
 /** One thing on a task's list (one-work.md §13): its mark, its name, its one line; open, what is under it. The Mac's markRow. */
-export function MarkRow({ mark, title, line, quiet, open, onClick, children }: { mark: ComponentChildren; title: string; line?: string; quiet?: boolean; open: boolean; onClick: () => void; children?: ComponentChildren }) {
+export function MarkRow({ mark, title, word, tone, line, whole, also, quiet, open, onClick, children }: { mark: ComponentChildren; title: string; /** Its state in a word, at the title's end, in that state's ink. */ word?: string; tone?: string; line?: string; /** Never cut its line. */ whole?: boolean; /** More lines, each its own. */ also?: string[]; quiet?: boolean; open: boolean; onClick: () => void; children?: ComponentChildren }) {
   return (
     <div class={`thing${quiet ? " quiet" : ""}`}>
       <button type="button" class="thing-row" aria-expanded={open} onClick={onClick}>
         {mark}
         <span class="grow">
-          <b>{title}</b>
-          {line && <small>{line}</small>}
+          {word ? (
+            <span class="thing-head">
+              <b dir="auto">{title}</b>
+              <em class={`t-${tone ?? "plain"}`}>{word}</em>
+            </span>
+          ) : (
+            <b dir="auto">{title}</b>
+          )}
+          {line && <small class={whole ? "whole" : undefined} dir="auto">{line}</small>}
+          {also?.map((x) => <small key={x} class="also" dir="auto">{x}</small>)}
         </span>
         <Chev open={open} />
       </button>
       {open && <div class="thing-in">{children}</div>}
     </div>
+  );
+}
+
+/** The last lines of a list of things: what more there is (it opens in place) or where the rest is. The Mac's markRow, quiet. */
+export function FoldRow(p: { label: string; open?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" class="thing-row things-more" aria-expanded={p.open} onClick={p.onClick}>
+      <span>{p.label}</span>
+      <Chev open={p.open} />
+    </button>
   );
 }
 

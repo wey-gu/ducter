@@ -14,7 +14,7 @@
 //
 // SHADOW: for now everything is still shown, and the `folded` events say what would have been. Nothing reads them
 // but us. research/351 says what they are held to before any words are folded for real.
-import type { Bodies, LogEvent } from "@ducter/protocol";
+import type { AwayLine, Bodies, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { firstSentence } from "./round-now.ts";
@@ -69,6 +69,10 @@ export interface FoldDeps {
   subjectOf: (taskId: string) => string | undefined;
   /** Open questions in a conversation. */
   openCards: (stream: string) => string[];
+  /** Folded for real: each line is written on the conversation (`away_line`). Off: the shadow. */
+  on?: boolean;
+  /** Its subject's title, and how its work ended if it has. */
+  about?: (taskId: string) => { title: string; end?: "done" | "failed" } | undefined;
   clock?: Clock;
 }
 
@@ -143,6 +147,18 @@ export function createFold(d: FoldDeps): Fold {
   const bump = (k: string) => news.set(k, (news.get(k) ?? 0) + 1);
   /** The lines that would stand now, unread, by conversation and subject: newest last. */
   const lines = new Map<string, { seq: number; line: string }[]>();
+  // Lines still unread when Ducter was last stopped.
+  if (d.on)
+    for (const e of log.read({ kinds: ["away_line", "read_receipt"], limit: 2000 })) {
+      if (e.kind === "read_receipt") {
+        const upTo = (e.body as Bodies["read_receipt"]).upToSeq;
+        for (const [k, ls] of lines) if (k.startsWith(`${e.stream}\n`)) lines.set(k, ls.filter((l) => l.seq > upTo));
+        continue;
+      }
+      const b = e.body as AwayLine;
+      const k = `${e.stream}\n${b.subject}`;
+      lines.set(k, [...(lines.get(k) ?? []).filter((l) => !b.over?.includes(l.seq)), { seq: e.seq, line: b.line }]);
+    }
   /** How each subject stood when they were last told of it. */
   const told = new Map<string, string>();
 
@@ -203,7 +219,7 @@ export function createFold(d: FoldDeps): Fold {
   const lately = (stream: string) => log.read({ stream, kinds: ["user_msg"], limit: 6 }).map((e) => flat((e.body as Bodies["user_msg"]).text).slice(0, 300));
 
   /** Puts a folded message's line in its subject's place; an unread one it doesn't cover stays beside it. Gives back how many stand. */
-  async function place(m: Unasked, subject: string, same: boolean): Promise<number> {
+  async function place(m: Unasked, subject: string, same: boolean, own: boolean): Promise<number> {
     const k = `${m.stream}\n${subject}`;
     const next = lineOf(m.text);
     const drop = new Set<number>();
@@ -211,7 +227,26 @@ export function createFold(d: FoldDeps): Fold {
       await Promise.all((lines.get(k) ?? []).map(async (l) => {
         if (same || l.line === next || (await inTime(look!.gone({ said: lately(m.stream), now: l.line, next })).catch(() => false))) drop.add(l.seq);
       }));
-    const now = [...(lines.get(k) ?? []).filter((l) => !drop.has(l.seq)), { seq: m.seq, line: next }];
+    let seq = m.seq;
+    if (d.on) {
+      const first = m.tasks[0];
+      const words = flat(m.text);
+      const end = first ? d.about?.(first)?.end : undefined;
+      const body: AwayLine = {
+        subject,
+        title: (first && d.about?.(first)?.title) || "",
+        ...(first ? { taskId: first } : {}),
+        line: next,
+        ...(words !== next ? { text: m.text.slice(0, 4000) } : {}),
+        ...(drop.size ? { over: [...drop] } : {}),
+        ...(own ? { own: m.seq } : {}),
+        ...(own && (m.why === "result" || m.why === "change") ? { why: m.why } : {}),
+        ...(own && m.why === "change" && m.before ? { was: m.before } : {}),
+        ...(end ? { end } : {}),
+      };
+      seq = log.append({ stream: m.stream, origin: "system", kind: "away_line", body }).seq;
+    }
+    const now = [...(lines.get(k) ?? []).filter((l) => !drop.has(l.seq)), { seq, line: next }];
     lines.set(k, now);
     return now.length;
   }
@@ -265,7 +300,9 @@ export function createFold(d: FoldDeps): Fold {
       const facts = factsOf(m);
       const got = await decide(m, subject).catch(() => ({ own: true, by: "no_look" as const }));
       for (const [k, v] of facts ?? []) told.set(`${m.stream} ${k}`, v);
-      const stand = got.own ? 0 : await place(m, subject, got.by === "same");
+      // Shown as a message, it has its line too: coming back, the block says it once, in its subject's place.
+      const line = !got.own || (d.on && (got.by === "look" || got.by === "no_look" || (got.by === "why" && m.why !== "needs")));
+      const stand = line ? await place(m, subject, got.by === "same", got.own) : 0;
       const v: FoldVerdict = { msgSeq: m.seq, stream: m.stream, subject, ...(m.why ? { why: m.why } : {}), ...got, ...(stand ? { lines: stand } : {}), ms: clock.now() - at };
       log.append({ stream: "fold", origin: "system", kind: "folded", body: v });
       return v;

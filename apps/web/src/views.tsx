@@ -134,6 +134,7 @@ import { dividerSeq, NewDivider, OlderWait, useFollow, useOlder, WayBack } from 
 import { draftRedrawsApp, gapOf, type Hand, handDone, handOn, shiftUnder, stillFollowing, watchHand } from "./follow.ts";
 import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TASK_JUMP_GAP, taskPlaceEpoch, type TaskPlace, type TaskScrollBridge } from "./task-place.ts";
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
+import { AwayBlock, NowLine } from "./coming-back.tsx";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
 import { type NeedItem, barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
@@ -2065,15 +2066,18 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
   // the composer, never a second count here (the bar's, the line's and this one disagreed).
   const head = shown ? waiting : waiting.slice(0, 1);
   const defaults = waiting.filter((x) => answersInRow(x.d)).length;
-  const news = items.filter((it) => it.kind === "failed" || it.kind === "done");
+  const block = A.awayIn?.living === e.firstSeq ? A.awayIn.block : undefined;
+  // What the block below says of a task is not said here too.
+  const inBlock = new Set(block?.away?.lines.flatMap((l) => l.body.taskId ?? []));
+  const news = items.filter((it) => (it.kind === "failed" || it.kind === "done") && !inBlock.has(it.taskId));
   const lines = shown ? items.filter((it) => it.kind === "progress" || it.kind === "blocked") : [];
   // D967 (the morning story): coming back, what was answered for them as they said, then what waits;
   // said only to someone away (present, they saw each card answered as it happened).
   const told = away ? items.filter((it) => it.kind === "answered") : [];
-  if (!asks.length && !news.length && !lines.length && !told.length) return null;
+  if (!asks.length && !news.length && !lines.length && !told.length && !block) return null;
   return (
     <section class="living" key={`${e.firstSeq}:${e.revision}`} aria-label={t("living.title")}>
-      {away && <div class="when"><Facts items={[t("living.away"), clockOf(e.ev.ts)]} /></div>}
+      {away && <div class="when" data-away><Facts items={[t("living.away"), clockOf((block ?? e).ev.ts)]} /></div>}
       {told.length > 0 && <StandInStory items={told} waiting={given.filter((it) => it.kind === "decision" && openAsk(it.decisionId ? A.S.decisions.get(it.decisionId) : undefined))} seq={e.firstSeq} />}
       {news.map((it, i) => (
         <News key={`n${i}`} it={it} k={`l${e.firstSeq}:${it.taskId}`} owns={chipOwner.get(it.taskId) === e.firstSeq} seq={e.firstSeq} />
@@ -2099,6 +2103,7 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
           <button class="tb" onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
         </div>
       )}
+      {block && <AwayBlock lines={block.away!.lines} asked={head.map((x) => x.it.taskId)} />}
     </section>
   );
 }
@@ -2379,6 +2384,13 @@ function EntryBody({ e, chipOwner, livingItems, join, prevUser }: { e: Entry; ch
   }
   if (e.job) return <JobRow e={e} chipOwner={chipOwner} noted={A.notedFor(e)} join={join} rk={rk} ans={answerOf(e, prevUser)} />;
   if (e.living) return <Living e={e} items={livingItems(e)} chipOwner={chipOwner} />;
+  if (e.away)
+    return (
+      <section class="living">
+        <div class="when" data-away><Facts items={[t("living.away"), clockOf(e.ev.ts)]} /></div>
+        <AwayBlock lines={e.away.lines} />
+      </section>
+    );
   if (e.finds) return <FindsNote n={e.finds} join={join} seq={e.ev.seq} seqs={`${e.firstSeq} ${e.ev.seq}`} />;
   // D385: a set of to-dos the partner found, tickable, opening the hand-over sheet.
   if (e.set) return <SetCard s={e.set} seq={e.firstSeq} />;
@@ -3216,7 +3228,7 @@ function ConvBody() {
           return (
             <Fragment key={e.firstSeq}>
               {e.firstSeq === divider && !e.ai?.first && <NewDivider />}
-              {gap && !(e.living && A.livingAway.get(e.firstSeq)) && <div class="when">{when(A.L, e.ev.ts)}</div>}
+              {gap && !(e.living && A.livingAway.get(e.firstSeq)) && !e.away && <div class="when">{when(A.L, e.ev.ts)}</div>}
               {saidIn && <SaidIn u={e.user!} />}
               <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && !saidIn && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} />
             </Fragment>
@@ -3261,6 +3273,7 @@ function ConvBody() {
         {(A.S.first?.noBrain || keyJustAdded()) && !rows.some((r) => r.ai?.first) && <KeyCard />}
         <NotifyAsk />
         <FirstResultLine />
+        <div class="now-slot">{A.nowLine && !A.thinking() && !waits.kind && <NowLine l={A.nowLine} />}</div>
       </main>
       <WayBack f={follow} />
       <ReplyMenu menu={menu} />

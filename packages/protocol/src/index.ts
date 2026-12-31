@@ -607,6 +607,7 @@ export interface Bodies {
   // D653 (research/244 rules 1 and 8): one living card per subject (subject.ts). The latest
   // event per key wins; clients draw it under the message that started the work, revised in place.
   subject_card: import("./subject.ts").SubjectCardBody;
+  away_line: AwayLine;
   // D667 (research/247 Brief A): one information-only fact for a subject (a merge, a routine's
   // first run's cost, a revived loop, a backed-off wait). Core only: the subject folds it into its
   // living card (`SubjectCard.info`), so it never becomes a message and never wakes the partner.
@@ -1687,6 +1688,29 @@ export interface LogEvent<K extends EventKind = EventKind> {
   kind: K;
   body: Bodies[K];
   supersedes?: number; // seq this event replaces (living_msg revisions)
+}
+
+/**
+ * D1284: one subject's newest words from a turn nobody opened, on the conversation. All of them between
+ * two reads are one block, 你不在的时候 / While you were away: one line per subject, its earlier ones behind it.
+ */
+export interface AwayLine {
+  /** The subject's one key (its card's, subject.ts). */
+  subject: string;
+  title: string;
+  taskId?: string;
+  /** The line, and the words it stands for when they say more. */
+  line: string;
+  text?: string;
+  /** Unread lines (by seq) this one takes the place of: they go behind it. Any other stays beside it. */
+  over?: number[];
+  /** It is a message of its own too (its seq): in the block the line stands for it, so it is said once. */
+  own?: number;
+  /** Why it was worth one; `was`: what they had been told that is no longer so. */
+  why?: "result" | "change";
+  was?: string;
+  /** How the work stood then, once it had ended. */
+  end?: "done" | "failed";
 }
 
 export interface LivingItem {

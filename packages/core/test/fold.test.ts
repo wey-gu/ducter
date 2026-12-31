@@ -7,10 +7,10 @@ import type { Bodies } from "@ducter/protocol";
 import { createFold, foldLook, lineOf, LOOK_MAX_MS, type FoldFacts, type FoldWhy } from "../src/fold.ts";
 import { openLog } from "../src/log.ts";
 
-function setup(answer: "do" | "yes" | "unsure" | "no" | Error = "no") {
+function setup(answer: "do" | "yes" | "unsure" | "no" | Error = "no", on = false) {
   const log = openLog({ path: join(mkdtempSync(join(tmpdir(), "fold-")), "l.db"), persona: "default" });
   const asked: FoldFacts[] = [];
-  const fold = createFold({ log, subjectOf: (id) => `task:${id}`, openCards: () => ["Which one?"] });
+  const fold = createFold({ log, subjectOf: (id) => `task:${id}`, openCards: () => ["Which one?"], on, about: () => ({ title: "The release", end: "done" }) });
   const lines: { now: string; next: string }[] = [];
   fold.setLook({
     miss: async (f) => {
@@ -100,4 +100,27 @@ test("a newer line takes the place of an unread one only when nothing in it woul
   expect(x.lines.at(-1)).toEqual({ now: "We found why it stops at night.", next: "Round 4 changed nothing." });
   x.log.append({ stream: "channel", origin: "user", kind: "read_receipt", body: { upToSeq: x.log.head() } });
   expect((await x.say("Round 5 changed nothing.")).lines).toBe(1); // read: it starts anew
+});
+
+test("folded for real: a line on the conversation for each, one that is shown names its message, and one replaced is named", async () => {
+  const x = setup("no", true);
+  const lines = () => x.log.read({ stream: "channel", kinds: ["away_line"] }).map((e) => ({ seq: e.seq, ...(e.body as Bodies["away_line"]) }));
+  await x.say("Two checks left.");
+  await x.say("One check left. It goes out after that.");
+  const [a, b] = lines();
+  expect(a).toMatchObject({ subject: "task:t1", title: "The release", taskId: "t1", line: "Two checks left.", end: "done" });
+  expect(a!.own).toBeUndefined();
+  expect(b).toMatchObject({ line: "One check left.", text: "One check left. It goes out after that.", over: [a!.seq] });
+  const v = await x.say("Not today.", { why: "change", before: "today" });
+  expect(lines()[2]).toMatchObject({ own: v.msgSeq, why: "change", was: "today" });
+  // What waits for them has its card, or is said in full: no line beside it.
+  await x.say("Only you can renew the key.", { why: "needs" });
+  await x.say("Go?", { card: true });
+  expect(lines()).toHaveLength(3);
+});
+
+test("the shadow writes no line", async () => {
+  const x = setup("no");
+  await x.say("Two checks left.");
+  expect(x.log.read({ stream: "channel", kinds: ["away_line"] })).toHaveLength(0);
 });

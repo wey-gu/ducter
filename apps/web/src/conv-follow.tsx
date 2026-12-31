@@ -22,8 +22,11 @@ const rowsOf = (rows: readonly Entry[]): Row[] => rows.map((e) => ({ seq: e.firs
 /** Where the divider stands, if it is not already said by a living message's "While you were away". */
 export function dividerSeq(): number | undefined {
   const d = place.divider;
-  return d !== undefined && A.livingAway.get(d) ? undefined : d;
+  return d !== undefined && (A.livingAway.get(d) || cameBack()) ? undefined : d;
 }
+
+/** D1284: a block of what came while they were away stands here: its own line is the divider, and what they land on. */
+const cameBack = () => A.S.channel.some((e) => e.away && A.livingAway.get(e.firstSeq));
 
 export interface Follow {
   /** Something new came while the reader was up: how many. */
@@ -60,7 +63,7 @@ export function useFollow(scroller: { current: HTMLDivElement | null }, rows: re
   s.mine = mine;
 
   const landOn = (el: HTMLElement, seq: number | undefined, smooth: boolean, atDivider = false) => {
-    const target = seq === undefined ? undefined : (atDivider && el.querySelector<HTMLElement>("[data-divider]")) || el.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
+    const target = seq === undefined ? undefined : (atDivider && cameBack() && el.querySelector<HTMLElement>("[data-away]")) || (atDivider && el.querySelector<HTMLElement>("[data-divider]")) || el.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
     const top = landing(el, target ? target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : undefined);
     if (smooth && !still()) el.scrollTo({ top, behavior: "smooth" });
     else el.scrollTop = top;
@@ -76,7 +79,11 @@ export function useFollow(scroller: { current: HTMLDivElement | null }, rows: re
       s.landed = true;
       const d = dividerSeq();
       if (place.kept && !place.following) el.scrollTop = place.top;
-      else if (d !== undefined) landOn(el, d, false, true);
+      else if (d !== undefined || (place.divider !== undefined && cameBack())) {
+        landOn(el, place.divider, false, true);
+        // The fonts come a moment later, and what stands above is as tall as they make it.
+        void document.fonts?.ready.then(() => requestAnimationFrame(() => el.isConnected && place.divider !== undefined && Math.abs(el.scrollTop - s.lastTop) < 1 && landOn(el, place.divider, false, true)));
+      }
       else if (untouched) {
         // The first hour (research/264): before the person has said anything, the conversation
         // opens on the partner's hello, never on what follows it (the key card, the starts).

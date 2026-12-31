@@ -1,5 +1,6 @@
 // D1284: coming back after five hours. STAGE=wall: as it is told today, one message for every report;
-// STAGE=away: only what the person needs. The same made-up afternoon, the shape of a real one. No model, no network.
+// STAGE=away: only what the person needs, the rest a line each (asks: three questions; calm: none; many: more
+// things than fit; quiet: nothing to report; here: they never left). The same made-up afternoon, the shape of a real one. No model, no network.
 //
 //	DUCTER_PORT=7971 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh STAGE=away bun apps/web/demo-away.ts
 import { startCore, stubRunner } from "./demo-core.ts";
@@ -7,7 +8,7 @@ import { noOo } from "./demo-oo.ts";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
 const w = (z: string, e: string) => (zh ? z : e);
-const core = startCore({ ooSource: noOo, persona: { id: "default", name: w("小鸭", "Duckie"), identity: "" }, partners: false, bridgeLink: { run: async () => undefined, env: {} } });
+const core = startCore({ ooSource: noOo, persona: { id: "default", name: w("小鸭", "Duckie"), identity: "" }, partners: false, foldOn: true, foldLook: { miss: async () => "no", gone: async (f) => !/找到|found/.test(f.now) }, bridgeLink: { run: async () => undefined, env: {} } });
 core.setRunner(stubRunner(core));
 core.setPartner({ onTrigger() {} });
 core.settings.set({ language: zh ? "zh" : "en" });
@@ -40,17 +41,47 @@ log.append({ stream: "task:release", origin: "task", kind: "report", body: { tas
 log.append({ stream: "task:release", origin: "system", kind: "next_step", body: { taskId: "release", key: "demo", steps: [{ who: "outside", what: "checks" }], act: { key: "demo", at: 0, moved: "", told: 0, since: 0 } } } as never);
 log.append({ stream: "channel", origin: "user", kind: "read_receipt", body: { upToSeq: log.head() } });
 
-if (process.env.STAGE === "wall") {
+const stage = process.env.STAGE ?? "away";
+if (stage === "wall") {
   const pr = (n: number) => `#${2100 + n}`;
   const lines = zh
     ? [(n: number) => `${pr(n)} 还在等检查跑完，你不用管。`, (n: number) => `${pr(n)} 没有新进展，等主线的修复 #2190 合进去再重跑。`, (n: number) => `${pr(n)} 复审过了，还有 4 项检查在排队，全过以后就合并。`, () => "同步这一轮没有变化，你不用做什么。", (n: number) => `${pr(n)} 的界面测试没过，是主线的问题，不是这次改动引起的，修好后会重跑。`]
     : [(n: number) => `${pr(n)} is still waiting for its checks. Nothing for you to do.`, (n: number) => `Nothing new on ${pr(n)}: it reruns once the main-branch fix #2190 is in.`, (n: number) => `${pr(n)} passed review. 4 checks are still queued; it merges once they pass.`, () => "This round of the sync changed nothing. Nothing for you to do.", (n: number) => `The screen test on ${pr(n)} failed because of main, not this change. It reruns once that's fixed.`];
   for (let i = 0; i < 46; i++) say(lines[i % 5]!((i * 7) % 14));
 }
-if (process.env.STAGE !== "wall") for (const id of ["photos", "flights"]) core.tasks.setState(id, "done", "parked");
-const q = w("支付组件的旧版 3 月停用。要现在把结账页升到新版吗？", "The old payment component stops working in March. Move the checkout page to the new one now?");
-log.append({ stream: "task:ipad", origin: "task", kind: "report", body: { taskId: "ipad", state: "needs_input", summary: q, questions: [{ id: "q", text: q, blocking: true, default: w("好，升级", "Move it"), reversible: true }], evidence: [] } });
-core.tasks.setState("ipad", "needs_you", "parked");
-const d = log.read({ stream: "channel", kinds: ["decision"], limit: 10 }).map((e) => e.body as { decisionId: string }).at(-1)!;
-say(q, { decisionId: d.decisionId });
+/** What the partner wrote in a turn nobody opened: with a reason it is shown, else it is a line (the look is a fake). */
+const told = async (task: string, text: string, o: { why?: "result" | "change"; before?: string } = {}) => {
+  const e = o.why ? say(text) : log.append({ stream: "held", origin: "partner", kind: "ai_msg", body: { text } });
+  await core.fold!({ seq: e.seq, stream: "channel", text, tasks: [task], ...o });
+};
+if (stage === "here") {
+  setInterval(() => log.append({ stream: "channel", origin: "user", kind: "read_receipt", body: { upToSeq: log.head() } }), 400);
+  const steps = [w("安装包签好名了。", "The installers are signed."), w("还剩 2 项检查，过了就自动发。", "Two checks left; it goes out by itself after them.")];
+  let i = 0;
+  setInterval(() => void told("release", steps[i++ % 2]!), 4000);
+}
+if (stage === "away" || stage === "asks" || stage === "calm" || stage === "many") {
+  await told("w0", w("复审过了，还有 4 项检查在排队。", "It passed review; 4 checks are still queued."));
+  await told("w8", w("新版浏览器装好了，在重跑界面测试。", "The newer browser is in; the screen tests are running again."));
+  await told("w7", w("找到重复扣款的原因了：点两次付款会下两张单。", "I found why it charged twice: two taps on Pay make two orders."));
+  await told("w7", w("修好了，正在等检查。", "Fixed; waiting for the checks."));
+  await told("w0", w("检查全过了，正在合并。", "All checks passed; it is merging."));
+  if (stage === "many") for (const i of [1, 2, 3, 4, 5, 9, 10]) await told(`w${i}`, w("改好了，在等检查跑完。", "The change is in; its checks are running."));
+  for (const id of ["photos", "flights"]) core.tasks.setState(id, "done", "parked");
+  await told("photos", w("旧手机的 3,412 张照片都在 NAS 上了，按年份分好了。旧手机上的还没删，等你看过再说。", "All 3,412 photos are on the NAS, sorted by year. The ones on the old phone are still there until you've looked."), { why: "result" });
+  await told("flights", w("回成都最合适的是 2 月 3 日早上那班，1,180 元，直飞。\n\n- 2 月 3 日 08:20，直飞，1,180 元\n- 2 月 4 日 13:05，直飞，1,420 元", "The best flight to Chengdu is the morning one on 3 February: ¥1,180, direct.\n\n- 3 Feb 08:20, direct, ¥1,180\n- 4 Feb 13:05, direct, ¥1,420"), { why: "result" });
+  await told("release", w("1.8 今天发不了，改到明天上午：打包的机器坏了，正在换。", "1.8 won't go out today. It moves to tomorrow morning: the build machine broke and is being replaced."), { why: "change", before: w("今天下午发", "it goes out this afternoon") });
+}
+/** A task's question, on its card. */
+const ask = (id: string, text: string, answer: string) => {
+  log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "needs_input", summary: text, questions: [{ id: "q", text, blocking: true, default: answer, reversible: true }], evidence: [] } });
+  core.tasks.setState(id, "needs_you", "parked");
+  const d = log.read({ stream: "channel", kinds: ["decision"], limit: 10 }).map((e) => e.body as { decisionId: string }).at(-1)!;
+  say(text, { decisionId: d.decisionId });
+};
+if (stage === "asks") {
+  ask("w13", w("备份盘只剩 6 GB。要删掉去年的备份吗？", "The backup disk has 6 GB left. Delete last year's backups?"), w("删掉", "Delete them"));
+  ask("w6", w("阿拉伯语的版面，要请人看一遍再上线吗？", "Should someone who reads Arabic look at the layout before it ships?"), w("先请人看", "Have it checked"));
+}
+if (stage !== "calm" && stage !== "quiet" && stage !== "here") ask("ipad", w("支付组件的旧版 3 月停用。要现在把结账页升到新版吗？", "The old payment component stops working in March. Move the checkout page to the new one now?"), w("好，升级", "Move it"));
 console.log(`[demo] up at http://127.0.0.1:${core.port}/app`);

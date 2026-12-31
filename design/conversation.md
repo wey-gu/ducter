@@ -250,6 +250,22 @@ records it, with no words in it: shown by *card, files, question, why, look* or 
 in the partner's queue, up to 120 s, for the reading of whose step is next (`nextRead`); a newer report takes its place, and it
 survives a restart. That reading also decides the card's word: `outside` on a waiting card is 等结果 / Waiting.
 
+**Coming back** (behind `foldOn`, which only tests and `apps/web/demo-away.ts` set; drawn on the web, the phone and the Mac).
+Folding for real writes an `away_line` on the conversation for each message: its subject, its line, the unread lines it takes
+the place of (`over`), and the message it stands for when that one was shown (`own`). The lines between two reads are one block;
+`awayRows` (`packages/protocol/src/away.ts`, the Mac's `protocol/away.go`, held to the same cases) makes them one row a subject.
+
+- **They were away** (it was unread when the window opened, or was read five minutes or more after its first line):
+  你不在的时候 / While you were away, the question that waits, then the block, as wide as the question's card. The conversation
+  opens with that line at its top, however long the question. Changed first, then what didn't work, what is done, what was worth
+  a message, then the newest. Five rows, then 还有 n 个有新消息 / n more with news; last, what goes on without news, which opens
+  Tasks. A task whose question stands above has no row. A row opens in place: the rest of its words, what newer lines replaced
+  and when, the way to the task. A result's first paragraph is never cut.
+- **Said once.** A message a row stands for is not drawn beside it, and the living message leaves out what a row says.
+- **They are here.** No block and no push: the newest folded words are one quiet line at the conversation's end, in room the
+  list always keeps, replaced in place, gone when anything newer is said.
+- **Nothing to report** draws nothing.
+
 ## Several things in one message (D426)
 
 *Who and how it starts (research/175):* anyone who writes the way people write to a colleague,

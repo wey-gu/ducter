@@ -31152,11 +31152,11 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 :where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero) {
   --slab: transparent;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar) {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .thing-item, .pline-row, button.work-bar) {
   position: relative;
   isolation: isolate;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .thing-item, .pline-row, button.work-bar)::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -31168,7 +31168,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 }
 .otable > .lrow::after { inset: 2px 8px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after { transition: none; }
+  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .thing-item, .pline-row, button.work-bar)::after { transition: none; }
 }
 
 /* D1167: a note just made and Details share one row; the way back is as quiet as Details. */
@@ -31576,9 +31576,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 @keyframes th-made { 0% { transform: scale(1); } 15% { transform: scale(0.7); } 60% { transform: scale(1.45); } 100% { transform: scale(1); } }
 
 @media (hover: hover), (any-hover: hover) {
-  .thing-item:hover, .tl-main:not(.still):hover { background: var(--row-hover); }
+  .thing-item:hover { --slab: var(--row-hover); }
+  .tl-main:not(.still):hover { background: var(--row-hover); }
 }
-.thing-item:active, .tl-main:not(.still):active { background: var(--row-hover); }
+.thing-item:active { --slab: var(--row-hover); }
+.tl-main:not(.still):active { background: var(--row-hover); }
 .by-things :is(.nc-main, .ti-main, .tl-main):focus-visible { outline: 2px solid var(--focus, var(--ink)); outline-offset: -3px; }
 @media (pointer: coarse) { .tl-main { min-height: 44px; padding-block: 12px; } }
 @media (max-width: 359px) {

@@ -137,7 +137,7 @@ state headings go: material and order say it, and two kinds of heading on one pa
 - **A subject stands whole, in one place.** Inside it the four weights apply. A thing in it that needs the person is its
   first card, and the subject moves to where that card puts it: after things that need the person and are in no subject,
   before everything else. Nothing is said twice and nothing leaves its heading.
-- **Two subjects that both need the person:** the upper one folds its waiting lines into one (还有 5 件在等), so the second
+- **Two subjects that both need the person:** the upper one folds its waiting lines into one (还有 5 个在等), so the second
   question is not pushed off the screen.
 - 其他 / Other appears only when there is a subject. A subject of one thing keeps its heading; with none open it goes from
   this page and comes back with the next.
@@ -225,7 +225,7 @@ Where a review, a test or a session still stands as if it were a thing (origin/m
 One function in core answers "which thing is this", and each of these asks it.
 
 ## 4e. Coming back, and how it feels
-**Coming back.** One muted line under the head sentence: 昨晚到现在，做完了 2 件，优惠码找到了原因。 The rows that changed
+**Coming back.** One muted line under the head sentence: 昨晚到现在，做完了 2 个，优惠码找到了原因。 The rows that changed
 have their sentence in full ink, the others in muted ink. Nothing to clear: it is counted from the last time this person had
 the page in front of them on any device, and eases back to muted once they have looked. No badge, no dot, no page.
 

@@ -7,13 +7,16 @@ import { CHROME, rendered, type Tab, withChrome } from "./chrome-probe.ts";
 import { type Demo, startDemo } from "./demo.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// What the demo got done was hours ago, and the home says which day that is: at noon there it is today whenever this runs.
+const noon = 12 - new Date().getUTCHours();
+const TZ = `Etc/GMT${noon > 0 ? "-" : "+"}${Math.abs(noon)}`;
 const names = `[...document.querySelectorAll(".by-things :is(.nc-n, .th-n)")].map((e) => (e.querySelector(".th-pin") ? e.firstChild.textContent : e.textContent).trim())`;
 
 describe.if(!!CHROME)("the phone's page by things", () => {
   const demos: Partial<Record<"zh" | "en", Demo>> = {};
   beforeAll(async () => {
-    demos.zh = await startDemo("demo-things.ts", { DEMO_LANG: "zh" });
-    demos.en = await startDemo("demo-things.ts", { DEMO_LANG: "en" });
+    demos.zh = await startDemo("demo-things.ts", { TZ, DEMO_LANG: "zh" });
+    demos.en = await startDemo("demo-things.ts", { TZ, DEMO_LANG: "en" });
   }, 120_000);
   afterAll(() => Object.values(demos).forEach((d) => d.stop()));
 
@@ -106,7 +109,7 @@ describe.if(!!CHROME)("the phone's page by things", () => {
   });
 
   rendered("an answer, and a thing that gets done, stay where they stand while the person looks", async () => {
-    const demo = await startDemo("demo-things.ts", { DEMO_LANG: "en", DEMO_FINISH: "14000" });
+    const demo = await startDemo("demo-things.ts", { TZ, DEMO_LANG: "en", DEMO_FINISH: "14000" });
     try {
       await withChrome(async (tab) => {
         await start(tab, demo.url, "en", 390, "onhand", 2000);

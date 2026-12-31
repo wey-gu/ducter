@@ -3,11 +3,12 @@
 // its round, waits with and without a name, three finished today. Every name is made up.
 //   DUCTER_PORT=7990 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh bun apps/web/demo-things.ts
 // DEMO_FEW=1 is a person with three errands. DEMO_MANY=1 is sixty things over five hundred tasks. DEMO_FINISH=<ms> has
-// one that moves get done that long after the start, while somebody looks.
+// one that moves get done that long after the start, while somebody looks. DEMO_BACK=1: they last looked three hours ago.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
+import { cardMark } from "../../packages/core/src/silent-go.ts";
 import type { Bodies, Place } from "@ducter/protocol";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
@@ -69,7 +70,10 @@ if (few) {
   await open("home-t", w("实测首页在三种手机上", "Try the new home page on three phones"), 2 * HOUR, { checks: { task: "home", as: "test" } }, shop("home-t"));
   say("home-t", w("两种手机看完了，正在看最小的一种。", "Two phones done; on the smallest one now."));
   await at(18 * MIN);
-  report("home", { state: "needs_input", summary: w("版式都好了，差一个决定。", "The layout is ready but for one decision."), evidence: [], questions: [{ id: "q1", text: w("新品区放 6 款还是 8 款？6 款在手机上一屏刚好看完。", "Six new arrivals or eight? Six fit one phone screen."), blocking: true, default: w("放 6 款", "Show six"), reversible: true }] });
+  const arrivals = w("新品区放 6 款还是 8 款？6 款在手机上一屏刚好看完。", "Six new arrivals or eight? Six fit one phone screen.");
+  // Read, and nothing in it goes out: only then is it answered from its card (D1254).
+  log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a_home", question: arrivals, of: cardMark(arrivals), would: "ask", why: "silence", acts: ["own_work"], inside: true } });
+  report("home", { state: "needs_input", summary: w("版式都好了，差一个决定。", "The layout is ready but for one decision."), evidence: [], questions: [{ id: "q1", text: arrivals, blocking: true, default: w("放 6 款", "Show six"), reversible: true, askRead: "a_home" }] });
   seed.tasks.setState("home", "needs_you", "hot");
 
   await open("coupon", w("优惠码不生效", "Coupon codes don't work"), 5 * HOUR, {}, shop("coupon"));
@@ -120,6 +124,10 @@ if (many) {
     else if (i % 3 === 1) await wait(id, 2 * HOUR, w("供货商发来照片", "the supplier sends the pictures"));
     else await done(id, HOUR, w("都写好了。", "All written."));
   }
+}
+if (process.env.DEMO_BACK) {
+  await at(3 * HOUR);
+  log.append({ stream: "looks", origin: "user", kind: "things_seen", body: {} });
 }
 shift = 0;
 await Bun.sleep(200);

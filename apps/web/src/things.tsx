@@ -87,7 +87,8 @@ function waitSays(x: ThingView, front: Task | undefined): string {
   if (x.left) return t("subject.left");
   if (w?.aside) return t("things.wait.aside");
   if (w?.line) return w.line;
-  if (w?.what) return t("things.wait.for", w.what);
+  // A wait's own words say what has to come true ("the home page is live"); a report's name a thing.
+  if (w?.what) return x.tasks.some((id) => taskOf(id)?.card?.truth?.wait?.what === w.what) ? waitLine(w.what) : t("things.wait.for", w.what);
   if (w?.at) return t("things.wait.at", soon(w.at));
   if (w) return t("things.wait.none");
   if (x.failing?.length) return t(x.failing.some((f) => f.on) ? "things.failing.on" : "things.failing");

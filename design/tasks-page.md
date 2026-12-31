@@ -1,7 +1,7 @@
 # The Tasks page: one card for each thing you asked for
 
 **Status: agreed 2026-12-31 (D1263). Built: the phone's page and an opened thing. Not yet: the wide page (4b), the leaks (4d),
-the Mac, 单独放 and "since you looked".** Numbers come from one real home, read only, and from a made-up board; no name or text
+the Mac, and 单独放 (the home answers it; no client offers it yet).** Numbers come from one real home, read only, and from a made-up board; no name or text
 of the real home is in this file. Pictures: `.shots/tasks-page/` (the design's rounds), `.shots/things-page/` (the build).
 
 ## 1. Who opens it, and what for

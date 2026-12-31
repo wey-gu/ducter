@@ -21,6 +21,7 @@
 // with Jev or Gemini every read leaves this computer for TypeSafe or Google, so never real traffic).
 // Results: packages/partner/eval/results/<date>-exp-routing-<e>[-port-<backend>[-<variant>]]-<model>.{json,md}
 // (EXP_ROUTING_OUT: another folder).
+import { scrub } from "./scrub.ts";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -396,7 +397,7 @@ for (const [id, rs] of [...wrong].sort((a, b) => b[1].length - a[1].length)) {
 }
 
 const base = BASE;
-writeFileSync(join(RESULTS, `${base}.json`), JSON.stringify({ e: E, model: TYPED ? BACKEND : MODEL, via: VIA, backend: BACKEND, variant: VARIANT, repeat: REPEAT, items: items.length, cost, recs: recs.sort((a, b) => a.id.localeCompare(b.id) || a.run - b.run) }, null, 1) + "\n");
-writeFileSync(join(RESULTS, `${base}.md`), lines.join("\n") + "\n");
+writeFileSync(join(RESULTS, `${base}.json`), scrub(JSON.stringify({ e: E, model: TYPED ? BACKEND : MODEL, via: VIA, backend: BACKEND, variant: VARIANT, repeat: REPEAT, items: items.length, cost, recs: recs.sort((a, b) => a.id.localeCompare(b.id) || a.run - b.run) }, null, 1) + "\n"));
+writeFileSync(join(RESULTS, `${base}.md`), scrub(lines.join("\n") + "\n"));
 console.log((TYPED ? lines.slice(0, lines.indexOf("## Wrong reads")) : lines.slice(0, 30)).join("\n"));
 console.log(`\nwrote ${base}.{json,md}`);

@@ -119,6 +119,7 @@ const pileAsk = async (prompt: string): Promise<{ text: string; tokens: number }
   };
 };
 import { seedDidDay } from "../../core/test/did-day.ts";
+import { scrub } from "./scrub.ts";
 import { seedMade } from "./seed-made.ts";
 import { seedUsageWeek } from "./seed-usage.ts";
 import { seedHistory } from "./seed-history.ts";
@@ -2592,7 +2593,7 @@ async function main() {
   // A few scenarios never take the place of a full run's file.
   const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE || OPENINGS ? "-some" : ""}.md`);
   // Scrubbed: the home folder and scratch folders never reach a committed results file.
-  writeFileSync(file, md.join("\n").split(HOME).join("~").replace(/\/(private\/)?(var\/folders|tmp)\/[^\s"'`)]+/g, "<scratch>"));
+  writeFileSync(file, scrub(md.join("\n")));
   // D175 (4): a full run records what it judged (the persona and the partner's tools, hashed), so
   // tool-budget.test.ts can tell when either changed after it.
   if (!ONLY && !PUZZLES && !RULES && !PALE && !OPENINGS) {

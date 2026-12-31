@@ -911,7 +911,8 @@ export function createRoutines(opts: {
     // The one it was on first, by names a person can tell apart, as many as a form holds.
     const all = (opts.places?.()?.computers() ?? []).map((c) => ({ ...c, name: clip(c.name, FORM_LIMITS.option - 1) }));
     const computers = [...all.filter((c) => c.id === l.device), ...all.filter((c) => c.id !== l.device)].filter((c, i, xs) => xs.findIndex((x) => x.name === c.name) === i).slice(0, FORM_LIMITS.options[1]);
-    const at = computers.find((c) => c.id === l.device)?.name;
+    // Never the one that just couldn't get its code: Work here would only fail again.
+    const at = l.remote ? undefined : computers.find((c) => c.id === l.device)?.name;
     const id = newId("d");
     const body: Bodies["decision"] = {
       decisionId: id,

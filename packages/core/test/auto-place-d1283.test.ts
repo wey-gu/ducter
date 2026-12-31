@@ -150,6 +150,8 @@ for (const [name, place, says] of cases)
     expect(ask.form!.fields.map((f) => f.kind)).toEqual(["one", "text"]);
     expect(ask.form!.fields[0]!.options).toEqual(expect.arrayContaining(["home", "studio", "attic"]));
     expect(ask.holdLabel).toBeTruthy();
+    // The computer that couldn't get the code is never picked for them.
+    if (place === broken) expect(ask.form!.fields[0]!.value).toBeUndefined();
     expect(s.work.routines.get("rt1")).toMatchObject({ state: "paused", pausedBy: "system", pauseReason: "place" });
     // The card says it: the partner isn't woken to say it again.
     for (const e of s.log.read({ kinds: ["routine", "decision"], limit: 100 })) expect(triggersPartner(e)).toBe(false);

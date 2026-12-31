@@ -32,7 +32,7 @@ if (process.env.DEMO_STAGE === "several")
     body: {
       decisionId: "d_several", routineId: "rt1", defaultOption: "hold", reversible: false, goLabel: w("就在这里做", "Work here"), holdLabel: w("让它先停着", "Leave it stopped"),
       question: w("「盯着状态页」没法继续：studio 上没有 acme/widget 的代码，也拉不下来。换个地方做？", "“Status watch” can't go on: studio has no copy of acme/widget and can't download it. Work somewhere else?"),
-      form: { submit: w("就在这里做", "Work here"), fields: [{ id: "computer", kind: "one", label: w("电脑", "Computer"), options: ["studio", "Ada's MacBook Air", "attic"], value: "studio" }, { id: "folder", kind: "text", label: w("文件夹（空着就用 acme/widget 的代码）", "Folder (blank: use acme/widget's code)") }] },
+      form: { submit: w("就在这里做", "Work here"), fields: [{ id: "computer", kind: "one", label: w("电脑", "Computer"), options: ["studio", "Ada's MacBook Air", "attic"] }, { id: "folder", kind: "text", label: w("文件夹（空着就用 acme/widget 的代码）", "Folder (blank: use acme/widget's code)") }] },
       roundPlace: { computers: [{ id: "dev_a", name: "studio" }, { id: "local", name: "Ada's MacBook Air" }, { id: "dev_b", name: "attic" }], at: "dev_a" },
     },
   });

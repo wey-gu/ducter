@@ -60,6 +60,12 @@ import { decideAfter } from "./decide-now.ts";
 import { bulkSaid } from "./bulk-said.ts";
 import { firstResultSeen, markFirstResultSeen } from "./first-result.ts";
 
+/** The thing's page `id` was opened from (its main task), when `id` is a part of it. */
+const overOf = (a: { S: Store }, id: string, from: string, over: string): string => {
+  const main = a.S.onHand?.things?.list.find((x) => !x.auto && x.main !== id && x.tasks.includes(id))?.main;
+  return main && (main === from || main === over) ? main : "";
+};
+
 /** D543: a Map whose every change is kept a moment later (the task drafts, kept on this device). */
 class KeptMap extends Map<string, string> {
   private timer?: ReturnType<typeof setTimeout>;
@@ -1845,7 +1851,9 @@ class AppState {
   leftOnHand?: () => void;
   /** D1122: where the opened task was opened from. On one pane, Back goes there (the bar, the swipe,
    *  Android's Back and Esc alike); task to task keeps it, and the page's history entry holds it. */
-  taskFrom: "onhand" | "conv" = "conv";
+  taskFrom: "onhand" | "conv" | "link" = "conv";
+  /** D1263: the thing whose page a part of it was opened from. */
+  taskOver = "";
   /** D1122: how far down 任务 / Tasks was when a task was opened from it, until it is drawn again. */
   onhandTop?: { win: number; box: number };
   /** D1122: the sidebar's order (sidebar.tsx), which ⌘⇧[ and ⌘⇧] walk; ⌃1–⌃9 its pinned things. */
@@ -4130,6 +4138,7 @@ class AppState {
     // D184: a task opened from the whole-screen On hand (or from another whole-screen task) opens
     // at the whole screen too, as on the Mac; one opened from the conversation stands beside it.
     if (r.name === "task" && r.full === undefined && this.route.name !== "conv" && this.route.full) r = { ...r, full: true };
+    this.taskOver = r.name === "task" && this.route.name === "task" ? overOf(this, r.id, this.route.id, this.taskOver) : "";
     if (r.name === "task" && this.route.name !== "task") this.taskFrom = this.route.name === "onhand" ? "onhand" : "conv";
     const mark = r.name === "task" ? { from: this.taskFrom } : null;
     const hash = routeHash(r);
@@ -4205,7 +4214,7 @@ class AppState {
       const [id, full] = task[1]!.split("/");
       const from = (history.state as { from?: string } | null)?.from;
       if (from === "onhand" || from === "conv") this.taskFrom = from;
-      else if (this.route.name !== "task") this.taskFrom = "conv"; // a link or a push: the conversation is under it
+      else if (this.route.name !== "task") this.taskFrom = "link"; // a link or a push: by things the list is over it (upFrom), else the conversation
       return this.applyRoute(full === "full" ? { name: "task", id: decodeURIComponent(id!), full: true } : { name: "task", id: decodeURIComponent(id!) });
     }
     // D513: #partners: a phone's list of partners (wide, the list is always beside: the conversation).

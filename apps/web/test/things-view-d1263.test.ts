@@ -3,6 +3,7 @@
 // changes place while the page is open.
 import { expect, test } from "bun:test";
 import type { TaskGroupView, ThingView } from "@ducter/protocol";
+import { storyFold, storyItems } from "../src/story.ts";
 import { thingsWords } from "../src/i18n-things.ts";
 import { holdJoins, thingBlocks, headingOf, type Placed, type Weight } from "../src/things-view.ts";
 
@@ -73,6 +74,33 @@ test("one that joins another while they look keeps its row, and its question sta
   drawn.clear();
   expect(holdJoins(joined, drawn, none).map((x) => x.id)).toEqual(["a"]);
   expect(holdJoins([v("c")], drawn, none).map((x) => x.id)).toEqual(["c"]);
+});
+
+test("a finished pinned one is never among the waits: today's first under Done today, an older one at the head of its block", () => {
+  const today = thing("t", "done", { doneToday: true }), old = thing("o", "done", { doneToday: undefined });
+  expect(said(page([thing("m", "moving"), thing("w"), thing("d", "done"), today], { pins: ["t"] }))).toEqual(["rest: m w", "done: t d"]);
+  expect(said(page([thing("m", "moving"), thing("w"), old], { pins: ["o"] }))).toEqual(["rest: o m w"]);
+  expect(said(page([thing("m", "moving"), old], { pins: ["o"], groups: [group("G", ["o"])] }))).toEqual(["group:G: o", "rest: m"]);
+});
+
+test("the story: what they typed, and the last thing it came to before they spoke again", () => {
+  const it = (seq: number, p?: object, marks?: object[]) => ({ seq, end: seq + 9, n: 9, at: "2026-12-31T00:00:00Z", endAt: "2026-12-31T00:00:00Z", h: 2, ...(p ? { p } : {}), ...(marks ? { marks } : {}) }) as never;
+  const slot = (seq: number, prompt: object, body: object[]) => ({ it: it(seq, prompt), turn: { seq, prompt, body } as never });
+  const say = (items: ReturnType<typeof storyItems>) => items.map((x) => `${x.k}: ${x.text}`);
+  const slots = [
+    { it: it(1, { k: "brief", seq: 1, text: "New home page", by: "partner" }) },
+    { it: it(10, { k: "partner", seq: 10, text: "redo it", yours: true }, [{ seq: 12, k: "report", w: "first" }, { seq: 14, k: "report", w: "second" }]) },
+    { it: it(20, { k: "partner", seq: 20, text: "CI passed" }) },
+    slot(30, { k: "you", seq: 30, text: "too tight" }, [{ k: "voice", seq: 31, text: "looking" }, { k: "steps", seq: 32, lines: [] }, { k: "voice", seq: 33, text: "wider now" }]),
+    slot(40, { k: "go", seq: 40, label: "Publish", text: "" }, [{ k: "report", seq: 45, text: "published", state: "done" }]),
+  ];
+  expect(say(storyItems(slots))).toEqual(["said: redo it", "came: second", "said: too tight", "came: wider now", "go: Publish", "came: published"]);
+  // The head says the latest report: the story ends before it.
+  expect(say(storyItems(slots, { seq: 45, says: "published" })).at(-1)).toBe("go: Publish");
+  const long = Array.from({ length: 30 }, (_, i) => ({ seq: i, k: "said" as const, text: String(i) }));
+  const f = storyFold(long, false);
+  expect([f.first[0]!.seq, f.hidden, f.rest[0]!.seq, f.rest.length]).toEqual([0, 21, 22, 8]);
+  expect(storyFold(long, true).rest).toHaveLength(30);
 });
 
 test("both languages have the same words", () => {

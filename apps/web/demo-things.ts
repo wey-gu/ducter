@@ -65,6 +65,12 @@ if (few) {
   // The shop: the new home page asks; its reviews and its test are Ducter's own.
   await open("home", w("首页改版", "New home page"), 7 * HOUR, {}, shop("home"));
   say("home", w("把首页改版，新品放最上面。", "Redo the home page, new arrivals on top."), "user");
+  await at(6 * HOUR);
+  report("home", { state: "progress", summary: w("新品区和分类栏换了位置，旧的轮播图拿掉了。", "New arrivals and the categories changed places; the old slideshow is gone."), evidence: [{ kind: "url", label: w("首页预览", "Preview of the home page"), ref: "https://preview.example.com/home" }] });
+  await at(5 * HOUR);
+  say("home", w("分类太挤了", "The categories are too tight"), "user");
+  await at(4 * HOUR);
+  report("home", { state: "progress", summary: w("分类改成两行，间距放大了一倍。图片在旧手机上会拉伸，也修了。", "The categories take two rows with twice the room. Pictures stretched on older phones; fixed too."), evidence: [{ kind: "url", label: w("首页预览，第 2 版", "Preview of the home page, version 2"), ref: "https://preview.example.com/home-2" }] });
   await open("home-r1", w("复审首页改版的手机排版", "Review the new home page on a phone"), 3 * HOUR, { checks: { task: "home", as: "review" } }, shop("home-r1"));
   await done("home-r1", 2 * HOUR, w("找到 1 处文字压住图片，已经修好。", "Found one line of text over a picture; it is fixed."));
   await open("home-t", w("实测首页在三种手机上", "Try the new home page on three phones"), 2 * HOUR, { checks: { task: "home", as: "test" } }, shop("home-t"));
@@ -77,6 +83,7 @@ if (few) {
   seed.tasks.setState("home", "needs_you", "hot");
 
   await open("coupon", w("优惠码不生效", "Coupon codes don't work"), 5 * HOUR, {}, shop("coupon"));
+  say("coupon", w("有客人说优惠码输了没反应，查一下。", "Customers say the coupon code does nothing. Have a look."), "user");
   await at(2 * MIN);
   say("coupon", w("原因是满减先算了，已经换过来，正在补两处检查。", "The discount was taken off first; swapped them, adding two checks."));
   await open("img", w("商品图压缩", "Smaller product pictures"), 6 * HOUR, {}, shop("img"));
@@ -85,6 +92,7 @@ if (few) {
   await wait("mail", 5 * HOUR, w("首页上线", "the home page is live"));
   // The move: done, and still being checked.
   await open("move", w("搬去新的服务器", "Move to the new server"), 28 * HOUR);
+  say("move", w("换到便宜一点的服务器，别丢东西。", "Move to a cheaper server, and don't lose anything."), "user");
   await done("move", 90 * MIN, w("搬好了，旧的留一周。", "Moved; the old one stays for a week."));
   await open("move-r", w("复审搬家后的备份", "Review the backups after the move"), 80 * MIN, { checks: { task: "move", as: "review" } });
   say("move-r", w("数据库的备份对上了，正在看图片。", "The database backup matches; on the pictures now."));

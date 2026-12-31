@@ -205,7 +205,12 @@ first wording, 因为它开始做的, was the worst for 8 of 8).
 **Nothing is said twice.** The sentence under the name is where it stands now; the story ends with what came before it, never
 with the same sentence. **A question is at most three lines, the ask first**, then what cannot be undone. The agent's full
 words stand under it when opened. A short form that drops where something goes, who sees it or what it costs is refused, and
-the full words are shown, cut at three lines.
+the full words are shown, cut at three lines. **What goes out or can't be undone** is asked short on the card, but its yes
+ends in … and opens the thing, where the full words stand over the button (D1154): nobody publishes on a sentence a model picked.
+
+**As built.** 看每一步 / See every step, under the story, opens the whole transcript there. No row of tabs over an opened
+thing; ‹ goes to 任务, or to the conversation it was opened from; a part opened from its thing goes back to the thing. A
+review has no button that merges: that is the thing's.
 
 ## 4d. The same unit everywhere
 Where a review, a test or a session still stands as if it were a thing (origin/main at 41c24bdb8, read, not all driven):

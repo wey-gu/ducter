@@ -104,7 +104,7 @@ function brief(p: Block): Block {
   if (typeof q.text === "string") q.text = cut(q.text);
   delete q.full;
   delete q.media;
-  if (p.k === "brief" || p.k === "partner") delete q.note, delete q.yours;
+  if (p.k === "brief" || p.k === "partner") delete q.note; // `yours` stays: whose words it is
   return q;
 }
 

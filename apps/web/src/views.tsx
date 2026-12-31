@@ -25,7 +25,7 @@ import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { inTongue, proofLabel, sayable } from "@ducter/protocol/src/say.ts";
 import { autoStopLine } from "@ducter/protocol/src/auto-stop.ts";
 import { autonym, LANGUAGES, words as byLang } from "@ducter/protocol/src/lang.ts";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useSheetMotion } from "./sheetmotion.ts";
 import { outsideSentence } from "./outward.ts";
 import { SheetFrame } from "./sheet-frame.tsx";
@@ -48,7 +48,7 @@ import { SetLines, setLinesFor } from "./set-said.tsx";
 import { mermaidRef } from "./mermaid-view.tsx";
 import { Coin } from "./coin.tsx";
 import { EyeNote, liveSize } from "./live.tsx";
-import { AddRow, AppsMark, BackstoryLine, BackstoryStep, Btn, Chev, ChipButton, Choice, CountDoor, DevicesMark, Facts, Gear, KindMark, NavBtn, NeedsDoor, OnHandMark, PlaceSeg, PlacesMenu, PlusMark, RailTab, Seg, TextLink, Toggle, UpdatePebble } from "./controls.tsx";
+import { AddRow, AppsMark, BackstoryLine, BackstoryStep, Btn, Chev, ChipButton, Choice, CountDoor, DevicesMark, Facts, Gear, KindMark, NavBtn, NeedsDoor, OnHandMark, PlaceSeg, PlacesMenu, type PlaceItem, PlusMark, RailTab, Seg, TextLink, Toggle, UpdatePebble } from "./controls.tsx";
 import { deviceArt, deviceCardShown, DevicesSection } from "./devcard.tsx";
 import { MOVE_PANE } from "./move-settings.tsx";
 import { MV } from "./move.tsx";
@@ -133,8 +133,9 @@ import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TAS
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
-import { aboutThing, thingChecked, ThingOf, ThingParts, thingsHere, ThingsTools } from "./things.tsx";
+import { Carded, barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { askGo } from "./ask-row.ts";
+import { aboutThing, askShort, pageOfThing, partOfThing, stepsOpen, thingChecked, thingNow, ThingOf, ThingParts, ThingQuestion, thingsBar, thingsHere, ThingsTools, ThingStory } from "./things.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -435,6 +436,7 @@ function holdWords(d: DecisionState): string {
  */
 export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: DecisionState; about: string; sm?: boolean; foot?: ComponentChildren; dflt?: boolean; lead?: ComponentChildren }) {
   const id = d.decisionId;
+  const thing = useContext(Carded); // D1263: the answer is called what its card on the list calls it
   const replying = A.replyOpen.has(id);
   const draft = A.replyDraft.get(id) ?? "";
   const size = sm ? "sm" : undefined;
@@ -474,7 +476,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : (thing && askGo(d)) || goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
@@ -862,6 +864,7 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
   const wa = d.where ? whereAsk(d.where) : undefined;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
   const chg = autoAskOf(d); // D1221
+  const short = inTask && !chg && !wa && !d.cal && !d.closing && !d.memPlugin ? askShort(d) : ""; // D1263
   // D382: put off: the question, when it asks again, and Decide now; nothing else until it is back.
   if (open && d.later)
     return (
@@ -886,8 +889,9 @@ export function DecisionBody({ d, taskId, inTask }: { d: DecisionState; taskId?:
       {/* D599: a task's own words keep their links and codes real (AskText); the card's own words are plain. */}
       <div class="q">
         {!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}
-        {chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
+        {short ? short : chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
       </div>
+      {short && <p class="q-said"><AskText text={q} /></p>}
       {chg?.box}
       {/* D1164: quieter than the question. Its last words stand right above the card on its own page. */}
       {d.stalled && !d.said && stalledWords(d, inTask).under.map((x) => <p class="q-said">{x}</p>)}
@@ -1244,7 +1248,7 @@ const heldActs = (task: Task): HeldActs => (go, rest) =>
 export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
   const h = headPrs(task);
-  if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
+  if (partOfThing(task) || (!h && (!canIntegrate(task) || p.kind !== "repo"))) return go ? <div class="btns">{go}{rest}</div> : null;
   const base = (p.kind === "repo" ? p.baseBranch : "") || "main";
   const offer = outcomeActions(task);
   const size = go ? ({ size: "sm" } as const) : {};
@@ -2537,6 +2541,22 @@ function Presence({ kind }: { kind?: "result" | "relay" }) {
 
 // ---------- header, composer ----------
 
+/** The places as a menu's rows (D548): an update that waits first. */
+export function placeItems(here?: "devices" | "onhand" | "apps" | "settings", onHand = false): PlaceItem[] {
+  const ua = A.updateAll;
+  const running = !!ua?.plan && !ua.plan.finishedAt && !ua.plan.supersededBy;
+  const n = ua?.offer.length ?? 0;
+  return [
+    ...(n > 0 || running ? [{ key: "update", label: running ? t("nav.updating") : n > 1 ? t("nav.update.n", n) : t("nav.update"), glyph: <UpdatePebble />, on: false, go: () => A.openSettings("devices") }] : []),
+    ...(onHand || here === "onhand" ? [{ key: "onhand", label: t("nav.onhand"), glyph: <OnHandMark />, on: here === "onhand" && !K.open, go: () => A.goTasks() }] : []),
+    // D1154: with no sidebar to hold it, Auto is a place here too, never only at the foot of All tasks.
+    { key: "auto", label: t("keep.section"), glyph: <AutoPlaceMark />, on: here === "onhand" && !!K.open, go: () => A.openPast?.("", "ongoing") },
+    { key: "apps", label: t("apps.place"), glyph: <AppsMark />, on: here === "apps", go: () => openShelf() },
+    { key: "devices", label: t("nav.devices"), glyph: <DevicesMark />, on: here === "devices", go: () => A.openSettings("devices") },
+    { key: "settings", label: t("nav.settings"), glyph: <Gear />, on: here === "settings", go: () => A.openSettings() },
+  ];
+}
+
 /** D262: the way to the other places, at the end of every bar: 更新 while something waits to be
  *  updated, then the places (devices, On hand, Settings; on a phone's task and On hand without On
  *  hand). D270: always the drawn marks, at every width; here: the place shown, the knob. */
@@ -2549,23 +2569,7 @@ export function Places({ here, onHand = true }: { here?: "devices" | "onhand" | 
   const narrow = useRoomy(NARROW);
   const small = useRoomy("(max-width: 999px)");
   const touch = useRoomy("(any-pointer: coarse)");
-  if (narrow || small || touch) {
-    const update = n > 0 || running ? [{ key: "update", label: running ? t("nav.updating") : n > 1 ? t("nav.update.n", n) : t("nav.update"), glyph: <UpdatePebble />, on: false, go: () => A.openSettings("devices") }] : [];
-    return (
-      <PlacesMenu
-        dot={update.length > 0}
-        segs={[
-          ...update,
-          ...(onHand || here === "onhand" ? [{ key: "onhand", label: t("nav.onhand"), glyph: <OnHandMark />, on: here === "onhand" && !K.open, go: () => A.goTasks() }] : []),
-          // D1154: with no sidebar to hold it, Auto is a place here too, never only at the foot of All tasks.
-          { key: "auto", label: t("keep.section"), glyph: <AutoPlaceMark />, on: here === "onhand" && !!K.open, go: () => A.openPast?.("", "ongoing") },
-          { key: "apps", label: t("apps.place"), glyph: <AppsMark />, on: here === "apps", go: () => openShelf() },
-          { key: "devices", label: t("nav.devices"), glyph: <DevicesMark />, on: here === "devices", go: () => A.openSettings("devices") },
-          { key: "settings", label: t("nav.settings"), glyph: <Gear />, on: here === "settings", go: () => A.openSettings() },
-        ]}
-      />
-    );
-  }
+  if (narrow || small || touch) return ((segs) => <PlacesMenu dot={segs.some((x) => x.key === "update")} segs={segs} />)(placeItems(here, onHand));
   return (
     <>
       {(n > 0 || running) && (
@@ -2619,7 +2623,10 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
     return () => clearTimeout(timer);
   }, [!!(back || level)]);
   // D1122: an opened task goes back where it was opened from, the one rule the swipe and Esc follow.
-  const tasks = wide || upFrom(A.route)?.name === "onhand";
+  const to = upFrom(A.route);
+  const tasks = wide || to?.name === "onhand";
+  // D1263: a part opened from its thing goes back to the thing.
+  if (!up && !wide && to?.name === "task") up = { label: aboutThing(to.id), go: () => A.go(to) };
   if (back || level)
     return (
       <header class="top">
@@ -2634,7 +2641,7 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
           // routes onto history, so history.back() could bounce from Tasks back into a task.
           <button class="back" aria-label={up ? up.label : tasks ? t("onhand.all") : back} onClick={() => (up ? up.go() : A.go({ name: tasks ? "onhand" : "conv" }))}>
             <Back />
-            {up ? up.label : tasks ? t("onhand.all") : t("nav.conversation")}
+            {up ? up.label : tasks ? t(A.S.onHand?.things && !wide ? "nav.onhand" : "onhand.all") : t("nav.conversation")}
           </button>
         )}
         <span style={{ flex: 1 }} />
@@ -2812,7 +2819,7 @@ export function Composer({ taskId }: { taskId?: string }) {
   // Work with a list: on one thing's page, the one making it answers.
   const about = taskId ? A.about.get(taskId) : undefined;
   // D1263: the box of a thing names it: words without a name were taken for the way to the partner.
-  const thing = taskId && !busy ? aboutThing(taskId) : "";
+  const thing = taskId && (!busy || steers) ? aboutThing(taskId) : "";
   const place: string[] = thing && !about ? [t("things.box", thing), ...(agent ? [t("composer.task.agent", agentShown)] : []), t("composer.task")] : about ? [t("piece.place", about.name), t("piece.place.short")] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
   return (
     <div class="composer-wrap" ref={wrap}>
@@ -3390,7 +3397,7 @@ export function OnHand() {
   // D216: the one list, as the phone or beside the conversation.
   return (
     <>
-      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} up={K.open ? keepUp() : undefined} extra={!wide && !K.open && <ThingsTools />} />
+      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} up={K.open ? keepUp() : undefined} own={!wide && !K.open && thingsBar()} extra={!wide && !K.open && <ThingsTools />} />
       {/* D1263: by things a pinned one leads its place in the list, said once: no tab for it here. */}
       {!byThings && <PinTabs />}
       <main class="scroll" style={{ gap: 16 }}>
@@ -3736,6 +3743,12 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !task?.historyLoaded || restore.current.done) return;
+    // D1263: an opened thing begins with its name, its question and what it came to, not at the end of its steps.
+    if (!column && !full && !wideNow && pageOfThing(id) && !stepsOpen.has(id)) {
+      scroll.current.following = false;
+      restore.current.done = scrollSettled.current = true;
+      return;
+    }
     const land = resolveTaskLanding(saved.current, {
       historyLoaded: !!task.historyLoaded,
       histStale: !!task.histStale,
@@ -3862,12 +3875,15 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   useEffect(() => void (isFolder && A.folderChanges(id)), [id, A.S.welcomed, isFolder, task?.card?.folder?.at, task?.acted]);
   // D1154: where no sidebar stands, what is pinned is one row of tabs under the bar.
   const tabs = !column && !full;
-  useTabSwipe(tabs && !wideNow, scroller);
+  // D1263: by things the list is one place, a press back: no row of tabs says it again over an opened one.
+  const byThing = tabs && !wideNow && !!A.S.onHand?.things;
+  const ofThing = byThing && !!task && pageOfThing(id);
+  useTabSwipe(tabs && !wideNow && !byThing, scroller);
   if (!task)
     return (
       <>
         {tabs && <Top back={t("nav.back")} />}
-        {tabs && <PinTabs />}
+        {tabs && !byThing && <PinTabs />}
         <main class="scroll">
           <div class="small">{t("task.loading")}</div>
         </main>
@@ -3896,6 +3912,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   const blocks = taskBlocks(task);
   const canSwitch = !!harnessOf(task) && !["dropped", "superseded"].includes(a);
   const checked = thingChecked(id); // D1263: done, and still being checked: never said to be finished
+  const thingSaid = ofThing ? safe(thingNow(task)) : "";
   const stateWord = checked ? t("things.tag.checking") : stateWordOf(task);
   const stood = isLent(task.card) ? "blocked" : a; // D1161: it waits for the person to be done with it there
   const stateSentence = stateSentenceOf(task);
@@ -3933,7 +3950,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           }
         />
       )}
-      {tabs && <PinTabs />}
+      {tabs && !byThing && <PinTabs />}
       {/* D544: a task in rounds keeps who it is while its transcript is read. */}
       {task.card?.list ? <ListLine task={task} onOpen={benchShown.taskId === id ? undefined : () => openBenchAt(task, "list")} /> : <LoopLine task={task} scroller={scroller} />}
       <main class="scroll task-page" data-look={A.lookOf(task.card?.persona)} ref={scroller} onScroll={(e) => {
@@ -3957,24 +3974,24 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           <AgentPage key={agentJob.id} task={task} job={agentJob} />
         ) : (
         <>
-        <div class="task-head" data-hero={id}>
+        <div class={`task-head${ofThing ? " of-thing" : ""}`} data-hero={id}>
           {/* D542: the partner's mark at the title's size, inline before it, never a poster beside the
               page (what it waits for is the wait line's words). */}
-          {!column && <span class="face">
+          {!column && !ofThing && <span class="face">
             <Avatar size={28} state={faceOf(stood)} still={stillFace(stood)} who={A.nameOf(task.card?.persona)} wear={A.wearOf(task.card?.persona) ?? {}} />
           </span>}
           <div class="head-words">
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
-            <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
-            <TaskMeta task={task} stateLabel={stateWord} still={checked} needs={stoppedWait(task)} placed={placed} />
+            <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(ofThing ? aboutThing(id) : waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
+            {ofThing ? thingSaid && <p class="thing-now">{thingSaid}</p> : <TaskMeta task={task} stateLabel={stateWord} still={checked} needs={stoppedWait(task)} placed={placed} />}
             {/* D1263: a part's page says whose it is, one press back. */}
             <ThingOf task={task} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
                 that it stopped without saying), then when it looks again or since when it's quiet. */}
-            {a === "blocked" && !isLent(task.card) && !heldStands(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
+            {!ofThing && a === "blocked" && !isLent(task.card) && !heldStands(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
             {/* D279: a wait of its own says when it comes back in the state and the watch card. */}
             {a === "blocked" && !isLent(task.card) && !heldStands(task) && !A.S.waiterFor(id) && taskNext(task) && <p class="waitnext">{taskNext(task)}</p>}
             {/* D679: a phone's one-column bar has no room for the PR: it stands here, its
@@ -3984,7 +4001,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             {((!compact && !column && headPrs(task)) || ((tight || column) && (headPrs(task) || headVerb(task)))) && (
               <div class="head-pr">
                 <PrChip task={task} />
-                <TaskVerb task={task} />
+                {!partOfThing(task) && <TaskVerb task={task} />}
               </div>
             )}
             {pr && !headPrs(task) && (
@@ -4000,6 +4017,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         {!task.card?.list && <FollowStrip task={task} />}
         {/* D426: the things of a many-things message this task does, each with its mark. */}
         <TaskAsks id={id} />
+        {ofThing && d && !d.resolved && <ThingQuestion d={d} />}
         {/* D1263: what else the thing it does has under way, as sentences. */}
         <ThingParts task={task} />
         {(detail || watchable || phoning) && (
@@ -4043,7 +4061,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         <WatchCard task={task} {...wakeTally(task)} titled={waitTitle} {...(finished(task) && !(a === "failed" && cantOf(task)) ? { acts: heldActs(task) } : {})} />
         <TryStrip task={task} />
         <FolderChangesView task={task} />
-        <WhatItDid task={task} blocks={blocks} scroll={scroll} />
+        {ofThing ? <ThingStory task={task} says={thingSaid || headline} steps={<WhatItDid task={task} blocks={blocks} scroll={scroll} />} /> : <WhatItDid task={task} blocks={blocks} scroll={scroll} />}
         {/* D609: the record's one line, under the last report; no card. */}
         {handoffStands(task.card?.handoff, taskInTurn(task), saidAt(task)) && <HandoffNote h={task.card!.handoff!} />}
         <OutsideActs task={task} />
@@ -4069,7 +4087,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         <>
           <TaskFoot task={task} blocks={blocks} />
           {/* A pending ask sits over the composer, where the answer is typed (D152). */}
-          {d && !d.resolved ? (
+          {ofThing && d && !d.resolved ? null : d && !d.resolved ? (
             <div class="ask-dock">
               <DecisionCard d={d} taskId={id} inTask />
             </div>

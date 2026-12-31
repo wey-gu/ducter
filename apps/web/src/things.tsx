@@ -5,13 +5,18 @@
 // know things keeps the rows of tasks (onhand.tsx).
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ThingAsk, ThingView } from "@ducter/protocol";
-import { shortTitle } from "@ducter/protocol/src/names.ts";
+import { plainWords, type EvidenceRef, type ThingAsk, type ThingView } from "@ducter/protocol";
+import { nameWidth, shortTitle } from "@ducter/protocol/src/names.ts";
 import { useResting } from "./alive.tsx";
 import { A } from "./app.ts";
 import { useSwipeAway, type Finished } from "./away.tsx";
 import { Btn, Chev, Facts, IconBtn, TaskLink } from "./controls.tsx";
 import { autoAskLead, openKeep } from "./keep.tsx";
+import { splitOutcome, stamp } from "./format.ts";
+import { markdown } from "./markdown.ts";
+import { MediaBlock } from "./media.tsx";
+import { storyFold, storyItems, type StoryItem } from "./story.ts";
+import { goWords, taskInTurn, taskSlots, waitingSends, YouWords } from "./transcript.tsx";
 import { waitCaption, waitLine } from "./work.tsx";
 import { AskActs, AskReply, CALL_LIVE, Carded, finishedOf, FIND_FROM, FindGlyph, FoldLine, GroupCard, groupsOn, L, moodOf, narrowedTo, NeedCard, NeedRow, needsLoose, openFind, OtherAskRow, OwnAskRow, PastLinks, pickClick, replying, rowFix, soon, TodoGroup, TodoPart, waitsForYou, type Room } from "./onhand.tsx";
 import { ensureSteps } from "./onhand-brief.tsx";
@@ -22,9 +27,9 @@ import { ThingMark } from "./row.tsx";
 import { partnerHere, rowSays, signOf } from "./row-says.ts";
 import { statusOf } from "./seen.ts";
 import { sidebarView } from "./sidebar.tsx";
-import { attention, type DecisionState, type Task } from "./store.ts";
+import { attention, finished, reportOf, type DecisionState, type Task } from "./store.ts";
 import { holdJoins, thingBlocks, type Block, type Placed, type Row, type Weight } from "./things-view.ts";
-import { Avatar } from "./views.tsx";
+import { Avatar, DecisionCard, placeItems, ProofLine } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const n1 = (key: string, n: number) => t(n === 1 ? `${key}.one` : key, n);
@@ -42,13 +47,26 @@ export const thingOf = (taskId: string): ThingView | undefined => A.S.onHand?.th
 const taskOf = (id: string | undefined) => (id ? A.S.tasks.get(id) : undefined);
 const nameOf = (x: ThingView) => shortTitle(x.name) || t("task.unknown");
 
+type Ask = ThingAsk & { short?: string; yes?: string };
+/** The most columns of a question a card shows whole. */
+const ASK_MAX = 120;
+
 /** An open question of it that is still open here: the stream may be ahead of the snapshot. */
 function stillAsks(a: ThingAsk): boolean {
   if (a.decisionId && A.S.decisions.get(a.decisionId)?.resolved) return false;
   const task = taskOf(a.taskId);
   return !task || attention(task) === "needs_you" || waitsForYou(task);
 }
-const asksOf = (x: ThingView) => (x.state === "needs_you" ? (x.asks ?? []).filter(stillAsks) : []);
+const asksOf = (x: ThingView): Ask[] => (x.state === "needs_you" ? (x.asks ?? []).filter(stillAsks) : []);
+
+/** The question by itself, never cut: the short one taken from its own words, or its words when they are short. */
+function askWhole(a: Ask, d: DecisionState | undefined): string {
+  if (a.short) return a.short;
+  const q = plainWords(d?.said || (d && !autoAskLead(d) && !d.cal ? d.question : "")).trim();
+  return q && !q.includes("\n") && nameWidth(q) <= ASK_MAX ? q : "";
+}
+/** The short question of an ask on this page, when its words begin with something else. */
+export const askShort = (d: DecisionState): string => (d.taskId ? ((thingOf(d.taskId)?.asks as Ask[] | undefined)?.find((a) => a.decisionId === d.decisionId)?.short ?? "") : "");
 
 /** Something to decide; a task that only stopped, or didn't work out, asks for a tap and not for an answer. */
 const isQuestion = (a: ThingAsk) => ((x) => !x || (attention(x) !== "failed" && x.card?.truth?.needs !== "stopped"))(taskOf(a.taskId));
@@ -60,7 +78,7 @@ function weigh(x: ThingView): Weight {
   }
   if (x.state === "failed") return "stuck";
   if (x.state === "working") return "moving";
-  if (x.state === "done") return x.doneToday ? "done" : "waiting"; // kept in sight by its pin
+  if (x.state === "done") return "done";
   return "waiting";
 }
 
@@ -72,35 +90,38 @@ function frontOf(x: ThingView, w: Weight): Task | undefined {
   const tasks = x.tasks.map((id) => A.S.tasks.get(id)).filter((y): y is Task => !!y);
   if (w === "needs" || (w === "stuck" && x.asks?.length)) return taskOf((asksOf(x).find(isQuestion) ?? asksOf(x)[0])?.taskId);
   if (w === "moving") return x.now?.length && !x.now.includes(x.main ?? "") ? taskOf(x.now.at(-1)) : (main ?? tasks.at(-1));
-  if (w === "waiting" && x.state !== "done") return main && !["done", "failed"].includes(signOf(main)) ? main : (tasks.find((y) => ["waiting", "rounds", "stopped"].includes(signOf(y))) ?? main);
+  if (w === "waiting") return main && !["done", "failed"].includes(signOf(main)) ? main : (tasks.find((y) => ["waiting", "rounds", "stopped"].includes(signOf(y))) ?? main);
   return main ?? tasks.at(-1);
 }
+
+/** The most columns of what a line says it waits for. */
+const WAIT_MAX = 24;
 
 /** A link in a task's own words is its words: a line has no room for an address. */
 const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)\s]*\)?/g, "$1");
 const says = (x: Task) => ((s) => ({ ...s, sentence: plain(s.sentence) }))(rowSays(x, { room: "phone" }));
 
-/** What a waiting one waits for: as core says it; until it does, the task's own words, and never ones we made. */
-function waitSays(x: ThingView, front: Task | undefined): string {
-  const w = x.wait;
-  if (x.state === "done") return front ? says(front).sentence : "";
+/** What a waiting one waits for, in one short line: as core says it, and never a report's sentence in its place. Words
+ *  too long for the line stay in the opened thing. */
+function waitSays(x: ThingView): string {
+  const w = x.wait as (ThingView["wait"] & { long?: true }) | undefined;
   if (x.left) return t("subject.left");
   if (w?.aside) return t("things.wait.aside");
   if (w?.line) return w.line;
   // A wait's own words say what has to come true ("the home page is live"); a report's name a thing.
+  if (w?.long || (w?.what && nameWidth(w.what) > WAIT_MAX)) return t("things.wait.some");
   if (w?.what) return x.tasks.some((id) => taskOf(id)?.card?.truth?.wait?.what === w.what) ? waitLine(w.what) : t("things.wait.for", w.what);
   if (w?.at) return t("things.wait.at", soon(w.at));
   if (w) return t("things.wait.none");
   if (x.failing?.length) return t(x.failing.some((f) => f.on) ? "things.failing.on" : "things.failing");
   if (x.checking) return t("things.checking");
-  const own = front ? says(front).sentence : "";
-  return own || (x.state === "stopped" ? t("things.stopped") : "");
+  return t(x.state === "stopped" ? "things.stopped" : "things.wait.some");
 }
 
 /** Its one sentence, never empty for one that moves. */
 export function thingSays(x: ThingView, w = weigh(x), now = Date.now()): string {
   const front = frontOf(x, w);
-  if (w === "waiting") return waitSays(x, front);
+  if (w === "waiting") return waitSays(x);
   if (w === "moving") {
     // Being fixed is said only while a task is on it; one at work on something else says that.
     if (x.failing?.some((f) => f.on)) return t("things.failing.on");
@@ -145,9 +166,12 @@ export function ThingsHead() {
   );
 }
 
-/** The bar's Find and ⋯ (by project, Compact, filter, views), once there is enough to look through. */
+/** The bar holds Find and one ⋯ here: the places are in it, with how the page is arranged. */
+export const thingsBar = (): boolean => thingsShown(narrowedTo(), "phone", "");
+
+/** The bar's Find, once there is enough to look through, and ⋯ (by project, Compact, filter, views; the other places). */
 export function ThingsTools() {
-  if (!thingsShown(narrowedTo(), "phone", "")) return null;
+  if (!thingsBar()) return null;
   const tasks = A.S.board().lanes.slice(0, 4).flat();
   return (
     <>
@@ -156,7 +180,7 @@ export function ThingsTools() {
           <FindGlyph />
         </IconBtn>
       )}
-      {arrangeShown() && <ArrangeMenu dots tasks={tasks} filter={L.tfilter} source={L.source} onFilter={(f) => ((L.tfilter = f), A.changed())} onSource={(x) => ((L.source = x), A.changed())} />}
+      <ArrangeMenu dots places={placeItems()} arrange={arrangeShown()} tasks={tasks} filter={L.tfilter} source={L.source} onFilter={(f) => ((L.tfilter = f), A.changed())} onSource={(x) => ((L.source = x), A.changed())} />
     </>
   );
 }
@@ -225,8 +249,10 @@ function Thing({ r, room }: { r: Row; room: Room }) {
   if (w === "needs" && ask) {
     const d: DecisionState | undefined = ask.decisionId ? A.S.decisions.get(ask.decisionId) : undefined;
     const item = front ? undefined : A.S.onHand?.truth?.needsYou.find((y) => (ask.decisionId ? y.decisionId === ask.decisionId : !!x.auto && y.keepId === x.auto));
-    const fix = front ? rowFix(front, "needs", name, room) : { d, acts: <AskActs d={d} about={name} onOpen={() => openThing(x, room)} />, hov: false };
-    const q = said?.sentence || (d ? d.said || autoAskLead(d) || d.question : "") || item?.waitsFor || item?.line || t("needs.ask.generic");
+    const go = () => (ask.taskId && !x.auto ? A.go({ name: "task", id: ask.taskId, full: room === "full" }) : openThing(x, room));
+    const fix = front && !d ? rowFix(front, "needs", name, room) : { d, acts: <AskActs d={d} yes={ask.yes ?? ""} about={name} onOpen={go} />, hov: false };
+    const whole = askWhole(ask, d);
+    const q = whole || said?.sentence || (d ? autoAskLead(d) || d.question : "") || item?.waitsFor || item?.line || t("needs.ask.generic");
     return (
       <NeedCard
         id={x.id}
@@ -234,6 +260,7 @@ function Thing({ r, room }: { r: Row; room: Room }) {
         name={name}
         persona={other(x)}
         ask={q}
+        whole={!!whole}
         d={fix.d}
         acts={fix.acts ?? <AskActs about={name} onOpen={() => openThing(x, room)} />}
         more={asks.length > 1 ? t("things.asks.more", asks.length - 1) : undefined}
@@ -542,8 +569,12 @@ export function ThingParts({ task }: { task: Task }) {
       {((x.workDone && !x.checking) || x.failing?.some((f) => f.on)) && w === "moving" ? <p class="thing-now">{thingSays(x, w)}</p> : null}
       <Carded.Provider value={true}>
         {asks.map((y) => {
-          const fix = rowFix(y, signOf(y), says(y).title, "phone");
-          return <NeedCard key={y.id} id={y.id} name={shortTitle(says(y).whole)} ask={says(y).sentence || t("needs.ask.generic")} d={fix.d} acts={fix.acts} link={(cls, inner) => <TaskLink class={cls} id={y.id} onOpen={() => A.go({ name: "task", id: y.id })}>{inner}</TaskLink>} />;
+const a = asksOf(x).find((z) => z.taskId === y.id)!;
+          const d = a.decisionId ? A.S.decisions.get(a.decisionId) : undefined;
+          const name = says(y).title;
+          const whole = askWhole(a, d);
+          const acts = d ? <AskActs d={d} yes={a.yes ?? ""} about={name} onOpen={() => A.go({ name: "task", id: y.id })} /> : rowFix(y, signOf(y), name, "phone").acts;
+          return <NeedCard key={y.id} id={y.id} name={shortTitle(says(y).whole)} ask={whole || says(y).sentence || t("needs.ask.generic")} whole={!!whole} d={d} acts={acts} link={(cls, inner) => <TaskLink class={cls} id={y.id} onOpen={() => A.go({ name: "task", id: y.id })}>{inner}</TaskLink>} />;
         })}
       </Carded.Provider>
       {list("things.checked", quiet.filter(check))}
@@ -551,3 +582,116 @@ export function ThingParts({ task }: { task: Task }) {
     </>
   );
 }
+
+/** Its question, at the top of its page: the question by itself, its answers, then the agent's full words. */
+export const ThingQuestion = ({ d }: { d: DecisionState }) => (
+  <div class="thing-ask">
+    <Carded.Provider value={true}>
+      <DecisionCard d={d} taskId={d.taskId} inTask />
+    </Carded.Provider>
+  </div>
+);
+
+/** An opened thing's page says where it stands in one sentence, under its name. */
+export function thingNow(task: Task): string {
+  const x = thingOf(task.id);
+  if (!x || mainOf(x) !== task.id) return "";
+  const w = weigh(x);
+  if (w === "done") return ""; // the outcome, said whole under its name
+  if (w === "needs") {
+    const r = reportOf(task);
+    return r ? splitOutcome(plain(r.summary))[0] : "";
+  }
+  return thingSays(x, w);
+}
+
+/** A page that stands by the thing it is of: the phone's one column, on a home that knows things. */
+export const pageOfThing = (taskId: string): boolean => ((x) => !!x && mainOf(x) === taskId)(thingOf(taskId));
+/** A review or a test of another's work: what to do with the work is on that one's page. */
+export const partOfThing = (task: Task): boolean => ((x) => !!x?.main && x.main !== task.id && !x.auto && !!task.card?.role && !task.card.role.read && task.card.role.as !== "round")(thingOf(task.id));
+
+const wholeStory = new Set<string>();
+/** The things whose every step is open, this session. */
+export const stepsOpen = new Set<string>();
+
+/** Long words show their beginning, and open where they stand. */
+function Words({ children, said }: { children: ComponentChildren; said?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const x = el.current;
+    if (!x || open) return;
+    const read = () => setCut(x.scrollHeight > x.clientHeight + 2);
+    read();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(read);
+    ro.observe(x);
+    return () => ro.disconnect();
+  }, [open]);
+  return (
+    <div class={said ? "tx you" : "st-came"} dir="auto">
+      <div ref={el} class={`st-w${open ? "" : " cut"}`}>{children}</div>
+      {(cut || open) && <button type="button" class="qlink" aria-expanded={open} onClick={() => setOpen(!open)}>{t(open ? "task.asked.less" : "task.asked.more")}</button>}
+    </div>
+  );
+}
+
+/** What they said and what came of each, with its files; every step of the work is one press under it. */
+export function ThingStory({ task, says: head, steps }: { task: Task; says: string; steps: ComponentChildren }) {
+  const seqs = new Map(task.events.map((e) => [e.seq, e] as const));
+  const over = finished(task);
+  const items = storyItems(taskSlots(task), { ...(over || head ? { seq: lastReportSeq(task) } : {}), says: head, live: taskInTurn(task) });
+  const { first, hidden, rest } = storyFold(items, wholeStory.has(task.id));
+  const open = stepsOpen.has(task.id);
+  const time = (i: StoryItem) => stamp(A.L, seqs.get(i.seq)?.ts ?? i.at);
+  const one = (i: StoryItem) => {
+    if (i.k === "go")
+      return (
+        <li key={i.seq} class="st go">
+          <p>{goWords({ k: "go", seq: i.seq, label: i.text, text: "" })}</p>
+          <time>{time(i)}</time>
+        </li>
+      );
+    const evs = i.report ? ((seqs.get(i.seq)?.body as { evidence?: EvidenceRef[] } | undefined)?.evidence ?? []).filter((e) => ["url", "file", "diff"].includes(e.kind)) : [];
+    return (
+      <li key={i.seq} class={`st ${i.k}`}>
+        {i.text.trim() && <Words said={i.k === "said"}>{i.k === "said" ? <YouWords text={i.text} /> : <div class="md" dangerouslySetInnerHTML={{ __html: markdown(i.text, undefined, true) }} />}</Words>}
+        {i.media?.length ? <MediaBlock media={i.media} side={i.k === "said" ? "user" : "task"} ctx={{ kind: "task", taskId: task.id }} /> : null}
+        {evs.length > 0 && <ProofLine task={task} evs={evs} max={3} />}
+        <time>{time(i)}</time>
+      </li>
+    );
+  };
+  if (!task.historyLoaded && !task.events.length && !task.index) return <div class="small">{t("task.loading")}</div>;
+  return (
+    <>
+      <section class="thing-story" aria-label={t("things.story")}>
+        {(items.length > 0 || task.sends.some((s) => !s.seq)) && (
+          <ol>
+            {first.map(one)}
+            {hidden > 0 && (
+              <li key="more" class="st more">
+                <FoldLine words={t("things.story.more", hidden)} open={false} onToggle={() => (wholeStory.add(task.id), A.changed())} />
+              </li>
+            )}
+            {rest.map(one)}
+            {waitingSends(task).map((x) => (
+              <li key={x.key} class="st said">{x}</li>
+            ))}
+          </ol>
+        )}
+      </section>
+      <div class="thing-steps">
+        <FoldLine words={t(open ? "things.steps.less" : "things.steps")} open={open} onToggle={() => (open ? stepsOpen.delete(task.id) : stepsOpen.add(task.id), A.changed())} />
+      </div>
+      {open && steps}
+    </>
+  );
+}
+
+const lastReportSeq = (task: Task): number | undefined => {
+  if (task.index?.lastReport) return task.index.lastReport;
+  for (let i = task.events.length - 1; i >= 0; i--) if (task.events[i]!.kind === "report") return task.events[i]!.seq;
+  return undefined;
+};

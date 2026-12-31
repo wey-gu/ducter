@@ -98,18 +98,23 @@ export function thingBlocks(i: ThingsIn): Block[] {
     return { thing, now, at: p.at, pinned: i.pinned(thing), n: p.n, g: i.groups?.find((x) => x.id === p.group) };
   });
   rows.sort((a, b) => rank(a.at) - rank(b.at) || Number(b.pinned) - Number(a.pinned) || a.n - b.n);
+  // Done before today and kept in sight by its pin: it isn't today's, and it is no wait. It leads its block.
+  const kept = rows.filter((r) => r.pinned && r.now === "done" && r.at === "done" && !r.thing.doneToday);
   const block = (key: string, rs: typeof rows, group?: TaskGroupView): Block => ({ key, ...(group ? { group } : {}), rows: rs.map(({ thing, now, at, pinned }) => ({ thing, now, at, pinned })), folded: [] });
   const open = rows.filter((r) => r.at !== "done");
   const loose = open.filter((r) => !r.g);
+  const lead = (b: Block, g?: string): Block => ({ ...b, rows: [...block("", kept.filter((r) => r.g?.id === g)).rows, ...b.rows] });
   const heads = new Map<string, typeof rows>();
   for (const r of open) if (r.g) heads.set(r.g.id, [...(heads.get(r.g.id) ?? []), r]);
   // Rows are by weight already, so a heading's first one says where it stands.
   const subjects = [...heads.values()].sort((a, b) => rank(a[0]!.at) - rank(b[0]!.at) || a[0]!.n - b[0]!.n).map((rs) => block(`group:${rs[0]!.g!.id}`, rs, rs[0]!.g));
-  const asking = subjects.filter((b) => b.rows[0]!.at === "needs");
+  for (const r of kept) if (r.g && !heads.has(r.g.id)) heads.set(r.g.id, []), subjects.push(block(`group:${r.g.id}`, [], r.g));
+  const asking = subjects.filter((b) => b.rows[0]?.at === "needs");
   const out = [block("needs", loose.filter((r) => r.at === "needs")), ...subjects, block("rest", loose.filter((r) => r.at !== "needs"))];
   // Two headings that both ask: the upper ones fold their waits, so the next question isn't pushed off the screen.
   for (const b of out) fold(b, asking.includes(b) && b !== asking.at(-1) ? 0 : WAITS_SHOWN);
-  const done = block("done", rows.filter((r) => r.at === "done"));
+  for (const b of out) if (b.key !== "needs") b.rows = lead(b, b.group?.id).rows;
+  const done = block("done", rows.filter((r) => r.at === "done" && !kept.includes(r)));
   fold(done, WAITS_SHOWN, "done");
   out.push(done);
   return out.filter((b) => b.rows.length + b.folded.length);

@@ -292,9 +292,8 @@ conversation from where it stopped: just type.
 
 A pinned group opens the way you left it, with its tasks side by side; see **Several tasks side by side** below.
 
-On a phone, what you pinned carries a small pin on Tasks and is never folded away. One row at the top of every task holds
-everything you pinned. **All** is always the first of
-them, and brings you back to every task.
+On a phone, what you pinned carries a small pin on Tasks and is never folded away. **‹ Tasks** at the
+top left of a task brings you back to all of them.
 
 ### Arrange All tasks
 
@@ -459,7 +458,7 @@ your Mac, in your browser and on your phone. One line says so, with **Undo**. Th
 - **⌃Tab** goes from column to column. In a browser, with one column open, it goes from tab to tab; most browsers keep it
   for their own tabs, and **⌥⌘←** and **⌥⌘→** do the same.
 
-On a phone there are no columns: the group's tasks are tabs in the row at the top, and **Put in a group** and **Remove
+On a phone there are no columns: the group is a heading on Tasks with its tasks under it, and **Put in a group** and **Remove
 from group** are in the task's **⋯**.
 
 ## Work running in the background
@@ -519,9 +518,10 @@ You don't have to open Ducter to know how things stand.
 
 ## On a phone
 
-The same tasks, what needs you first, with what you pinned as one row of tabs above them. Tap a task to open it. To go
+The same tasks, what needs you first, and what you pinned with a small pin. Tap one to open it: its question if it has one,
+then what you said and what came of it, with the files. **See every step** under that shows all of the work. To go
 back, tap **‹** at the top left, or, in the app, swipe in from the left edge. The button with nine dots goes to the other
-places: Tasks, Auto, your apps, devices and Settings. A sheet (Settings, a new task) closes when
+places: Tasks, Auto, your apps, devices and Settings; on Tasks itself they are in **⋯**. A sheet (Settings, a new task) closes when
 you pull it down.
 
 ## Auto

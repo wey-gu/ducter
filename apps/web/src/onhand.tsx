@@ -546,7 +546,7 @@ export const Carded = createContext(false);
 
 /** A raised card for what needs the person: whose it is, the question in three lines at most, and its answer.
  *  more: what stands under the question (that it has others too). */
-export function NeedCard({ id, name, persona, ask, d, acts, more, has, link }: { id: string; name: string; persona?: string; ask: string; d?: DecisionState; acts: ComponentChildren; more?: string; has?: string; link: (cls: string, children: ComponentChildren) => ComponentChildren }) {
+export function NeedCard({ id, name, persona, ask, whole, d, acts, more, has, link }: { /** The question by itself: shown to its end, however long. */ whole?: boolean; id: string; name: string; persona?: string; ask: string; d?: DecisionState; acts: ComponentChildren; more?: string; has?: string; link: (cls: string, children: ComponentChildren) => ComponentChildren }) {
   return (
     <div class="need-card" data-ask={id} data-has={has} data-look={persona ? A.lookOf(persona) : undefined}>
       {link(
@@ -557,7 +557,7 @@ export function NeedCard({ id, name, persona, ask, d, acts, more, has, link }: {
             {name}
             {persona && <PartnerMark persona={persona} />}
           </span>
-          <span class="nc-q">{ask}</span>
+          <span class={`nc-q${whole ? " whole" : ""}`}>{ask}</span>
           {more && <span class="nc-more">{more}</span>}
         </>,
       )}
@@ -572,15 +572,25 @@ export function NeedCard({ id, name, persona, ask, d, acts, more, has, link }: {
  * or can't be undone, or that holds more to read, only opens (`answersInRow` decides by the ask's own fields).
  * Reply… opens the card's own field under the row.
  */
-export function AskActs({ d, about, onOpen }: { d?: DecisionState; about: string; onOpen: () => void }) {
+export function AskActs({ d, yes, about, onOpen }: { d?: DecisionState; /** D1263: on a thing's card, what its yes is called ("" unnamed). */ yes?: string; about: string; onOpen: () => void }) {
   const main = useContext(Carded) ? "primary" : "secondary";
   const open = <Btn kind="secondary" size="sm" label={t("needs.keep.open")} about={about} onClick={onOpen} />;
-  if (!d || !answersInRow(d)) return open;
+  const reply = d && <Btn kind={yes === undefined ? "text" : "secondary"} size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />;
+  if (!d || !answersInRow(d)) {
+    // D1263: what goes out or can't be undone is read whole before a yes: its button names the yes and, with …, opens it.
+    if (yes === undefined || !d || d.resolved || d.pending || d.later || d.keep || d.budget) return open;
+    return (
+      <>
+        <Btn kind={main} size="sm" label={yes ? `${yes.replace(/…$/, "")}…` : t("needs.keep.open")} about={about} onClick={onOpen} />
+        {reply}
+      </>
+    );
+  }
   const go = askGo(d);
   return (
     <>
       <Btn kind={main} size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
-      <Btn kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
+      {reply}
     </>
   );
 }

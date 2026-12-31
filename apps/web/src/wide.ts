@@ -90,7 +90,8 @@ export function useCanFill(level: "onhand" | "task"): boolean {
 export function upFrom(r: Route): Route | undefined {
   if (r.name === "task") {
     // D1122: on one pane a task opened from the conversation goes back to it, one from Tasks to Tasks.
-    if (!r.full && !wideNow() && A.taskFrom === "conv") return { name: "conv" };
+    if (!r.full && !wideNow() && A.taskOver) return { name: "task", id: A.taskOver };
+    if (!r.full && !wideNow() && (A.taskFrom === "conv" || (A.taskFrom === "link" && !A.S.onHand?.things))) return { name: "conv" };
     return r.full ? { name: "onhand", full: true } : { name: "onhand" };
   }
   if (r.name === "onhand") return { name: "conv" };

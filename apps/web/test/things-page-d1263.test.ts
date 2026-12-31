@@ -70,14 +70,52 @@ describe.if(!!CHROME)("the phone's page by things", () => {
       await start(tab, demos.en!.url, "en", 390);
       await click(tab, `[...document.querySelectorAll(".by-things .ti-main")].find((e) => /Move to the new server/.test(e.textContent))`);
       await until(tab, "the thing", `document.querySelector(".thing-parts")`);
-      expect(await tab.probe(`document.querySelector(".thing-parts").innerText.replace(/\\s+/g, " ")`)).toContain("Checks Review the backups after the move: The database backup matches");
-      expect(await tab.probe(`document.querySelector(".standing").textContent`)).toContain("Being checked");
+      expect(await tab.probe(`document.querySelector(".thing-parts").innerText.replace(/\\s+/g, " ")`)).toContain("Checked Review the backups after the move: The database backup matches");
+      expect(await tab.probe(`document.querySelector(".task-head h1").textContent.trim() + "|" + document.querySelector(".thing-now").textContent.trim()`)).toBe("Move to the new server|Done; being checked.");
+      // No second list over it, and its story: their own words, never a title we made.
+      expect(await tab.probe(`document.querySelectorAll(".pin-tabs").length`)).toBe(0);
+      expect(await tab.probe(`[...document.querySelectorAll(".st.said .st-w")].map((e) => e.textContent.trim())`)).toEqual(["Move to a cheaper server, and don't lose anything."]);
       expect(await tab.probe(`document.querySelector("#composer-task").placeholder || document.querySelector(".composer-wrap").textContent`)).toContain("About Move to the new server");
       await click(tab, `document.querySelector(".thing-parts .tp")`);
       await until(tab, "the part", `document.querySelector(".thing-of")`);
       expect(await tab.probe(`document.querySelector(".thing-of").textContent.trim()`)).toBe("Part of “Move to the new server”");
-      await click(tab, `document.querySelector(".thing-of")`);
+      const back = `document.querySelector("header.top .back")`;
+      expect(await tab.probe(`${back}.textContent.trim()`)).toBe("Move to the new server");
+      await click(tab, back);
       await until(tab, "back on the thing", `document.querySelector(".thing-parts") && location.hash.includes("task=move")`);
+      expect(await tab.probe(`${back}.textContent.trim()`)).toBe("Tasks");
+      await click(tab, back);
+      await until(tab, "the list", `document.querySelector(".by-things")`);
+    });
+  });
+
+  rendered("a question stands at the top of its page as on its card; what was said and what came of it with its files; every step under it", async () => {
+    await withChrome(async (tab) => {
+      await start(tab, demos.en!.url, "en", 390, "task=home");
+      await until(tab, "the story", `document.querySelectorAll(".thing-story .st").length > 3`);
+      expect(await tab.probe(`document.querySelector("main .thing-ask .q").textContent.trim()`)).toBe("Six new arrivals or eight? Six fit one phone screen.");
+      expect(await tab.probe(`document.querySelector(".thing-ask .btn.primary").textContent.trim()`)).toBe("Show six");
+      expect(await tab.probe(`document.querySelectorAll(".ask-dock").length`)).toBe(0);
+      expect(await tab.probe(`document.querySelector("main.task-page").scrollTop`)).toBe(0);
+      expect(await tab.probe(`[...document.querySelectorAll(".thing-story .st")].map((e) => (e.classList.contains("said") ? "said: " : "came: ") + e.querySelector(".st-w").textContent.trim().slice(0, 24) + (e.querySelector(".proof") ? " +" + e.querySelector(".proof").textContent.trim() : ""))`)).toEqual([
+        "said: Redo the home page, new ",
+        "came: New arrivals and the cat +Preview of the home page",
+        "said: The categories are too t",
+        "came: The categories take two  +Preview of the home page, version 2",
+      ]);
+      expect(await tab.probe(`document.querySelectorAll(".turns").length`)).toBe(0);
+      await click(tab, `document.querySelector(".thing-steps button")`);
+      await until(tab, "every step", `document.querySelector(".turns .turn")`);
+      // A link opens a thing: the way back is the list, not a conversation nobody was in.
+      expect(await tab.probe(`document.querySelector("header.top .back").textContent.trim()`)).toBe("Tasks");
+    });
+  });
+
+  rendered("a review has no button that merges the work it reviews", async () => {
+    await withChrome(async (tab) => {
+      await start(tab, demos.en!.url, "en", 390, "task=home-r1");
+      await until(tab, "the part", `document.querySelector(".thing-of") && document.querySelector(".outcome, .headline")`);
+      expect(await tab.probe(`/Merge/.test(document.querySelector("main").innerText)`)).toBe(false);
     });
   });
 
@@ -96,6 +134,9 @@ describe.if(!!CHROME)("the phone's page by things", () => {
       await start(tab, demos.en!.url, "en", 390);
       await click(tab, `document.querySelector("header.top .more-btn")`);
       await until(tab, "the menu", pick("By project"));
+      // One ⋯ in the bar: the other places are in it.
+      expect(await tab.probe(`document.querySelectorAll("header.top .places-btn").length`)).toBe(0);
+      expect(await tab.probe(`["apps", "Settings"].every((w) => [...document.querySelectorAll('[role^="menuitem"]')].some((e) => e.textContent.includes(w)))`)).toBe(true);
       await until(tab, "all of it in sight", `((r) => r.left >= 0 && r.right <= innerWidth)(document.querySelector(".filter-menu").getBoundingClientRect())`, 2000);
       await click(tab, pick("By project"));
       await until(tab, "by project", `!document.querySelector(".by-things") && document.querySelector(".onhand-list")`);

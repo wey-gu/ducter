@@ -211,7 +211,7 @@ describe.if(!!CHROME)("in the real client", () => {
         expect(await tab.probe<number>("document.querySelectorAll('.onhand-list .decision').length")).toBe(0);
         const words = (id: string) => tab.probe<string[]>(`[...document.querySelectorAll('${row(id)} :is(.tr-acts, .nc-acts) .btn .lbl')].map((e) => e.textContent)`);
         expect(await words("n1")).toEqual(["English first", "Reply…"]);
-        expect(await words("n4")).toEqual(["Open"]);
+        expect(await words("n4")).toEqual(w < 1000 ? ["Open", "Reply…"] : ["Open"]);
         if (w < 1000) await until(tab, "a thumb's height, not the whole width", `(() => { const r = ${act("n1", 0)}.getBoundingClientRect(); return r.height >= 44 && r.width < innerWidth * 0.8; })()`);
         // Reply… opens the card's own field under the row, and Cancel takes it back.
         await press(tab, act("n1", 1));
@@ -236,7 +236,7 @@ describe.if(!!CHROME)("in the real client", () => {
         await start(tab, w, "", { "ducter.onhand.mode": "focus" });
         await tab.probe(`(location.hash = "onhand${full}", 1)`);
         await until(tab, "Tasks", `document.querySelector(".onhand-list, .task-page")`);
-        const toAll = w >= 1000 ? `document.querySelector('.sb-place[data-place="all"] .sb-main')` : `document.querySelector(".pin-tabs .ftab.all .ftab-b")`;
+        const toAll = w >= 1000 ? `document.querySelector('.sb-place[data-place="all"] .sb-main')` : `document.querySelector("header.top .back")`;
         for (const at of ["d1", "w3"]) {
           await tab.probe(`(location.hash = "task=${at}${full}", 1)`);
           await until(tab, `task ${at}`, `location.hash.startsWith("#task=${at}") && document.querySelector(".task-page")`);
@@ -249,15 +249,10 @@ describe.if(!!CHROME)("in the real client", () => {
           // D1263: on the page by things a pinned one is marked where it stands, so there is no second row of them.
           expect(await tab.probe<number>(`document.querySelectorAll(".pin-tabs").length`)).toBe(0);
           expect(await tab.probe<string[]>(`["w1", "w3", "w6", "w4", "w5", "w2", "d4"].filter((id) => !document.querySelector('.onhand-list [data-has~="' + id + '"]'))`)).toEqual([]);
+          // Nor over an opened one: the list is one press back.
           await tab.probe(`(location.hash = "task=w3", 1)`);
-          await until(tab, "a task's row of tabs", `document.querySelectorAll(".pin-tabs .ftab").length > 3`);
-          // Everything pinned is in a task's one row, each opens, and the row stays.
-          const tabs = await tab.probe<string[]>(`[...document.querySelectorAll(".pin-tabs .ftab")].map((e) => e.dataset.tab)`);
-          expect(tabs).toEqual(["", "w1", "g1", "w3", "w6", "w4", "w5", "w2", "d4"]);
-          for (const id of tabs.slice(1)) {
-            await press(tab, `document.querySelector('.pin-tabs .ftab[data-tab="${id}"] .ftab-b')`);
-            await until(tab, `tab ${id}`, `location.hash.startsWith("#task=${id}") && document.querySelector('.pin-tabs .ftab.on[data-tab="${id}"]')`);
-          }
+          await until(tab, "a task", `document.querySelector(".task-page")`);
+          expect(await tab.probe<number>(`document.querySelectorAll(".pin-tabs").length`)).toBe(0);
           await press(tab, toAll);
           await until(tab, "All tasks", isAll);
         }

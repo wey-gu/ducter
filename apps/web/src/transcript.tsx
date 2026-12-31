@@ -1103,7 +1103,7 @@ export function steerReceipt(task: Task, seq: number): "wait" | "read" | undefin
 }
 
 /** Your words to the task, with how they went in (D207, D268, D325). */
-function YouWords({ text }: { text: string }) {
+export function YouWords({ text }: { text: string }) {
   const s = splitRefs(text);
   return <WordsWithRefs text={s.text} refs={s.refs} />;
 }
@@ -1386,21 +1386,9 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
 const turnLast = (tu: Turn) => (tu.body.at(-1) ?? tu.prompt)?.seq ?? tu.seq;
 const lastLive = (tu: Turn) => tu.body.at(-1)?.k === "steps" && !!(tu.body.at(-1) as { live?: boolean }).live;
 
-/** The opened task's conversation with the agent (D210): its turns, then what you sent that the
- *  Log has yet to carry, then while it works the working line (D268). */
-export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[]; scroll?: RefObject<TaskScrollBridge> }) {
-  if (!task.historyLoaded && !task.events.length) return <div class="small">{t("task.loading")}</div>;
-  // D271: the last turn is live only while a turn is under way.
-  const own = blocks === taskBlocks(task);
-  const turns = own ? taskTurns(task) : turnsOf(blocks);
-  const moving = taskInTurn(task);
-  // D617: the brief's turn redraws when memory's record lands (a live task whose history
-  // already drew the brief before the runner logged it).
-  const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
-  const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
-  );
-  const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
+/** What you sent that the Log has yet to carry. */
+export function waitingSends(task: Task): JSX.Element[] {
+  const items: JSX.Element[] = [];
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.
   for (const sd of task.sends.filter((s) => !s.seq)) {
     const queued = sd.delivered === "queued";
@@ -1425,6 +1413,25 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
       </div>,
     );
   }
+  return items;
+}
+
+/** The opened task's conversation with the agent (D210): its turns, then what you sent that the
+ *  Log has yet to carry, then while it works the working line (D268). */
+export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[]; scroll?: RefObject<TaskScrollBridge> }) {
+  if (!task.historyLoaded && !task.events.length) return <div class="small">{t("task.loading")}</div>;
+  // D271: the last turn is live only while a turn is under way.
+  const own = blocks === taskBlocks(task);
+  const turns = own ? taskTurns(task) : turnsOf(blocks);
+  const moving = taskInTurn(task);
+  // D617: the brief's turn redraws when memory's record lands (a live task whose history
+  // already drew the brief before the runner logged it).
+  const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
+  const view = (tu: Turn, last: boolean, seq?: number) => (
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
+  );
+  const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
+  items.push(...waitingSends(task));
   if (!own)
     return (
       <div class="turns">

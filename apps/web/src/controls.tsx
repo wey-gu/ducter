@@ -93,11 +93,14 @@ export function PlaceSeg(p: { segs: { key: string; label: string; about: string;
   );
 }
 
+/** One place as a menu's row. */
+export type PlaceItem = { key: string; label: string; glyph: ComponentChildren; on: boolean; go: () => void };
+
 /** D548: the places on a narrow phone: one button (44, a drawn grid of nine dots) that opens the one
  *  clay menu (D421) with each place, its mark and its name, the place shown checked; a quiet accent
  *  dot on the button while an update waits (its row first in the menu). The wider bars keep
  *  PlaceSeg. */
-export function PlacesMenu(p: { segs: { key: string; label: string; glyph: ComponentChildren; on: boolean; go: () => void }[]; dot?: boolean }) {
+export function PlacesMenu(p: { segs: PlaceItem[]; dot?: boolean }) {
   const [open, setOpen] = useState(false);
   const at = useRef<HTMLSpanElement>(null);
   const label = A.L.t("nav.places");

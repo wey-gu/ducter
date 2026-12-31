@@ -36,7 +36,7 @@ func TestRoundPlaceCard(t *testing.T) {
 				GoLabel: w("再要一个码", "Get a new code"), RoundPlace: &protocol.RoundPlace{Act: "sign_in", At: "studio", SignIn: sign},
 				DeviceSignIn: &protocol.DeviceSignInAsk{Service: "GitHub", URL: "https://github.com/login/device", Code: "8694-B656", Until: time.Now().Add(14 * time.Minute).UTC().Format(time.RFC3339), CLI: "gh", On: "studio"}},
 			"pick": {Question: w("「盯着状态页」停着：studio 上找不到 /srv/widget。让它在哪个文件夹里做？", "“Status watch” is stopped: studio has no /srv/widget. Which folder should it work in?"),
-				GoLabel: pick, RoundPlace: &protocol.RoundPlace{Act: "pick", At: "local", Pick: pick}},
+				GoLabel: pick, RoundPlace: &protocol.RoundPlace{Act: "pick", At: "studio", Pick: pick}},
 		}
 		for name, d := range cards {
 			for _, dark := range []bool{false, true} {
@@ -61,7 +61,7 @@ func TestRoundPlaceCard(t *testing.T) {
 					sz += "-dark"
 				}
 				newTaskShot(t, tt, "mac-"+sz)
-				if dark {
+				if dark && name != "pick" {
 					continue
 				}
 				if !hasText(tt, d.Question) {
@@ -83,12 +83,19 @@ func TestRoundPlaceCard(t *testing.T) {
 						{Name: "widget-site", Place: protocol.Place{Kind: "repo", Device: "local", RepoPath: "/Users/ada/dev/widget-site"}},
 						{Name: "hawdb", Place: protocol.Place{Kind: "repo", Device: "local", RepoPath: "/Users/ada/dev/hawdb"}},
 						{Name: "elsewhere", Place: protocol.Place{Kind: "repo", Device: "studio", RepoPath: "/srv/elsewhere"}},
+						{Name: "billing", Place: protocol.Place{Kind: "repo", Device: "studio", RepoPath: "/srv/billing"}},
 						{Place: protocol.Place{Kind: "none"}},
 					}})
 					tt.Frame()
-					newTaskShot(t, tt, "mac-folders-"+string(lang))
-					if !app.addf.open || !hasText(tt, "hawdb") || hasText(tt, "elsewhere") {
-						t.Fatalf("the sheet lists the projects known there: %q", tt.Texts())
+					newTaskShot(t, tt, "mac-folders-"+string(lang)+map[bool]string{true: "-dark"}[dark])
+					// It opens on the computer the card names, with that computer's projects.
+					if !app.addf.open || app.addf.device != "studio" || !hasText(tt, "elsewhere") || hasText(tt, "hawdb") {
+						t.Fatalf("the sheet lists the projects known on studio: %q %q", app.addf.device, tt.Texts())
+					}
+					click(t, tt, "Ada's MacBook Air")
+					tt.Frame()
+					if !hasText(tt, "hawdb") || hasText(tt, "elsewhere") {
+						t.Fatalf("another computer's own projects: %q", tt.Texts())
 					}
 					click(t, tt, app.L.T("addfolder.other"))
 					tt.Frame()

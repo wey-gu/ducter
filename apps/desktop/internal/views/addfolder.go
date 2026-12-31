@@ -97,7 +97,7 @@ func (a *App) afPlaced(p protocol.PlaceChoice) {
 	}
 	// D472: chosen for a task that couldn't start: it starts there; the
 	// lens stays where it was.
-	if forTask != "" && (p.Place.Kind == "repo" || p.Place.Kind == "folder") {
+	if forTask != "" {
 		a.addf.forTask = ""
 		pl := p.Place
 		if f, ok := a.actTaskFrame("task:"+forTask+":start_in", forTask, "start_in", func(f *protocol.TaskAction) { f.Place = &pl }); ok {
@@ -260,7 +260,12 @@ func (a *App) addFolderSheet(c *ui.Context) {
 		a.enter(c, panel)
 		a.heading(c, title, t.XL)
 		if forTask != nil {
-			uiText(c.Key("af-for"), a.L.T("cant.pick.sub", forTask.Title())).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
+			line := a.L.T("cant.pick.sub", forTask.Title())
+			// D1266: one that works already starts over there; what it changed is never lost, nor carried along.
+			if left := leftIn(forTask); left != "" {
+				line = a.L.T("cant.pick.over", forTask.Title(), left)
+			}
+			uiText(c.Key("af-for"), line).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
 		}
 		if auto != "" {
 			uiText(c.Key("af-for"), a.L.T("cant.pick.sub", auto)).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
@@ -317,6 +322,10 @@ func (a *App) addFolderSheet(c *ui.Context) {
 				uiText(c.Key("af-err"), nt.err).FontSize(t.XS).TextColor(t.Failed.Ink).Padding(t.S1, t.S3)
 			}
 		})
+		// D1266: a folder taken from their words may be none at all.
+		if forTask != nil && forTask.Card != nil && (forTask.Card.PlaceBy == "words" || forTask.Card.Placing) && a.quietLink(c, "af-none", a.L.T("newtask.nowhere"), spoken(a.L, title, a.L.T("newtask.nowhere"))) {
+			a.afPlaced(protocol.PlaceChoice{Place: protocol.Place{Kind: "none"}})
+		}
 	})
 	if !open {
 		a.closeAddFolder()

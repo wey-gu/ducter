@@ -53,6 +53,40 @@ export function headingOf(x: ThingView, groups: readonly TaskGroupView[] = []): 
   return undefined;
 }
 
+/**
+ * A doubtful task starts as a thing of its own and may join another moments later (D1259). While the person looks, both
+ * stay where they are: the joined one keeps its row with what its own tasks say now, and the other isn't given that
+ * task's question or state. `last` is what was drawn; it is emptied when they look away, and the join is drawn then.
+ */
+export function holdJoins(list: readonly ThingView[], last: Map<string, ThingView>, ended: (taskId: string) => boolean): ThingView[] {
+  const there = new Set(list.map((x) => x.id));
+  const out: ThingView[] = [];
+  const held = new Map<string, string[]>(); // what it joined -> the tasks that still stand by themselves
+  for (const was of last.values()) {
+    if (there.has(was.id) || !was.tasks.length) continue;
+    const into = list.find((x) => was.tasks.some((id) => x.tasks.includes(id)));
+    if (!into) continue; // it is gone, not joined
+    held.set(into.id, [...(held.get(into.id) ?? []), ...was.tasks]);
+    out.push(share(into, was, was.tasks.filter((id) => into.tasks.includes(id)), ended));
+  }
+  const now = list.map((x) => ((off) => (off ? share(x, last.get(x.id) ?? x, x.tasks.filter((id) => !off.includes(id)), ended) : x))(held.get(x.id)));
+  last.clear();
+  for (const x of [...now, ...out]) last.set(x.id, x);
+  return [...now, ...out];
+}
+
+/** The part of `x` that `tasks` are, as `was` is called and stood. */
+function share(x: ThingView, was: ThingView, tasks: string[], ended: (taskId: string) => boolean): ThingView {
+  const own = (id?: string) => !id || tasks.includes(id);
+  // A question of no task (an Auto's) stays with the thing that has it.
+  const asks = x.asks?.filter((a) => (a.taskId ? own(a.taskId) : x.id === was.id));
+  const now = x.now?.filter(own);
+  const { asks: _a, now: _n, doneToday, ...as } = was;
+  const over = tasks.length > 0 && tasks.every(ended);
+  const state = asks?.length ? "needs_you" : now?.length ? "working" : over ? (was.state === "failed" ? "failed" : "done") : ["needs_you", "working", "done"].includes(was.state) ? "waiting" : was.state;
+  return { ...as, tasks, state, ...(asks?.length ? { asks } : {}), ...(now?.length ? { now } : {}), ...(state === "done" && (over || doneToday) ? { doneToday: true as const } : {}) };
+}
+
 /** The page from the top: what asks and is under no heading, the person's headings, the rest, what got done. */
 export function thingBlocks(i: ThingsIn): Block[] {
   const rows = i.things.map((thing): Row & { g?: TaskGroupView; n: number } => {

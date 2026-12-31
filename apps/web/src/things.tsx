@@ -23,7 +23,7 @@ import { partnerHere, rowSays, signOf } from "./row-says.ts";
 import { statusOf } from "./seen.ts";
 import { sidebarView } from "./sidebar.tsx";
 import { attention, type DecisionState, type Task } from "./store.ts";
-import { thingBlocks, type Block, type Placed, type Row, type Weight } from "./things-view.ts";
+import { holdJoins, thingBlocks, type Block, type Placed, type Row, type Weight } from "./things-view.ts";
 import { Avatar } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -114,6 +114,9 @@ export function thingSays(x: ThingView, w = weigh(x), now = Date.now()): string 
 
 /** Where each thing stood when the page was opened, what each was at the last look, and the waits opened. */
 const placed: Placed = new Map();
+/** What each was when last drawn, for one that joins another while they look. */
+const drawn = new Map<string, ThingView>();
+const afresh = () => (placed.clear(), was.clear(), drawn.clear());
 const was = new Map<string, Weight>();
 const madeAt = new Map<string, number>();
 const opened = new Set<string>();
@@ -353,7 +356,7 @@ function useLook() {
     };
     const see = () => {
       const seen = document.visibilityState === "visible" && document.hasFocus();
-      if (!seen && document.visibilityState === "hidden") placed.clear(), was.clear(); // seen again, it stands by what is true then
+      if (!seen && document.visibilityState === "hidden") afresh(); // seen again, it stands by what is true then
       say(seen);
     };
     see();
@@ -376,7 +379,7 @@ function useLook() {
 export function ThingsBoard({ room, own, others, needs, goAll }: { room: Room; own: ReturnType<typeof needsLoose>["partnerDs"]; others: ReturnType<typeof needsLoose>["otherAs"]; needs: ReturnType<typeof needsLoose>["looseNeeds"]; goAll?: ComponentChildren }) {
   useLook();
   // Opened anew (not back from a thing), it stands by what is true now.
-  useState(() => void (A.onhandTop || (placed.clear(), was.clear())));
+  useState(() => void (A.onhandTop || afresh()));
   const [, tick] = useState(0);
   // The press of a finished mark ends by itself.
   useLayoutEffect(() => {
@@ -384,7 +387,7 @@ export function ThingsBoard({ room, own, others, needs, goAll }: { room: Room; o
     const h = setTimeout(() => tick((n) => n + 1), 950);
     return () => clearTimeout(h);
   });
-  const all = A.S.onHand!.things!.list.filter((x) => x.tasks.every((id) => !A.S.awayNow.has(id)) || !x.tasks.length);
+  const all = holdJoins(A.S.onHand!.things!.list, drawn, (id) => ((y) => !y || signOf(y) === "done")(taskOf(id))).filter((x) => x.tasks.every((id) => !A.S.awayNow.has(id)) || !x.tasks.length);
   // A hand-over, and a line that stopped with more behind it, are their own card: a plan to look at, the ways on.
   const cards = (A.S.onHand?.groups?.length ? groupsOn("") : []).filter((b) => b.g.hand || b.stopped);
   const inCard = new Set(cards.flatMap((b) => [...b.ids]));

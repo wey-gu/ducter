@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import type { TaskGroupView, ThingView } from "@ducter/protocol";
 import { thingsWords } from "../src/i18n-things.ts";
-import { thingBlocks, headingOf, type Placed, type Weight } from "../src/things-view.ts";
+import { holdJoins, thingBlocks, headingOf, type Placed, type Weight } from "../src/things-view.ts";
 
 const thing = (id: string, w: Weight = "waiting", more: Partial<ThingView> = {}): ThingView & { w: Weight } => ({ id, main: id, persona: "default", name: id, tasks: [id], state: "waiting", askedAt: "2026-12-31T00:00:00Z", w, ...more });
 const group = (id: string, members: string[], more: object = {}) => ({ id, name: id, by: "you", members: members.map((taskId) => ({ taskId })), ...more }) as unknown as TaskGroupView;
@@ -54,6 +54,25 @@ test("while the page is open a thing keeps its place, whatever it becomes, and a
   expect(at([thing("a", "needs"), thing("m", "moving"), thing("n", "moving"), thing("w")])).toEqual(["needs: a", "rest: m n w"]);
   expect(at([thing("z", "moving"), thing("a", "moving"), thing("m", "done"), thing("n", "needs"), thing("w")])).toEqual(["needs: a", "rest: m n z w"]);
   expect(said(page([thing("z", "moving"), thing("a", "moving"), thing("m", "done"), thing("n", "needs"), thing("w")]))).toEqual(["needs: n", "rest: z a w", "done: m"]); // opened again
+});
+
+test("one that joins another while they look keeps its row, and its question stays its own", () => {
+  const v = (id: string, more: Partial<ThingView> = {}): ThingView => ({ id, main: id, persona: "default", name: id, tasks: [id], state: "working", now: [id], askedAt: "2026-12-31T00:00:00Z", ...more });
+  const drawn = new Map<string, ThingView>();
+  const none = () => false;
+  expect(holdJoins([v("a"), v("b")], drawn, none).map((x) => x.id)).toEqual(["a", "b"]);
+  // b is a part of a now, and asks something.
+  const joined = [v("a", { tasks: ["a", "b"], now: ["a"], state: "needs_you", asks: [{ taskId: "b", decisionId: "d" }] })];
+  const [a, b] = holdJoins(joined, drawn, none);
+  expect([a!.tasks, a!.state, a!.asks]).toEqual([["a"], "working", undefined]);
+  expect([b!.id, b!.name, b!.tasks, b!.state, b!.asks?.[0]?.decisionId]).toEqual(["b", "b", ["b"], "needs_you", "d"]);
+  // Still so at the next snapshot, and done when its task is.
+  const later = holdJoins([v("a", { tasks: ["a", "b"], now: ["a"] })], drawn, (id) => id === "b");
+  expect(later.map((x) => [x.id, x.state, x.doneToday])).toEqual([["a", "working", undefined], ["b", "done", true]]);
+  // They looked away: the join is drawn. One that is gone is never held.
+  drawn.clear();
+  expect(holdJoins(joined, drawn, none).map((x) => x.id)).toEqual(["a"]);
+  expect(holdJoins([v("c")], drawn, none).map((x) => x.id)).toEqual(["c"]);
 });
 
 test("both languages have the same words", () => {

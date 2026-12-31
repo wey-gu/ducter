@@ -42,7 +42,7 @@ The last sentence the newest task at work wrote, plain, with its time. It comes 
 ## What it costs
 
 Nothing is written, and a start reads nothing. The first look at a task reads that task's own lines (by `events_stream_kind`); the first look at any also reads
-the questions, calls and writes that lie on the channels, once. After that everything comes from events, for as long as somebody looks.
+the questions, phone calls and writes that lie on the channels, once. Many new paths are read a few at a time, so the home goes on in between. After that everything comes from events, for as long as somebody looks.
 A window says which paths it looks at (`paths_look`), gets each whole once and then its news (`paths`), gathered over half a second.
 
 Releases are the one new question to GitHub: each half hour, one call for each repository with pull requests merged in the last 14 days and not

@@ -238,6 +238,8 @@ export interface Paths {
 
 /** What came is sent together, this long after the first of it. */
 const SEND_AFTER_MS = 500;
+/** How long one reading of new paths may hold the home. */
+const SLICE_MS = 25;
 /** How far back the last words of a task under way are looked for: its steps, newest first. */
 const BACK = 80;
 
@@ -246,14 +248,12 @@ export function createPaths(o: { log: LogStore; /** The task whose work this one
   const later = o.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   let stopped = false;
 
-  // Questions, writes to a to-do's app and calls lie on the channels, not with their task: read once, at the first look.
+  // Questions, writes to a to-do's app and phone calls lie on the channels, not with their task: read once, at the first look.
   let shared: Map<string, LogEvent[]> | undefined;
   const taskOfDecision = new Map<string, string>();
-  const channels = new Set<string>(["channel"]);
   const keep = (e: LogEvent) => {
     const b = e.body as { taskId?: string; decisionId?: string };
     if (e.kind === "decision" && b.taskId) taskOfDecision.set(b.decisionId!, b.taskId);
-    channels.add(e.stream);
     const id = b.taskId ?? taskOfDecision.get(b.decisionId ?? "");
     if (!id) return;
     // A question's body can be long and little of it is used.
@@ -261,13 +261,11 @@ export function createPaths(o: { log: LogStore; /** The task whose work this one
     const slim = e.kind === "decision" ? ({ ...e, body: { decisionId: d.decisionId, taskId: id, question: cut(d.question, 120), ...(d.checkout ? { checkout: { site: d.checkout.site } } : {}) } } as unknown as LogEvent) : e;
     shared!.set(id, [...(shared!.get(id) ?? []), slim]);
   };
-  const onChannels = (e: LogEvent) => (e.kind === "connection_call" ? !e.stream.startsWith("task:") && !!(e.body as { taskId?: string }).taskId : (SHARED as string[]).includes(e.kind));
   const all = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
   const sharedNow = () => {
     if (shared) return shared;
     shared = new Map();
     for (const e of log.read({ ...all, kinds: SHARED })) keep(e);
-    for (const stream of channels) for (const e of log.read({ ...all, stream, kinds: ["connection_call"] })) if (onChannels(e)) keep(e);
     return shared;
   };
 
@@ -331,7 +329,13 @@ export function createPaths(o: { log: LogStore; /** The task whose work this one
 
   const tell = (w: Window) => {
     const out: PathChange[] = [];
+    const began = performance.now();
     for (const [id, a] of w.asks) {
+      // Paths nobody has read yet are read a few at a time: the rest of the home goes on in between.
+      if (out.length && !kept.has(keyOf(a.tasks)) && performance.now() - began > SLICE_MS) {
+        later(() => stopped || !windows.has(w) || tell(w), 0);
+        break;
+      }
       const k = pathNow(a.tasks);
       const whole = a.of !== k;
       const add = whole ? byTime(k.miles) : k.miles.slice(a.n);
@@ -361,7 +365,7 @@ export function createPaths(o: { log: LogStore; /** The task whose work this one
   };
 
   const off = log.subscribe((e) => {
-    if (shared && onChannels(e)) keep(e);
+    if (shared && (SHARED as string[]).includes(e.kind)) keep(e);
     if (!windows.size) return;
     if (e.kind === "task_event") {
       const { taskId } = e.body as Bodies["task_event"];
@@ -371,7 +375,7 @@ export function createPaths(o: { log: LogStore; /** The task whose work this one
       return;
     }
     if (e.kind === "task_state" || e.kind === "task_named") return soon();
-    if (!HEARD.has(e.kind)) return;
+    if (!HEARD.has(e.kind) || (e.kind === "connection_call" && !e.stream.startsWith("task:"))) return;
     let grew = false;
     for (const k of kept.values()) {
       const add = k.step(e);

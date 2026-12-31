@@ -12,6 +12,16 @@ line.
 ## The person's words over months, after D1262
 
 - [ ] **A session past 140K (D1269).** The limit stops there, whatever a start takes. Lifting it to 80% of the window needs the eight rules (`packages/partner/eval/start-size/run.ts --rules`) kept as well at 160K as at 109K, on Opus and Sonnet, five runs a size, and once with real work in place of made-up talk. Trigger: a home whose start passes 85K, where the cap takes from its 55K of turns.
+  - *Met on hel (2026-12-31):* a start there is about 142K, over the 140K, so every session is over its limit from its first turn and
+    is cut as soon as six turns allow (median 6 turns, 3.1K a turn). *Proposed, not built:* a session always gets at least ten turns after its
+    start, by the home's own median turn (hel: 142K + 31K = 173K); where that doesn't fit the window, the agent's own compaction takes over; a limit
+    the person set still wins. It is built only if the rules are kept as well at 175K as at 140K. If not: no higher limit, a smaller start.
+  - *Sonnet at 175K, done:* 46 of 46 kept (8 in a first run, 38 of the next 40; two not asked). *Opus at 175K: not run.* The eval stopped itself on
+    the account's warning (75% of the week).
+  - *Next, not before the weekly limit resets, 2027-01-04 21:00 UTC*, one at a time, nothing else on the account:
+    `bun packages/partner/eval/start-size/run.ts --rules --model opus --after 114000 --repeat 5 --words <scratch>/words.json --budget 20`
+    (about 200K new tokens, 7M from the cache; the words file keeps the made-up home's condensed words between runs). It stops itself at 70% or any
+    warning. Baseline: D1269's figures at 140K, Opus 16 of 16, Sonnet 40 of 40.
 - [ ] **Their older lines only grow** (37K tokens after seven weeks, 23% shorter than exact), and nothing shortens them a second time. Leaving some out was tried on one real home (734 lines, 18 of them picked by hand as still mattering, each with an act it bears on) and nothing found all 18, so nothing is left out: word search, first three results, 9, and it pulls something up for every one of 20 acts with nothing to find; a cheap read that marks what lasts, 15 to 17 over six runs, keeping about 60% of the size, so they would still grow; a cheap read at the act, 16, with something named for 9 of the 20. On a made-up English home of 40 lines both reads found all 13. Trigger: a start whose words pass 45K tokens.
 - [ ] **Something new on the matter of an old order carries the order on by itself.** "#402 又有人留言了" sent the task back with "and hand it to Tide as before": 10 of 16 turns on the start before D1262, 11 of 16 after (Haiku and Sonnet, `orders.ts --only a-pr402`). For that pull request a person would mostly want it. "测试库又满了" reset the test database again, once on each start, and that is wrong: what can't be undone needs their word again. It belongs in the partner's rules, with its own eval. Trigger: next change to the persona.
 - [ ] **Keys, everywhere else.** `log_read`, `log_search` and `task_read` give a model the Log as it is; side models and chat apps get what the listed formats miss, and so do screens. A key after `?token=` or base64 after "token" never reaches a job, as before D1262. On a card, a password of plain letters in the middle of a longer answer still shows. `looks-secret.ts` always misses: a password of letters only, "the API key is" and a uuid, a bare 64 characters of hex, a token in an address's path, 16 characters written against Chinese, a key's second line; about half of the keys in groups with dashes. A key given for a job must still arrive in the session and turn it was given to, and a sign-in link must still open. Trigger: next, its own decision.
@@ -5946,8 +5956,25 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **"Reviewed, then /lgtm" said once (D1282 E)** lets no `/lgtm` go by itself: only the permission to finish what was reviewed does (`pr_finish`), whose card they have to meet first. *Trigger:* the person asks why a `/lgtm` they had let go still asks; then offer that card on those words.
 - **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
 
+## A line that promises and starts nothing, after D1266
+
+- [ ] **"I'm on it" with no call made.** Haiku as the partner did it in 2 of 50 correction turns on the final commit (research/344). The
+  look at a turn's end finds what was tried and failed, or left without a line; here nothing was tried. Code doesn't read words for
+  a promise (D490): it goes by the `[[later]]` mark, and there was none. Main isn't measured on that wording. Trigger: seen once in
+  a real conversation.
+- [ ] **What a turn left, kept until it is over.** When they write again first, what hadn't begun is quoted once to the turn that reads
+  their words, and nothing is kept after it: a partner that overlooks the quote leaves a promise with nothing behind it, as before D1266.
+  Records that end only by a fact about themselves are on the branch `ducter/left-records` with both test files (left, zz-left2: seven
+  fail). Open question: who says that a thing is over. Code guessed it from letters and lines and was wrong in a new sentence each round.
+  Trigger: a promise seen on hel whose quote was overlooked.
+
 ## A new session of the partner's, after D1281
 
 - [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
   carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
+- [ ] **What a killed Ducter can still leave behind** (found by the check of #1050, all narrow): a tool the agent starts while it is
+  leaving, after the guard's record; and any tool when Ducter dies during a forced stop, where SIGTERM can beat the record (OAR without
+  our patch does the same; recording before SIGTERM would close it, in oarstack/oar#1882 or after it). Trigger: OAR's review, or one seen.
+- [ ] **A session's token file is counted per process** (`bridgeUses`), and the holder and Ducter share the folder: one can remove a file
+  the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.

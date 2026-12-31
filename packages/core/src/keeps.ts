@@ -3647,6 +3647,8 @@ export function registerKeepTools(
   persona: () => string,
   deviceId: (name: string) => string | undefined = (n) => n,
   o: {
+    /** D1283: where an Auto's rounds work, said in words. */
+    routines?: Pick<Routines, "get" | "workOn" | "signIn" | "placeReplied">;
     /** Whether a Keep's persona belongs to this caller (core passes its own isOf: absent and a removed partner are the default's). */
     isOf?: (keepPersona: string | undefined, persona: string) => boolean;
     /** D967: whether the turn under way, opened by a message, was opened by the person themself (absent: it was). */
@@ -3725,7 +3727,7 @@ export function registerKeepTools(
       type: "object",
       properties: {
         id: { type: "string" },
-        action: { type: "string", enum: ["pause", "resume", "look_now", "every", "stop", "ready_check"], description: "ready_check: \"准备好了吗\" / \"is it ready?\": try, changing nothing, what its rounds need on its computers" },
+        action: { type: "string", enum: ["pause", "resume", "look_now", "every", "stop", "ready_check", "sign_in"], description: "sign_in: to GitHub, on the computer it stopped on. ready_check: \"准备好了吗\" / \"is it ready?\": try, changing nothing, what its rounds need on its computers" },
         minutes: { type: "number" },
         after_round: { type: "boolean", description: "every: count the minutes from when each round ends (\"一轮做完隔 30 分钟\" / \"30 min after each round\"), never while one runs" },
         until_iso: { type: "string", description: "pause: until when" },
@@ -3743,6 +3745,7 @@ export function registerKeepTools(
         title: { type: "string" },
         cap: { type: "number" },
         computer: { type: "string" },
+        folder: { type: "string", description: "where on that computer its rounds work" },
         agent: { type: "string" },
         address: { type: "string" },
         hand: { type: "string", description: "a helper: the work, in the words of who asked" },
@@ -3756,7 +3759,7 @@ export function registerKeepTools(
       },
       required: ["id"],
     },
-    async (a: { id?: string; action?: string; minutes?: number; after_round?: boolean; until_iso?: string; until?: string; /** Before D1192, its one-round ask: still read, as once. */ next_round?: string; also?: string; once?: boolean; speaks?: string; title?: string; cap?: number; computer?: string; agent?: string; address?: string; hand?: string; from?: { chat?: string; who?: string; thread?: string; messageId?: string }; takes_from?: { chat?: string; who?: string }; doorbell?: boolean; writes?: boolean; channel?: string; keep_anyway?: boolean; rule?: { file?: string; find?: string; replace?: string; said?: string }; words?: WordsArg; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number }; off?: boolean }, ctx?: { role: string; taskId?: string; persona?: string; personSaid?: boolean; outside?: UntrustedFrom[]; hands?: { outside?: UntrustedFrom[]; asked: boolean } }) => {
+    async (a: { id?: string; action?: string; minutes?: number; after_round?: boolean; until_iso?: string; until?: string; /** Before D1192, its one-round ask: still read, as once. */ next_round?: string; also?: string; once?: boolean; speaks?: string; title?: string; cap?: number; computer?: string; folder?: string; agent?: string; address?: string; hand?: string; from?: { chat?: string; who?: string; thread?: string; messageId?: string }; takes_from?: { chat?: string; who?: string }; doorbell?: boolean; writes?: boolean; channel?: string; keep_anyway?: boolean; rule?: { file?: string; find?: string; replace?: string; said?: string }; words?: WordsArg; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number }; off?: boolean }, ctx?: { role: string; taskId?: string; persona?: string; personSaid?: boolean; outside?: UntrustedFrom[]; hands?: { outside?: UntrustedFrom[]; asked: boolean } }) => {
       const me = persona();
       const k = find(String(a.id ?? ""));
       if (!k) return { ok: false, error: `nothing called ${a.id} is looked after; see keep_list` };
@@ -3837,6 +3840,25 @@ export function registerKeepTools(
         if (!r) return { ok: false, error: "Ready check isn't available here." };
         if (r.error) return { ok: false, error: r.error };
         return { ok: true, checking: true, ...(r.ready?.needs.length ? { lastCheck: r.ready.needs.filter((n) => !n.ok).map((n) => `${n.need} on ${n.computer}`) } : {}), tell: "Say in one line that you are checking now, changing nothing, and its page will list anything missing with its fix. End your turn; you hear when it is done." };
+      }
+      // D1283: where its rounds work, said in words: a folder, or the way out of a stop for want of one. Their word only.
+      const rid = k.from.kind === "routine" ? k.from.routineId : undefined;
+      const rs = o.routines;
+      const folder = typeof a.folder === "string" ? a.folder.trim() : "";
+      const stopped = !!rid && !!rs && rs.get(rid)?.pauseReason === "place" && rs.get(rid)?.state === "paused";
+      if (folder || action === "sign_in" || (stopped && typeof a.computer === "string")) {
+        if (!rid || !rs) return { ok: false, error: "Only an Auto on a clock or a watch works in a folder." };
+        if (!theySaid(ctx) && !rs.placeReplied(rid)) return { ok: false, error: "Only the user's own words say where it works. Nothing changed." };
+        if (action === "sign_in") {
+          const r = await rs.signIn(rid);
+          return r.ok ? { ok: true, cardShown: true, tell: "A card about it stands in the conversation (the sign-in's code, or why it didn't start). End your turn; say nothing of the card." } : r;
+        }
+        const named = typeof a.computer === "string" && a.computer !== "auto" ? a.computer.trim() : "";
+        const device = named ? deviceId(named) : undefined;
+        if (named && !device) return { ok: false, error: `No computer of theirs is called "${named}". Nothing moved yet: with no computer named by them, call again now without computer (it stays on the one it stopped on).` };
+        const r = await rs.workOn(rid, device, folder || undefined);
+        const v = rs.get(rid);
+        return r.ok ? { ok: true, state: v?.state, tell: `Say in one line where it works now${v?.state === "active" && stopped ? ", and that it has gone on with the round it missed, which is what they wanted" : ""}. Ask nothing.` } : { ...r, tell: "Nothing moved. Say why in one plain line; if it was stopped, its card stands again." };
       }
       const act: KeepAction | undefined = action === "pause" ? { action: "pause", ...(a.until_iso ? { until: String(a.until_iso) } : {}) } : action === "resume" || action === "look_now" || action === "stop" ? { action } : undefined;
       if (action && action !== "every" && !act) return { ok: false, error: "action is one of pause, resume, look_now, every, stop" };

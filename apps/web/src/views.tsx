@@ -356,6 +356,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   const sd = A.standInReady.get(d.decisionId)?.default;
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
   if (d.deploys) return { line: t("decision.deploys.open") }; // D1227: a question of fact, with nothing to do or not do
+  if (d.roundPlace) return { line: t("decision.default.hold") }; // D1283: it stays stopped
   if (!d.reversible) return { line: t("decision.no_default") };
   if (d.keep?.ask === "cap") return { line: t("keep.ask.capDefault") }; // D1252
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
@@ -393,6 +394,7 @@ export function goLabel(d: DecisionState): string {
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
   if (d.finish || d.deploys) return d.goLabel; // D1227: 以后不用问我 / Don't ask me again, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
+  if (d.roundPlace) return d.goLabel; // D1283: 改到 {computer} / Move to {computer}, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   return shortGo(d.goLabel);
@@ -476,9 +478,19 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => (d.roundPlace?.act === "pick" ? A.openFolderForAsk(id) : giveAnswer(d, "go"))} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
+          {/* D1283: the other computers that would do, and signing in where that is what's missing. */}
+          {d.roundPlace && !d.deviceSignIn && !sr && (
+            <>
+              {d.roundPlace.on.slice(1).map((c) => (
+                <Btn key={c.id} kind="secondary" size={size} two label={c.label} about={about} onClick={() => A.decidePlace(id, { device: c.id }, c.label)} />
+              ))}
+              {d.roundPlace.act === "move" && d.roundPlace.signIn && <Btn kind="secondary" size={size} two label={d.roundPlace.signIn} about={about} onClick={() => A.decidePlace(id, { signIn: true }, d.roundPlace!.signIn!)} />}
+              {d.roundPlace.act === "sign_in" && d.roundPlace.pick && <Btn kind="secondary" size={size} two label={d.roundPlace.pick} about={about} onClick={() => A.openFolderForAsk(id)} />}
+            </>
+          )}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
           {/* D1227: a question of fact: two equal answers, neither suggested. */}
@@ -548,8 +560,8 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
-  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
+  const holds = (d.stalled || d.keep || d.roundPlace) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : (d.roundPlace && (d.resolved?.text ?? d.pendingText)) || goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
   const went = t("decision.resolved.go", answer);
@@ -640,7 +652,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     const words = r ? (r.text ?? "") : (d.pendingText ?? "");
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
-  if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  if (opt === "hold") return { words: ((d.stalled || d.keep || d.roundPlace) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 
@@ -1877,7 +1889,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">
-            <AskText text={d.said || t("dsi.title", d.deviceSignIn.service)} />
+            <AskText text={d.said || (d.deviceSignIn.on ? d.question : t("dsi.title", d.deviceSignIn.service))} />
           </span>
           <HoverReply k={rk} />
         </div>

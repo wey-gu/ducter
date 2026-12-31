@@ -1,7 +1,7 @@
 // Reports -> attention + decisions (D10). Reversible defaults auto-resolve; resolutions are
 // forwarded to the task through the onDecision hook (main.ts wires it to runner.send).
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
-import type { AlwaysAsk, Attention, Bodies, EvidenceRef, LogEvent, Question, StandingAction, StandingView } from "@ducter/protocol";
+import type { AlwaysAsk, Attention, Bodies, EvidenceRef, LogEvent, Question, RoundPlacePick, StandingAction, StandingView } from "@ducter/protocol";
 import { STEP_WORDS } from "@ducter/protocol/src/standing.ts";
 import { hideMemSecrets } from "@ducter/protocol/src/mem-plugins.ts";
 import { checkValues, formAnswer, type FormValues } from "@ducter/protocol/src/form.ts";
@@ -60,7 +60,7 @@ export type DecisionHook = (taskId: string, text: string, resolved: Bodies["deci
 
 export interface Decisions {
   /** extra.delivered (D233): the task already has the answer; it is not forwarded. extra.msgSeq (D236): the reply message that answered it, when the answer was a reply in the conversation. */
-  decide(decisionId: string, option: "go" | "hold" | "reply", text?: string, extra?: { delivered?: boolean; msgSeq?: number; copied?: true; /** D1021: a bring card whose files went. */ brought?: true; /** D601: Go with Always do this, and the permission it kept. */ always?: true; standing?: string; /** D943: through the CLI: never the person's own words for a standing go. */ relayed?: "cli"; /** D1018: the owner's word in their Auto run's thread. */ thread?: { said: string; messageId: string }; /** D1077: a form's values (option reply): Ducter writes the reply from them. */ form?: FormValues }): LogEvent<"decision_resolved">;
+  decide(decisionId: string, option: "go" | "hold" | "reply", text?: string, extra?: { delivered?: boolean; msgSeq?: number; copied?: true; /** D1021: a bring card whose files went. */ brought?: true; /** D601: Go with Always do this, and the permission it kept. */ always?: true; standing?: string; /** D943: through the CLI: never the person's own words for a standing go. */ relayed?: "cli"; /** D1018: the owner's word in their Auto run's thread. */ thread?: { said: string; messageId: string }; /** D1077: a form's values (option reply): Ducter writes the reply from them. */ form?: FormValues; /** D1283: the way chosen on a roundPlace card. */ place?: RoundPlacePick }): LogEvent<"decision_resolved">;
   get(decisionId: string): Bodies["decision"] | undefined;
   isPending(decisionId: string): boolean;
   /** D443: a task's questions still open (oldest first), for a reply to its line under a message. */
@@ -1012,6 +1012,15 @@ export function createDecisions(opts: {
         const d = all.get(decisionId)!;
         text = formAnswer(form, values, (d.taskId ? langOf(d.taskId, d.question) : detect(d.question)?.lang) ?? "en");
       }
+      let place: RoundPlacePick | undefined;
+      if (extra?.place !== undefined) {
+        const rp = all.get(decisionId)!.roundPlace;
+        const { device, path, signIn } = extra.place ?? {};
+        if (!rp || option !== "go") throw new Error("only a card about where an Auto works takes a place");
+        place = { ...(typeof device === "string" && device ? { device: device.slice(0, 200) } : {}), ...(typeof path === "string" && path.trim() ? { path: path.trim().slice(0, 1000) } : {}), ...(signIn === true ? { signIn } : {}) };
+        // The answer in the card's own words, never the client's.
+        text = place.signIn ? rp.signIn : (place.path ?? rp.on.find((c) => c.id === place!.device)?.label);
+      }
       if (option === "go" && form) throw new Error("a form is answered with its own Send, or in words");
       if (option === "reply" && !text?.trim()) throw new Error("reply needs text");
       // D1221: what an Auto may do by itself is said by the person, never by a program that answers for them.
@@ -1027,6 +1036,7 @@ export function createDecisions(opts: {
       // D597: a Mem connect link or key typed into a reply never reaches the task or the Log.
       if (text) body.text = hideMemSecrets(text).text;
       if (values) body.form = values;
+      if (place) body.place = place;
       if (extra?.delivered) body.delivered = true;
       if (extra?.msgSeq) body.msgSeq = extra.msgSeq;
       if (extra?.relayed) body.relayed = extra.relayed;

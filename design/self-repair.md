@@ -202,8 +202,12 @@ card:
   which of the two it would be.
 - **An Auto with nowhere to work** (D1283) never gets as far as a task: before each round `routines.ts` reads its
   place (`createRoundPlaces`, `repo-where.ts`). Its repository is found again by its address on the same computer,
-  or cloned there, and kept; otherwise the Auto pauses at once and one card asks for a computer and a folder, or to
-  leave it stopped. No try again, since nothing would be different.
+  or cloned there, and kept. Otherwise every computer of the home is looked at (a copy, or whether its git can
+  read the repository; an offline one by what it last had), the Auto stops, and one card says why, from git's
+  own answer, with the ways that would work: the computers that have or can fetch it, a sign-in to GitHub there
+  (the code's card of `device-signin.md`, with no task behind it), or a folder among the projects known there.
+  Signed in, the round runs by itself. No network there, or the computer offline, asks nothing: the next round
+  tries again and it never counts toward a pause.
 - **Somebody else's word** in its chat thread is kept, and they are told there, once a pause, that it has
   stopped and whose decision it is (`channel-door.ts`).
 

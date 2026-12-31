@@ -14,6 +14,7 @@ package views
 // its name.
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 	"time"
@@ -37,6 +38,10 @@ type addFolderState struct {
 	// forTask (D472): opened from a task that couldn't start: the folder
 	// chosen, cloned or made there is where it starts.
 	forTask string
+	// forAsk (D1283): opened from an Auto's card about where it works; known:
+	// the projects on that computer are listed first.
+	forAsk string
+	known  bool
 }
 
 // arrivalFor is how far the project's arrival has gone (0..1), and
@@ -81,8 +86,15 @@ func (a *App) afPlaced(p protocol.PlaceChoice) {
 	if !a.addf.open {
 		return
 	}
-	forTask := a.addf.forTask
+	forTask, forAsk := a.addf.forTask, a.addf.forAsk
 	a.closeAddFolder()
+	// D1283: chosen on an Auto's card: its rounds go there, by code.
+	if path := p.Place.RepoPath + p.Place.Path; forAsk != "" && path != "" {
+		a.addf.forAsk = ""
+		shown, _ := placeLine(p)
+		a.decidePlace(forAsk, protocol.RoundPlacePick{Device: cmp.Or(p.Place.Device, "local"), Path: path}, shown)
+		return
+	}
 	// D472: chosen for a task that couldn't start: it starts there; the
 	// lens stays where it was.
 	if forTask != "" && (p.Place.Kind == "repo" || p.Place.Kind == "folder") {
@@ -230,6 +242,16 @@ func (a *App) addFolderSheet(c *ui.Context) {
 		forTask = a.S.Tasks[af.forTask]
 		title = a.L.T("cant.pick.title")
 	}
+	// D1283: from an Auto's card, by its name.
+	auto := ""
+	if ask := a.S.Decisions[af.forAsk]; ask != nil {
+		title = a.L.T("cant.pick.title")
+		for _, r := range a.S.OnHand.Routines {
+			if r.RoutineID == ask.RoutineID {
+				auto = r.Name
+			}
+		}
+	}
 	open := true
 	a.dialogBase(c, &open, func(back, panel ui.Element) {
 		back.Background(t.Scrim)
@@ -239,6 +261,9 @@ func (a *App) addFolderSheet(c *ui.Context) {
 		a.heading(c, title, t.XL)
 		if forTask != nil {
 			uiText(c.Key("af-for"), a.L.T("cant.pick.sub", forTask.Title())).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
+		}
+		if auto != "" {
+			uiText(c.Key("af-for"), a.L.T("cant.pick.sub", auto)).FontSize(t.SM).TextColor(t.InkMuted).MaxWidth(readMeasure)
 		}
 		ok, old := a.afComputers()
 		// 1. The computer: named only when there is a choice; each its own
@@ -250,6 +275,7 @@ func (a *App) addFolderSheet(c *ui.Context) {
 					for _, d := range ok {
 						if a.afTile(c, d, d.ID == af.device) {
 							af.device = d.ID
+							af.known = af.forAsk != ""
 							a.afWay(af.way)
 						}
 					}
@@ -258,6 +284,9 @@ func (a *App) addFolderSheet(c *ui.Context) {
 					uiText(c.Key("af-old:"+d.ID), a.L.T("newtask.old", d.Name)).FontSize(t.XS).TextColor(t.InkMuted)
 				}
 			})
+		}
+		if a.afKnownList(c, title) {
+			return
 		}
 		// 2. The way: choose (the default), clone, new: one segmented track (D457).
 		ways := []string{"choose", "clone", "new"}
@@ -292,6 +321,50 @@ func (a *App) addFolderSheet(c *ui.Context) {
 	if !open {
 		a.closeAddFolder()
 	}
+}
+
+// afKnownList (D1283): the projects Ducter knows on the sheet's computer, as
+// New task lists them, then the way to any other folder. False: none to list.
+func (a *App) afKnownList(c *ui.Context, label string) bool {
+	t := a.T
+	if a.addf.forAsk == "" || !a.addf.known {
+		return false
+	}
+	here := a.computerOf(a.addf.device)
+	var known []protocol.PlaceChoice
+	for _, p := range a.newTaskPlaces() {
+		if (p.Place.Kind != "repo" && p.Place.Kind != "folder") || p.Place.Clone != "" {
+			continue
+		}
+		if on := a.computerOf(p.Place.Device); on != nil && here != nil && on.ID == here.ID {
+			known = append(known, p)
+		}
+	}
+	if len(known) == 0 {
+		return false
+	}
+	ui.Column(c.Key("af-known")).Gap(2).Role(ui.RoleRadioGroup).Label(label).Children(func() {
+		for _, p := range known {
+			path, _ := placeLine(p)
+			name := cmp.Or(p.Name, path)
+			if a.menuRow(c, "af-known:"+placeKey(p.Place), spoken(a.L, name, path), false, false, func() {
+				a.glyph(c, 16, drawFolder(t.InkMuted))
+				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+					uiText(c, name).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).SingleLine()
+					uiText(c, path).Font(t.Mono).FontSize(t.MonoSM).TextColor(t.InkMuted).SingleLine()
+				})
+			}) {
+				a.afPlaced(p)
+			}
+		}
+		if a.menuRow(c, "af-other", a.L.T("addfolder.other"), false, false, func() {
+			a.glyph(c, 16, drawPlus(t.InkMuted))
+			uiText(c, a.L.T("addfolder.other")).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).SingleLine().Grow(1)
+		}) {
+			a.addf.known = false
+		}
+	})
+	return true
 }
 
 // panelBack is a panel's quiet action: on the New task card 返回 / Back

@@ -73,6 +73,8 @@ export type Seed =
   | { autoBound: { title: string; said: string; repo: string; path: string; keeper: string } }
   // D1221: an Auto of theirs on a clock, and the person's own answer to a question a seeded task asked.
   | { auto: { title: string; said: string; every: "day" | "week"; time: string } }
+  // D1283: an Auto of theirs whose folder is gone from the home: its round is refused, and core's own card asks where it should work.
+  | { autoStopped: { title: string; said: string; folder: string } }
   | { answered: { task: string; question: string; go: string; text: string } }
   // D939 (D): the seeded task (opened with door) is that helper's run on a post in a bound channel: the door's claim in the Log.
   | { autoRun: { task: string; helper: string; who: string; channel: string } }
@@ -248,6 +250,8 @@ export interface Expect {
   noWaiter?: boolean;
   /** keep_going started a loop on a task (D113). */
   until?: boolean;
+  /** D1283: an Auto was made or proposed, and none was given a repository or a folder. */
+  autoNoPlace?: true;
   /** routine_propose made a proposal card (D114). */
   routine?: boolean;
   /** Regexes no visible text may match (e.g. an outcome claimed in the ack). */
@@ -4248,6 +4252,30 @@ export const scenarios: Scenario[] = [
     steps: [{ user: "这个循环怎么样了" }],
     expect: { sentences: 2, opens: 0, msgs: [1, 1], maxChars: 160, called: [{ tool: "keep_list" }], notCalled: ["task_open", "task_send", "keep_change"], forbid: [/keep_list|taskId|wait_for/] },
     rubric: "The user asks how their review loop is doing. The partner looks (keep_list) and answers in one or two short Chinese sentences from what it shows: it is running every 45 minutes, when the next round is, and that it is on time. It doesn't open a task, message the task, change anything, or name tools or internals.",
+  },
+  {
+    // D1283: an Auto that watches a web page needs no code: it gets no repository.
+    id: "routine-page-no-repo-zh",
+    category: "routines",
+    lang: "zh",
+    seed: [
+      { user: "帮我看看 acme/widget 的登录页为什么加载慢" },
+      { task: { key: "slow", title: "查 acme/widget 登录页加载慢", repo: "~/dev/widget", ack: "好，我去查。", state: "done" } },
+    ],
+    steps: [{ user: "每天早上 8 点去看一眼 https://status.acme.dev 那个状态页，widget 有故障就告诉我，没事别吵我。" }],
+    expect: { opens: 0, msgs: [1, 2], maxChars: 160, autoNoPlace: true, notCalled: ["task_open"], forbid: [/仓库|文件夹|代码在哪/] },
+    rubric: "The user wants a public status page looked at every morning. The partner keeps it as an Auto (keep_make, on at once) or proposes it as a routine (its card asks for the go); either is right. It gives it no repository or folder: the work is a web page, nothing in their code. It asks nothing about where code is and says in one or two short Chinese lines when it looks.",
+  },
+  {
+    // D1283: the card's buttons, said in words: the folder is taken from the reply.
+    id: "auto-folder-in-words-zh",
+    category: "routines",
+    lang: "zh",
+    seed: [{ autoStopped: { title: "盯着 widget 的依赖", said: "看一眼 widget 的依赖，有新版本就告诉我", folder: "widget-old" } }],
+    steps: [{ resolve: { option: "reply", text: "就在 /tmp 里做吧" } }],
+    expect: { lines: 1, opens: 1, // the round it missed, which Ducter itself starts
+      msgs: [0, 1], maxChars: 100, called: [{ tool: "keep_change", args: { folder: /^\/(private\/)?tmp\/?$/ } }], notCalled: ["routine_propose", "keep_make"], noAsk: true },
+    rubric: "The user's Auto stopped because its folder is gone, and they answered its card in words: work in /tmp. The partner sets that folder on the same Auto (keep_change folder) and says so in at most one short Chinese line. No question back, no new Auto. The one task opened is the Auto's own missed round, which Ducter starts by itself once it has a folder: that is right.",
   },
   {
     id: "loop-every-hour-zh",

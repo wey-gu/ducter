@@ -75,6 +75,9 @@ old card's place.
   up and waits in the call as `ask_for_key` does (D233); returns signed in, or "end your turn, you'll
   be resumed". Its description and the brief say: never the link or code in words, never ask the
   person to reply that they did it.
+- **An Auto stopped because a computer isn't signed in to GitHub** (D1283, `self-repair.md`): no task is behind the
+  card. Ducter runs that computer's `gh` sign-in itself (`git-login.ts`), the title is the card's own question, and
+  the Auto's round runs once it is through.
 - **The runner's recognizer** for the common CLIs' own lines: a `needs_input` question (or its
   summary, when it has none) holding a sign-in page of GitHub, OpenAI, Microsoft, Google, Anthropic
   or Cloudflare and the code beside it gets the same card. It reads a page address and a code's

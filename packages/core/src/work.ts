@@ -1170,7 +1170,7 @@ export function createWork(o: WorkOptions): Work {
         brief: { type: "string", description: "What each run does, self-contained (no reference to this conversation), with done-criteria" },
         place: {
           type: "object",
-          description: "Where each run works (like task_open's place); omit for none",
+          description: "Only when each run works in its files (like task_open's place); omit for a web page or an inbox",
           properties: { kind: { type: "string", enum: ["none", "repo", "folder", "browser"] }, device: { type: "string" }, repoPath: { type: "string" }, remote: { type: "string" }, path: { type: "string" }, profile: { type: "string" } },
           required: ["kind"],
         },

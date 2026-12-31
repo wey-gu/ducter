@@ -686,9 +686,11 @@ export interface Bodies {
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
     budget?: { monthTokens: number };
     // D1283: an Auto's rounds have nowhere to work (its folder or repository isn't there, or none was
-    // recorded) and nothing found it again: the form's computer and folder are where they go from now
-    // on, Hold leaves it stopped. `computers`: the form's names, as ids ("local": the home).
-    roundPlace?: { computers: { id: string; name: string }[]; at?: string; remote?: string };
+    // recorded) and nothing found it again. Go does `act`: they go on from now on on on[0]; or GitHub
+    // is signed in to on that computer (this card, then with deviceSignIn); or a folder is chosen (the
+    // client's picker, answered with `place`). `on`: the computers that would do, with their buttons'
+    // words, the first one Go's. `at`: the computer it was on. Hold leaves it stopped.
+    roundPlace?: { act: "move" | "sign_in" | "pick"; on: { id: string; name: string; label: string; path?: string }[]; at?: string; remote?: string; signIn?: string; pick?: string };
     signIn?: SignInAsk; // D151: a sign-in card; Go = 好了 / Done in the live view
     pay?: PayAsk; // D191: 付款 / Pay: merchant, amount, card; Go pays once, no default
     checkout?: CheckoutAsk; // D436: 去付款 / Go to checkout: the person pays in the live view; Go = 付好了 / I've paid, no default
@@ -811,7 +813,7 @@ export interface Bodies {
   // D539: a key copied between the person's computers on their Go (names only, never a value), or
   // one removed from a computer in Settings (removed: that computer's name, by "user").
   key_copy: { decisionId?: string; env: string; name: string; from: string; to: string[]; failed?: { name: string; why: string }[]; removed?: string; by: "go" | "user" };
-  decision_resolved: { decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values, the reply `text` written from them. */ form?: import("./form.ts").FormValues; by: "user" | "default" | "ended" | "said" | "standin"; now?: boolean; delivered?: boolean; msgSeq?: number; settled?: true; /** D599: a one-time-code sign-in seen through (its CLI's own check, or the task's word): settled, by "ended", and its task goes on. */ signedIn?: true; posted?: true; said?: string; action?: StandingAction; standing?: string; /** D601: Go given with 以后这类直接做 / Always do this: `standing` is the permission the tap kept. */ always?: true; /** D585: answered by the person's own words typed in the task itself: closes the card, wakes nobody (the task heard them). */ inTask?: true; /** D659 (#257): a staged connection write; its outcome (not this line) wakes the partner. */ write?: { connection: string; action: string }; /** D943: answered through the CLI (`ducter answer`): its reply is never the person's own words for a standing go. */ relayed?: "cli"; /** D965: by "standin": 代你答 answered it for the person from their own earlier words (option reply, `text` the answer); the words it stood on. */ standin?: import("./stand-in.ts").StandInAnswer; /** D1018: answered by the owner's own word in their Auto run's thread (their linked account): the words and the message. */ thread?: { said: string; messageId: string } };
+  decision_resolved: { decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1283: which of a roundPlace card's ways their Go took (absent: its first). */ place?: RoundPlacePick; /** D1077: a form's values, the reply `text` written from them. */ form?: import("./form.ts").FormValues; by: "user" | "default" | "ended" | "said" | "standin"; now?: boolean; delivered?: boolean; msgSeq?: number; settled?: true; /** D599: a one-time-code sign-in seen through (its CLI's own check, or the task's word): settled, by "ended", and its task goes on. */ signedIn?: true; posted?: true; said?: string; action?: StandingAction; standing?: string; /** D601: Go given with 以后这类直接做 / Always do this: `standing` is the permission the tap kept. */ always?: true; /** D585: answered by the person's own words typed in the task itself: closes the card, wakes nobody (the task heard them). */ inTask?: true; /** D659 (#257): a staged connection write; its outcome (not this line) wakes the partner. */ write?: { connection: string; action: string }; /** D943: answered through the CLI (`ducter answer`): its reply is never the person's own words for a standing go. */ relayed?: "cli"; /** D965: by "standin": 代你答 answered it for the person from their own earlier words (option reply, `text` the answer); the words it stood on. */ standin?: import("./stand-in.ts").StandInAnswer; /** D1018: answered by the owner's own word in their Auto run's thread (their linked account): the words and the message. */ thread?: { said: string; messageId: string } };
   // D382: 晚点再问我 / Ask me later: the person put a waiting question off to `until`. It stays
   // open (answering it still works) but out of Needs you; its countdown stops.
   decision_later: { decisionId: string; until: string; by: "user" };
@@ -1873,6 +1875,12 @@ export interface TaskCard {
  * D395: why a task couldn't start where it was to work, in a word the clients put in their own
  * language ("没能开始：Hetzner Server 上没有 mem 的代码"), and the fixes core found for it.
  */
+/** D1283: a way chosen on an Auto's card about where its rounds work: a computer, a folder there, or signing in to GitHub there. */
+export interface RoundPlacePick {
+  device?: string;
+  path?: string;
+  signIn?: true;
+}
 export interface CantStart {
   /**
    * no_repo: no git repository there; no_folder: no such folder; clone_failed: cloning it there failed.
@@ -2406,7 +2414,7 @@ export type ClientFrame =
   // payment's fill, never logged.
   // key, once (D233): a key card's Go carries the key the person pasted (kept in Autofill unless
   // once; never logged, never sent back) and whether it is for this task only.
-  | { t: "decide"; decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values (option reply); Ducter writes the words. */ form?: import("./form.ts").FormValues; cvc?: string; key?: string; once?: boolean; /** D601: Go and 以后这类直接做 / Always do this (option go, on a card with `always` only). */ always?: true }
+  | { t: "decide"; decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values (option reply); Ducter writes the words. */ form?: import("./form.ts").FormValues; /** D1283: option go, on a card with roundPlace only. */ place?: RoundPlacePick; cvc?: string; key?: string; once?: boolean; /** D601: Go and 以后这类直接做 / Always do this (option go, on a card with `always` only). */ always?: true }
   // D382: 晚点再问我 / Ask me later: put the question off to `until` (ISO); null brings it back now
   // (现在就定 / Decide now).
   | { t: "later"; decisionId: string; until: string | null }

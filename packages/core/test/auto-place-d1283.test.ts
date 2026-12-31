@@ -7,6 +7,9 @@ import { join } from "node:path";
 import type { Bodies, Place, RoutineTrigger, TaskCard } from "@ducter/protocol";
 import { answerWakesPartner } from "@ducter/protocol/src/answer-wake.ts";
 import { planPlace } from "../../runner/src/places.ts";
+import type { CantRead } from "@ducter/protocol/src/clones.ts";
+import { answerClones } from "@ducter/protocol/src/clones.ts";
+import type { GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
@@ -29,8 +32,8 @@ const flush = async () => {
 };
 
 /** What each computer holds: folders (a git repository or not), copies of repositories, and whether its git can read one. */
-type Disk = Record<string, { folders?: Record<string, "repo" | "folder">; clones?: string[]; canRead?: boolean; offline?: true }>;
-const NAMES: Record<string, string> = { local: "home", dev_a: "studio", dev_b: "attic" };
+type Disk = Record<string, { folders?: Record<string, "repo" | "folder">; clones?: string[]; canRead?: boolean; why?: CantRead; offline?: true; github?: "signed_out" | string }>;
+const NAMES: Record<string, string> = { local: "home", dev_a: "studio", dev_b: "attic", dev_c: "loft", dev_d: "shed" };
 const broken = { kind: "repo", remote: "acme/widget", device: "dev_a" } as unknown as Place;
 const hourly: RoutineTrigger = { kind: "time", every: "hours", hours: 1, time: "10:00", zone: "world", tz: "UTC" };
 
@@ -47,13 +50,21 @@ function world(disk: Disk, dir = tempDir()) {
     computers,
     async clones(dev, _remote, probe) {
       if (disk[dev]?.offline) return "offline";
-      return { clones: (disk[dev]?.clones ?? []).map((path) => ({ path })), ...(probe ? { canRead: disk[dev]?.canRead ?? false } : {}) };
+      return { clones: (disk[dev]?.clones ?? []).map((path) => ({ path })), ...(probe ? { canRead: disk[dev]?.canRead ?? false, ...(disk[dev]?.why ? { why: disk[dev]!.why } : {}) } : {}) };
     },
+    known: (dev) => disk[dev]?.clones ?? [],
     folder: folder as never,
     now: () => clock.now(),
     keepMs: 0,
   });
-  const places = createRoundPlaces({ where, computers, folder: folder as never });
+  const signs: Record<string, (s: GitLoginState) => void> = {};
+  const github = async (dev: string, action: "status" | "start" | "wait"): Promise<GitLoginState> => {
+    const g = disk[dev]?.github;
+    if (action === "start") return { state: "code", code: "ABCD-1234", url: "https://github.com/login/device" };
+    if (action === "wait") return new Promise((done) => (signs[dev] = done));
+    return g === undefined ? { state: "no_gh" } : g === "signed_out" ? { state: "signed_out" } : { state: "signed_in", account: g };
+  };
+  const places = createRoundPlaces({ where, computers, folder: folder as never, github });
   const start = () => {
     const log = openLog({ path: join(dir.dir, "ducter.db"), persona: "default", clock });
     const tasks = createRegistry(log, clock);
@@ -85,7 +96,7 @@ function world(disk: Disk, dir = tempDir()) {
     const close = () => (work.stop(), log.close());
     return { log, tasks, work, opened, bodies, asks, close, failed: () => bodies("routine_run").filter((r) => r.state === "failed") };
   };
-  return { clock, dir, start, disk };
+  return { clock, dir, start, disk, signs };
 }
 
 /** An Auto as the older version wrote it: on, with a place nobody checked. */
@@ -104,8 +115,8 @@ const hours = async (w: ReturnType<typeof world>, n: number) => {
     await flush();
   }
 };
-const send = (s: ReturnType<ReturnType<typeof world>["start"]>, form: Record<string, string>) =>
-  s.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: s.asks()[0]!.decisionId, option: "reply", text: "x", form, by: "user" } });
+const go = (s: ReturnType<ReturnType<typeof world>["start"]>, place?: Bodies["decision_resolved"]["place"]) =>
+  s.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: s.asks()[0]!.decisionId, option: "go", ...(place ? { place } : {}), by: "user" } });
 
 test("a recorded repository with no folder is found by its address on its own computer, and kept", async () => {
   const w = world({ local: {}, dev_a: { clones: ["/src/widget"] } });
@@ -147,11 +158,11 @@ for (const [name, place, says] of cases)
       for (const x of says) expect(t).toContain(x);
     }
     expect(ask.question).toContain("Status watch");
-    expect(ask.form!.fields.map((f) => f.kind)).toEqual(["one", "text"]);
-    expect(ask.form!.fields[0]!.options).toEqual(expect.arrayContaining(["home", "studio", "attic"]));
+    // Nothing would work anywhere: a folder is chosen, never typed into an empty box, and no computer is offered.
+    expect(ask.form).toBeUndefined();
+    expect(ask.roundPlace).toMatchObject({ act: "pick", on: [] });
+    expect(ask.goLabel).toBe(ask.roundPlace!.pick!);
     expect(ask.holdLabel).toBeTruthy();
-    // The computer that couldn't get the code is never picked for them.
-    if (place === broken) expect(ask.form!.fields[0]!.value).toBeUndefined();
     expect(s.work.routines.get("rt1")).toMatchObject({ state: "paused", pausedBy: "system", pauseReason: "place" });
     // The card says it: the partner isn't woken to say it again.
     for (const e of s.log.read({ kinds: ["routine", "decision"], limit: 100 })) expect(triggersPartner(e)).toBe(false);
@@ -167,7 +178,7 @@ test("the ask survives a restart, once; a folder and a computer answer it and th
   cleanups.push(() => s.close());
   await hours(w, 2);
   expect(s.asks().length).toBe(1);
-  send(s, { computer: "attic", folder: "/work/widget" });
+  go(s, { device: "dev_b", path: "/work/widget" });
   await flush();
   expect(s.asks().length).toBe(0);
   expect(s.opened).toEqual([{ kind: "repo", device: "dev_b", repoPath: "/work/widget" }]);
@@ -178,7 +189,9 @@ test("another computer alone is enough when the repository is known", async () =
   const w = world({ local: {}, dev_a: {}, dev_b: { canRead: true } });
   const s = old(w, broken);
   await hours(w, 1);
-  send(s, { computer: "attic", folder: "" });
+  expect(s.asks()[0]).toMatchObject({ goLabel: "Move to attic", roundPlace: { act: "move", on: [{ id: "dev_b" }] } });
+  expect(s.asks()[0]!.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget and can't download it. attic can download it. Move there?");
+  go(s);
   await flush();
   expect(s.opened[0]).toMatchObject({ device: "dev_b", clone: "acme/widget" });
 });
@@ -187,7 +200,7 @@ test("an answer that isn't there either is asked again, naming it; left stopped 
   const w = world({ local: {}, dev_a: {} });
   const s = old(w, broken);
   await hours(w, 1);
-  send(s, { computer: "home", folder: "/nope" });
+  go(s, { device: "local", path: "/nope" });
   await flush();
   expect(s.asks().length).toBe(1);
   expect(s.asks()[0]!.question).toContain("/nope");
@@ -213,10 +226,119 @@ test("its page's own computer choice answers it too", async () => {
 });
 
 test("their pick is carried out by code; their words still reach the partner", () => {
-  const d = { decisionId: "d", question: "?", goLabel: "Go", defaultOption: "hold", reversible: false, roundPlace: { computers: [] } } as Bodies["decision"];
-  expect(answerWakesPartner(d, { option: "reply", form: { folder: "/x" } })).toBe(false);
+  const d = { decisionId: "d", question: "?", goLabel: "Go", defaultOption: "hold", reversible: false, roundPlace: { act: "pick", on: [] } } as Bodies["decision"];
+  expect(answerWakesPartner(d, { option: "go" })).toBe(false);
   expect(answerWakesPartner(d, { option: "hold" })).toBe(false);
   expect(answerWakesPartner(d, { option: "reply" })).toBe(true);
+});
+
+test("the computers that would do are offered, the ones that have the code first; the ones that wouldn't aren't", async () => {
+  const w = world({ local: {}, dev_a: { why: "no_access", github: "ada" }, dev_b: { canRead: true }, dev_c: { clones: ["/c/widget"], folders: { "/c/widget": "repo" } }, dev_d: { clones: ["/d/widget"], offline: true } });
+  const s = old(w, broken);
+  await hours(w, 1);
+  const ask = s.asks()[0]!;
+  expect(ask.roundPlace!.on.map((c) => c.name)).toEqual(["loft", "attic", "shed"]);
+  expect(ask.goLabel).toBe("Move to loft");
+  expect(ask.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget, and its GitHub account, ada, can't see it. loft has it. Move there?");
+  expect(ask.roundPlace!.signIn).toBeUndefined();
+  go(s, { device: "dev_b" });
+  await flush();
+  expect(s.opened[0]).toMatchObject({ device: "dev_b", clone: "acme/widget" });
+});
+
+test("only one that is away has it: it is offered as that, and the round waits for it there", async () => {
+  const w = world({ local: {}, dev_a: {}, dev_d: { clones: ["/d/widget"], offline: true } });
+  const s = old(w, broken);
+  await hours(w, 1);
+  expect(s.asks()[0]!.question).toContain("shed has it but isn't connected now");
+  go(s);
+  await flush();
+  expect(s.opened).toEqual([{ kind: "repo", device: "dev_d", repoPath: "/d/widget" }]);
+});
+
+const whys: [string, Disk[string], RegExp][] = [
+  ["no such repository", { why: "not_found", github: "ada" }, /no such repository, or the account signed in there, ada, can't see it/],
+  ["a full disk", { why: "full", github: "ada" }, /studio's disk is full/],
+  ["no access, not GitHub's sign-in", { why: "no_access" }, /isn't allowed to download it/],
+];
+for (const [name, disk, says] of whys)
+  test(`why it can't be fetched, in plain words: ${name}`, async () => {
+    const w = world({ local: {}, dev_a: disk });
+    const s = old(w, broken);
+    await hours(w, 1);
+    expect(s.asks()[0]!.question).toMatch(says);
+    expect(s.asks()[0]!.roundPlace!.act).toBe("pick");
+  });
+
+test("no network there: no card; it goes on trying, and works once the network is back", async () => {
+  const w = world({ local: {}, dev_a: { why: "network" }, dev_b: { canRead: true } });
+  const s = old(w, broken);
+  await hours(w, 6);
+  expect(s.asks()).toEqual([]);
+  expect(s.work.routines.get("rt1")!.state).toBe("active");
+  expect(s.failed().at(-1)!.reason).toContain("tries again by itself");
+  w.disk.dev_a = { canRead: true };
+  await hours(w, 1);
+  expect(s.opened[0]).toMatchObject({ device: "dev_a", clone: "acme/widget" });
+});
+
+test("not signed in to GitHub there: Go puts up the code's card, and signed in, the round runs by itself", async () => {
+  const w = world({ local: {}, dev_a: { why: "no_access", github: "signed_out" } });
+  const s = old(w, broken);
+  await hours(w, 1);
+  expect(s.asks()[0]).toMatchObject({ goLabel: "Sign in to GitHub on studio", roundPlace: { act: "sign_in" } });
+  go(s);
+  await flush();
+  expect(s.asks().length).toBe(1);
+  expect(s.asks()[0]!.deviceSignIn).toMatchObject({ service: "GitHub", code: "ABCD-1234", on: "studio" });
+  w.disk.dev_a = { canRead: true, github: "ada" };
+  w.signs.dev_a!({ state: "signed_in", account: "ada" });
+  await flush();
+  expect(s.asks()).toEqual([]);
+  expect(s.bodies("decision_resolved").at(-1)).toMatchObject({ signedIn: true });
+  expect(s.opened[0]).toMatchObject({ device: "dev_a", clone: "acme/widget" });
+});
+
+test("signed in as someone who can't see it: asked again, saying so; a new code when one ran out", async () => {
+  const w = world({ local: {}, dev_a: { why: "no_access", github: "signed_out" } });
+  const s = old(w, broken);
+  await hours(w, 1);
+  go(s);
+  await flush();
+  go(s);
+  await flush();
+  expect(s.asks()[0]!.deviceSignIn).toBeTruthy();
+  w.disk.dev_a = { why: "not_found", github: "ada" };
+  await s.work.routines.signedIn("dev_a"); // from anywhere: its Settings row, New task
+  await flush();
+  expect(s.asks().length).toBe(1);
+  expect(s.asks()[0]!.question).toContain("ada");
+  expect(s.asks()[0]!.roundPlace!.act).toBe("pick");
+});
+
+test("their words do what the buttons do: a computer, a folder, a sign-in; one that fails leaves the card standing", async () => {
+  const w = world({ local: { folders: { "/h/widget": "repo" } }, dev_a: { why: "no_access", github: "signed_out" } });
+  const s = old(w, broken);
+  await hours(w, 1);
+  s.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: s.asks()[0]!.decisionId, option: "reply", text: "use /h/widget at home", by: "user" } });
+  await flush();
+  expect(s.work.routines.placeReplied("rt1")).toBe(true);
+  expect(await s.work.routines.workOn("rt1", "local", "/h/nope")).toMatchObject({ ok: false });
+  expect(s.asks().length).toBe(1);
+  expect(await s.work.routines.signIn("rt1")).toEqual({ ok: true });
+  expect(s.asks().map((a) => !!a.deviceSignIn)).toEqual([true]);
+  expect(await s.work.routines.workOn("rt1", "local", "/h/widget")).toEqual({ ok: true });
+  await flush();
+  expect(s.asks()).toEqual([]);
+  expect(s.opened).toEqual([{ kind: "repo", device: "local", repoPath: "/h/widget" }]);
+});
+
+test("a computer says why its git can't fetch, from git's own words, and a full disk", async () => {
+  const said = (err: string, code = 128) => answerClones({ remote: "acme/widget", probe: true }, { home: "/none", spawn: async () => ({ code, err }), free: () => 10 });
+  expect(await said("fatal: could not read Username for 'https://github.com': terminal prompts disabled")).toMatchObject({ canRead: false, why: "no_access" });
+  expect(await said("remote: Repository not found.")).toMatchObject({ canRead: false, why: "not_found" });
+  expect(await said("fatal: unable to access: Could not resolve host: github.com")).toMatchObject({ canRead: false, why: "network" });
+  expect(await said("", 0)).toMatchObject({ canRead: false, why: "full" });
 });
 
 test("a place that names no folder is refused in words where it would be planned", async () => {
@@ -227,7 +349,7 @@ test("with one computer there is no other to offer: the folder alone is asked, n
   const w = world({ local: {} });
   const s = old(w, { ...broken, device: "local" } as Place);
   await hours(w, 1);
-  expect(s.asks()[0]!.form!.fields).toEqual([{ id: "folder", kind: "text", label: "Folder" }]);
+  expect(s.asks()[0]!.roundPlace).toMatchObject({ act: "pick", on: [], at: "local" });
 });
 
 test("ended by the person, the ask closes", async () => {

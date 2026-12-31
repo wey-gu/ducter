@@ -3248,8 +3248,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
   // D1216: the awake ones with every core taken now, with their load.
   const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
+  // D1283: the copies of a repository Ducter knows on a computer, from its tasks and projects: what an away one can be asked about.
+  const knownCopies = (dev: string, remote: string): string[] => {
+    const places = [...tasks.list().sort((a, b) => b.openedAt.localeCompare(a.openedAt)).map((c) => c.place), ...projects.list().map((p) => p.place)];
+    return [...new Set(places.flatMap((p) => (p.kind === "repo" && (p.device || "local") === dev && p.repoPath && remoteKey(projectIdentities.of(p).remote ?? p.clone ?? "") === remote ? [p.repoPath] : [])))];
+  };
   const repoWhere = createRepoWhere({
     computers: whereComputers,
+    known: knownCopies,
     async clones(dev, remote, probe, ms) {
       if (dev === "local") return homeClones(remote, probe);
       if (computers.clones) return computers.clones(dev, remote, probe, probe ? ms + 15_000 : ms);
@@ -3313,7 +3319,13 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D1283: where an Auto's rounds work, from the same facts.
   const folderOn = (dev: string, path: string, ms: number) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const));
-  roundPlacesRef = createRoundPlaces({ where: repoWhere, computers: whereComputers, folder: folderOn, remoteOf: (p) => projectIdentities.of(p).remote });
+  roundPlacesRef = createRoundPlaces({
+    where: repoWhere,
+    computers: whereComputers,
+    folder: folderOn,
+    remoteOf: (p) => projectIdentities.of(p).remote,
+    ...(whereTesting && !opts.gitLoginHome ? {} : { github: (dev, action) => gitLoginOn(newTaskDeps, dev, action) }),
+  });
   api.places = createPlaces({
     where: repoWhere,
     computers: whereComputers,
@@ -4476,6 +4488,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const c = computerBy(whereComputers(), name);
     return c ? (c.home ? "local" : c.id) : (computers.nameOf(name) ? name : undefined);
   }, {
+    routines: work.routines,
     isOf,
     nameOf: keepOwnerName,
     theirTurn: () => personTurn(log, actingPersona() ?? persona.id, elsesPartner),
@@ -4605,7 +4618,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D272: 在 {computer} 上新建一个文件夹 / New folder on {computer}, made there, then added there.
     newFolder: (device: string | undefined, name: string) => newFolderProject(newTaskDeps, device, name, (path, dev) => newTask.addProject(path, dev)),
     // D272: 在 {computer} 上登录 GitHub / Sign in to GitHub on {computer}.
-    gitLogin: (device: string | undefined, action: GitLoginAction, token?: string) => gitLoginOn(newTaskDeps, device, action, token),
+    gitLogin: async (device: string | undefined, action: GitLoginAction, token?: string) => {
+      const s = await gitLoginOn(newTaskDeps, device, action, token);
+      // D1283: an Auto stopped for want of it goes on.
+      if (s.state === "signed_in" && action !== "status") void work.routines.signedIn(device ?? "local").catch((err) => console.warn(`[routine] ${(err as Error).message}`));
+      return s;
+    },
     // D204 (the person's choice): move that computer's Ducter folder.
     changeFolder: async (device: string | undefined, path: string) => {
       const r = await changeDucterFolder(newTaskDeps, device, path);

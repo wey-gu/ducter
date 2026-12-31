@@ -762,6 +762,11 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const w = b.write ?? d?.write ?? (d?.taskId ? undefined : ctx.staged?.(b.decisionId));
       if (w)
         return `[the user answered your staged write: ${b.option}${by}] ${w.action} on ${w.connection} (decision ${b.decisionId}). ${b.option === "go" ? "Ducter runs it itself and the outcome wakes you; nothing to call." : "Nothing has been sent; the held line is the fact to act on."}${b.text ? ` · user: ${b.text}` : ""}`;
+      // D1283: words typed on the card about where an Auto's rounds work: everything its buttons do, in one tool.
+      if (d?.routineId && d.roundPlace && b.option === "reply") {
+        const on = d.roundPlace.on.map((c) => c.name);
+        return `[the user answered in words the card about where an Auto's rounds work] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now, with keep_change and the id ${d.routineId}: computer${on.length ? ` (${on.join(", ")} would do)` : ""}, folder (the path they said; computer only when they name one, else it stays on the same one)${d.roundPlace.signIn || d.deviceSignIn ? ", or action sign_in to sign in to GitHub there" : ""}; left stopped needs nothing. Say what it came to in one line.`;
+      }
       if (d?.routineId) {
         // A routine's proposal or review card (D114): Ducter acts on the answer itself.
         const what = b.option === "go" ? "it is on now and runs by itself; nothing to do" : b.option === "hold" ? "it stays off" : "the user replied instead";

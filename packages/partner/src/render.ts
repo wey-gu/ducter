@@ -1405,6 +1405,7 @@ function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
       // D815: so a later turn knows a setting changed by talk, and that the person took it back.
       const b = e.body as Bodies["setting_said"];
       if (b.did === "set") return `[${t} you changed the setting ${b.id} as they asked]`;
+      if (b.did === "undone" && b.id === "standing.kept") return `[${t} the user took back the permission you had just kept: it asks again]`;
       if (b.did === "undone") return `[${t} the user tapped Undo: the setting ${b.id} is back as it was]`;
       return null;
     }

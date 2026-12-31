@@ -198,9 +198,9 @@ the person typed. The partner says which words; it doesn't get to say what they 
 | | Held by code (`core/src/earned.ts`, `standing.ts`, `decisions.ts`) | Judged by one short reading |
 |---|---|---|
 | **Whose words** | a line of the person's own: typed to this partner, to a task, or under a card. Never the partner's, a task's, a shared page's, or relayed by the CLI | |
-| **When** | not from before they took that permission back | |
+| **When** | not from before they took that permission back, there or somewhere it reaches, in any wording; looked at again **after** the reading: a newer word of theirs, and nothing is kept or answered until the turn that reads it | |
 | **Which step** | a question carries the step it asks about (`decision.asks`), written when it is asked; another step claimed is refused with no reading | a question that names no step: do the words allow all that a yes would do? |
-| **How much** | an answer is for that question, once, and keeps nothing | a permission: do the words say this step goes without asking, and as far as it would hold (one task, one owner, everywhere)? |
+| **How much** | an answer is for that question, once, and keeps nothing; of several open questions of one task, those it answers | a permission: do the words say this step goes without asking, and as far as it would hold (one task, one owner, everywhere)? If less far: where, of the places the words themselves name |
 
 **The reading only holds back.** It sees the whole line and what stood just before it, so a short "yes" means what was
 proposed. "No", no answer in two tries, or nobody to read it: nothing is kept, nothing goes, and the card stays. A "no" is
@@ -211,6 +211,15 @@ with their own words, time and places, so taking one back leaves the others. Wha
 first start (`standing.json.before-split` keeps the old file), only where the old words are still in the Log; a place no
 saying names isn't carried over.
 
+**Said as wide as it is.** Under the reply, one line says what was kept and how far it reaches, in the words Settings uses
+(*Kept: Push its own branch without asking / In every task / Take back*). A broad, impatient "all of it, stop asking me" is a
+real wish and is kept as one; they see it then, and can take it back there.
+
+**Their own tap is the strongest word.** "Always do this" makes its own row for what the card says, whatever was read before.
+
+**A small model reads less.** Opus and Sonnet let nothing through on one yes. Any other brain has to say yes twice, and
+Claude Code's smallest keeps a permission for one task at most: it let "just this one file" through even so (`earnedTrust`).
+
 **News is no answer.** What the partner tells a waiting task before the person has said anything closes no question. The
 task gets it with a line that says so, and `open_pr` refuses while its own question about opening the pull request is open.
 
@@ -219,13 +228,27 @@ through and asked none again for nothing, twice; Haiku let none of 63 through an
 
 **Kept before this.** A permission from before was never read. It is read once, when it is next used, for just what it
 holds (`standing.settled`); not at a start, not in bulk. Until then, and when its words don't say it, it lets nothing go. It
-stays in the list, and the first card asked because of it says the words it stood on. A tap needs no reading.
+stays in the list, and the first card asked because of it says the words it stood on, and only that it can't tell whether they
+cover this. A tap needs no reading. **It narrows before it asks:** kept everywhere on words about acme, it becomes acme's, once, and the step goes
+on with no card; said to one task, it becomes that task's. The reading picks only from places the words name and the task they
+were said to; code makes the row. Rows are read side by side within the time the task's report has; one that isn't read by then
+is a card, and what was read is kept for next time. No line of theirs found: nothing goes, and no card claims they said it.
 
 **On a real home**, with the partner's own model there (Opus), counts only: of 125 permissions ever kept, none of the 7 that don't
 fit was let through, nor 20 of 30 that were wider than said; 8 of the 88 that fit would have been asked once more, most of them words
 about `/lgtm` kept as any comment. Of 20 answers, the 3 that didn't fit were held, and 3 of 13 good ones. Of 27 that stand and would
 be read now, 11 would ask; none of the 11 had ever been used. On 30 sayings from a model that never saw the prompt
 (`unseen.ts`), run once: Opus let none of 15 through and asked 1 of 15 again; Haiku let 2 through and asked none again.
+
+**Narrowing, measured.** 18 made-up sayings (`narrow.ts`): Opus (twice) and Sonnet named every right place and no wrong one;
+Haiku never named a wrong one and asked four again. On the real home, the 36 kept wider than one task, read once more: 18 fit as they stand,
+18 are held, none became narrower. There the words don't reach less *far*, they say another *step* ("reviewed, then /lgtm" kept as any
+comment) or nothing about asking. In the two weeks before, 8 of 782 cards had been answered on one of the held rows: at most so many
+more questions.
+
+**Said before it was asked.** A choice they made in plain words settles a question that comes later, whichever message holds it: the
+conversation, this task, another one, a typed answer to a card. That is the one reading a question already gets (D1222), not a
+new one (`answered-before.test.ts`). If that reading failed, the partner can still put their exact words to it.
 
 **What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
 carries outside words (D780): there the wait rests on what the task is told. A CLI message relayed from another agent

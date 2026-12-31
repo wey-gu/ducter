@@ -193,6 +193,7 @@ const card = (h: ReturnType<typeof home>, id: string) => h.core.decisions.get(id
 
 test("a permission from before: words that mean the step go on as they did, read once", async () => {
   const h = home(yes, [OLD]);
+  h.say("继续发版吧");
   h.task("r1", "修台灯");
   await Bun.sleep(50);
   expect(h.asked).toEqual([]); // not at a start
@@ -206,11 +207,12 @@ test("a permission from before: words that mean the step go on as they did, read
 
 test("a permission from before whose words don't mean it: the card comes, says them once, and the row stays", async () => {
   const h = home(no, [OLD]);
+  h.say("继续发版吧");
   h.say("修一下台灯，再看看灯罩");
   h.task("r1", "修台灯");
   await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
   const id = pushes(h, "r1");
-  expect([open(h.core, id), card(h, id)]).toEqual([true, "把修复推到分支？\n\n你说过「继续发版吧」，但这句话没说到这一步，所以这次还是问你。"]);
+  expect([open(h.core, id), card(h, id)]).toEqual([true, "把修复推到分支？\n\n你说过「继续发版吧」，我拿不准这包不包括这一步，所以还是问你。"]);
   h.task("r2", "修灯罩");
   const next = pushes(h, "r2");
   expect([open(h.core, next), card(h, next)]).toEqual([true, "把修复推到分支？"]);
@@ -221,6 +223,7 @@ test("a permission from before whose words don't mean it: the card comes, says t
 test("a permission from before that can't be read now lets nothing go, and is read at its next use", async () => {
   let up = false;
   const h = home(() => (up ? yes() : "sorry"), [OLD]);
+  h.say("继续发版吧");
   h.task("r1", "修台灯");
   const at = { taskId: "r1", owner: "acme" };
   await h.core.standing.settled("branch_push", at);

@@ -888,44 +888,55 @@ func (a *App) standingSplit() (first, kept []protocol.StandingView) {
 	return first, kept
 }
 
-// standingRow is one thing the person said, kept, with 收回 / Take back.
-// "Ask me first" (D1222) carries the ask mark and stands under 先问你.
-func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
-	t := a.T
-	sep := a.L.T("standing.sep")
-	mark := drawCheck(t.Done.Ink)
-	if x.Action == "ask_first" {
-		mark = drawAsk(t.InkMuted)
-	}
-	where := "" // D424: "PRs that ask for your review" is what the title already means
+// standingWords (D1282) is a kept permission as the row and the line under the
+// reply both say it: the step, and exactly how wide. The web's twins are
+// standingStep and standingWhere.
+func (a *App) standingWords(x protocol.StandingView) (title, where string) {
+	orgs := strings.Join(x.Orgs, a.L.T("standing.sep"))
+	title = a.L.T("standing." + x.Action)
 	switch {
+	case x.Conn != nil: // D774 (#353): one write on one connection, one account when bound
+		title = a.writeName(x.Conn.Title, x.Conn.Kind, x.Conn.Connection, false)
+		if x.Conn.Account != "" {
+			return title, a.L.T("standing.write.account", x.Conn.Connection, x.Conn.Account)
+		}
+		if x.Conn.Title == "" { // the connection is in the name
+			return title, ""
+		}
+		return title, a.L.T("standing.write.where", x.Conn.Connection)
 	case x.KeepID != "": // D1120: one Auto's reviewed PRs, in these repositories
-		where = a.L.T("standing.where.auto", x.KeepTitle, strings.Join(x.Orgs, sep))
+		return title, a.L.T("standing.where.auto", x.KeepTitle, orgs)
 	case x.TaskID != "": // D499: kept for one task, by its name
 		name := x.TaskTitle
 		if name == "" {
 			name = x.TaskID
 		}
-		where = a.L.T("standing.where.task", name)
-	case len(x.Orgs) > 0 && x.Action == "pr_review":
-		where = a.L.T("standing.where.orgs", strings.Join(x.Orgs, sep))
-	case len(x.Orgs) > 0:
-		where = a.L.T("standing.where.owners", strings.Join(x.Orgs, sep))
+		return title, a.L.T("standing.where.task", name)
+	case orgs != "" && x.Action == "pr_review":
+		return title, a.L.T("standing.where.orgs", orgs)
+	case orgs != "":
+		return title, a.L.T("standing.where.owners", orgs)
+	case x.Action == "pr_review":
+		return title, a.L.T("standing.where.reviews")
 	}
-	title := a.L.T("standing." + x.Action)
+	return title, a.L.T("standing.where.all")
+}
+
+// standingRow is one thing the person said, kept, with 收回 / Take back.
+// "Ask me first" (D1222) carries the ask mark and stands under 先问你.
+func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
+	t := a.T
+	mark := drawCheck(t.Done.Ink)
+	if x.Action == "ask_first" {
+		mark = drawAsk(t.InkMuted)
+	}
+	title, where := a.standingWords(x)
+	if x.Action == "ask_first" {
+		where = ""
+	}
 	undo := ""
-	// D774 (#353): one write on one connection: the action, where
-	// (the connection, one account when bound) and whether Done for you
-	// can undo it.
+	// D774 (#353): whether Done for you can undo a write on a connection.
 	if x.Action == "connection_write" && x.Conn != nil {
-		title = a.writeName(x.Conn.Title, x.Conn.Kind, x.Conn.Connection, false)
-		where = "" // the connection is in the name when the service gives the action none
-		if x.Conn.Title != "" {
-			where = a.L.T("standing.write.where", x.Conn.Connection)
-		}
-		if x.Conn.Account != "" {
-			where = a.L.T("standing.write.account", x.Conn.Connection, x.Conn.Account)
-		}
 		undo = a.L.T("standing.write.noUndo")
 		if x.Conn.Inverse != nil {
 			undo = a.L.T("standing.write.undo")

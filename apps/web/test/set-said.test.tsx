@@ -22,7 +22,7 @@ const ev = (seq: number, kind: string, body: unknown, origin = "partner"): LogEv
 describe("the setting line", () => {
   test("zh and en name the same keys", () => {
     const zh = Object.keys(setFindWords.zh).filter((k) => k.startsWith("setsaid."));
-    expect(zh.length).toBe(22);
+    expect(zh.length).toBe(23);
     expect(Object.keys(setFindWords.en).filter((k) => k.startsWith("setsaid.")).sort()).toEqual(zh.sort());
   });
 
@@ -174,6 +174,34 @@ describe("a device's own setting said in the chat", () => {
     expect(buttons(SetLine({ n: { seq: 53, id: "uilang", did: "device", to: "fr" } }) as V).map((b) => b.text)).toEqual(["Open in Settings"]);
     setDensity("comfortable");
     A.setUiLang("auto");
+  });
+});
+
+describe("a permission just kept (D1282)", () => {
+  test("the step and exactly how wide, in Settings' own words; Take back; taken back it says so alone", async () => {
+    const { A } = await import("../src/app.ts");
+    const { SetLine, setLinesFor } = await import("../src/set-said.tsx");
+    A.L = strings("zh");
+    const sent: unknown[] = [];
+    const send = A.send;
+    (A as any).send = (f: unknown) => sent.push(f);
+    try {
+      const kept = { id: "st_1", action: "branch_push", text: "都推吧，别问了", createdAt: "2026-12-30T10:00:00Z" } as const;
+      A.S.applyEvent(ev(60, "user_msg", { text: "都推吧，别问了" }, "user"));
+      A.S.applyEvent(ev(61, "setting_said", { id: "standing.kept", did: "kept", kept, replyTo: 60 } satisfies Bodies["setting_said"]));
+      A.S.applyEvent(ev(62, "ai_msg", { text: "好，以后我直接推。", replyTo: 60 }));
+      const [line] = setLinesFor(A.S.channel.find((e) => e.ai?.replyTo === 60)!);
+      expect(flat(SetLine({ n: line! }) as V)).toContain("在所有任务里");
+      expect(flat(SetLine({ n: { ...line!, kept: { ...kept, orgs: ["acme"] } } }) as V)).toContain("acme");
+      const [back] = buttons(SetLine({ n: line! }) as V);
+      expect(back!.text).toBe("收回");
+      back!.onClick();
+      expect(sent).toEqual([{ t: "setting_undo", seq: 61 }]);
+      A.S.applyEvent(ev(63, "setting_said", { id: "standing.kept", did: "undone", of: 61, replyTo: 60 }, "user"));
+      expect(buttons(SetLine({ n: line! }) as V)).toEqual([]);
+    } finally {
+      (A as any).send = send;
+    }
   });
 });
 

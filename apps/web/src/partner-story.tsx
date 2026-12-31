@@ -785,8 +785,18 @@ function StandInKinds() {
 const ASK_MARK = "M7 4.5h6q3 0 3 3V10q0 3-3 3H9l-3 3.5.2-3.5H7q-3 0-3-3V7.5q0-3 3-3z";
 
 /** One thing the person said, kept, with 收回. "Ask me first" (D1222) carries the ask mark and stands under 先问你. */
+/** D1282: a kept permission as the row and the line under the reply both say it: the step, and exactly how wide. */
+export const standingStep = (x: StandingView) => (x.conn ? writeName(x.conn, "go") : t(`standing.${x.action}`));
+export function standingWhere(x: StandingView): string {
+  const orgs = (x.orgs ?? []).join(t("standing.sep"));
+  if (x.conn) return x.conn.account ? t("standing.write.account", x.conn.connection, x.conn.account) : x.conn.title ? t("standing.write.where", x.conn.connection) : "";
+  if (x.keepId) return t("standing.where.auto", x.keepTitle ?? x.keepId, orgs);
+  if (x.taskId) return t("standing.where.task", x.taskTitle ?? x.taskId);
+  if (orgs) return t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", orgs);
+  return t(x.action === "pr_review" ? "standing.where.reviews" : "standing.where.all");
+}
+
 function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
-  const sep = t("standing.sep");
   return (
     <li>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -794,8 +804,8 @@ function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
       </svg>
       <span class="grow">
         <span>{t(`standing.${x.action}`)}</span>
-        {/* D424: "PRs that ask for your review" is what the title already means; the owners only when bounded. D499: one task's, by its name. */}
-        {x.keepId ? <small>{t("standing.where.auto", x.keepTitle ?? x.keepId, (x.orgs ?? []).join(sep))}</small> : x.taskId ? <small>{t("standing.where.task", x.taskTitle ?? x.taskId)}</small> : x.orgs?.length ? <small>{t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", x.orgs.join(sep))}</small> : null}
+        {/* D424, D1282: how wide it is, always said. D499: one task's, by its name. */}
+        {x.action !== "ask_first" && <small>{standingWhere(x)}</small>}
         {/* D601: kept by a tap, said as a tap with its day; never as words they didn't say. */}
         {x.by === "tap" ? (
           <small class="tapped">

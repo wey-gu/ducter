@@ -59,7 +59,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { AliveSource } from "../../protocol/src/alive.ts";
-import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, tookLine, type ReplyTook, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
+import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, type StandingView, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, tookLine, type ReplyTook, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
 import { readTrouble, type AiTrouble } from "../../protocol/src/ai-trouble.ts";
 import { keyName } from "../../protocol/src/api-keys.ts";
 import { FILE_REF, handFilled, mapFiles } from "../../protocol/src/connection-files.ts";
@@ -597,6 +597,8 @@ const QUIET_TOOL_RE = /(^ToolSearch$)|((^|__)(log_search|log_read|task_read|memo
 
 /** D1282: under what the partner tells a task whose question the person hasn't answered (model-visible). */
 const NOT_AN_ANSWER = "\n\n(The user hasn't answered the question you asked them. This is news for you, not their answer: the question stays open, and the step it asks about waits for them.)";
+/** D1282: what the partner told a task settled nothing they were asked; words from before the question still can. */
+const STILL_OPEN = " Its question to the user stays open on their card: they have said nothing since it was asked. If they had already settled it in words before that, without_asking (do answer, any action, said: those exact words) puts them to it.";
 /** D490: memory searches a turn may make, said in every result (no word of the person's lifts it). */
 const RECALLS_PER_TURN = 2;
 /** D490: how far back memory_add's `said` is looked for among the person's messages. */
@@ -5029,7 +5031,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         // D479: a finished task goes back to work where it was: said as a fact, so nothing else is claimed.
         const back = was && FINISHED.has(was) ? core.tasks.get(args.taskId)?.place : undefined;
-        return { ok: true, ...r, ...(back ? { backTo: openedLine(back) } : {}), ...(told.missing.length ? { notPassedOn: told.missing.map((x) => clipLine(x, 80)), why: NOT_FOUND } : {}), note: t?.acked ? SENT_SAID : SENT_UNSAID };
+        return { ok: true, ...r, ...(back ? { backTo: openedLine(back) } : {}), ...(told.missing.length ? { notPassedOn: told.missing.map((x) => clipLine(x, 80)), why: NOT_FOUND } : {}), note: (t?.acked ? SENT_SAID : SENT_UNSAID) + (core.stillTheirs?.(args.taskId) ? STILL_OPEN : "") };
       } catch (err) {
         // A follow-up that never reached the task: its line goes back to how the task stands.
         const j = turn?.continued?.has(args.taskId) ? jobs.get(args.taskId) : undefined;
@@ -6546,6 +6548,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // never be named). A kept go posts what waits inside it at once (core's onGrant).
   if (core.standing) {
     const standingStore = core.standing;
+    // D1282: how wide it is, in Settings' own words, under this very reply, with Take back: written by code.
+    const WIDE = "Under your line they see the exact step and width with Take back.";
+    const sayKept = (standing: StandingView) => core.settingTalk?.kept({ standing, persona: core.persona.id, ...(turn?.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) });
     /**
      * What without_asking's `said` may quote: the person's own words only (D499: never a report's or
      * another agent's): their messages, the words they replied to a card with, and what they typed
@@ -6584,7 +6589,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
      */
     const connectionGo = async (
       args: { do?: unknown; connection?: unknown; write?: unknown; account?: unknown; undo?: unknown },
-      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string; unearned: (a: { action: StandingAction; where: string; step?: string; of?: string[] }) => Promise<{ ok: false; error: string } | undefined> },
+      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string; unearned: (a: { action: StandingAction; where: string; step?: string; of?: { conn: { connectionId: string; action: string; account?: string } } }) => Promise<{ ok: false; error: string } | undefined> },
     ) => {
       const conns = core.connections;
       const connection = typeof args.connection === "string" ? args.connection.trim() : "";
@@ -6616,11 +6621,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!u || u.destructive || u.floor || u.action === f.action) return { ok: false, error: `${undo} can't be its Undo here (it must be another action on ${f.connection}, not destructive, not deleting). Nothing was kept.` };
         inverse = { action: u.action, by: "you" };
       }
-      const no = await c.unearned({ action: "connection_write", step: `running "${f.title ?? f.action}" on ${f.connection} (in their own data only)`, where: `each time, on ${f.connection}${account ? `, account ${account}` : ""}`, of: [`${f.connectionId} ${f.action}`] });
+      const no = await c.unearned({ action: "connection_write", step: `running "${f.title ?? f.action}" on ${f.connection} (in their own data only)`, where: `each time, on ${f.connection}${account ? `, account ${account}` : ""}`, of: { conn: bound } });
       if (no) return no;
       conns.setNever?.(f.connectionId, f.action, false);
       const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind } }, c.at, c.seq);
       if (!r?.kept) return { ok: false, error: "Nothing was kept." };
+      sayKept(r.kept);
       return {
         ok: true,
         kept: { connection: f.connection, write: f.action, ...(account ? { account } : {}), undo: inverse ? inverse.action : "none" },
@@ -6662,10 +6668,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // D774 (#353): one write on one connection. Code decides from what the service declares
         // whether it can stand (own data, not destructive, not the floor); the model never does.
         // D1282: words earn a permission only when they say it, that wide. The reading never lifts, only holds back.
-        const unearned = async (a: { action: StandingAction; where: string; step?: string; taskId?: string; of?: string[] }): Promise<{ ok: false; error: string } | undefined> => {
-          const read = (await core.earns?.({ ...a, said, quote, persona: core.persona.id })) ?? "unread";
+        const unreadOwn = () => queue.some((e) => personSaidOf({ triggers: [e] }));
+        const unearned = async (a: { action: StandingAction; where: string; step?: string; taskId?: string; of?: { orgs?: string[]; keepId?: string; conn?: { connectionId: string; action: string; account?: string } } }): Promise<{ ok: false; error: string } | undefined> => {
+          const read = unreadOwn() ? "newer" : ((await core.earns?.({ ...a, said, quote, persona: core.persona.id })) ?? "unread");
+          if (read === "newer" || unreadOwn()) return { ok: false, error: "They have written since, and it may be about this. Nothing was kept: read their new words first, in the turn that brings them." };
           if (read === "fits") return undefined;
           if (read === "nobody") return notTheirs;
+          if (read === "one_task") return { ok: false, error: "The model in use here is too small to be trusted with a permission this wide: it can keep one for a single task (pass task). Nothing was kept. Tell them in one short line that this kind still asks, and that the card's own button for it (Always do this) lets it go from then on." };
           const why = read === "ended" ? "The user took that back after they said those words" : read === "not" ? "Those words don't say this step may go without asking, or not that widely" : "Whether those words say it couldn't be read now";
           return { ok: false, error: `${why}. Nothing was kept, so it keeps asking; never say it won't. If they did say it for one task or one owner, keep it for just that. Else, only if they just asked for this, ask them once in one short line that names the step and where.` };
         };
@@ -6682,10 +6691,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             return { ok: true, note: gone.length ? "Taken back: each PR of this Auto asks before it leaves draft again. Say so in one short line." : "Nothing was standing for that; it already asks each time." };
           }
           const repos = Array.isArray(args?.owners) ? args.owners.map((x) => String(x).trim().toLowerCase()) : [];
-          const no = await unearned({ action, where: `every reviewed pull request of the Auto "${k.title}" in ${repos.join(", ")}`, of: [k.keepId] });
+          const no = await unearned({ action, where: `every reviewed pull request of the Auto "${k.title}" in ${repos.join(", ")}`, of: { keepId: k.keepId, orgs: repos } });
           if (no) return no;
           const kept = standingStore.keepReady?.({ keepId: k.keepId, keepTitle: k.title, repos, quote, at, ...(seq !== undefined ? { seq } : {}) });
           if (!kept) return { ok: false, error: "Name the repositories as owner/repo in owners: it never covers all of an owner. Nothing was kept." };
+          sayKept(kept);
           return { ok: true, kept: { action, keep: k.keepId, owners: kept.orgs }, note: `Kept for the Auto "${k.title}" on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking): once another task than the writer has reviewed a PR's present commit and nothing is left to fix, Ducter marks it ready with no card; anything short of that still asks. Merging stays with the repository. Say it back in one short line, no card.` };
         }
         // D1227: finishing their own reviewed pull requests is kept by their Go on a card made for it, whose scope
@@ -6707,7 +6717,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (said) {
             if (!theirs()) return notTheirs;
           }
-          const r = await core.answerFor(askId, action, said ? { said, persona: core.persona.id } : undefined);
+          const r = await core.answerFor(askId, action, { ...(said ? { said } : {}), persona: core.persona.id, unread: unreadOwn });
           if (!r.ok) return { ok: false, error: `${r.error} Nothing was answered.` };
           return { ok: true, went: r.question, note: `Ducter said Go for them on their word ("${r.said}"); it is in Done for you. Its card shows it went ahead on their word; at most one short line (e.g. "按你说的，让它直接重跑了 E2E。"). No question, no card.` };
         }
@@ -6724,18 +6734,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
         if (action !== "ask_first") {
-          const no = await unearned({ action, where: card ? `this one task only: "${card.title}"` : owners.length ? `every task's work in ${owners.join(", ")}` : "every task's work, everywhere", ...(card ? { taskId } : {}) });
+          const no = await unearned({ action, where: card ? `this one task only: "${card.title}"` : owners.length ? `every task's work in ${owners.join(", ")}` : "every task's work, everywhere", ...(card ? { taskId } : owners.length ? { of: { orgs: owners } } : {}) });
           if (no) return no;
         }
         const r = standingStore.hear(key, { kind: "grant", action, ...(owners.length && !card ? { orgs: owners } : {}), quote, ...(card ? { taskId, taskTitle: card.title } : {}) }, at, seq);
         const kept = r?.kept;
         if (!kept) return { ok: false, error: "Nothing was kept." };
+        if (action !== "ask_first") sayKept(kept);
         const where = kept.taskId ? ` for task ${kept.taskId} only` : kept.orgs?.length ? ` on ${kept.orgs.join(", ")}` : "";
         if (action === "ask_first") return { ok: true, kept: { action, ...(kept.taskId ? { task: kept.taskId } : {}) }, note: `From now on every step ${kept.taskId ? "of that task" : "of every task"} that leaves their computers asks them first, whatever they let go before. It stays until they say otherwise (take_back ask_first; Settings › Partner, Without asking).${kept.taskId ? " Tell the task (task_send) so it asks before its next step." : ""} Say so in one short line.` };
         return {
           ok: true,
           kept: { action, ...(kept.orgs?.length ? { owners: kept.orgs } : {}), ...(kept.taskId ? { task: kept.taskId } : {}) },
-          note: `Kept as their go${where} (Settings › Partner, Without asking): Ducter does it with no card, each one in Done for you; the D61 floor still asks. Say it back in one short line, e.g. "好，以后这类直接做，不再问你。想收回说一声。" No ask, no card.${action === "pr_open" ? " A task that finished verified work with no PR yet: task_send it now to open its PR (open_pr) and hand it over; one not verified yet: say what is left. Merging stays theirs. Name their helper as they did, never translated." : ""}`,
+          note: `Kept as their go${where} (Settings › Partner, Without asking): Ducter does it with no card, each one in Done for you; the D61 floor still asks. ${WIDE} Say it back in one short line that names the step and where it holds, no wider and no narrower, e.g. "好，以后 acme 的评审我直接发，想收回说一声。" No ask, no card.${action === "pr_open" ? " A task that finished verified work with no PR yet: task_send it now to open its PR (open_pr) and hand it over; one not verified yet: say what is left. Merging stays theirs. Name their helper as they did, never translated." : ""}`,
         };
       },
     );
@@ -6981,7 +6992,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // clients fold the earlier card away, so the same question never stands twice.
         const retries = retriedCard(turn, connection, action);
         if (retries && !lead) lead = retryWords(turn?.lang);
-        const body: Bodies["decision"] = { decisionId: newId("d"), question: [lead + stripDefault(question), g.doubt].filter(Boolean).join("\n\n"), goLabel, defaultOption: "hold", reversible: false, write: { connection, action }, ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
+        const body: Bodies["decision"] = { decisionId: newId("d"), question: [lead + stripDefault(question), g.doubt].filter(Boolean).join("\n\n"), goLabel, defaultOption: "hold", reversible: false, write: { connection, action }, ...(g.doubt ? { doubt: g.doubt } : {}), ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
         const staged = conns.stage(connection, action, a.input ?? {}, body.decisionId, account);
         if (!staged.ok) return { ok: false, error: staged.error };
         if (staged.media) body.media = staged.media;

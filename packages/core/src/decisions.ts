@@ -6,6 +6,8 @@ import { STEP_WORDS } from "@ducter/protocol/src/standing.ts";
 import { hideMemSecrets } from "@ducter/protocol/src/mem-plugins.ts";
 import { checkValues, formAnswer, type FormValues } from "@ducter/protocol/src/form.ts";
 import { TYPED_TEXT } from "./log-lines.ts";
+import { personLine } from "./person-lines.ts";
+import { askedText } from "@ducter/protocol/src/doubt.ts";
 import { channelOf } from "@ducter/protocol/src/partners.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
@@ -84,7 +86,7 @@ export interface Decisions {
    * own words (by "user") came in the task itself: resolved `inTask`, so they wake nobody (the
    * partner answered "都有哪些 space?" in the conversation while the task answered it too, hel 11-22).
    */
-  answeredByMessage(taskId: string, text: string, by: "user" | "partner"): void;
+  answeredByMessage(taskId: string, text: string, by: "user" | "partner", /** D1282: just these of them. */ only?: string[]): void;
   /**
    * D499: Go for the person, under what they said (a kept 不用问我的 covering this step): only a
    * task's plain question (plainAsk), open; forwarded to the task as their go, with the words.
@@ -170,7 +172,7 @@ export function plainShape(d: Bodies["decision"]): boolean {
   if (d.look?.left.length) return false;
   // D1221: what an Auto is told or may do is the person's own Go, always: nothing answers it, withholds it or lets it go for them.
   if (d.keep?.ask === "words" || d.keep?.ask === "set" || d.keep?.ask === "cap" || d.finish || d.deploys) return false;
-  return !destructiveChoice(d.question, d.goLabel);
+  return !destructiveChoice(askedText(d), d.goLabel);
 }
 
 /** D780: what a marked task hears on the person's Go to a step Ducter takes for it (model-visible). */
@@ -330,6 +332,8 @@ export function createDecisions(opts: {
    */
   /** D1282: the repository a task works in (owner/repo), for the step its question names. */
   whereOf?: (taskId: string) => string | undefined;
+  /** D1282: which of a task's several open questions (by place) a message to it settles; none when it doesn't say. */
+  settles?: (questions: string[], text: string) => Promise<number[]>;
   dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; covered?: StandingView; doubt?: string };
   /**
    * D780: a task that started from untrusted content: whether it is marked (the registry's
@@ -573,7 +577,7 @@ export function createDecisions(opts: {
         // D601: a step a tap may keep: its second choice; one the person already let go: Go for them.
         const dressed = opts.dress?.(body, q.step);
         if (dressed?.always) body.always = dressed.always;
-        if (dressed?.doubt) body.question += `\n\n${dressed.doubt}`; // D1282
+        if (dressed?.doubt) (body.question += `\n\n${dressed.doubt}`), (body.doubt = dressed.doubt); // D1282
         if (q.step) body.asks = { step: q.step, ...((w) => (w ? { where: w } : {}))(opts.whereOf?.(r.taskId)) }; // D1282
         // 前因后果 / How we got here, from the Log at the moment it is asked: the person's own
         // words that started this subject, the task's reports since, their earlier answers, and
@@ -988,15 +992,29 @@ export function createDecisions(opts: {
   const saidSince = (id: string, taskId: string): boolean => {
     const from = askedAt.get(id);
     if (from === undefined) return false;
-    const kinds = ["user_msg", "decision_resolved"] as const;
-    const said = log.read({ stream: channelOf(personaOf.get(id)), kinds: [...kinds], fromSeq: from + 1, limit: 500 }).some((e) => e.origin === "user" && (e.kind === "user_msg" || !!(e.body as Bodies["decision_resolved"]).text));
-    return said || log.read({ stream: `task:${taskId}`, kinds: ["task_event"], lines: true, text: TYPED_TEXT, fromSeq: from + 1, limit: 200 }).some((e) => ((b) => b.role === "user" && b.from === "user")(e.body as Bodies["task_event"]));
+    // Their own lines (person-lines.ts), or their words through the CLI (D943): never what was forwarded, passed on or asked by an app.
+    const theirs = (e: LogEvent) => !!personLine(e) || (e.kind === "user_msg" && !!(e.body as Bodies["user_msg"]).relayed);
+    return (
+      log.read({ stream: channelOf(personaOf.get(id)), kinds: ["user_msg", "decision_resolved"], fromSeq: from + 1, limit: 500 }).some(theirs) ||
+      log.read({ stream: `task:${taskId}`, kinds: ["task_event"], lines: true, text: TYPED_TEXT, fromSeq: from + 1, limit: 200 }).some(theirs)
+    );
   };
 
   const api: Decisions = {
     stillTheirs: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id) && !saidSince(id, taskId)),
-    answeredByMessage(taskId, text, by) {
-      for (const id of tasks.pendingDecisions(taskId)) {
+    answeredByMessage(taskId, text, by, only) {
+      const open = tasks.pendingDecisions(taskId).filter((id) => !only || only.includes(id));
+      // D1282: an answer answers one question. Several open: which of them the partner's words settle is read; not
+      // known, they stay open on their cards.
+      const theirsNow = by === "partner" && !only ? open.filter((id) => all.has(id) && !resolved.has(id) && saidSince(id, taskId)) : [];
+      if (theirsNow.length > 1) {
+        void opts
+          .settles?.(theirsNow.map((id) => askedText(all.get(id)!)), text)
+          .then((ns) => ns.length && api.answeredByMessage(taskId, text, by, ns.flatMap((n) => theirsNow[n] ?? [])))
+          .catch((err: Error) => console.warn(`[decisions] ${taskId}: ${err.message}`));
+        return;
+      }
+      for (const id of open) {
         if (resolved.has(id) || !all.has(id)) continue;
         // D233: a key is never answered by a message (a key never goes through the conversation):
         // its card stays until the person gives it or says no.

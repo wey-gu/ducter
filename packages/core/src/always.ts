@@ -9,6 +9,7 @@
 // review round's card is pr_review by what it is. Code keeps the invariants: only a plain ask
 // (plainAsk: never the floor, D61 GQ5), never a merge or a force push (beyondStanding), only where
 // an owner is known. A card whose step is covered already goes on the person's word (D499).
+import { askedText } from "@ducter/protocol/src/doubt.ts";
 import { GQ4_DAYS, GQ4_GOES, GQ4_QUIET_DAYS, STANDING_ACTIONS, STEP_WORDS, TASK_STEP_ACTIONS, beyondStanding, words, type AlwaysAsk, type Bodies, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
@@ -48,6 +49,8 @@ export function createAlways(o: {
   decisions: () => Decisions | undefined;
   /** The GitHub owner a task works in (its repo's owner), lower case. */
   ownerOfTask: (taskId: string) => string | undefined;
+  /** D1282: its owner/repo: a permission may hold for one repository. */
+  repoOfTask?: (taskId: string) => string | undefined;
   lang: () => LangTag | undefined;
   now: () => number;
 }): Always {
@@ -101,15 +104,16 @@ export function createAlways(o: {
     return owner ? { action: step, where: [owner] } : undefined;
   };
 
+  const stepAt = (taskId: string, owner: string | undefined) => ({ taskId, owner, ...((repo) => (repo ? { repo } : {}))(o.repoOfTask?.(taskId)) });
   return {
     dress(d, step) {
       const k = kindOf(d, step);
       if (!k) return {};
       if (d.taskId && d.src?.kind !== "reviews") {
-        const covered = o.standing.covers(k.action, { taskId: d.taskId, owner: k.where[0] });
+        const covered = o.standing.covers(k.action, stepAt(d.taskId, k.where[0]));
         if (covered) return { covered };
       }
-      const doubt = d.taskId && d.src?.kind !== "reviews" ? o.standing.doubt(k.action, { taskId: d.taskId, owner: k.where[0] }) : "";
+      const doubt = d.taskId && d.src?.kind !== "reviews" ? o.standing.doubt(k.action, stepAt(d.taskId, k.where[0])) : "";
       return { ...(doubt ? { doubt } : {}), always: { action: k.action, where: k.where, ...(often(k.action, k.where) ? { often: true as const } : {}) } };
     },
     offer(a) {
@@ -130,7 +134,7 @@ export function createAlways(o: {
         return { ok: true, standing: s };
       }
       // The card's kind again, from the card as it stands (it was guarded when asked; still so).
-      if (d.src?.kind !== "reviews" && (!plainAsk(d) || beyondStanding(d.question, d.goLabel))) return { ok: false, error: "This one is asked each time." };
+      if (d.src?.kind !== "reviews" && (!plainAsk(d) || beyondStanding(askedText(d), d.goLabel))) return { ok: false, error: "This one is asked each time." };
       const at = new Date(o.now()).toISOString();
       // A review round's card posts its own drafts on this Go: the permission is kept quietly, so
       // nothing else posts them at the same moment.
@@ -153,7 +157,7 @@ export function plainWrite(d: Bodies["decision"]): boolean {
   if (!d.write || d.taskId) return false;
   if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.call || d.cal || d.src) return false;
   if (d.look?.left.length) return false;
-  return !destructiveChoice(d.question, d.goLabel) && !beyondStanding(d.question, d.goLabel);
+  return !destructiveChoice(askedText(d), d.goLabel) && !beyondStanding(askedText(d), d.goLabel);
 }
 
 /** D601: what a task hears after a Go given with Always do this (model-visible). */

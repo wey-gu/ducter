@@ -25,11 +25,17 @@ export const TAP_LABEL = {
   en: { any: "Always do this", pr_review: "Always post" },
 };
 
-/** D1282: on the first card asked because words kept before weren't read to say this. */
+/** D1282: on the first card asked because words kept before weren't read to reach this. True whatever else they say. */
 const DOUBT = {
-  zh: "你说过「{said}」，但这句话没说到这一步，所以这次还是问你。",
-  en: "You said “{said}”. That doesn't say this may go without asking, so I'm asking.",
+  zh: "你说过「{said}」，我拿不准这包不包括这一步，所以还是问你。",
+  en: "You said “{said}”. I can't tell whether that covers this, so I'm asking.",
 };
+/** D1282: how long a use waits for words kept before to be read; what comes later is kept for the next time. */
+const READ_WAIT_MS = 20_000;
+/** D1282: what a reading of words kept before came to: all of it, only these places or this task, nothing, or not known. "nobody": no line of the person's own holds them. */
+export type RowRead = "fits" | "not" | "unread" | "nobody" | { orgs: string[] } | { taskId: string; taskTitle?: string };
+/** Where a permission holds, or a take-back does: absent is everywhere. */
+export interface Reach { taskId?: string; owner?: string; repo?: string; orgs?: string[]; keepId?: string; conn?: { connectionId: string; action: string; account?: string } }
 /** What the step is done to: a task and where it works, one owner/repo#n, or a connection's action. */
 export type StepAt = { taskId: string; owner?: string; repo?: string } | string | { connectionId: string; action: string; account?: string } | { keepRepo: string };
 
@@ -112,9 +118,10 @@ export interface StandingStore {
   coversWrite(connectionId: string, action: string, account?: string): StandingView | undefined;
   /**
    * D1282: before a kept permission is used: one from before its words were ever read is read now, once. Until then,
-   * and when they don't say it, it lets nothing go; one that couldn't be read is tried again at its next use.
+   * and when they don't say it, it lets nothing go; words that reach less far make it what they say; one that couldn't be
+   * read, or was read while they wrote something, is read again at its next use. Side by side, READ_WAIT_MS at most.
    */
-  settled(action: StandingAction, at: StepAt): Promise<void>;
+  settled(action: StandingAction, at: StepAt, until?: number): Promise<void>;
   /** D1282: this row lets things go: its words were read to say so, or needed no reading. `ask`: one not read yet is read from here on, for the next time. */
   holds(s: StandingView, ask?: boolean): boolean;
   /** D1282: a permission is there for this, read or not (what a tool list may show; never a go). */
@@ -141,8 +148,11 @@ export interface StandingStore {
    * routine's: dropped where a go for the action already holds there, else lifted. How many changed.
    */
   liftRounds(): number;
-  /** D1282: when they last took this step's permission back, for all of it or for one of `of` (a task, an Auto, a connection's action, the "words" of one row); older words can't keep it again. */
-  endedAt(action: StandingAction, ...of: (string | undefined)[]): string | undefined;
+  /**
+   * D1282: a take-back is a fact with a time and a place: this step, there, was taken back after these words were said.
+   * No words from before it, in any wording or part, can keep the step anywhere it reaches; newer words or a tap can.
+   */
+  takenBack(action: StandingAction, where: Reach, saidAt: string): boolean;
   /** The first use of this permission: true once (the one line in the conversation), then false. */
   firstUse(id: string): boolean;
   /** D596: true the first time this key is asked on this home, then false (kept in the file). */
@@ -158,8 +168,8 @@ interface File {
   items: StandingView[];
   /** Saying keys heard → what came of them (a record; D413's said:<seq> keys from before D495 stay). */
   heard: Record<string, Heard>;
-  /** D1282: permissions taken back (the step, or the step and its task → ISO time). */
-  ended?: Record<string, string>;
+  /** D1282: what they took back: the step, where, when. */
+  back?: ({ action: StandingAction; at: string } & Reach)[];
   /** D1282: rows that held several sayings under the newest words were split into one each. */
   split?: true;
   /** D596: one-time notes already given (key → ISO time). */
@@ -219,7 +229,11 @@ export function openStanding(o: {
   now?: () => Date;
   lang?: () => LangTag | undefined;
   /** D1282: reads whether a permission's words mean it. Absent (the store alone, in a test): every one is taken as it stands. */
-  fits?: (s: StandingView) => Promise<"fits" | "not" | "unread">;
+  fits?: (s: StandingView) => Promise<RowRead>;
+  /** D1282: the last thing the person said, anywhere (its place in the Log): words that come while others are read go first. */
+  lastSaid?: () => number;
+  /** D1282: the owner and repository a task works in, noted with a take-back for it. */
+  whereOf?: (taskId: string) => { owner?: string; repo?: string };
   reviewOrgs?: () => string[];
   /** D499: a task still open (a permission kept for one task ends with it). */
   alive?: (taskId: string) => boolean;
@@ -245,7 +259,7 @@ export function openStanding(o: {
           ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && goodFinish(x) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
           : [],
         heard: raw?.heard && typeof raw.heard === "object" ? raw.heard : {},
-        ...(raw?.ended && typeof raw.ended === "object" ? { ended: raw.ended } : {}),
+        ...(Array.isArray(raw?.back) ? { back: raw.back.filter((b: { action?: unknown; at?: unknown } | null) => typeof b?.action === "string" && typeof b.at === "string") } : {}),
         ...(raw?.split === true ? { split: true as const } : {}),
         ...(raw?.told && typeof raw.told === "object" ? { told: raw.told } : {}),
         ...(raw?.deploys && typeof raw.deploys === "object" ? { deploys: raw.deploys } : {}),
@@ -272,9 +286,19 @@ export function openStanding(o: {
     }
     for (const fn of subs) fn();
   };
-  /** D1282: taken back: noted with its time, so words from before can't keep it again. */
-  const end = (action: StandingAction, taskId: string | undefined, at: string) => {
-    st.ended = { ...st.ended, [taskId ? `${action} ${taskId}` : action]: at };
+  /** D1282: taken back, there and then. The last few hundred are plenty. */
+  const end = (action: StandingAction, where: Reach, at: string) => {
+    st.back = [...(st.back ?? []), { action, at, ...where, ...(where.taskId ? o.whereOf?.(where.taskId) : {}) }].slice(-500);
+  };
+  const inOrgs = (orgs: string[], w: { owner?: string; repo?: string }) => orgs.some((x) => (x.includes("/") ? x === w.repo?.toLowerCase() : x === w.owner?.toLowerCase()));
+  /** Whether two reaches have any place in common; one nobody knows the place of may. */
+  const meet = (a: Reach, b: Reach): boolean => {
+    if (a.conn && b.conn) return a.conn.connectionId === b.conn.connectionId && a.conn.action === b.conn.action && (!a.conn.account || !b.conn.account || a.conn.account === b.conn.account);
+    if (a.keepId && b.keepId && a.keepId !== b.keepId) return false;
+    if (a.taskId && b.taskId) return a.taskId === b.taskId;
+    for (const [t, other] of [[a, b], [b, a]] as const)
+      if (t.taskId) return !other.orgs?.length || ((w) => (!w.owner && !w.repo) || inOrgs(other.orgs!, w))(t.owner || t.repo ? t : (o.whereOf?.(t.taskId) ?? {}));
+    return !a.orgs?.length || !b.orgs?.length || a.orgs.some((x) => b.orgs!.some((y) => x === y || x === y.split("/")[0] || y === x.split("/")[0]));
   };
   if (!st.split) {
     st.split = true;
@@ -284,7 +308,7 @@ export function openStanding(o: {
     const inLog = (text: string) => (words ??= o.log ? personWords(o.log) : []).some((w) => w.includes(bareWords(text)));
     const before = st.items;
     st.items = before.flatMap((x) => {
-      const sayings = Object.values(st.heard).flatMap((h) => (h.kind === "kept" && h.standing?.id === x.id ? [h.standing] : [])).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const sayings = Object.values(st.heard).flatMap((h) => (h?.kind === "kept" && h.standing?.id === x.id ? [h.standing] : [])).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       if (!sayings.length) return [x];
       return splitSayings(x, sayings, (tapped ??= taps()).get(x.id) ?? [], inLog);
     });
@@ -316,6 +340,10 @@ export function openStanding(o: {
   const usable = (s: StandingView) => !unread(s) && s.read !== false;
   /** Every permission that is for this step there, the nearest first. */
   const matching = (action: StandingAction, at: StepAt): StandingView[] => {
+    const back = typeof at === "object" && "taskId" in at ? st.back?.filter((b) => b.action === action && b.taskId === at.taskId).at(-1)?.at : undefined;
+    return back ? forStep(action, at).filter((s) => s.createdAt > back) : forStep(action, at);
+  };
+  const forStep = (action: StandingAction, at: StepAt): StandingView[] => {
     if (typeof at === "string") {
       const repo = at.split("#")[0]!.toLowerCase();
       return st.items.filter((s) => s.action === action && !s.taskId && !s.keepId && (!s.orgs?.length || s.orgs.includes(ownerOf(at)) || s.orgs.includes(repo)));
@@ -334,11 +362,16 @@ export function openStanding(o: {
   const read = (s: StandingView) => {
     const going = reading.get(s.id);
     if (going) return going;
+    const heard = o.lastSaid?.();
     const p = o.fits!(s)
       .then((r) => {
-        // Taken back or said anew while it was read: nothing to note.
-        if (r === "unread" || !st.items.includes(s)) return;
-        st.items = st.items.map((x) => (x === s ? { ...s, read: r === "fits" } : x));
+        // Taken back or said anew while it was read: nothing to note. They said something meanwhile: that is read first.
+        if (r === "unread" || !st.items.includes(s) || o.lastSaid?.() !== heard) return;
+        const less = typeof r === "object" ? r : undefined;
+        const fits = r === "fits" || !!less;
+        // Words that reach less far make the permission what they say, once.
+        st.items = st.items.map((x) => (x === s ? { ...s, ...less, read: fits } : x));
+        if (r === "nobody") st.told = { ...st.told, [`doubt:${s.id}`]: now().toISOString() }; // not their words: never said back as theirs
         changed();
       })
       .catch((err: Error) => console.warn(`[standing] ${s.id} couldn't be read: ${err.message}`))
@@ -348,12 +381,17 @@ export function openStanding(o: {
   };
   const store: StandingStore = {
     list: () => st.items.filter(live),
-    async settled(action, at) {
-      for (const s of matching(action, at)) {
-        if (usable(s)) return;
-        if (unread(s)) await read(s);
-        if (st.items.some((x) => x.id === s.id && usable(x))) return;
-      }
+    async settled(action, at, until) {
+      const goes = () => matching(action, at).some(usable);
+      const rows = matching(action, at).filter(unread);
+      if (goes() || !rows.length) return;
+      const wait = Math.min(READ_WAIT_MS, (until ?? Infinity) - Date.now());
+      if (wait <= 0) return void rows.forEach((s) => void read(s));
+      await new Promise<void>((done) => {
+        const t = setTimeout(done, wait);
+        let left = rows.length;
+        for (const s of rows) void read(s).then(() => (--left === 0 || goes()) && (clearTimeout(t), done()));
+      });
     },
     holds(s, ask) {
       if (ask && unread(s)) void read(s);
@@ -373,7 +411,9 @@ export function openStanding(o: {
     tapWrite(conn, at, label) {
       if (!conn.connectionId || !conn.action) return undefined;
       const had = st.items.find((x) => x.action === "connection_write" && x.conn && sameConn(x.conn, conn));
-      if (had) return had;
+      if (had && usable(had)) return had;
+      // Their tap is the strongest word there is: whatever was read of older words, it keeps this.
+      st.items = st.items.filter((x) => x !== had);
       const kept: StandingView = { id: `st_${randomBytes(5).toString("hex")}`, action: "connection_write", conn: { ...conn }, text: label.slice(0, 80), createdAt: at, by: "tap" };
       st.items = [...st.items, kept];
       changed();
@@ -384,8 +424,8 @@ export function openStanding(o: {
       const orgs = [...new Set(where.map((x) => x.toLowerCase()).filter(Boolean))];
       if (!orgs.length) return undefined; // a tap holds where the card acted, never everywhere
       const kept: StandingView = { id: newId(), action, orgs, text: label.slice(0, 80), createdAt: at, by: "tap", ...usedBefore(action) };
-      const had = st.items.find((x) => within(kept, x));
-      if (had) return had;
+      const had = st.items.find((x) => within(kept, x) && usable(x));
+      if (had) return had; // one that lets nothing go is no answer to a tap (D1282)
       st.items = [...st.items.filter((x) => !(x.by === "tap" && within(x, kept))), kept];
       changed();
       if (!opts?.quiet) for (const fn of grants) fn(kept);
@@ -414,7 +454,7 @@ export function openStanding(o: {
           const gone = st.items.filter((x) => x.action === "connection_write" && x.conn && x.conn.connectionId === c.connectionId && x.conn.action === c.action && (!c.account || x.conn.account === c.account));
           st.items = st.items.filter((x) => !gone.includes(x));
           st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
-          end("connection_write", `${c.connectionId} ${c.action}`, at);
+          end("connection_write", { conn: { connectionId: c.connectionId, action: c.action, ...(c.account ? { account: c.account } : {}) } }, at);
           changed();
           return { revoked: gone };
         }
@@ -443,7 +483,7 @@ export function openStanding(o: {
         const gone = st.items.filter(hit);
         st.items = st.items.filter((x) => !hit(x));
         st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
-        end(s.action, s.taskId, at);
+        end(s.action, s.taskId ? { taskId: s.taskId } : {}, at);
         changed();
         return { revoked: gone };
       }
@@ -524,21 +564,17 @@ export function openStanding(o: {
       st.deploys = { ...st.deploys, [repo.toLowerCase()]: answer };
       changed();
     },
-    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId && usable(x)),
+    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId && store.holds(x, true)),
     revoke(id) {
       const gone = st.items.find((x) => x.id === id);
       if (!gone) return false;
       st.items = st.items.filter((x) => x !== gone);
-      const of = gone.conn ? `${gone.conn.connectionId} ${gone.conn.action}` : (gone.taskId ?? gone.keepId);
-      // One of several rows for a step: the others still stand on their own words, so only these words are over.
-      end(gone.action, of ?? (st.items.some((x) => x.action === gone.action && !x.taskId && !x.keepId) ? `"${gone.text}"` : undefined), now().toISOString());
+      end(gone.action, { ...(gone.taskId ? { taskId: gone.taskId } : {}), ...(gone.orgs?.length ? { orgs: gone.orgs } : {}), ...(gone.keepId ? { keepId: gone.keepId } : {}), ...(gone.conn ? { conn: { connectionId: gone.conn.connectionId, action: gone.conn.action, ...(gone.conn.account ? { account: gone.conn.account } : {}) } } : {}) }, now().toISOString());
       changed();
       return true;
     },
-    endedAt(action, ...of) {
-      const e = st.ended;
-      return [e?.[action], ...of.map((x) => (x ? e?.[`${action} ${x}`] : undefined))].filter((x) => x !== undefined).sort().at(-1);
-    },
+    // `>=`: the very words that take it back can't keep it either.
+    takenBack: (action, where, saidAt) => !!st.back?.some((b) => b.action === action && b.at >= saidAt && meet(b, where)),
     once(key) {
       if (st.told?.[key]) return false;
       st.told = { ...st.told, [key]: now().toISOString() };

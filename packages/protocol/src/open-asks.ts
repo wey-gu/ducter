@@ -80,6 +80,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   decisionId: "row", taskId: "row", question: "row", goLabel: "row", defaultOption: "row", defaultAt: "row", reversible: "row",
   backstory: "row", // how it came to be asked, for the opened card
   again: "row", // asked once more, the same question
+  doubt: "row", // the end of the question, told apart for the guards
   holdLabel: "row", // Hold's words; the row has no Hold
   afterGo: "row", // said after the answer
   direct: "row", // who words it

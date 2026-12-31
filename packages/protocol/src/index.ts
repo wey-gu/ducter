@@ -766,6 +766,8 @@ export interface Bodies {
     // card), which does this one now and keeps a standing permission there; with often (GQ4) it leads
     // with 这类你已经点过两次了，以后直接做？. Set by code only (never by a task, never on the floor).
     always?: AlwaysAsk;
+    // D1282: the line at the end of `question` that quotes older words of theirs (askedText leaves it out).
+    doubt?: string;
     // D1282: the step the task said this Go takes, and where: words of the person's answer the question
     // only when they allow that step. Absent: a question like any other, which never becomes a permission.
     asks?: { step: StandingAction; where?: string };
@@ -1224,7 +1226,7 @@ export interface Bodies {
   move_in: import("./move-in.ts").MoveInBody;
   // D1073 (#782): did "removed": rules the person said to drop (id "rules"), each by its words, with
   // restore holding them whole for Undo (back as they were, same ids); "undone" of it puts them back.
-  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed"; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
+  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed" | /** D1282: a permission kept on their words (`kept`, id "standing.kept"); Undo takes it back. */ "kept"; kept?: StandingView; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
   // D652: the person said a memory is wrong, and what Ducter did with that. Mem's feedback verb
   // (memory_feedback, MCP only today) is where it goes; until nmem has one this is the record of the
   // intent (sent false), replayed when the CLI grows the verb (design/todo.md's trigger). Never a

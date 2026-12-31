@@ -25,6 +25,14 @@ export const TAP_LABEL = {
   en: { any: "Always do this", pr_review: "Always post" },
 };
 
+/** D1282: on the first card asked because words kept before weren't read to say this. */
+const DOUBT = {
+  zh: "你说过「{said}」，但这句话没说到这一步，所以这次还是问你。",
+  en: "You said “{said}”. That doesn't say this may go without asking, so I'm asking.",
+};
+/** What the step is done to: a task and where it works, one owner/repo#n, or a connection's action. */
+export type StepAt = { taskId: string; owner?: string; repo?: string } | string | { connectionId: string; action: string; account?: string } | { keepRepo: string };
+
 export const STANDING_FILE = "standing.json";
 
 /** Words as they are looked for in the person's lines: a kept quote is cut with "…" and may stand in quotation marks. */
@@ -102,6 +110,17 @@ export interface StandingStore {
    * for this connection and action, for this account or for any account in it.
    */
   coversWrite(connectionId: string, action: string, account?: string): StandingView | undefined;
+  /**
+   * D1282: before a kept permission is used: one from before its words were ever read is read now, once. Until then,
+   * and when they don't say it, it lets nothing go; one that couldn't be read is tried again at its next use.
+   */
+  settled(action: StandingAction, at: StepAt): Promise<void>;
+  /** D1282: this row lets things go: its words were read to say so, or needed no reading. `ask`: one not read yet is read from here on, for the next time. */
+  holds(s: StandingView, ask?: boolean): boolean;
+  /** D1282: a permission is there for this, read or not (what a tool list may show; never a go). */
+  maybe(action: StandingAction, at: StepAt): boolean;
+  /** D1282: said once, on the first card that is asked although they had said something: their words, and that they don't say this. "" otherwise. */
+  doubt(action: StandingAction, at: StepAt): string;
   /** D774 (#353): kept by a tap on a connection write's Always do this (by "tap", the label as its text). */
   tapWrite(conn: ConnGo, at: string, label: string): StandingView | undefined;
   /** D1120: this Auto's reviewed PRs in these repositories (owner/repo) may leave draft without asking. */
@@ -199,6 +218,8 @@ export function openStanding(o: {
   dataDir: string;
   now?: () => Date;
   lang?: () => LangTag | undefined;
+  /** D1282: reads whether a permission's words mean it. Absent (the store alone, in a test): every one is taken as it stands. */
+  fits?: (s: StandingView) => Promise<"fits" | "not" | "unread">;
   reviewOrgs?: () => string[];
   /** D499: a task still open (a permission kept for one task ends with it). */
   alive?: (taskId: string) => boolean;
@@ -290,29 +311,65 @@ export function openStanding(o: {
   };
   /** The one line said at a step's first use was said already: another saying of the same step doesn't say it again. */
   const usedBefore = (action: StandingAction, taskId?: string) => ((x) => (x?.usedAt ? { usedAt: x.usedAt } : {}))(st.items.find((x) => x.action === action && x.taskId === taskId && x.usedAt));
+  /** Words of theirs that were never read: kept before D1282. A tap, a card's Go and "ask me first" need no reading. */
+  const unread = (s: StandingView) => !!o.fits && s.read === undefined && s.by !== "tap" && !s.card && s.action !== "ask_first";
+  const usable = (s: StandingView) => !unread(s) && s.read !== false;
+  /** Every permission that is for this step there, the nearest first. */
+  const matching = (action: StandingAction, at: StepAt): StandingView[] => {
+    if (typeof at === "string") {
+      const repo = at.split("#")[0]!.toLowerCase();
+      return st.items.filter((s) => s.action === action && !s.taskId && !s.keepId && (!s.orgs?.length || s.orgs.includes(ownerOf(at)) || s.orgs.includes(repo)));
+    }
+    if ("keepRepo" in at) return st.items.filter((s) => goodReady(s) && s.orgs!.includes(at.keepRepo.toLowerCase()));
+    if ("connectionId" in at) return st.items.filter((s) => s.action === "connection_write" && s.conn?.connectionId === at.connectionId && s.conn.action === at.action && (!s.conn.account || s.conn.account === at.account));
+    const owner = at.owner?.toLowerCase();
+    const repo = at.repo?.toLowerCase();
+    // D596: a go for opening the PR covers pushing its branch.
+    const fits = (s: StandingView) => !s.keepId && (s.action === action || !!STANDING_COVERS[s.action]?.includes(action));
+    const holds = (s: StandingView) => !s.orgs?.length || s.orgs.some((x) => (x.includes("/") ? !!repo && x === repo : !!owner && x === owner));
+    const wide = st.items.filter((s) => fits(s) && !s.taskId && holds(s));
+    return [...st.items.filter((s) => fits(s) && s.taskId === at.taskId && live(s)), ...wide.filter((s) => s.action === action), ...wide.filter((s) => s.action !== action)];
+  };
+  const reading = new Map<string, Promise<void>>();
+  const read = (s: StandingView) => {
+    const going = reading.get(s.id);
+    if (going) return going;
+    const p = o.fits!(s)
+      .then((r) => {
+        // Taken back or said anew while it was read: nothing to note.
+        if (r === "unread" || !st.items.includes(s)) return;
+        st.items = st.items.map((x) => (x === s ? { ...s, read: r === "fits" } : x));
+        changed();
+      })
+      .catch((err: Error) => console.warn(`[standing] ${s.id} couldn't be read: ${err.message}`))
+      .finally(() => reading.delete(s.id));
+    reading.set(s.id, p);
+    return p;
+  };
   const store: StandingStore = {
     list: () => st.items.filter(live),
+    async settled(action, at) {
+      for (const s of matching(action, at)) {
+        if (usable(s)) return;
+        if (unread(s)) await read(s);
+        if (st.items.some((x) => x.id === s.id && usable(x))) return;
+      }
+    },
+    holds(s, ask) {
+      if (ask && unread(s)) void read(s);
+      return usable(s);
+    },
+    maybe: (action, at) => matching(action, at).some((s) => s.read !== false),
+    doubt(action, at) {
+      const s = matching(action, at).find((x) => x.read === false && !st.told?.[`doubt:${x.id}`]);
+      if (!s) return "";
+      store.once(`doubt:${s.id}`);
+      return DOUBT[(o.lang?.() ?? "zh").startsWith("zh") ? "zh" : "en"].replace("{said}", () => s.text);
+    },
     asksFirst,
-    allows(action, ref) {
-      if (asksFirst()) return undefined;
-      const owner = ownerOf(ref);
-      const repo = ref.split("#")[0]!.toLowerCase();
-      return st.items.find((s) => s.action === action && !s.taskId && !s.keepId && (!s.orgs?.length || s.orgs.includes(owner) || s.orgs.includes(repo)));
-    },
-    covers(action, at) {
-      if (asksFirst(at.taskId)) return undefined;
-      const owner = at.owner?.toLowerCase();
-      const repo = at.repo?.toLowerCase();
-      // D596: a go for opening the PR covers pushing its branch.
-      const fits = (s: StandingView) => !s.keepId && (s.action === action || !!STANDING_COVERS[s.action]?.includes(action));
-      const holds = (s: StandingView) => !s.orgs?.length || s.orgs.some((x) => (x.includes("/") ? !!repo && x === repo : !!owner && x === owner));
-      const mine = st.items.find((s) => fits(s) && s.taskId === at.taskId && live(s));
-      return mine ?? st.items.find((s) => s.action === action && !s.taskId && !s.keepId && holds(s)) ?? st.items.find((s) => fits(s) && !s.taskId && holds(s));
-    },
-    coversWrite(connectionId, action, account) {
-      if (asksFirst()) return undefined;
-      return st.items.find((s) => s.action === "connection_write" && s.conn?.connectionId === connectionId && s.conn.action === action && (!s.conn.account || s.conn.account === account));
-    },
+    allows: (action, ref) => (asksFirst() ? undefined : matching(action, ref).find(usable)),
+    covers: (action, at) => (asksFirst(at.taskId) ? undefined : matching(action, at).find(usable)),
+    coversWrite: (connectionId, action, account) => (asksFirst() ? undefined : matching("connection_write", { connectionId, action, ...(account ? { account } : {}) }).find(usable)),
     tapWrite(conn, at, label) {
       if (!conn.connectionId || !conn.action) return undefined;
       const had = st.items.find((x) => x.action === "connection_write" && x.conn && sameConn(x.conn, conn));
@@ -369,6 +426,7 @@ export function openStanding(o: {
           // Said again: their newest words; an Undo they named before stays unless they named another.
           conn: { ...conn, ...(conn.inverse ? {} : had?.conn?.inverse ? { inverse: had.conn.inverse } : {}) },
           text: s.quote,
+          read: true,
           createdAt: at,
           ...(seq !== undefined ? { seq } : {}),
           ...(had?.usedAt ? { usedAt: had.usedAt } : {}),
@@ -404,6 +462,7 @@ export function openStanding(o: {
         ...(bound.length ? { orgs: bound } : {}),
         ...(s.taskId ? { taskId: s.taskId, ...(s.taskTitle ? { taskTitle: s.taskTitle.slice(0, 80) } : {}) } : {}),
         text: s.quote,
+        read: true,
         createdAt: at,
         ...(seq !== undefined ? { seq } : {}),
         ...usedBefore(s.action, s.taskId),
@@ -441,7 +500,7 @@ export function openStanding(o: {
       return n;
     },
     keepReady(a) {
-      const kept: StandingView = { id: newId(), action: "pr_ready", keepId: a.keepId, keepTitle: a.keepTitle.slice(0, 80), orgs: [...new Set(a.repos.map((r) => r.toLowerCase()))], text: a.quote, createdAt: a.at, ...(a.seq !== undefined ? { seq: a.seq } : {}) };
+      const kept: StandingView = { id: newId(), action: "pr_ready", keepId: a.keepId, keepTitle: a.keepTitle.slice(0, 80), orgs: [...new Set(a.repos.map((r) => r.toLowerCase()))], text: a.quote, read: true, createdAt: a.at, ...(a.seq !== undefined ? { seq: a.seq } : {}) };
       if (!goodReady(kept)) return undefined;
       st.items = [...st.items.filter((x) => !within(x, kept)), kept];
       changed();
@@ -465,7 +524,7 @@ export function openStanding(o: {
       st.deploys = { ...st.deploys, [repo.toLowerCase()]: answer };
       changed();
     },
-    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId),
+    readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId && usable(x)),
     revoke(id) {
       const gone = st.items.find((x) => x.id === id);
       if (!gone) return false;

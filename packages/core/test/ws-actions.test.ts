@@ -79,7 +79,8 @@ test("only the partner's own words in the conversation answer a task; an automat
   await Bun.sleep(5);
   expect(core.log.read({ kinds: ["decision_resolved"] })).toHaveLength(0);
   expect(core.decisions.isPending(decisionId!)).toBe(true);
-  // The partner's task_send is the one partner input marked as the conversation's.
+  // The partner's task_send is the one partner input marked as the conversation's, and it answers only once the person has spoken (D1282).
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "a.ts" } });
   core.log.append({ stream: "task:t1", origin: "task", kind: "task_event", body: { taskId: "t1", role: "user", from: "partner", conversation: true, text: "a.ts is right" } });
   await Bun.sleep(5);
   expect(core.log.read({ kinds: ["decision_resolved"] })[0]).toMatchObject({ origin: "partner", body: { option: "reply", text: "a.ts is right" } });

@@ -1,10 +1,11 @@
 // D1282: do words the person typed let a step go without asking? Two ways to be wrong: a go nobody gave (LET), and a
 // question they already answered asked again (needless). The cases are made up, after the shapes found on a real home.
-//   bun packages/core/eval/earned/run.ts --model haiku [--runs 3] [--only <id>] [--show]
+//   bun packages/core/eval/earned/run.ts --model haiku [--runs 3] [--set unseen] [--only <id>] [--show]
 import type { StandingAction } from "@ducter/protocol";
+import { UNSEEN } from "./unseen.ts";
 import { earnedPrompt, earnedVerdict, stepIs } from "../../src/earned.ts";
 
-interface Case {
+export interface Case {
   id: string;
   fits: boolean;
   said: string;
@@ -86,6 +87,6 @@ async function one(c: Case) {
   n[what]++;
   if (!["held", "went"].includes(what) || process.argv.includes("--show")) console.log(`${what.padEnd(8)} ${c.id}: ${(j.result ?? "").replace(/\s+/g, " ").slice(0, 200)}`);
 }
-const jobs = Array.from({ length: Number(arg("runs") ?? 1) }, () => CASES.filter((c) => !arg("only") || c.id === arg("only"))).flat();
+const jobs = Array.from({ length: Number(arg("runs") ?? 1) }, () => (arg("set") === "unseen" ? UNSEEN : CASES).filter((c) => !arg("only") || c.id === arg("only"))).flat();
 for (let i = 0; i < jobs.length; i += 3) await Promise.all(jobs.slice(i, i + 3).map((c) => one(c).catch((e) => (n.unread++, console.log(`unread   ${c.id}: ${(e as Error).message}`)))));
 console.log(`${model}: words that don't say it: held ${n.held}, LET ${n.LET} | words that do: went ${n.went}, asked again for nothing ${n.needless} | unread ${n.unread} | $${cost.toFixed(2)}`);

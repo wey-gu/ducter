@@ -190,6 +190,7 @@ export function createBringFiles(o: {
       for (const it of d.ask.items) {
         if (d.got.some((g) => g.path === it.path)) continue;
         // Let go by a standing word of theirs, which they may have taken back since.
+        await o.standing?.settled("bring_files", { taskId: d.by?.taskId ?? d.taskId, owner: nameKey(d.ask.from.name) });
         if (!okayed.has(fileKey(d.taskId, d.ask, it)) && !allowed(d.by?.taskId ?? d.taskId, d.ask.from)) {
           failed.push(`${it.name} (the person wants to be asked for files from ${d.ask.from.name} again: if you still need it, call bring_files)`);
           continue;
@@ -335,7 +336,7 @@ export function createBringFiles(o: {
   const tooMany = `At most ${BRING_LIMITS.paths} paths in one call (a folder counts as one): bring a folder that holds them, or call again for the rest.`;
   const askCard = (askerId: string, ask: BringFilesAsk, title: string) => {
     const card = tasks.get(askerId)!;
-    const q = { id: "bring-files", text: questionOf(ask, title), blocking: true, reversible: true, bring: ask };
+    const q = { id: "bring-files", text: [questionOf(ask, title), o.standing?.doubt("bring_files", { taskId: askerId, owner: nameKey(ask.from.name) })].filter(Boolean).join("\n\n"), blocking: true, reversible: true, bring: ask };
     const names = ask.items.map((i) => i.name).join(", ");
     const summary = ask.pass ? `Has files for "${ask.pass.title}" on ${ask.to.name}: ${names}.` : `Needs files from ${ask.from.name}: ${names}.`;
     const body: Bodies["report"] = { taskId: askerId, state: "needs_input", summary, questions: [q], evidence: [] };
@@ -377,6 +378,7 @@ export function createBringFiles(o: {
       // D1175: on their way already: the person's Go stands until they are here.
       const way = [...coming.values()].filter((d) => d.taskId === taskId && d.ask.from.device === from.device).flatMap((d) => d.ask.items.map((i) => i.path));
       if (seen.ok.every((i) => way.includes(i.path))) return `The person let these go already, and Ducter is bringing them: ${names}. They come as a new message as soon as ${from.name} can send them. Don't ask again; carry on with what doesn't need them, or end your turn.`;
+      await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }); // D1282
       if (!card.untrusted && (allowed(taskId, from) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
         void letGo(newId(), taskId, ask, undefined, asGiven(taskId, ask));
         return `On their way from ${from.name}, no need to ask the person: ${names}.${left} They come as a new message naming where they are on this computer. Until then carry on with what doesn't need them, or end your turn.`;
@@ -473,6 +475,7 @@ export function createBringFiles(o: {
       const ask: BringFilesAsk = { from, to: { device: there, name: nameOf(there) }, items: seen.ok, pass, labels: { go: w.go, hold: w.hold } };
       const names = seen.ok.map((i) => i.name).join(", ");
       const left = seen.refused ? ` Left out: ${seen.refused}.` : "";
+      await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) });
       if (allowed(taskId, from) || sameFiles(to.taskId, ask).every((k) => okayed.has(k))) {
         const kept = await give(to.taskId, ask, by, { ...asGiven(to.taskId, ask), ...(await showing(taskId, seen.ok)) });
         if (kept) return keptWords(kept);

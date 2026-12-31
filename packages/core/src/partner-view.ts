@@ -347,6 +347,7 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
     ...(core.connections ? { connections: core.connections } : {}),
     // D774 (#353): the person's kept goes for connection writes are theirs, like the connections
     // they cover: a write staged by any partner gets Always do this, and a kept go covers it.
+    ...(core.earns ? { earns: (a: Parameters<NonNullable<typeof core.earns>>[0]) => core.earns!(a) } : {}),
     ...(core.writeGoes ? { writeGoes: core.writeGoes } : {}),
     // The one list of what goes without asking (Settings › Partner): any partner keeps or takes
     // back a go in the person's own words to it (without_asking, checked against its conversation).

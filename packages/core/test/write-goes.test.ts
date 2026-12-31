@@ -276,7 +276,7 @@ test("a second partner's writes get the same: Always do this on its card, and a 
 test("a second partner keeps a go in the person's own words to it, and its next write is covered", async () => {
   const t = tempDir();
   const srv: FakeServer = fakeOwnMcp();
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, partners: true });
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, partners: true, earnedAsk: async () => ({ text: '{"allowed":"it","fits":true}' }) });
   stops.push(t.cleanup, () => core.stop(), () => srv.stop());
   core.setPartner({ onTrigger: () => {} });
   core.setPartnerFactory(() => ({ onTrigger: () => {} }));

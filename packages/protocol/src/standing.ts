@@ -131,6 +131,8 @@ export interface StandingView {
   createdAt: string;
   /** The conversation message it came from (its Log seq), when it came from one. */
   seq?: number;
+  /** D1282: whether `text` was read to mean this step, this wide. Absent on one kept before that reading, until it is next used; false: it stands in the list and lets nothing go. */
+  read?: boolean;
   /** ISO time it was first used (the one line in the conversation that lists what went). */
   usedAt?: string;
   /**

@@ -28,6 +28,8 @@ export interface WriteCheck {
   covered?: StandingView;
   /** The card's second choice (Always do this), when a tap may keep a go for it. */
   always?: AlwaysAsk;
+  /** D1282: why it is asked although they had said something. */
+  doubt?: string;
   /** Why a kept go doesn't run it now: something outside was read this turn, its last try failed or got no answer, or a burst stopped the go. */
   held?: "read" | "failed" | "lost" | "burst";
 }
@@ -56,13 +58,16 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
       const c = o.connections();
       const facts = await c?.facts?.(q.connection, q.action);
       if (!facts || !standable(facts)) return facts ? { facts } : {};
+      const at = { connectionId: facts.connectionId, action: facts.action, ...(q.account ? { account: q.account } : {}) };
+      await o.standing.settled("connection_write", at); // D1282
       const go = o.standing.coversWrite(facts.connectionId, facts.action, q.account);
       if (!go) {
         const a = o.always();
         if (!a) return { facts };
         // GQ4 counts Go's on the same action in the same connection (D601's where).
         const conn = { connectionId: facts.connectionId, connection: facts.connection, action: facts.action, ...(q.account ? { account: q.account } : {}), ...(facts.inverse ? { inverse: { action: facts.inverse, by: "service" as const } } : {}), ...(facts.title ? { title: facts.title } : {}), kind: facts.kind };
-        return { facts, always: a.offer({ action: "connection_write", where: [`${facts.connectionId} ${facts.action}`], conn }) };
+        const doubt = o.standing.doubt("connection_write", at);
+        return { facts, ...(doubt ? { doubt } : {}), always: a.offer({ action: "connection_write", where: [`${facts.connectionId} ${facts.action}`], conn }) };
       }
       if (!q.own) return { facts, held: "read" };
       const runs = covered(go.id);

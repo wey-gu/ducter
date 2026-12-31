@@ -330,7 +330,7 @@ export function createDecisions(opts: {
    */
   /** D1282: the repository a task works in (owner/repo), for the step its question names. */
   whereOf?: (taskId: string) => string | undefined;
-  dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; covered?: StandingView };
+  dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; covered?: StandingView; doubt?: string };
   /**
    * D780: a task that started from untrusted content: whether it is marked (the registry's
    * card), and the step Ducter takes on the person's own Go (push its branch, or push and open its
@@ -573,6 +573,7 @@ export function createDecisions(opts: {
         // D601: a step a tap may keep: its second choice; one the person already let go: Go for them.
         const dressed = opts.dress?.(body, q.step);
         if (dressed?.always) body.always = dressed.always;
+        if (dressed?.doubt) body.question += `\n\n${dressed.doubt}`; // D1282
         if (q.step) body.asks = { step: q.step, ...((w) => (w ? { where: w } : {}))(opts.whereOf?.(r.taskId)) }; // D1282
         // 前因后果 / How we got here, from the Log at the moment it is asked: the person's own
         // words that started this subject, the task's reports since, their earlier answers, and

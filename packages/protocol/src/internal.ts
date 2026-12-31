@@ -443,6 +443,7 @@ export interface CoreApi {
       facts?: WriteFacts;
       covered?: import("./standing.ts").StandingView;
       always?: import("./standing.ts").AlwaysAsk;
+      doubt?: string;
       held?: "read" | "failed" | "lost" | "burst";
     }>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };

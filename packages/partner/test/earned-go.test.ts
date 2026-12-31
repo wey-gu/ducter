@@ -3,7 +3,7 @@
 // by code (whose words, the question's own step, nothing kept by an answer); what the words mean is one reading that
 // only holds back, so each test says what that reading said.
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
@@ -17,8 +17,9 @@ afterEach(async () => {
   stops = [];
 });
 
-function home(reads?: (prompt: string) => string) {
+function home(reads?: (prompt: string) => string, before: object[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-earned-"));
+  if (before.length) writeFileSync(join(dir, "standing.json"), JSON.stringify({ items: before, heard: {}, split: true }));
   const asked: string[] = [];
   const core = startCore({ dataDir: dir, port: 0, push: false, platform: "darwin", ...(reads ? { earnedAsk: async (p: string) => (asked.push(p), { text: reads(p) }) } : {}) });
   const fake = fakeRunner(() => {});
@@ -183,4 +184,57 @@ test("what a waiting task is told meanwhile says it isn't the answer; once they 
   expect(await tell("主干刚更新，合一下")).toContain("hasn't answered the question");
   h.say("主干更新了吗？");
   expect(await tell("主干刚更新，合一下")).not.toContain("hasn't answered the question");
+});
+
+// Kept before their words were ever read: read once, when next used. None is read at a start, and none leaves the list.
+const OLD = { id: "st_old", action: "branch_push", orgs: ["acme"], text: "继续发版吧", createdAt: "2026-12-01T08:00:00.000Z" };
+const pushes = (h: ReturnType<typeof home>, id: string) => h.ask(id, "把修复推到分支？", "推送", { step: "branch_push" });
+const card = (h: ReturnType<typeof home>, id: string) => h.core.decisions.get(id)!.question;
+
+test("a permission from before: words that mean the step go on as they did, read once", async () => {
+  const h = home(yes, [OLD]);
+  h.task("r1", "修台灯");
+  await Bun.sleep(50);
+  expect(h.asked).toEqual([]); // not at a start
+  await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
+  await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
+  expect([h.asked.length, h.asked[0]]).toEqual([1, expect.stringContaining("every task's work in acme")]);
+  const id = pushes(h, "r1");
+  await Bun.sleep(0);
+  expect(h.core.decisions.resolution(id)).toMatchObject({ option: "go", by: "said", standing: "st_old" });
+});
+
+test("a permission from before whose words don't mean it: the card comes, says them once, and the row stays", async () => {
+  const h = home(no, [OLD]);
+  h.say("修一下台灯，再看看灯罩");
+  h.task("r1", "修台灯");
+  await h.core.standing.settled("branch_push", { taskId: "r1", owner: "acme" });
+  const id = pushes(h, "r1");
+  expect([open(h.core, id), card(h, id)]).toEqual([true, "把修复推到分支？\n\n你说过「继续发版吧」，但这句话没说到这一步，所以这次还是问你。"]);
+  h.task("r2", "修灯罩");
+  const next = pushes(h, "r2");
+  expect([open(h.core, next), card(h, next)]).toEqual([true, "把修复推到分支？"]);
+  expect(h.core.standing.list().map((s) => [s.id, s.read])).toEqual([["st_old", false]]);
+  expect(h.asked.length).toBe(1);
+});
+
+test("a permission from before that can't be read now lets nothing go, and is read at its next use", async () => {
+  let up = false;
+  const h = home(() => (up ? yes() : "sorry"), [OLD]);
+  h.task("r1", "修台灯");
+  const at = { taskId: "r1", owner: "acme" };
+  await h.core.standing.settled("branch_push", at);
+  expect(h.core.standing.covers("branch_push", at)).toBeUndefined();
+  expect(h.core.standing.list().map((s) => h.core.standing.holds(s))).toEqual([false]);
+  expect(h.core.standing.doubt("branch_push", at)).toBe(""); // nobody read them: nothing is said against them
+  up = true;
+  await h.core.standing.settled("branch_push", at);
+  expect(h.core.standing.covers("branch_push", at)?.id).toBe("st_old");
+});
+
+test("a tap, the card's own Go and “ask me first” from before are no words to read", async () => {
+  const h = home(no, [{ ...OLD, by: "tap" }]);
+  const at = { taskId: "r1", owner: "acme" };
+  await h.core.standing.settled("branch_push", at);
+  expect([h.asked.length, h.core.standing.covers("branch_push", at)?.id]).toEqual([0, "st_old"]);
 });

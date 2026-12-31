@@ -157,6 +157,8 @@ export interface HandoverDeps {
   bind: (taskId: string, items: SourceItemRef[]) => void;
   write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
   /** D415: a standing permission (D413) that lets a comment on this issue go without asking. */
+  commentSettled?: (ref: string) => Promise<void>;
+  commentDoubt?: (ref: string) => string;
   commentAllowed?: (ref: string) => { id: string; text: string } | undefined;
   /** A PR's checks (GitHub's), when they can be read. */
   checks?: (prRef: string) => Promise<ReviewRow["checks"]>;
@@ -899,6 +901,7 @@ export function createHandover(d: HandoverDeps): Handover {
     if (ask && targets.length) {
       const lang0 = d.lang();
       const text = (ask.text ?? W[lang0].commentDefault).slice(0, 300);
+      for (const i of targets) await d.commentSettled?.(i.ref); // D1282
       const covered = d.commentAllowed ? targets.map((i) => d.commentAllowed!(i.ref)) : [];
       if (covered.length === targets.length && covered.every(Boolean)) standing = { text, covered: covered as { id: string; text: string }[] };
       else {
@@ -907,7 +910,7 @@ export function createHandover(d: HandoverDeps): Handover {
         st.waiting = { ...(st.waiting ?? {}), [decisionId]: { ...o, text } };
         d.pile.hold(items.map((i) => i.ref));
         save();
-        d.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: targets.length === 1 ? fill(w.commentQ1, { label: `${targets[0]!.where ?? ""}${targets[0]!.label}` }) : fill(w.commentQ, { n: targets.length }), goLabel: w.commentGo, holdLabel: w.commentHold, defaultOption: "hold", reversible: false, src: { kind: "hand_comment", item: refOfItem(targets[0]!), items: targets.map((i) => ({ item: refOfItem(i), text })), text, ...(note ? { quote: note.slice(0, 200) } : {}) } } });
+        d.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: [targets.length === 1 ? fill(w.commentQ1, { label: `${targets[0]!.where ?? ""}${targets[0]!.label}` }) : fill(w.commentQ, { n: targets.length }), targets.map((i) => d.commentDoubt?.(i.ref)).find(Boolean)].filter(Boolean).join("\n\n"), goLabel: w.commentGo, holdLabel: w.commentHold, defaultOption: "hold", reversible: false, src: { kind: "hand_comment", item: refOfItem(targets[0]!), items: targets.map((i) => ({ item: refOfItem(i), text })), text, ...(note ? { quote: note.slice(0, 200) } : {}) } } });
         console.debug(`[handover] hand reply ${took(tReply)}ms: ${items.length} to-dos, asks about the comment first`);
         return { ok: true, handed: 0, asked: decisionId };
       }

@@ -1228,6 +1228,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D931: a go said on a routine's round binds to the routine's work (late-bound: work starts below).
   let routineOfRound: (taskId: string) => string | undefined = () => undefined;
   let liftedToRoutine: (routineId: string, action: StandingAction) => void = () => {};
+  let earnsRow: (s: import("@ducter/protocol").StandingView) => Promise<"fits" | "not" | "unread"> = async () => "unread"; // D1282: the reading, below
   const standing = (standingRef = openStanding({
     log,
     dataDir,
@@ -1237,6 +1238,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     roundOf: (id) => routineOfRound(id),
     lifted: (routineId, action) => liftedToRoutine(routineId, action),
     lang: () => langNow(),
+    fits: (s) => earnsRow(s),
   }));
   standing.onChange(() => decisions.holdDefaults()); // D1222: "ask me first", or its end
   // D1227: the card that keeps `pr_finish`, and its Go; after a restart too.
@@ -1885,7 +1887,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   }
   /** D540, D931: the person's kept go to post reviews, as the fact and its one means (or nothing). */
   function reviewGoText(l: LangTag): string {
-    const s = standing.list().find((x) => x.action === "pr_review" && !x.taskId);
+    const s = standing.list().find((x) => x.action === "pr_review" && !x.taskId && standing.holds(x, true));
     if (!s) return "";
     const w = words(REVIEW_GO, l);
     const where = s.orgs?.length ? fill(w.where, { orgs: s.orgs.join(w.sep) }) : w.any;
@@ -2495,7 +2497,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     on: () => true,
     asksFirst: (id?: string) => !!standing.asksFirst(id),
     live: (id: string) => !["done", "failed", "dropped", "superseded"].includes(tasks.get(id)?.attention ?? "") && !stoppedFor(id, "next"),
-    standing: () => standing.list(),
+    standing: () => standing.list().filter((s) => standing.holds(s)),
     someoneElse: elsesPartner,
   };
   const readyGo = createReadyGo({
@@ -3057,6 +3059,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     for (const q of body.questions) delete q.askRead; // the home's to write, and nobody else's
     // D1254: beside it, what silence would let go, for each question whose default would go by itself.
     const alone = standing.asksFirst(id) ? [] : body.questions.filter((q) => wouldGo(q, body.look)).map((q) => ({ q, read: silentGo.begin({ taskId: id, question: q.text, does: q.default!, report: body.summary }) }));
+    for (const q of body.questions) {
+      if (q.step) await standing.settled(q.step, { taskId: id, ...whereOf(id) }); // D1282
+      for (const [, repo] of `${q.text} ${q.default ?? ""}`.matchAll(/([\w.-]+\/[\w.-]+)(?:#|\/pull\/)\d/g)) await standing.settled("pr_ready", { keepRepo: repo! });
+    }
     const ready = await readyGo.take(id, body, end); // D1120: one Auto's reviewed pull requests
     const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end); // D1222
     const r = rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
@@ -3371,7 +3377,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return s ? [[s.id, s] as const] : [];
     })).values()],
     // D540: a review task's brief says the person let reviews go without asking, and how they go.
-    ...(isReview(taskId) ? standing.list().filter((s) => s.action === "pr_review" && !s.taskId).slice(0, 1) : []),
+    ...(isReview(taskId) ? standing.list().filter((s) => s.action === "pr_review" && !s.taskId && standing.holds(s, true)).slice(0, 1) : []),
   ];
   api.askOf = (decisionId) => {
     const d = decisions.get(decisionId);
@@ -3389,12 +3395,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (ended && ended >= line.at) return "ended";
     return earnedRead({ said: a.said, line, step: a.step ?? stepIs(a.action), where: a.where });
   };
+  // D1282: a permission kept before its words were ever read: read once, when it is next used, for just what it holds.
+  earnsRow = async (s) => {
+    const said = s.text.replace(/…$/, "");
+    const line = partners.list().map((p) => theirLine(said, p.id)).find(Boolean) ?? { text: s.text, at: s.createdAt, seq: s.seq ?? 0 };
+    const where = s.taskId ? `this one task only: "${s.taskTitle ?? s.taskId}"` : s.keepId ? `every reviewed pull request of the Auto "${s.keepTitle ?? ""}" in ${(s.orgs ?? []).join(", ")}` : s.conn ? `each time, on ${s.conn.connection}${s.conn.account ? `, account ${s.conn.account}` : ""}` : s.orgs?.length ? `every task's work in ${s.orgs.join(", ")}` : "every task's work, everywhere";
+    const r = await earnedRead({ said, line, step: s.conn ? `running "${s.conn.action}" on ${s.conn.connection} (in their own data only)` : stepIs(s.action), where });
+    return r;
+  };
   api.stillTheirs = (taskId) => decisions.stillTheirs(taskId).length > 0;
   api.answerFor = async (decisionId, action, words) => {
     const d = decisions.get(decisionId);
     if (!d?.taskId) return { ok: false, error: "That isn't a task's open question." };
     if (!decisions.isPending(decisionId)) return { ok: false, error: "That question was answered already." };
     if (!plainAsk(d)) return { ok: false, error: "This one is the user's own to answer (a payment, a sign-in, a key, a tap on a phone or computer, deleting, or something another AI flagged): it stays on its card." };
+    await standing.settled(action, { taskId: d.taskId, ...whereOf(d.taskId) });
     if (!TASK_STEP_ACTIONS.includes(action)) return { ok: false, error: `A task's question can go only under ${TASK_STEP_ACTIONS.join(", ")}.` };
     const s = standing.covers(action, { taskId: d.taskId, ...whereOf(d.taskId) });
     // D1282: the question carries its own step; another one claimed is no answer to it.
@@ -3474,7 +3489,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     name: () => "the user",
     lang: () => langNow(),
     task: (taskId) => ((c) => (c ? { title: c.title, open: !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention) } : undefined))(tasks.get(taskId)),
-    standing: (taskId) => standing.list().filter((v) => !v.taskId || v.taskId === taskId),
+    standing: (taskId) => standing.list().filter((v) => (!v.taskId || v.taskId === taskId) && standing.holds(v)),
     mem: () => (memLookRef && settings.get().memory ? memLookRef : undefined),
     workingMemory: () => (settings.get().memory ? workingMemory.get() : undefined), // D1003
     tell: async (taskId, text) => void (await runner?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" })),
@@ -3495,7 +3510,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
-  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
+  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first" && standing.holds(x)), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
   // D1227: the person's kept permission to finish their own reviewed pull requests: Ducter does it, never a task.
   const finishGh = opts.prFinish?.gh ?? askGh;
@@ -5479,7 +5494,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     platform: opts.platform ?? process.platform,
     computer: () => savedHomeName(dataDir) ?? thisComputer(opts.update?.homeName),
     tell: (taskId, text) => void runner?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "handover" }).catch((e) => console.warn(`[core] couldn't tell ${taskId} its to-do changed:`, (e as Error).message)),
-    standing: { allows: (ref) => standing.allows("pr_review", ref), firstUse: (id) => standing.firstUse(id), allowsComment: (ref) => standing.allows("issue_comment", ref), dress: (b) => alwaysRef?.dress(b).always },
+    standing: { allows: (ref) => standing.allows("pr_review", ref), firstUse: (id) => standing.firstUse(id), allowsComment: (ref) => standing.allows("issue_comment", ref), settled: (ref) => standing.settled("pr_review", ref), settledComment: (ref) => standing.settled("issue_comment", ref), doubt: (step, ref) => standing.doubt(step, ref), dress: (b) => alwaysRef?.dress(b).always },
     stop: async (taskId) => {
       await runner?.drop(taskId).catch(() => {});
       const c = tasks.get(taskId);
@@ -5707,6 +5722,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (card.untrusted) return { ok: false, error: "This task started from content that isn't the user's own words, so its PR goes only on the user's own Go. Nothing was pushed. Ask with report_to_main: needs_input, a blocking question with step pr_open." };
       // D1282: it asked the person about this very step, and they haven't answered: what it was told since is no answer.
       if (openAsk(taskId, "pr_open")) return { ok: false, error: "You asked the user about opening this PR and they haven't answered. Nothing was pushed; wait for their answer." };
+      await standing.settled("pr_open", { taskId, ...whereOf(taskId) });
       const s = prOpenGo(taskId);
       if (!s) return { ok: false, error: "The user hasn't said this may go without asking here. Nothing was pushed; offer it in your report." };
       const checks = Array.isArray(args?.checks) ? args.checks.map((x) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 12) : [];
@@ -5746,7 +5762,7 @@ export function startCore(opts: CoreOptions = {}): Core {
             : `${r.message} It is in Done for you with the user's words. Now hand it to ${handTo || "the helper or person the user named"} with its link and what it is (agent_message, or your own Bridge tool): it goes without a card. Don't say it is handed over until it answers. Then report done with the PR in evidence. Never merge it.`,
       };
     },
-    (ctx) => !!ctx.taskId && tasks.get(ctx.taskId)?.place.kind === "repo" && !!prOpenGo(ctx.taskId),
+    (ctx) => !!ctx.taskId && tasks.get(ctx.taskId)?.place.kind === "repo" && !standing.asksFirst(ctx.taskId) && standing.maybe("pr_open", { taskId: ctx.taskId, ...whereOf(ctx.taskId) }),
   );
   // D1202: 做完放进我的文件夹 / What's done goes in my folder. Said once, it holds for the task: the words
   // are found in the Log, another model reads them, and the merge is the one the person's tap makes.

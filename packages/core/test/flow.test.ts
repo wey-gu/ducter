@@ -344,6 +344,7 @@ test("D585: the person's own words in a task close its question without waking t
   // The partner's own task_send answering a question closes it as before, without inTask.
   report(log, "t1", { state: "needs_input", summary: "Which branch?", questions: [{ id: "q2", text: "Which branch?", blocking: true, default: "main", reversible: true }] });
   await tick();
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "main" } }); // D1282: the partner passes on what the person said
   decisions.answeredByMessage("t1", "main", "partner");
   expect((kinds(log, "decision_resolved").at(-1)!.body as Bodies["decision_resolved"]).inTask).toBeUndefined();
 
@@ -403,6 +404,9 @@ test("a word to a task never settles its untrusted push card; an ordinary questi
   const card = (t: string) => log.read({ kinds: ["decision"] }).map((e) => e.body as Bodies["decision"]).find((d) => d.taskId === t)!;
   expect(card("tu").untrusted?.step).toBe("pr_open");
   decisions.answeredByMessage("tu", "keep the card, don't bypass", "partner");
+  decisions.answeredByMessage("tp", "main", "partner");
+  expect(decisions.isPending(card("tp").decisionId)).toBe(true); // D1282: nobody has answered yet
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "main" } }); // D1282: the partner passes on what the person said
   decisions.answeredByMessage("tp", "main", "partner");
   expect(decisions.isPending(card("tu").decisionId)).toBe(true);
   expect(decisions.isPending(card("tp").decisionId)).toBe(false);

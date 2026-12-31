@@ -42,6 +42,7 @@ test("kept with their own words; a paraphrase or an action without an audited wr
 
 test("a reply to a card counts as their words; owners bound it; take_back ends it", async () => {
   for (const s of core.standing.list()) core.standing.revoke(s.id); // 收回 on the Partner page
+  await Bun.sleep(2); // said after it: words of the very moment it was taken back keep nothing (D1282)
   core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_1", option: "reply", by: "user", text: "你自己推进到能合并就好，这些都别问我" } });
   const r = await call({ do: "keep", action: "pr_review", owners: ["@Nowledge-Co"], said: "这些都别问我" });
   expect(r.ok).toBe(true);

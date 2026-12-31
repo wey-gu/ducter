@@ -6981,7 +6981,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // clients fold the earlier card away, so the same question never stands twice.
         const retries = retriedCard(turn, connection, action);
         if (retries && !lead) lead = retryWords(turn?.lang);
-        const body: Bodies["decision"] = { decisionId: newId("d"), question: lead + stripDefault(question), goLabel, defaultOption: "hold", reversible: false, write: { connection, action }, ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
+        const body: Bodies["decision"] = { decisionId: newId("d"), question: [lead + stripDefault(question), g.doubt].filter(Boolean).join("\n\n"), goLabel, defaultOption: "hold", reversible: false, write: { connection, action }, ...(retries ? { retries } : {}), ...(g.always ? { always: g.always } : {}) };
         const staged = conns.stage(connection, action, a.input ?? {}, body.decisionId, account);
         if (!staged.ok) return { ok: false, error: staged.error };
         if (staged.media) body.media = staged.media;

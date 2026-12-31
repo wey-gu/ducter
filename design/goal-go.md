@@ -217,8 +217,17 @@ task gets it with a line that says so, and `open_pr` refuses while its own quest
 **Measured** on 40 made-up sayings (`packages/core/eval/earned/run.ts`), 21 that don't allow the step and 19 that do: Opus let none
 through and asked none again for nothing, twice; Haiku let none of 63 through and asked 3 of 57 again, all three on one saying.
 
-**What it doesn't close.** A permission kept before this version was never read, and still answers a question whose step it names;
-the person takes it back in Settings. A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
+**Kept before this.** A permission from before was never read. It is read once, when it is next used, for just what it
+holds (`standing.settled`); not at a start, not in bulk. Until then, and when its words don't say it, it lets nothing go. It
+stays in the list, and the first card asked because of it says the words it stood on. A tap needs no reading.
+
+**On a real home**, with the partner's own model there (Opus), counts only: of 125 permissions ever kept, none of the 7 that don't
+fit was let through, nor 20 of 30 that were wider than said; 8 of the 88 that fit would have been asked once more, most of them words
+about `/lgtm` kept as any comment. Of 20 answers, the 3 that didn't fit were held, and 3 of 13 good ones. Of 27 that stand and would
+be read now, 11 would ask; none of the 11 had ever been used. On 30 sayings from a model that never saw the prompt
+(`unseen.ts`), run once: Opus let none of 15 through and asked 1 of 15 again; Haiku let 2 through and asked none again.
+
+**What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
 carries outside words (D780): there the wait rests on what the task is told. A CLI message relayed from another agent
 still counts as something said for closing a question, though never as words that earn a Go.
 

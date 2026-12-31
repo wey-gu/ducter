@@ -24,7 +24,7 @@ describe("a subagent's own conversation (D813)", () => {
     expect(at).toBeGreaterThan(0);
     expect(v.indexOf("<AgentFoot />")).toBeLessThan(v.indexOf("<Composer taskId={id} />"));
     expect(v).toContain("<AgentPage key={agentJob.id} task={task} job={agentJob} />");
-    expect(v).toContain("{full && !column && !agentJob && <Locator");
+    expect(v).toContain("{full && !column && !agentJob && !(ofThing && !stepsOpen.has(id)) && <Locator");
   });
   test("a layer: Esc and Back close it before the place moves; another place closes it", () => {
     expect(src("wide.ts")).toContain("A.fileLink || A.agentView) return true;");

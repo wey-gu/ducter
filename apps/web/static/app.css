@@ -31672,3 +31672,4 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .tw .th-sec { position: relative; }
 .tw .th-sec:has(> .th-beside) > h2 { padding-inline-end: 44px; }
 .tw .th-beside { position: absolute; inset-block-start: -10px; inset-inline-end: -4px; color: var(--ink-muted); }
+.tw .oh-words { flex: 1 1 0; min-width: 0; }

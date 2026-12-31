@@ -387,10 +387,12 @@ const ANYWHERE_ASK = {
 };
 
 export interface CoreOptions {
-  /** D299: the reader of the person's own agents' sessions (Past tasks' 也在这台电脑上). Default:
-   *  this computer's, at DUCTER_OUTSIDE_HOME or the home folder; none under `bun test` or with
-   *  DUCTER_OUTSIDE=0 (tests never read a real person's sessions). */
+  /** D299: the reader of the person's own agents' sessions (Past tasks' 也在这台电脑上). Default: none, or the
+   *  folder DUCTER_OUTSIDE_HOME names. */
   localAgents?: LocalAgents;
+  /** This is the person's own Ducter, so it may read what their agents keep in their home folder. Only main.ts says
+   *  so: a core started by a test, an eval, a demo or a script never sees a real person's sessions. */
+  personsOwn?: true;
   /** D809 test seam: the transcript size from which a handed-over session is carried on from its summary (LARGE_TRANSCRIPT_BYTES). */
   outsideLargeBytes?: number;
   /** D809 demo seam: the home folder the outside sessions' folders are said from (~/…). */
@@ -3588,7 +3590,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     return [...out.values()];
   };
-  const lookHere = (a: LookAsk) => sessionLook(dataDir, a, opts.localAgents ? { reader: opts.localAgents, now: () => clock.now() } : {});
+  // Where the person's agents keep their sessions, for whatever reads them here: undefined is this computer's own.
+  const personsHome = opts.personsOwn && process.env.NODE_ENV !== "test" && !["0", "off"].includes(process.env.DUCTER_OUTSIDE ?? "");
+  const agentsHome = personsHome ? process.env.DUCTER_OUTSIDE_HOME || undefined : process.env.NODE_ENV !== "test" && process.env.DUCTER_OUTSIDE_HOME ? process.env.DUCTER_OUTSIDE_HOME : join(dataDir, "no-outside");
+  const lookHere = (a: LookAsk) => sessionLook(dataDir, a, { ...(opts.localAgents ? { reader: opts.localAgents, now: () => clock.now() } : {}), ...(agentsHome ? { home: agentsHome } : {}) });
   // D1161: 在你的终端里接着做 / Continue in your terminal: a task's own session lent to the person.
   const inTerminal = createInTerminal({
     dataDir,
@@ -3651,7 +3656,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   (api as { memFiles?: MemFiles }).memFiles = memFiles;
   bindingMemFiles = memFiles;
   // D299: the sessions the person ran in their own agents here (read only when Past tasks asks).
-  const outsideReader = opts.localAgents ?? (process.env.NODE_ENV === "test" || process.env.DUCTER_OUTSIDE === "0" ? createLocalAgents({ home: join(dataDir, "no-outside"), env: {} }) : createLocalAgents(process.env.DUCTER_OUTSIDE_HOME ? { home: process.env.DUCTER_OUTSIDE_HOME, env: {} } : {}));
+  const outsideReader = opts.localAgents ?? createLocalAgents(agentsHome ? { home: agentsHome, env: {} } : {});
   // D298: the first words read the same records (D299's reader), or a scratch home's in tests.
   const firstReader = opts.firstWords?.home ? createLocalAgents({ home: opts.firstWords.home, env: opts.firstWords.env ?? {} }) : outsideReader;
   const outside = createOutside({ reader: outsideReader, dataDir, log, tasks, ducterFolder: homeFolder, language: () => languageOf("", settings), looks: () => settings.localAgents(), computer: () => computers.homeName(), workers: () => workersRef, taskOf: (id) => ((lent) => (lent ? { taskId: lent, lent: true } : ((t) => (t ? { taskId: t } : undefined))(runner?.taskOfSession?.(id))))(inTerminal.taskOf(id)), takeBack: (id) => inTerminal.back(id), ...(opts.outsideLargeBytes ? { largeBytes: opts.outsideLargeBytes } : {}), ...(opts.outsideHome ? { home: opts.outsideHome } : {}) });

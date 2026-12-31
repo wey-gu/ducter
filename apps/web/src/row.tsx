@@ -57,6 +57,33 @@ export function RowMark({ k, beat, still }: { k: RowSign | "held"; beat?: number
   );
 }
 
+/**
+ * D1263: how a thing the person asked for stands, on the Tasks page and wherever a thing is a row: moving, the only mark
+ * that breathes; waiting, an empty ring; stuck, a still square; done, a small tick, which presses in as it is made while
+ * they watch (`made`). An Auto is its lantern, lit while it works. What asks is a raised card, and `needs` where it can't be.
+ */
+export function ThingMark({ k, auto, rest, made }: { k: "needs" | "stuck" | "moving" | "waiting" | "done"; auto?: boolean; rest?: boolean; made?: boolean }) {
+  if (k === "needs") return <RowMark k="needs" />;
+  if (auto)
+    return (
+      <span class={`tmark lantern k-${k}${rest ? " rest" : ""}`} aria-hidden="true">
+        <img src="app/art/auto_off.webp" alt="" draggable={false} />
+        {k === "moving" && <img class="lit" src="app/art/auto_glow.webp" alt="" draggable={false} />}
+      </span>
+    );
+  return (
+    <span class={`tmark k-${k}${rest ? " rest" : ""}${made ? " made" : ""}`} aria-hidden="true">
+      <i>
+        {k === "done" && (
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M3.4 6.3l1.8 1.8L8.7 4.4" />
+          </svg>
+        )}
+      </i>
+    </span>
+  );
+}
+
 /** A task's mark. */
 export function TaskMark({ x, rest }: { x: Task; rest?: boolean }) {
   return <RowMark k={signOf(x)} beat={latestOf(x)?.seq} still={signStill(x) || rest} />;

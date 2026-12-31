@@ -134,6 +134,7 @@ import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
 import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { aboutThing, thingChecked, ThingOf, ThingParts, thingsHere, ThingsTools } from "./things.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -2810,7 +2811,9 @@ export function Composer({ taskId }: { taskId?: string }) {
   const name = A.S.personaName;
   // Work with a list: on one thing's page, the one making it answers.
   const about = taskId ? A.about.get(taskId) : undefined;
-  const place: string[] = about ? [t("piece.place", about.name), t("piece.place.short")] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
+  // D1263: the box of a thing names it: words without a name were taken for the way to the partner.
+  const thing = taskId && !busy ? aboutThing(taskId) : "";
+  const place: string[] = thing && !about ? [t("things.box", thing), ...(agent ? [t("composer.task.agent", agentShown)] : []), t("composer.task")] : about ? [t("piece.place", about.name), t("piece.place.short")] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
   return (
     <div class="composer-wrap" ref={wrap}>
       <LinkLost />
@@ -3383,14 +3386,16 @@ export function OnHand() {
   }, [A.S.welcomed]);
   const nothing = !K.open && b.lanes.slice(0, 4).every((l) => !l.length) && !A.S.partnerDecisions().length && !loose.length && !A.S.missedToday().length && !routines.length && !calls.length && !(pile && (pile.open > 0 || pile.clearedToday > 0));
   const wide = useWide();
+  const byThings = !wide && !K.open && thingsHere();
   // D216: the one list, as the phone or beside the conversation.
   return (
     <>
-      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} up={K.open ? keepUp() : undefined} />
-      <PinTabs />
+      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} up={K.open ? keepUp() : undefined} extra={!wide && !K.open && <ThingsTools />} />
+      {/* D1263: by things a pinned one leads its place in the list, said once: no tab for it here. */}
+      {!byThings && <PinTabs />}
       <main class="scroll" style={{ gap: 16 }}>
         {/* D1154: the lit tab 全部 / All says where this is; with nothing pinned there are no tabs, and the title does. */}
-        {!wide && !K.open && <h1 class={pinTabsShown() ? "sr" : "page-title"}>{t("onhand.all")}</h1>}
+        {!wide && !K.open && <h1 class={byThings || pinTabsShown() ? "sr" : "page-title"}>{t("onhand.all")}</h1>}
         {nothing ? (
           <div class="calm">{t("onhand.empty", A.S.personaName)}</div>
         ) : (
@@ -3890,7 +3895,8 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   const lede = outcomeSaidBefore(task) ? "" : fullLede;
   const blocks = taskBlocks(task);
   const canSwitch = !!harnessOf(task) && !["dropped", "superseded"].includes(a);
-  const stateWord = stateWordOf(task);
+  const checked = thingChecked(id); // D1263: done, and still being checked: never said to be finished
+  const stateWord = checked ? t("things.tag.checking") : stateWordOf(task);
   const stood = isLent(task.card) ? "blocked" : a; // D1161: it waits for the person to be done with it there
   const stateSentence = stateSentenceOf(task);
   // D484: its pull request, one tap from the head while it is not finished (a finished one's
@@ -3961,7 +3967,9 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
             <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
-            <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
+            <TaskMeta task={task} stateLabel={stateWord} still={checked} needs={stoppedWait(task)} placed={placed} />
+            {/* D1263: a part's page says whose it is, one press back. */}
+            <ThingOf task={task} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
@@ -3992,6 +4000,8 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         {!task.card?.list && <FollowStrip task={task} />}
         {/* D426: the things of a many-things message this task does, each with its mark. */}
         <TaskAsks id={id} />
+        {/* D1263: what else the thing it does has under way, as sentences. */}
+        <ThingParts task={task} />
         {(detail || watchable || phoning) && (
           <div class={`outcome${watchable || phoning ? " watch-row" : ""}`}>
             {detail && <div class="said">{safe(detail)}</div>}

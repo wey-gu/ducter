@@ -1015,7 +1015,14 @@ or its check only reads the clock (`clockCheck`). The reason is shown to the per
 stands, what is at work on it, its open questions, its pull requests with failed checks and who is on
 them, and the counts of cards. Each card's `thing` says which one it belongs to. Core works it out from
 records alone (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
-Missing means an older home, never "nothing on hand". Nothing is drawn by it yet.
+Missing means an older home, never "nothing on hand".
+
+## The page by things (D1263)
+
+On a phone Tasks is drawn from `things` (`apps/web/src/things.tsx`; its order and folds are pure, in `things-view.ts`):
+needs-you cards, a sheet for what is stuck or moving, bare lines for what waits, then 今天做完, to-dos and the way to Past
+tasks. 按项目, 紧凑, a filter, a view and Find draw the rows described above, unchanged. The wide web and the Mac still draw
+those rows until their steps land. The design, with every rule and what readers made of it: [tasks-page.md](tasks-page.md).
 
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 

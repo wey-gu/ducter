@@ -15,7 +15,7 @@ import { prOf, prSaid } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { BY_KEY, keep, MODE_KEY, type By } from "./arrange-kept.ts";
 import { isGoing, StandItems } from "./going.tsx";
-import { Btn, ChipButton, Field, Seg, SelectionBar, TableRow } from "./controls.tsx";
+import { Btn, ChipButton, Field, MoreButton, Seg, SelectionBar, TableRow } from "./controls.tsx";
 import { Menu, MenuHead, MenuItem, MenuSep } from "./menu.tsx";
 import { harnessName } from "./format.ts";
 import { attention, harnessOf, leftStopped, placeOf, type Task } from "./store.ts";
@@ -63,16 +63,17 @@ export function Arrange() {
 /** D1154: where there is no such bar (a phone, a narrow window, beside the conversation), one quiet
  *  button says how the page is arranged, and its menu holds the rest: by state or by project, Compact
  *  and its order, the filter, the views. */
-export function ArrangeMenu(p: FilterProps) {
+export function ArrangeMenu({ dots, ...p }: FilterProps & { /** D1263: behind the bar's ⋯, on the page by things. */ dots?: boolean }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<"" | "filter" | "views">("");
   const by = (v: By) => ((L.by = v), keep(BY_KEY, v === "project" ? v : ""), close());
   const close = () => (setOpen(false), setStep(""), A.changed());
-  const now = t(`onhand.by.${L.by}`);
+  const name = (v: By) => t(v === "state" && A.S.onHand?.things ? "onhand.by.things" : `onhand.by.${v}`);
+  const now = name(L.by);
   const views = savedViews(p.tasks);
   return (
     <span class="fchip-wrap">
-      <Btn kind="text" size="sm" class="filter-open arrange-open" label={L.compact ? t("onhand.by.compact", now) : now} about={t("onhand.by")} menu expanded={open} onClick={() => (setStep(""), setOpen(!open))} />
+      {dots ? <MoreButton label={t("onhand.by")} open={open} onClick={() => (setStep(""), setOpen(!open))} /> : <Btn kind="text" size="sm" class="filter-open arrange-open" label={L.compact ? t("onhand.by.compact", now) : now} about={t("onhand.by")} menu expanded={open} onClick={() => (setStep(""), setOpen(!open))} />}
       {open && (
         <Menu class="pmenu filter-menu" label={step === "filter" ? t("onhand.filter") : step === "views" ? t("onhand.views") : t("onhand.by")} onClose={close}>
           {step === "filter" ? (
@@ -83,7 +84,7 @@ export function ArrangeMenu(p: FilterProps) {
             <>
               {(["state", "project"] as By[]).map((v) => (
                 <MenuItem key={v} checked={L.by === v} onClick={() => by(v)}>
-                  {t(`onhand.by.${v}`)}
+                  {name(v)}
                 </MenuItem>
               ))}
               <MenuSep />

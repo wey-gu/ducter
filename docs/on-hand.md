@@ -25,6 +25,20 @@ picked out and briefly lit up. Tap again for the next one; after the last, it st
 The way back is always at the top: **Conversation / All tasks / …** on a Mac or a wide screen, **‹**
 on a phone or a narrow window. Esc goes back one step.
 
+## On a phone: what you asked for
+
+On a phone, Tasks has one row for each thing you asked for. The reviews and checks that belong to it are inside it, not
+rows of their own.
+
+- A raised card needs you. The question and its answers are on it.
+- A row with a square didn't work. It says why, with a button to try again when that can help.
+- A row with a breathing dot is being worked on.
+- A plain line is waiting, and says for what. When many wait, the rest are behind **5 more waiting**.
+- **Done today** is at the end. Something that finishes while you look gets its check where it stands.
+
+Things you put in a group are under that group's name; everything else is under **Other**. Open one to see its parts and
+to say something about it.
+
 ## What a question remembers
 
 A question on a card is only the end of a story. Above it one quiet line says how you got here:
@@ -278,7 +292,8 @@ conversation from where it stopped: just type.
 
 A pinned group opens the way you left it, with its tasks side by side; see **Several tasks side by side** below.
 
-On a phone, one row at the top of Tasks, and of every task, holds everything you pinned. **All** is always the first of
+On a phone, what you pinned carries a small pin on Tasks and is never folded away. One row at the top of every task holds
+everything you pinned. **All** is always the first of
 them, and brings you back to every task.
 
 ### Arrange All tasks
@@ -289,8 +304,9 @@ Once you have eight tasks, three choices stand at the top:
 - **By project**: each project with its own tasks. One with many finished tasks folds them.
 - **Compact**: one line for each task, so forty fit on a screen. Press it again for the full rows.
 
-On a phone or a narrow window one button above the list says how it is arranged, **By state**. Tap it for the same
-choices, the filter and your views. The magnifier at the right finds a task by its words.
+On a phone, tap **⋯** at the top for the same choices, the filter and your views; there the usual way is called **What
+matters first**. In a narrow window one button above the list says how it is arranged, **By state**. The magnifier finds a
+task by its words.
 
 Your choice is kept on this device.
 

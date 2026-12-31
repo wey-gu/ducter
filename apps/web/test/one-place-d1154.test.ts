@@ -123,9 +123,10 @@ describe.if(!!CHROME)("in the real client", () => {
     });
   });
 
-  rendered("a phone's first screen is the work: one quiet line over the first task, everything else in its menu", async () => {
+  // D1263: ⋯ and Find stand in the bar on the page by things; any other arrangement is named over its rows.
+  rendered("a phone's first screen is the work, everything else in its menu", async () => {
     await withChrome(async (tab) => {
-      const top = `document.querySelector('.onhand-list [data-row="n1"]')?.getBoundingClientRect().top`;
+      const top = `document.querySelector('.onhand-list .need-card')?.getBoundingClientRect().top`;
       for (const w of [320, 390, 820]) {
         await start(tab, w, "onhand");
         await until(tab, "the asks", top);
@@ -136,10 +137,10 @@ describe.if(!!CHROME)("in the real client", () => {
       }
       const menu = `document.querySelector(".arrange-open")`;
       const item = (words: string) => `[...document.querySelectorAll(".filter-menu button")].find((e) => e.textContent.trim() === ${JSON.stringify(words)})`;
-      expect(await tab.probe<string>(`${menu}.textContent`)).toBe("By state");
-      await press(tab, menu);
+      expect(await tab.probe<number>(`document.querySelectorAll(".arrange-open").length`)).toBe(0);
+      await press(tab, `document.querySelector("header.top .more-btn")`);
       await press(tab, item("Compact"));
-      await until(tab, "compact", `${menu}.textContent === "By state, compact" && document.querySelector(".lrow")`);
+      await until(tab, "compact", `/, compact$/.test(${menu}.textContent) && document.querySelector(".lrow")`);
       await press(tab, menu);
       await press(tab, item("Filter…"));
       await press(tab, `[...document.querySelectorAll(".filter-menu .frow")].find((e) => /^State/.test(e.textContent))`);
@@ -201,19 +202,21 @@ describe.if(!!CHROME)("in the real client", () => {
 
   rendered("a row that asks is answered where it stands; one that merges only opens", async () => {
     await withChrome(async (tab) => {
-      const act = (id: string, n: number) => `document.querySelectorAll('.onhand-list [data-row="${id}"] .tr-acts .btn')[${n}]`;
+      // D1263: a phone's question stands on its thing's card; a wide screen's on its row.
+      const row = (id: string) => `.onhand-list :is([data-row="${id}"], [data-has~="${id}"])`;
+      const act = (id: string, n: number) => `document.querySelectorAll('${row(id)} :is(.tr-acts, .nc-acts) .btn')[${n}]`;
       for (const w of [390, 1400]) {
         await start(tab, w, w >= 1000 ? "onhand/full" : "onhand");
-        await until(tab, "the asks", `document.querySelectorAll('.onhand-list .k-needs').length >= 2`);
+        await until(tab, "the asks", `document.querySelectorAll('.onhand-list :is(.k-needs, .need-card)').length >= 2`);
         expect(await tab.probe<number>("document.querySelectorAll('.onhand-list .decision').length")).toBe(0);
-        const words = (id: string) => tab.probe<string[]>(`[...document.querySelectorAll('.onhand-list [data-row="${id}"] .tr-acts .btn .lbl')].map((e) => e.textContent)`);
+        const words = (id: string) => tab.probe<string[]>(`[...document.querySelectorAll('${row(id)} :is(.tr-acts, .nc-acts) .btn .lbl')].map((e) => e.textContent)`);
         expect(await words("n1")).toEqual(["English first", "Reply…"]);
         expect(await words("n4")).toEqual(["Open"]);
         if (w < 1000) await until(tab, "a thumb's height, not the whole width", `(() => { const r = ${act("n1", 0)}.getBoundingClientRect(); return r.height >= 44 && r.width < innerWidth * 0.8; })()`);
         // Reply… opens the card's own field under the row, and Cancel takes it back.
         await press(tab, act("n1", 1));
-        await until(tab, "the field", `document.querySelector('[data-row="n1"] .ask-reply textarea')`);
-        await press(tab, `document.querySelectorAll('[data-row="n1"] .ask-reply .btn')[1]`);
+        await until(tab, "the field", `document.querySelector('${row("n1")} .ask-reply textarea')`);
+        await press(tab, `document.querySelectorAll('${row("n1")} .ask-reply .btn')[1]`);
         await until(tab, "the buttons again", act("n1", 1));
       }
       await press(tab, act("n4", 0));
@@ -243,7 +246,12 @@ describe.if(!!CHROME)("in the real client", () => {
         }
         expect(await tab.probe<number>("document.documentElement.scrollWidth - innerWidth")).toBeLessThanOrEqual(0);
         if (w < 1000) {
-          // Everything pinned is in the one row, each opens, and the row stays.
+          // D1263: on the page by things a pinned one is marked where it stands, so there is no second row of them.
+          expect(await tab.probe<number>(`document.querySelectorAll(".pin-tabs").length`)).toBe(0);
+          expect(await tab.probe<string[]>(`["w1", "w3", "w6", "w4", "w5", "w2", "d4"].filter((id) => !document.querySelector('.onhand-list [data-has~="' + id + '"]'))`)).toEqual([]);
+          await tab.probe(`(location.hash = "task=w3", 1)`);
+          await until(tab, "a task's row of tabs", `document.querySelectorAll(".pin-tabs .ftab").length > 3`);
+          // Everything pinned is in a task's one row, each opens, and the row stays.
           const tabs = await tab.probe<string[]>(`[...document.querySelectorAll(".pin-tabs .ftab")].map((e) => e.dataset.tab)`);
           expect(tabs).toEqual(["", "w1", "g1", "w3", "w6", "w4", "w5", "w2", "d4"]);
           for (const id of tabs.slice(1)) {

@@ -2341,7 +2341,7 @@ export function headFacts(task: Task, chip: boolean, placed = false): string[] {
   return [task.card?.harnessName ?? harnessName(harnessOf(task)), !chip && m && modelName(m), !chip && e && effortWord(A.L, e), ...where].filter((x): x is string => !!x);
 }
 
-export function TaskMeta({ task, stateLabel, needs, placed }: { task: Task; stateLabel: string; /** It counts as needing you (D1171). */ needs?: boolean; /** Its tab says the project. */ placed?: boolean }) {
+export function TaskMeta({ task, stateLabel, needs, still, placed }: { task: Task; stateLabel: string; /** D1263: its work is done and is still being checked. */ still?: boolean; /** It counts as needing you (D1171). */ needs?: boolean; /** Its tab says the project. */ placed?: boolean }) {
   const a = attention(task);
   const done = finished(task);
   const [whyFor, setWhy] = useState(""); // the task whose why is open (a tap; one task at a time)
@@ -2368,7 +2368,7 @@ export function TaskMeta({ task, stateLabel, needs, placed }: { task: Task; stat
           screen, as before). */}
       <span class="st-line">
         {/* D542: the state in the shared Tag, on its state's tint. */}
-        <Tag text={stateLabel} tone={needs ? stateTone("needs_you") : isLent(task.card) ? "waiting" : leftStopped(task) || heldStands(task) ? "" : stateTone(a)} />
+        <Tag text={stateLabel} tone={needs ? stateTone("needs_you") : still ? stateTone("working") : isLent(task.card) ? "waiting" : leftStopped(task) || heldStands(task) ? "" : stateTone(a)} />
         {when && <span class="when">{when}</span>}
       </span>
       <span class="st-facts">

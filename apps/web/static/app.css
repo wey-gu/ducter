@@ -30909,7 +30909,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 .room-side .tr-acts { padding-left: 52px; }
 .room-phone .task-row .t,
 .room-side .task-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-.room-phone .tr-acts .btn { min-height: 44px; }
+.room-phone :is(.tr-acts, .nc-acts, .ti-acts) .btn, .room-phone.by-things :is(.btn, .past-link) { min-height: 44px; }
 .onhand-list.entering .ocards > .task-row { animation: nav-row-in var(--t-across) var(--ease-push) both; animation-delay: calc(var(--n, 0) * var(--t-stagger)); }
 .onhand-list.entering .ocards > .task-row:nth-child(2) { --n: 1; }
 .onhand-list.entering .ocards > .task-row:nth-child(3) { --n: 2; }
@@ -31500,3 +31500,112 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
 :has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
 .bench.by-box .page-list { padding-bottom: 140px; }
+
+/* ---------- D1263: the Tasks page by the things the person asked for ---------- */
+/* Weight is the material (things.tsx): what asks is a raised card, what moves or has stopped a row on the sheet, what
+   waits and what got done a line on the bare paper. One mark breathes, the moving one's. */
+.by-things { gap: 28px; }
+.by-things .oh-head { gap: var(--s4); }
+.oh-words { flex: 1; min-width: 0; }
+.by-things .oh-say { font-size: var(--t20); line-height: 1.35; }
+.oh-sub { margin: 2px 0 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; }
+.th-sec { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.th-sec > h2 { margin: 0 var(--s1); font: 600 var(--sm)/1.4 var(--font); color: var(--ink-muted); }
+.th-sec > h2.own { font: 700 var(--lg)/1.3 var(--head); color: var(--ink); overflow-wrap: anywhere; }
+.th-sec > .fold-line { align-self: flex-start; margin-left: 2px; }
+.th-all { margin: 0; }
+.th-queued { margin: 0; padding: 0 18px; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+
+.need-card {
+  padding-bottom: 18px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 5px 0 var(--needs-ledge), var(--floating);
+}
+.need-card + * { margin-top: 5px; }
+.nc-main { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 18px 20px 0; border: 0; border-radius: inherit; background: none; font: inherit; text-align: start; color: inherit; text-decoration: none; cursor: pointer; }
+.nc-n { display: flex; align-items: center; gap: var(--s2); font-size: var(--md); font-weight: 600; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.nc-q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--lg); font-weight: 600; line-height: 1.5; color: var(--needs-ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.nc-more { font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.nc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px 0; }
+.need-card .ask-reply { padding: 12px 20px 0; }
+
+.th-sheet { border-radius: var(--r-lg); background: var(--surface); box-shadow: 0 2px 0 var(--line), var(--drop); overflow: hidden; }
+.thing-item { position: relative; transition: background-color var(--t-hover) var(--ease); }
+.thing-item + .thing-item { box-shadow: inset 0 1px 0 var(--line-soft); }
+.ti-main { display: flex; gap: var(--s3); padding: 14px 18px; color: inherit; text-decoration: none; }
+.ti-main > :is(.tmark, .rmark) { height: calc(var(--md) * 1.4); }
+.ti-tx { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ti-1 { display: flex; align-items: baseline; gap: var(--s3); min-width: 0; }
+.th-n { flex: 1; min-width: 0; font-size: var(--md); font-weight: 600; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.ti-1 .th-n { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.th-pin { display: inline-block; margin-inline-start: 6px; color: var(--ink-muted); vertical-align: -1px; }
+.th-pin svg { display: block; }
+.ti-1 .tm { flex: none; font-size: var(--xs); line-height: 1.4; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.ti-say { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: pretty; }
+.ti-say.new { color: var(--ink); }
+.ti-say.now { animation: say-in var(--t-hover) var(--ease) both; }
+.ti-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: 0 18px 14px 48px; }
+.thing-item .ask-reply { padding: 0 18px 14px 48px; }
+
+.th-paper { display: flex; flex-direction: column; }
+.tl-main { display: flex; gap: var(--s3); min-height: 40px; padding: 9px 18px; border-radius: var(--r-md); color: inherit; text-decoration: none; }
+.tl-main > :is(.tmark, .rmark) { height: 1.25rem; }
+/* The name and what it waits for on one line where both fit whole, else one under the other: neither is cut to make room. */
+.tl-tx { flex: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4); min-width: 0; font-size: var(--sm); line-height: 1.25rem; }
+.tl-tx .th-n { flex: 0 1 auto; font-size: inherit; line-height: inherit; font-weight: 500; color: var(--ink-soft); }
+.tl-w { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--ink-muted); overflow-wrap: anywhere; text-wrap: pretty; }
+.tl-w.new { color: var(--ink); }
+
+.tmark { flex: none; position: relative; display: grid; place-items: center; width: 18px; height: 18px; }
+.tmark i { position: relative; display: block; width: 12px; height: 12px; border-radius: 50%; }
+.tmark.k-moving i { background: var(--working-dot); }
+.tmark.k-moving i::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--working-dot); opacity: 0.45; animation: th-breathe 2.4s ease-out infinite; }
+.tmark.rest i::after { animation: none; opacity: 0; }
+.tmark.k-waiting i { border: 2px solid var(--ink-muted); opacity: 0.6; }
+.tmark.k-stuck i { border-radius: 3px; background: var(--ink-muted); }
+.tmark.k-done i { background: var(--done-dot); }
+.tmark.k-done svg { display: block; width: 12px; height: 12px; fill: none; stroke: var(--surface); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tmark.lantern img { grid-area: 1 / 1; width: 22px; height: 22px; max-width: none; object-fit: contain; }
+.tmark.lantern .lit { animation: th-glow 2.4s ease-in-out infinite alternate; }
+.tmark.lantern.rest .lit { animation: none; }
+/* Done while they looked: the mark presses in and comes up a tick, where it stands. */
+.tmark.made i { animation: th-made 480ms var(--spring) both; }
+@keyframes th-breathe { 0% { transform: scale(0.7); opacity: 0.8; } 70%, 100% { transform: scale(1.15); opacity: 0; } }
+@keyframes th-glow { from { opacity: 0.45; } }
+@keyframes th-made { 0% { transform: scale(1); } 15% { transform: scale(0.7); } 60% { transform: scale(1.45); } 100% { transform: scale(1); } }
+
+@media (hover: hover), (any-hover: hover) {
+  .thing-item:hover, .tl-main:not(.still):hover { background: var(--row-hover); }
+}
+.thing-item:active, .tl-main:not(.still):active { background: var(--row-hover); }
+.by-things :is(.nc-main, .ti-main, .tl-main):focus-visible { outline: 2px solid var(--focus, var(--ink)); outline-offset: -3px; }
+@media (pointer: coarse) { .tl-main { min-height: 44px; padding-block: 12px; } }
+@media (max-width: 359px) {
+  .ti-main, .tl-main { padding-inline: 14px; }
+  .ti-acts, .thing-item .ask-reply { padding-inline: 44px 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tmark.k-moving i::after, .tmark.lantern .lit, .tmark.made i, .ti-say.now { animation: none; }
+}
+
+/* An opened thing: its parts as sentences, and whose part a page is. */
+.thing-now { margin: 0; font-size: var(--md); line-height: 1.5; color: var(--ink-soft); }
+.thing-parts { margin: 0; }
+.thing-parts h2 { margin: 0 0 2px; font: 600 var(--sm)/1.4 var(--font); color: var(--ink-muted); }
+.thing-parts .tp, .thing-of { display: flex; align-items: center; gap: var(--s2); min-height: 40px; padding: 7px 0; border: 0; background: none; font: inherit; font-size: var(--sm); line-height: 1.55; text-align: start; color: var(--ink-soft); text-decoration: none; cursor: pointer; }
+.thing-parts .tp > span { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; }
+.thing-of > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.thing-parts .tp, .thing-of) svg { flex: none; color: var(--ink-muted); }
+@media (pointer: coarse) { .thing-parts .tp, .thing-of { min-height: 44px; } }
+/* The page's bar on a phone: ＋ alone, so Find and ⋯ have their room beside the way back at 320 too. */
+@media (max-width: 430px) { .top:has(.more-btn, .find-open) .btn.nav:not(.update) .lbl { display: none; } }
+/* The bar's ⋯ stands near the right edge: its menu hangs from that edge. */
+.top .fchip-wrap .filter-menu { left: auto; right: 0; }
+.by-things .board-top:has(.list-toolbar) { gap: var(--s4); }
+.thing-item.door-found, .thing-line.door-found { animation: door-found 1.4s var(--ease); }
+.need-card.door-found { animation: flash 1.4s var(--ease); }
+/* The way to everything stands over the row's start: a tab brought into sight stops beside it, not under it. */
+.pin-tabs .ftabs-in { scroll-padding-inline-start: 56px; }
+/* To-dos and Earlier are headings of this page like the others. */
+.by-things .tsec > h2 { margin-inline: var(--s1); font: 600 var(--sm)/1.4 var(--font); color: var(--ink-muted); }

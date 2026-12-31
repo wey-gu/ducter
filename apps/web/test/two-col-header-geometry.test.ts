@@ -82,6 +82,6 @@ describe("the places and the task actions choose the compact form", () => {
   test("places are one button on a touch screen or a phone-class width", () => {
     expect(views).toContain('const small = useRoomy("(max-width: 999px)");');
     expect(views).toContain('const touch = useRoomy("(any-pointer: coarse)");');
-    expect(views).toContain("if (narrow || small || touch) {");
+    expect(views).toContain("if (narrow || small || touch) return");
   });
 });

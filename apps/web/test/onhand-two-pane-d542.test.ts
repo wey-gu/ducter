@@ -181,7 +181,7 @@ describe("the opened task's head and composer (D542)", () => {
   });
   test("the head is the mark at the title's size, never the 96 face; the chip lives in the composer's row", () => {
     const views = readFileSync(join(import.meta.dir, "../src/views.tsx"), "utf8");
-    const at = views.indexOf('<div class="task-head"');
+    const at = views.indexOf("<div class={`task-head${");
     const head = views.slice(at, views.indexOf("{headline &&", at));
     expect(head).toContain("<Avatar size={28}");
     expect(head).not.toMatch(/size=\{[^}]*96/);

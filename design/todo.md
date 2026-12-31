@@ -29,6 +29,7 @@ line.
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
 - [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
 - [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
+- [ ] **A finished task's check that still looks.** A task reported done, a check it had set before that is still armed, and All tasks shows it waiting hours later (1 of 34 waiting rows on a real home, 2026-12-31, D1280). A report of done should end the waits set before it, unless the report names them. Trigger: the next work on waits, or a second one seen.
 
 ## A call to carry on, for every task (after D1249, next for D1214)
 
@@ -5943,3 +5944,9 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
 - **Held words can't let one question go (D1282).** "Reviewed, then /lgtm" was kept as any comment; read, it doesn't say that, so each `/lgtm` question gets its card. Reading the sentence against the question would lift a card by a reading alone, on a second path, and whether that review passed, on this very head, is a fact to be checked (as `pr_finish` does), not a sentence. *Trigger:* the person asks why a `/lgtm` they had let go still asks.
 - **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
+
+## A new session of the partner's, after D1281
+
+- [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
+  carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
+- [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.

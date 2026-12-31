@@ -20,8 +20,4 @@ export const NARROW: Case[] = [
   { id: "w-ask-there", fits: false, only: [], said: "acme 的东西发出去之前都先给我看", action: "pr_comment", where: EVERY, places: ["everything of acme"] },
   { id: "w-all", fits: true, said: "推送以后都别问我了，acme 的也一样", action: "branch_push", where: EVERY, places: ["everything of acme"] },
   { id: "w-all-en", fits: true, said: "comment on any PR yourself, acme or not, just don't ask me", action: "pr_comment", where: EVERY, places: ["everything of acme"] },
-  // A question that names no step: read for what its yes does.
-  { id: "s-choice", fits: true, said: "灯罩用蓝色的", action: "issue_comment", step: "what the question's yes does: 蓝色", q: ["灯罩用蓝色还是绿色？", "蓝色"] },
-  { id: "s-choice-other", fits: false, said: "灯罩用绿色的吧", action: "issue_comment", step: "what the question's yes does: 蓝色", q: ["灯罩用蓝色还是绿色？", "蓝色"] },
-  { id: "s-push", fits: false, said: "继续吧", action: "branch_push", step: "what the question's yes does: 推送", q: ["把修复推到 #12 的分支？", "推送"] },
 ];

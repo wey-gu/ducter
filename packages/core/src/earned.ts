@@ -125,6 +125,9 @@ export function earnedVerdict(text: string, places = 0): boolean | EarnedOnly | 
   }
 }
 
+/** Said in a round of an Auto (D1282): all its rounds, or this one, which is also where words that don't say go. */
+export const autoReach = (auto: string, round: string) => ({ where: `every round of the Auto "${auto}", from now on`, round: `this one round only, when the words are about this one or don't say: "${round}"` });
+
 /** A step, as the reading gets it. */
 export const stepIs = (action: StandingAction): string => STEP_WORDS[action];
 

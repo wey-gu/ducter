@@ -422,7 +422,11 @@ export interface CoreApi {
    */
   /** D965: the stand-in (代你答): take back an answer it gave; whether its guard stopped it; settle what is in flight (tests). */
   standIn?: { undo(decisionId: string): { ok: true; again: string } | { ok: false; error: string }; narrowed(): boolean; kinds(): import("./stand-in.ts").StandInKindView[]; prepared(): import("./stand-in.ts").StandInPrepared[]; move(kind: string, dir: "up" | "down"): { ok: true } | { ok: false; error: string }; idle(): Promise<void>; stop(): void };
-  answerFor?(decisionId: string, action: import("./standing.ts").StandingAction): { ok: true; standing: import("./standing.ts").StandingView; question: string } | { ok: false; error: string };
+  answerFor?(decisionId: string, action: import("./standing.ts").StandingAction, /** D1282: words of theirs read against this one question; nothing is kept. */ words?: { said: string; persona: string }): Promise<{ ok: true; /** Absent: their words, for this one question. */ standing?: import("./standing.ts").StandingView; said: string; question: string } | { ok: false; error: string }>;
+  /** D1282: a question of this task is open, and the person has said nothing since it was asked. */
+  stillTheirs?(taskId: string): boolean;
+  /** D1282: whether words may keep a permission: nobody (the person never said them), ended (taken back since), not (they don't say it, or not that wide), unread. */
+  earns?(a: { said: string; /** As kept (cut). */ quote?: string; persona: string; action: import("./standing.ts").StandingAction; /** Another name for the step (a connection's action). */ step?: string; where: string; taskId?: string; of?: string[] }): Promise<"fits" | "not" | "unread" | "nobody" | "ended">;
   /**
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.

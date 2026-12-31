@@ -14,7 +14,7 @@ let core: Core;
 let partner: PartnerHandle;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ducter-without-asking-"));
-  core = startCore({ dataDir: dir, port: 0, push: false, platform: "darwin" });
+  core = startCore({ earnedAsk: async () => ({ text: '{"allowed":"it","fits":true}' }), dataDir: dir, port: 0, push: false, platform: "darwin" });
   partner = createPartner(core as never, fakeRunner(() => {}).runner, { prewarm: false, spine: false, persistState: false, onError: () => {} });
 });
 afterAll(async () => {
@@ -64,12 +64,13 @@ test("answer: a task's ask under their words for that task; a report's words nev
   // A task's own words are never the person's permission.
   expect((await call({ do: "answer", action: "ci_rerun", ask: d.decisionId, said: "用户说过不用问" })).ok).toBe(false);
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
-  // Their words about this task (typed straight to it): kept for it, and the ask goes.
+  // Their words about this task (typed straight to it): the ask goes on them, this once.
   core.log.append({ stream: "task:bs1", origin: "user", kind: "task_event", body: { taskId: "bs1", role: "user", from: "user", text: "你自己推进到能合并就好，这些都别问我" } });
   const r = await call({ do: "answer", action: "ci_rerun", ask: d.decisionId, said: "这些都别问我" });
   expect(r.ok).toBe(true);
   expect(core.decisions.resolution(d.decisionId)).toMatchObject({ option: "go", by: "said", action: "ci_rerun" });
-  expect(core.standing.list()).toEqual([expect.objectContaining({ action: "ci_rerun", taskId: "bs1", taskTitle: "推进 PR #10932" })]);
+  expect(core.standing.list()).toEqual([]); // D1282: an answer keeps nothing
+  expect((await call({ do: "keep", action: "ci_rerun", task: "bs1", said: "这些都别问我" })).ok).toBe(true);
   // Kept for one task, with task: its own steps only.
   expect((await call({ do: "keep", action: "branch_push", task: "bs1", said: "这些都别问我" })).ok).toBe(true);
   expect(core.goesFor!("bs1").map((s) => s.action).sort()).toEqual(["branch_push", "ci_rerun"]);

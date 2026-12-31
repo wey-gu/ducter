@@ -13,15 +13,12 @@ import { GQ4_DAYS, GQ4_GOES, GQ4_QUIET_DAYS, STANDING_ACTIONS, STEP_WORDS, TASK_
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { plainAsk, type Decisions } from "./decisions.ts";
-import type { StandingStore } from "./standing.ts";
+import { TAP_LABEL, type StandingStore } from "./standing.ts";
 
 const DAY_MS = 86_400_000;
 
 /** The button's label, kept as a tapped permission's text (Settings reads it as a tap, never as their words). */
-export const ALWAYS_LABEL = {
-  zh: { any: "以后这类直接做", pr_review: "以后直接发" },
-  en: { any: "Always do this", pr_review: "Always post" },
-};
+export const ALWAYS_LABEL = TAP_LABEL;
 
 export function alwaysLabel(action: StandingAction, lang: LangTag | undefined): string {
   const w = words(ALWAYS_LABEL, lang);

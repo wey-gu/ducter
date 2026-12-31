@@ -595,16 +595,12 @@ export function activityObject(tool: string, input: unknown, titleOf: (taskId: s
 }
 const QUIET_TOOL_RE = /(^ToolSearch$)|((^|__)(log_search|log_read|task_read|memory_search|memory_add|task_retitle|task_switch|own_session_find|own_session_continue|made_find|task_find|task_fork)$)/;
 
+/** D1282: under what the partner tells a task whose question the person hasn't answered (model-visible). */
+const NOT_AN_ANSWER = "\n\n(The user hasn't answered the question you asked them. This is news for you, not their answer: the question stays open, and the step it asks about waits for them.)";
 /** D490: memory searches a turn may make, said in every result (no word of the person's lifts it). */
 const RECALLS_PER_TURN = 2;
 /** D490: how far back memory_add's `said` is looked for among the person's messages. */
 const HEARD_MESSAGES = 60;
-/**
- * D596: model-visible, once per home: the dev flow is a go Ducter can now keep. The partner judges
- * whether the user already said it (no code reads their words, principle 21).
- */
-export const PR_OPEN_NEW =
-  "[new in Ducter: a go for the dev flow (without_asking action pr_open): once a task's work is verified, Ducter pushes its branch and opens its PR, and the task hands it to the helper or person they named. If the user already said that earlier (verified dev work straight to a PR and their helper, no asking), keep it now with without_asking keep pr_open and their exact words, then carry on; a task that finished verified work with no PR yet: task_send it to open the PR. Never said it: ignore this.]";
 /**
  * D876: the person said this turn aloud in a hands-free talk (放手说, D442/D819), so
  * the reply is heard, not read: the talk says about fifteen seconds of it and the rest waits on a
@@ -3233,9 +3229,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       (id) => helperUnread(id),
     );
     status.push(["helpers", helpersLine]);
-    // D596: said before Ducter could keep it: once per home, the first turn after the upgrade, the
-    // partner hears that the dev flow can now be kept, and judges whether the person already said it.
-    if (core.standing && !core.standing.list().some((s) => s.action === "pr_open") && core.standing.once?.("d596:pr_open")) deltas.push(PR_OPEN_NEW);
     // D480: what isn't whole about the person's own agents' mail (closed mailboxes, another Mem server), every turn while so.
     status.push(["mail", renderAgentMail(core.agentMail?.() ?? [], userLang() ?? NO_WORDS_YET)]);
     // A fresh session, or another session than the one given them (resumed, switched), gets them all.
@@ -5001,7 +4994,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
         const r = await offer(
           runner,
-          { taskId: args.taskId, text: marked + noMarks(asksBrief(sendWords)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
+          { taskId: args.taskId, text: marked + noMarks(asksBrief(sendWords)) + (core.stillTheirs?.(args.taskId) && !/^\/\S+$/.test(text) ? NOT_AN_ANSWER : ""), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
           { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
         );
         if (!("delivered" in r)) return r;
@@ -6591,7 +6584,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
      */
     const connectionGo = async (
       args: { do?: unknown; connection?: unknown; write?: unknown; account?: unknown; undo?: unknown },
-      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string },
+      c: { theirs: () => boolean; notTheirs: { ok: false; error: string }; quote: string; at: string; seq?: number; key: string; unearned: (a: { action: StandingAction; where: string; step?: string; of?: string[] }) => Promise<{ ok: false; error: string } | undefined> },
     ) => {
       const conns = core.connections;
       const connection = typeof args.connection === "string" ? args.connection.trim() : "";
@@ -6623,6 +6616,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!u || u.destructive || u.floor || u.action === f.action) return { ok: false, error: `${undo} can't be its Undo here (it must be another action on ${f.connection}, not destructive, not deleting). Nothing was kept.` };
         inverse = { action: u.action, by: "you" };
       }
+      const no = await c.unearned({ action: "connection_write", step: `running "${f.title ?? f.action}" on ${f.connection} (in their own data only)`, where: `each time, on ${f.connection}${account ? `, account ${account}` : ""}`, of: [`${f.connectionId} ${f.action}`] });
+      if (no) return no;
       conns.setNever?.(f.connectionId, f.action, false);
       const r = standingStore.hear(c.key, { kind: "grant", action: "connection_write", quote: c.quote, conn: { ...bound, connection: f.connection, ...(inverse ? { inverse } : {}), ...(f.title ? { title: f.title } : {}), kind: f.kind } }, c.at, c.seq);
       if (!r?.kept) return { ok: false, error: "Nothing was kept." };
@@ -6666,7 +6661,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const key = `tool:${at}:${action}:${randomBytes(3).toString("hex")}`;
         // D774 (#353): one write on one connection. Code decides from what the service declares
         // whether it can stand (own data, not destructive, not the floor); the model never does.
-        if (action === "connection_write") return connectionGo(args, { theirs, notTheirs, quote, at, seq, key });
+        // D1282: words earn a permission only when they say it, that wide. The reading never lifts, only holds back.
+        const unearned = async (a: { action: StandingAction; where: string; step?: string; taskId?: string; of?: string[] }): Promise<{ ok: false; error: string } | undefined> => {
+          const read = (await core.earns?.({ ...a, said, quote, persona: core.persona.id })) ?? "unread";
+          if (read === "fits") return undefined;
+          if (read === "nobody") return notTheirs;
+          const why = read === "ended" ? "The user took that back after they said those words" : read === "not" ? "Those words don't say this step may go without asking, or not that widely" : "Whether those words say it couldn't be read now";
+          return { ok: false, error: `${why}. Nothing was kept, so it keeps asking; never say it won't. If they did say it for one task or one owner, keep it for just that. Else, only if they just asked for this, ask them once in one short line that names the step and where.` };
+        };
+        if (action === "connection_write") return connectionGo(args, { theirs, notTheirs, quote, at, seq, key, unearned });
         if (args?.do === "never") return { ok: false, error: "never is for connection_write only." };
         // D1120: one Auto's reviewed PRs leave draft: that Auto and whole repositories, nothing wider.
         if (action === "pr_ready") {
@@ -6679,6 +6682,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             return { ok: true, note: gone.length ? "Taken back: each PR of this Auto asks before it leaves draft again. Say so in one short line." : "Nothing was standing for that; it already asks each time." };
           }
           const repos = Array.isArray(args?.owners) ? args.owners.map((x) => String(x).trim().toLowerCase()) : [];
+          const no = await unearned({ action, where: `every reviewed pull request of the Auto "${k.title}" in ${repos.join(", ")}`, of: [k.keepId] });
+          if (no) return no;
           const kept = standingStore.keepReady?.({ keepId: k.keepId, keepTitle: k.title, repos, quote, at, ...(seq !== undefined ? { seq } : {}) });
           if (!kept) return { ok: false, error: "Name the repositories as owner/repo in owners: it never covers all of an owner. Nothing was kept." };
           return { ok: true, kept: { action, keep: k.keepId, owners: kept.orgs }, note: `Kept for the Auto "${k.title}" on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking): once another task than the writer has reviewed a PR's present commit and nothing is left to fix, Ducter marks it ready with no card; anything short of that still asks. Merging stays with the repository. Say it back in one short line, no card.` };
@@ -6701,11 +6706,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (!a.open) return { ok: false, error: "That question was answered already." };
           if (said) {
             if (!theirs()) return notTheirs;
-            standingStore.hear(key, { kind: "grant", action, quote, taskId: a.taskId, taskTitle: a.title }, at, seq);
           }
-          const r = core.answerFor(askId, action);
+          const r = await core.answerFor(askId, action, said ? { said, persona: core.persona.id } : undefined);
           if (!r.ok) return { ok: false, error: `${r.error} Nothing was answered.` };
-          return { ok: true, went: r.question, note: `Ducter said Go for them on their word ("${r.standing.text}"); it is in Done for you. Its card shows it went ahead on their word; at most one short line (e.g. "按你说的，让它直接重跑了 E2E。"). No question, no card.` };
+          return { ok: true, went: r.question, note: `Ducter said Go for them on their word ("${r.said}"); it is in Done for you. Its card shows it went ahead on their word; at most one short line (e.g. "按你说的，让它直接重跑了 E2E。"). No question, no card.` };
         }
         if (!theirs()) return notTheirs;
         const taskId = typeof args?.task === "string" ? args.task.trim() : "";
@@ -6719,6 +6723,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           return r?.revoked?.length ? { ok: true, note: `Taken back. ${one} Say so in one short line.` } : { ok: true, note: `Nothing was standing for that; it already asks each time. ${one}` };
         }
         const owners = action !== "ask_first" && Array.isArray(args?.owners) ? [...new Set(args.owners.map((x) => String(x).trim().toLowerCase().replace(/^@/, "")).filter((x) => /^[a-z0-9][\w.-]{0,38}(?:\/[\w.-]{1,100})?$/.test(x)))] : []; // D596: owner/repo too
+        if (action !== "ask_first") {
+          const no = await unearned({ action, where: card ? `this one task only: "${card.title}"` : owners.length ? `every task's work in ${owners.join(", ")}` : "every task's work, everywhere", ...(card ? { taskId } : {}) });
+          if (no) return no;
+        }
         const r = standingStore.hear(key, { kind: "grant", action, ...(owners.length && !card ? { orgs: owners } : {}), quote, ...(card ? { taskId, taskTitle: card.title } : {}) }, at, seq);
         const kept = r?.kept;
         if (!kept) return { ok: false, error: "Nothing was kept." };

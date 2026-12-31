@@ -190,6 +190,38 @@ stays, the words stay data, and the task's own `git push` is still refused. Duct
 for it only when the person's own words or their own Go are tied to it by record. An outsider's request
 with no such Go asks every time.
 
+## A go for the person is earned (D1282)
+
+The partner can say Go for the person (`without_asking` answer), and keep a permission (keep). Both rest on words
+the person typed. The partner says which words; it doesn't get to say what they mean.
+
+| | Held by code (`core/src/earned.ts`, `standing.ts`, `decisions.ts`) | Judged by one short reading |
+|---|---|---|
+| **Whose words** | a line of the person's own: typed to this partner, to a task, or under a card. Never the partner's, a task's, a shared page's, or relayed by the CLI | |
+| **When** | not from before they took that permission back | |
+| **Which step** | a question carries the step it asks about (`decision.asks`), written when it is asked; another step claimed is refused with no reading | a question that names no step: do the words allow all that a yes would do? |
+| **How much** | an answer is for that question, once, and keeps nothing | a permission: do the words say this step goes without asking, and as far as it would hold (one task, one owner, everywhere)? |
+
+**The reading only holds back.** It sees the whole line and what stood just before it, so a short "yes" means what was
+proposed. "No", no answer in two tries, or nobody to read it: nothing is kept, nothing goes, and the card stays. A "no" is
+remembered for those very words. It is asked of the partner's own model.
+
+**One saying, one row.** The same words used for another step or place are read again and stand as a row of their own,
+with their own words, time and places, so taking one back leaves the others. What was on disk as one row is split once at the
+first start (`standing.json.before-split` keeps the old file), only where the old words are still in the Log; a place no
+saying names isn't carried over.
+
+**News is no answer.** What the partner tells a waiting task before the person has said anything closes no question. The
+task gets it with a line that says so, and `open_pr` refuses while its own question about opening the pull request is open.
+
+**Measured** on 40 made-up sayings (`packages/core/eval/earned/run.ts`), 21 that don't allow the step and 19 that do: Opus let none
+through and asked none again for nothing, twice; Haiku let none of 63 through and asked 3 of 57 again, all three on one saying.
+
+**What it doesn't close.** A permission kept before this version was never read, and still answers a question whose step it names;
+the person takes it back in Settings. A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
+carries outside words (D780): there the wait rests on what the task is told. A CLI message relayed from another agent
+still counts as something said for closing a question, though never as words that earn a Go.
+
 ## Finishing what was reviewed: a permission the person keeps
 
 Not a default, and no part of the read above (D1227). `pr_finish` in `standing.ts`, listed under

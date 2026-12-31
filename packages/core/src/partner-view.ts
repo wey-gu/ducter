@@ -356,10 +356,11 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
     ...(core.askOf ? { askOf: (d: string) => ((a) => (a && whose.ofTask(a.taskId) === id ? a : undefined))(core.askOf!(d)) } : {}),
     ...(core.answerFor && core.askOf
       ? {
-          answerFor: (d: string, action: Parameters<NonNullable<CoreApi["answerFor"]>>[1]) =>
-            ((a) => (a && whose.ofTask(a.taskId) === id ? core.answerFor!(d, action) : { ok: false as const, error: "That isn't a question from one of this partner's tasks." }))(core.askOf!(d)),
+          answerFor: async (d: string, action: Parameters<NonNullable<CoreApi["answerFor"]>>[1], words?: Parameters<NonNullable<CoreApi["answerFor"]>>[2]) =>
+            ((a) => (a && whose.ofTask(a.taskId) === id ? core.answerFor!(d, action, words) : { ok: false as const, error: "That isn't a question from one of this partner's tasks." }))(core.askOf!(d)),
         }
       : {}),
+    ...(core.stillTheirs ? { stillTheirs: (taskId: string) => whose.ofTask(taskId) === id && core.stillTheirs!(taskId) } : {}),
     ...(core.goesFor ? { goesFor: (taskId: string) => (whose.ofTask(taskId) === id ? core.goesFor!(taskId) : []) } : {}),
     ...(o.activity ? { activity: o.activity } : {}),
     ...(core.saidSinceStop ? { saidSinceStop: core.saidSinceStop } : {}),

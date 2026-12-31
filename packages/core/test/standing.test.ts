@@ -36,12 +36,12 @@ test("store: bounded by where the routine looks, a mention inside it too (D495),
   expect(s.allows("issue_comment", "nowledge-co/mem#3")).toBeUndefined(); // another action asks
   expect(s.firstUse(kept[0]!.id)).toBe(true);
   expect(s.firstUse(kept[0]!.id)).toBe(false);
-  // Said again with an owner: one permission, widened, its words the newest.
+  // Said again with another owner: its own row beside the first (D1282), each with its own words.
   keep(s, grant("acme 的也直接发", ["acme"]));
-  expect(s.list()).toHaveLength(1);
+  expect(s.list().map((x) => [x.text, x.orgs])).toEqual([["review 做好了直接发别和我确认", ["nowledge-co"]], ["acme 的也直接发", ["acme"]]]);
   expect(s.allows("pr_review", "acme/site#3")?.text).toBe("acme 的也直接发");
   // 收回 on the Partner page: gone; kept again; taken back in words.
-  expect(s.revoke(kept[0]!.id)).toBe(true);
+  for (const x of s.list()) expect(s.revoke(x.id)).toBe(true);
   expect(s.list()).toEqual([]);
   keep(s, grant("评审直接发，别问我"));
   expect(s.list()).toHaveLength(1);

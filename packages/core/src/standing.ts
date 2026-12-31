@@ -10,13 +10,46 @@
 // them (STANDING_ACTIONS) can be kept, so the floor (D61 GQ5: paying, passwords and sign-ins,
 // deleting, what an untrusted source asked for) can never become standing; where it holds is the
 // owners recorded, else where the review routine looks. No regex reads the person's words here.
-import { existsSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { STANDING_ACTIONS, STANDING_COVERS, fill, words, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
+import { STANDING_ACTIONS, STANDING_COVERS, fill, words, type Bodies, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 
+import { TYPED_TEXT } from "./log-lines.ts";
+import { personLine } from "./person-lines.ts";
+
+/** D601: the button a tap keeps a permission with (always.ts says it on the card). */
+export const TAP_LABEL = {
+  zh: { any: "以后这类直接做", pr_review: "以后直接发" },
+  en: { any: "Always do this", pr_review: "Always post" },
+};
+
 export const STANDING_FILE = "standing.json";
+
+/** Words as they are looked for in the person's lines: a kept quote is cut with "…" and may stand in quotation marks. */
+export const bareWords = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/^["'“”‘’「」『』《》 ]+|["'“”‘’「」『』《》 .。…]+$/g, "");
+/** Every line the person typed. A task's by the Log's own index of them: a long home has millions of its agents' steps. */
+export const personWords = (log: LogStore): string[] => {
+  const all = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER } as const;
+  return [...log.read({ ...all, kinds: ["user_msg"] }), ...log.read({ ...all, kinds: ["decision_resolved", "task_open"] }), ...log.read({ ...all, kinds: ["task_event"], lines: true, text: TYPED_TEXT })].flatMap((e) => ((l) => (l ? [bareWords(l.text)] : []))(personLine(e)));
+};
+/** D1282: what each kept row got by a tap (D601), from the cards they tapped. */
+export function tapsIn(log: LogStore, lang?: LangTag): Map<string, StandingView[]> {
+  const cards = new Map<string, Bodies["decision"]>();
+  const out = new Map<string, StandingView[]>();
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved"] })) {
+    if (e.kind === "decision") {
+      const d = e.body as Bodies["decision"];
+      if (d.always) cards.set(d.decisionId, d);
+      continue;
+    }
+    const r = e.body as Bodies["decision_resolved"];
+    const a = r.always && r.standing ? cards.get(r.decisionId)?.always : undefined;
+    if (a && !a.conn) out.set(r.standing!, [...(out.get(r.standing!) ?? []), { id: "", action: a.action, orgs: a.where, text: words(TAP_LABEL, lang)[a.action === "pr_review" ? "pr_review" : "any"], createdAt: e.ts, by: "tap" }]);
+  }
+  return out;
+}
 
 /**
  * D596: the one line the first time a pr_open go is used (pushed, the PR with its link, who it goes
@@ -52,12 +85,15 @@ export interface StandingStore {
    * D596: repo (owner/repo) matches a permission bounded by repos; a pr_open go covers branch_push.
    */
   covers(action: StandingAction, at: { taskId: string; owner?: string; repo?: string }): StandingView | undefined;
-  /** Keep a saying (grant: kept or widened; revoke: ended), once per saying key. What changed. */
+  /**
+   * Keep a saying (grant: kept; revoke: ended), once per saying key. What changed. D1282: each saying is a
+   * permission of its own, with its own places and time; it replaces only one that reaches no further than it does.
+   */
   hear(key: string, s: StandingSaying, at: string, seq?: number): { kept?: StandingView; revoked?: StandingView[] } | undefined;
   /**
    * D601: kept by a tap on a card's 以后这类直接做 / Always do this: the action, where the card acted
    * (its owners), the button's label as its text, by "tap". Said or tapped before for that action:
-   * widened to these owners too (one permission per action; their own words stay its words). quiet:
+   * a row of its own beside it (D1282: what they said never covers what they only tapped). quiet:
    * no onGrant (the card's own Go does what waits on it now). Undefined for an action that can't stand.
    */
   tap(action: StandingAction, where: string[], at: string, label: string, opts?: { quiet?: boolean }): StandingView | undefined;
@@ -86,6 +122,8 @@ export interface StandingStore {
    * routine's: dropped where a go for the action already holds there, else lifted. How many changed.
    */
   liftRounds(): number;
+  /** D1282: when they last took this step's permission back, for all of it or for one of `of` (a task, an Auto, a connection's action, the "words" of one row); older words can't keep it again. */
+  endedAt(action: StandingAction, ...of: (string | undefined)[]): string | undefined;
   /** The first use of this permission: true once (the one line in the conversation), then false. */
   firstUse(id: string): boolean;
   /** D596: true the first time this key is asked on this home, then false (kept in the file). */
@@ -101,10 +139,53 @@ interface File {
   items: StandingView[];
   /** Saying keys heard → what came of them (a record; D413's said:<seq> keys from before D495 stay). */
   heard: Record<string, Heard>;
+  /** D1282: permissions taken back (the step, or the step and its task → ISO time). */
+  ended?: Record<string, string>;
+  /** D1282: rows that held several sayings under the newest words were split into one each. */
+  split?: true;
   /** D596: one-time notes already given (key → ISO time). */
   told?: Record<string, string>;
   /** D1227: repository → whether a merge there deploys anything. */
   deploys?: Record<string, "yes" | "no">;
+}
+
+/** D1282: whether a kept permission reaches no further than another of the same step and task. */
+const within = (x: Pick<StandingView, "action" | "taskId" | "keepId" | "orgs">, y: Pick<StandingView, "action" | "taskId" | "keepId" | "orgs">) =>
+  x.action === y.action && x.taskId === y.taskId && x.keepId === y.keepId && (!y.orgs?.length || (!!x.orgs?.length && x.orgs.every((o) => y.orgs!.includes(o) || y.orgs!.includes(o.split("/")[0]!))));
+const newId = () => `st_${randomBytes(5).toString("hex")}`;
+
+/**
+ * D1282: before it, one row per step held every place ever said for it under the newest words. Split into what each
+ * saying added, by the record of each (`heard`), and what a tap added, by its card. Never wider than the row was;
+ * a saying that added no place isn't given one, and a place nobody can account for asks again.
+ */
+export function splitSayings(x: StandingView, sayings: readonly StandingView[], taps: readonly StandingView[], inLog: (text: string) => boolean): StandingView[] {
+  if (x.by === "tap" || x.conn || x.card || x.taskId || x.keepId || x.action === "ask_first" || !sayings.length) return [x];
+  const held = (o: string) => !x.orgs?.length || x.orgs.includes(o);
+  const out: StandingView[] = [];
+  let had = new Set<string>(taps.filter((t) => t.createdAt < sayings[0]!.createdAt).flatMap((t) => t.orgs ?? []));
+  let all = false;
+  let unsure = false;
+  for (const s of sayings) {
+    // Said on a routine's round and lifted to its work since (D931): what places it had then isn't on record, so a
+    // later saying gets only those it names.
+    if (s.taskId) {
+      unsure = true;
+      continue;
+    }
+    const orgs = s.orgs ?? [];
+    const added = orgs.filter((o) => !had.has(o) && held(o) && (!unsure || bareWords(s.text).includes(o.split("/")[0]!)));
+    if (!orgs.length && !all && !x.orgs?.length) out.push({ ...s, orgs: undefined });
+    else if (added.length) out.push({ ...s, orgs: added });
+    if (!orgs.length) all = true;
+    had = new Set([...had, ...orgs]);
+  }
+  const tapped = taps.flatMap((t) => ((orgs) => (orgs.length ? [{ ...t, orgs }] : []))((t.orgs ?? []).filter((o) => x.orgs?.includes(o))));
+  if (out.length + tapped.length === 1 && within(x, out[0] ?? tapped[0]!)) return [x];
+  if (!out.length && !tapped.length) return [x];
+  const found = out.filter((s) => inLog(s.text));
+  const kept = [...(found.length || tapped.length ? found : out), ...tapped];
+  return kept.map((s, i) => ({ ...JSON.parse(JSON.stringify(s)), id: i === kept.length - 1 ? x.id : newId(), ...(x.usedAt ? { usedAt: x.usedAt } : {}) }));
 }
 
 /** D1227: finishing pull requests names where, whole owners or repositories, and the card whose Go kept it; anything else is not one. */
@@ -117,6 +198,7 @@ export function openStanding(o: {
   log?: LogStore;
   dataDir: string;
   now?: () => Date;
+  lang?: () => LangTag | undefined;
   reviewOrgs?: () => string[];
   /** D499: a task still open (a permission kept for one task ends with it). */
   alive?: (taskId: string) => boolean;
@@ -142,6 +224,8 @@ export function openStanding(o: {
           ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && goodFinish(x) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
           : [],
         heard: raw?.heard && typeof raw.heard === "object" ? raw.heard : {},
+        ...(raw?.ended && typeof raw.ended === "object" ? { ended: raw.ended } : {}),
+        ...(raw?.split === true ? { split: true as const } : {}),
         ...(raw?.told && typeof raw.told === "object" ? { told: raw.told } : {}),
         ...(raw?.deploys && typeof raw.deploys === "object" ? { deploys: raw.deploys } : {}),
       };
@@ -167,6 +251,33 @@ export function openStanding(o: {
     }
     for (const fn of subs) fn();
   };
+  /** D1282: taken back: noted with its time, so words from before can't keep it again. */
+  const end = (action: StandingAction, taskId: string | undefined, at: string) => {
+    st.ended = { ...st.ended, [taskId ? `${action} ${taskId}` : action]: at };
+  };
+  if (!st.split) {
+    st.split = true;
+    const taps = () => (o.log ? tapsIn(o.log, o.lang?.()) : new Map<string, StandingView[]>());
+    let tapped: Map<string, StandingView[]> | undefined;
+    let words: string[] | undefined;
+    const inLog = (text: string) => (words ??= o.log ? personWords(o.log) : []).some((w) => w.includes(bareWords(text)));
+    const before = st.items;
+    st.items = before.flatMap((x) => {
+      const sayings = Object.values(st.heard).flatMap((h) => (h.kind === "kept" && h.standing?.id === x.id ? [h.standing] : [])).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      if (!sayings.length) return [x];
+      return splitSayings(x, sayings, (tapped ??= taps()).get(x.id) ?? [], inLog);
+    });
+    if (before.some((x, i) => st.items[i] !== x) || before.length !== st.items.length) {
+      console.log(`[standing] ${before.length} kept permission(s) are now ${st.items.length}: each saying with its own places`);
+      try {
+        copyFileSync(path, `${path}.before-split`);
+        chmodSync(`${path}.before-split`, 0o600);
+        save();
+      } catch (err) {
+        console.warn("[standing] couldn't save:", (err as Error).message);
+      }
+    }
+  }
   const ownerOf = (ref: string) => ref.split("/")[0]!.toLowerCase();
   /** D499: a permission kept for one task holds while that task is open. */
   // "Ask me first" ends only when they take it back (D1222): their work goes on after a task says it is done.
@@ -177,6 +288,8 @@ export function openStanding(o: {
     const routine = taskId ? o.roundOf?.(taskId) : undefined;
     return st.items.find((s) => s.action === "ask_first" && (!s.taskId || s.taskId === taskId || (!!routine && o.roundOf?.(s.taskId) === routine)));
   };
+  /** The one line said at a step's first use was said already: another saying of the same step doesn't say it again. */
+  const usedBefore = (action: StandingAction, taskId?: string) => ((x) => (x?.usedAt ? { usedAt: x.usedAt } : {}))(st.items.find((x) => x.action === action && x.taskId === taskId && x.usedAt));
   const store: StandingStore = {
     list: () => st.items.filter(live),
     asksFirst,
@@ -213,12 +326,10 @@ export function openStanding(o: {
       if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "pr_finish" || action === "ask_first") return undefined;
       const orgs = [...new Set(where.map((x) => x.toLowerCase()).filter(Boolean))];
       if (!orgs.length) return undefined; // a tap holds where the card acted, never everywhere
-      const had = st.items.find((x) => x.action === action && !x.taskId);
-      if (had && (!had.orgs?.length || orgs.every((o) => had.orgs!.includes(o)))) return had;
-      const kept: StandingView = had
-        ? { ...had, orgs: [...new Set([...(had.orgs ?? []), ...orgs])] }
-        : { id: `st_${randomBytes(5).toString("hex")}`, action, orgs, text: label.slice(0, 80), createdAt: at, by: "tap" };
-      st.items = [...st.items.filter((x) => x.id !== kept.id), kept];
+      const kept: StandingView = { id: newId(), action, orgs, text: label.slice(0, 80), createdAt: at, by: "tap", ...usedBefore(action) };
+      const had = st.items.find((x) => within(kept, x));
+      if (had) return had;
+      st.items = [...st.items.filter((x) => !(x.by === "tap" && within(x, kept))), kept];
       changed();
       if (!opts?.quiet) for (const fn of grants) fn(kept);
       return kept;
@@ -246,6 +357,7 @@ export function openStanding(o: {
           const gone = st.items.filter((x) => x.action === "connection_write" && x.conn && x.conn.connectionId === c.connectionId && x.conn.action === c.action && (!c.account || x.conn.account === c.account));
           st.items = st.items.filter((x) => !gone.includes(x));
           st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
+          end("connection_write", `${c.connectionId} ${c.action}`, at);
           changed();
           return { revoked: gone };
         }
@@ -273,29 +385,32 @@ export function openStanding(o: {
         const gone = st.items.filter(hit);
         st.items = st.items.filter((x) => !hit(x));
         st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
+        end(s.action, s.taskId, at);
         changed();
         return { revoked: gone };
       }
       // Bounded by the orgs named, else by where the review routine looks now (a later org asks first).
-      // Said again: one permission per action, its words the newest; unbounded if either is.
+      // Said again (D1282): its own permission, its own places and time. Before, one row took every place under the
+      // newest words: words about one owner stood beside another they never named.
       // D415: a comment on issues names its owners or holds wherever the person's issues are.
       // D499: one kept for a task is its own (the task bounds it; owners don't apply).
       // D596: a pr_open go names owners or repos, else holds where the person's tasks work now.
       const fallback = s.action === "pr_review" ? (o.reviewOrgs?.() ?? []) : s.action === "pr_open" ? (o.taskOwners?.() ?? []) : [];
       const orgs = s.taskId ? [] : (s.orgs ?? fallback.map((x) => x.toLowerCase()));
-      const had = st.items.find((x) => x.action === s.action && x.taskId === s.taskId);
-      const bound = had ? (had.orgs?.length && orgs.length ? [...new Set([...had.orgs, ...orgs])] : []) : [...new Set(orgs)];
-      const kept: StandingView = {
-        id: had?.id ?? `st_${randomBytes(5).toString("hex")}`,
+      const bound = [...new Set(orgs)];
+      const fresh: StandingView = {
+        id: newId(),
         action: s.action,
         ...(bound.length ? { orgs: bound } : {}),
         ...(s.taskId ? { taskId: s.taskId, ...(s.taskTitle ? { taskTitle: s.taskTitle.slice(0, 80) } : {}) } : {}),
         text: s.quote,
         createdAt: at,
         ...(seq !== undefined ? { seq } : {}),
-        ...(had?.usedAt ? { usedAt: had.usedAt } : {}),
+        ...usedBefore(s.action, s.taskId),
       };
-      st.items = [...st.items.filter((x) => x.id !== kept.id), kept];
+      const covered = st.items.filter((x) => within(x, fresh));
+      const kept = covered[0] ? { ...fresh, id: covered[0].id } : fresh;
+      st.items = [...st.items.filter((x) => !covered.includes(x)), kept];
       st.heard[key] = { kind: "kept", standing: kept };
       changed();
       for (const fn of grants) fn(kept);
@@ -326,10 +441,9 @@ export function openStanding(o: {
       return n;
     },
     keepReady(a) {
-      const had = st.items.find((x) => x.action === "pr_ready" && x.keepId === a.keepId);
-      const kept: StandingView = { id: had?.id ?? `st_${randomBytes(5).toString("hex")}`, action: "pr_ready", keepId: a.keepId, keepTitle: a.keepTitle.slice(0, 80), orgs: [...new Set([...(had?.orgs ?? []), ...a.repos.map((r) => r.toLowerCase())])], text: a.quote, createdAt: a.at, ...(a.seq !== undefined ? { seq: a.seq } : {}) };
+      const kept: StandingView = { id: newId(), action: "pr_ready", keepId: a.keepId, keepTitle: a.keepTitle.slice(0, 80), orgs: [...new Set(a.repos.map((r) => r.toLowerCase()))], text: a.quote, createdAt: a.at, ...(a.seq !== undefined ? { seq: a.seq } : {}) };
       if (!goodReady(kept)) return undefined;
-      st.items = [...st.items.filter((x) => x.id !== kept.id), kept];
+      st.items = [...st.items.filter((x) => !within(x, kept)), kept];
       changed();
       return kept;
     },
@@ -353,11 +467,18 @@ export function openStanding(o: {
     },
     readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId),
     revoke(id) {
-      const n = st.items.length;
-      st.items = st.items.filter((x) => x.id !== id);
-      if (st.items.length === n) return false;
+      const gone = st.items.find((x) => x.id === id);
+      if (!gone) return false;
+      st.items = st.items.filter((x) => x !== gone);
+      const of = gone.conn ? `${gone.conn.connectionId} ${gone.conn.action}` : (gone.taskId ?? gone.keepId);
+      // One of several rows for a step: the others still stand on their own words, so only these words are over.
+      end(gone.action, of ?? (st.items.some((x) => x.action === gone.action && !x.taskId && !x.keepId) ? `"${gone.text}"` : undefined), now().toISOString());
       changed();
       return true;
+    },
+    endedAt(action, ...of) {
+      const e = st.ended;
+      return [e?.[action], ...of.map((x) => (x ? e?.[`${action} ${x}`] : undefined))].filter((x) => x !== undefined).sort().at(-1);
     },
     once(key) {
       if (st.told?.[key]) return false;

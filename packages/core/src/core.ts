@@ -182,6 +182,7 @@ import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
 import { ownWordsOf, personLine, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
+import { createEarned, findWords, stepIs } from "./earned.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
 import { independentReview } from "./pr-reviewed.ts";
@@ -556,6 +557,8 @@ export interface CoreOptions {
   skillAutos?: { list?: () => Promise<string[]>; compile?: (prompt: string) => Promise<string | undefined>; everyMs?: number; me?: () => Promise<string | undefined> };
   /** D1222: the read before a question reaches the person (a fake in tests; else the partner's own model, never in a test). */
   askRead?: (prompt: string) => Promise<{ text: string }>;
+  /** D1282 test and eval seam: the reading that says whether words of theirs allow a step (default: the one above). */
+  earnedAsk?: (prompt: string) => Promise<{ text: string }>;
   /** D1222: how long an agent waits for one tool call (tests); default per harness (MCP_CALL_WAIT). */
   askCallMs?: number;
   /** D1189: reads whether the person's own words lend their phone (tests: a fake; else a model turn, never in a test). */
@@ -1099,6 +1102,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     awaits: (taskId) => workRef?.waiters.views().find((w) => w.taskId === taskId && w.state === "armed" && !w.limit && !w.watch && (w.check || w.event || w.judge))?.reason,
     rounds: (taskId) => Boolean(workRef?.routines.goalOf(taskId)),
     dress: (d, step) => alwaysRef?.dress(d, step) ?? {},
+    whereOf: (taskId) => ((r) => (r ? (r.repo ?? r.owner) : undefined))(repoOfTask(taskId)),
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
     // D939 (research/304 row 6): from the task's own clone in its scratch folder, when its question named one.
@@ -1220,6 +1224,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     alive: (id) => ((a) => !!a && !["done", "done_claimed", "superseded", "dropped", "failed"].includes(a))(tasks.get(id)?.attention),
     roundOf: (id) => routineOfRound(id),
     lifted: (routineId, action) => liftedToRoutine(routineId, action),
+    lang: () => langNow(),
   }));
   standing.onChange(() => decisions.holdDefaults()); // D1222: "ask me first", or its end
   // D1227: the card that keeps `pr_finish`, and its Go; after a restart too.
@@ -3362,16 +3367,44 @@ export function startCore(opts: CoreOptions = {}): Core {
     const owner = ownerOfTask(d.taskId);
     return { taskId: d.taskId, title: tasks.get(d.taskId)?.title ?? d.taskId, ...(owner ? { owner } : {}), open: decisions.isPending(decisionId) };
   };
-  api.answerFor = (decisionId, action) => {
+  // D1282: a go for the person rests on words of theirs that say it (earned.ts).
+  const earnedRead = createEarned({ ask: () => opts.earnedAsk ?? askReadRef });
+  const theirLine = (said: string, persona: string) => findWords({ log, own: ownWordsOf(elsesPartner) }, said, persona);
+  api.earns = async (a) => {
+    const line = theirLine(a.said, a.persona);
+    if (!line) return "nobody";
+    const ended = standing.endedAt(a.action, a.taskId, ...(a.of ?? []), `"${a.quote ?? a.said}"`);
+    if (ended && ended >= line.at) return "ended";
+    return earnedRead({ said: a.said, line, step: a.step ?? stepIs(a.action), where: a.where });
+  };
+  api.stillTheirs = (taskId) => decisions.stillTheirs(taskId).length > 0;
+  api.answerFor = async (decisionId, action, words) => {
     const d = decisions.get(decisionId);
     if (!d?.taskId) return { ok: false, error: "That isn't a task's open question." };
     if (!decisions.isPending(decisionId)) return { ok: false, error: "That question was answered already." };
     if (!plainAsk(d)) return { ok: false, error: "This one is the user's own to answer (a payment, a sign-in, a key, a tap on a phone or computer, deleting, or something another AI flagged): it stays on its card." };
     if (!TASK_STEP_ACTIONS.includes(action)) return { ok: false, error: `A task's question can go only under ${TASK_STEP_ACTIONS.join(", ")}.` };
     const s = standing.covers(action, { taskId: d.taskId, ...whereOf(d.taskId) });
-    if (!s) return { ok: false, error: "Nothing the user said covers that step for this task. It stays on its card: ask it as usual." };
-    decisions.goOnTheirWord(decisionId, { said: s.text, action, standing: s.id });
-    return { ok: true, standing: s, question: d.question };
+    // D1282: the question carries its own step; another one claimed is no answer to it.
+    const step = d.asks?.step;
+    if (step && step !== action) return { ok: false, error: `That question asks about ${stepIs(step)}, not ${stepIs(action)}. It stays on its card.` };
+    if (!s && !words) return { ok: false, error: "Nothing the user said covers that step for this task. It stays on its card: ask it as usual." };
+    if (s && step) {
+      decisions.goOnTheirWord(decisionId, { said: s.text, action, standing: s.id });
+      return { ok: true, standing: s, said: s.text, question: d.question };
+    }
+    // Words alone, or a question that names no step: they are read against the question itself, and it is for this once.
+    const said = words?.said ?? s!.text;
+    const line = theirLine(said.replace(/…$/, ""), words?.persona ?? tasks.get(d.taskId)?.persona ?? persona.id) ?? (s?.by === "tap" || words ? undefined : { text: s!.text, at: s!.createdAt, seq: s!.seq ?? 0 });
+    if (!line) return { ok: false, error: "No words of the user's say that. It stays on its card." };
+    const ended = s ? undefined : standing.endedAt(action, d.taskId, `"${said}"`);
+    if (ended && ended >= line.at) return { ok: false, error: "The user took that back after they said it. It stays on its card." };
+    const read = await earnedRead({ said, line, step: stepIs(action), question: { text: d.question, does: d.goLabel } });
+    if (read !== "fits") return { ok: false, error: `${read === "not" ? "Their words don't say yes to what this question would do" : "Whether their words cover this question couldn't be read now"}. It stays on its card for them; don't try other words.` };
+    if (!decisions.isPending(decisionId)) return { ok: false, error: "That question was answered already." };
+    if (standing.asksFirst(d.taskId)) return { ok: false, error: "The user said to ask them first. It stays on its card." };
+    decisions.goOnTheirWord(decisionId, { said, action });
+    return { ok: true, said, question: d.question };
   };
   // D965, D967: 按你说过的答 / Answered as you said: a task's plain question goes first to the
   // stand-in, the person's own agent (stand-in-agent.ts: the partner's model, a fresh isolated session
@@ -5594,6 +5627,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // task's Open PR, ready for review), then hands the PR to the helper they named. The task judges
   // "verified" (the model judges); code guards the rest: a kept pr_open go covers this task, its own
   // branch (never the base or the default branch, never --force), one PR a task, never a merge.
+  const openAsk = (taskId: string, step: StandingAction) => tasks.pendingDecisions(taskId).some((id) => decisions.isPending(id) && decisions.get(id)?.asks?.step === step);
   const prOpenGo = (taskId: string) => standing.covers("pr_open", { taskId, ...whereOf(taskId) });
   /** D598: what a PR handed to a helper on this home says (D292: a table per language). */
   const HAND_WORDS = {
@@ -5656,6 +5690,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!card || card.place.kind !== "repo") return { ok: false, error: "This task has no branch of its own to open a PR from." };
       // D780: a task that started from untrusted content opens no PR under a standing go: it asks.
       if (card.untrusted) return { ok: false, error: "This task started from content that isn't the user's own words, so its PR goes only on the user's own Go. Nothing was pushed. Ask with report_to_main: needs_input, a blocking question with step pr_open." };
+      // D1282: it asked the person about this very step, and they haven't answered: what it was told since is no answer.
+      if (openAsk(taskId, "pr_open")) return { ok: false, error: "You asked the user about opening this PR and they haven't answered. Nothing was pushed; wait for their answer." };
       const s = prOpenGo(taskId);
       if (!s) return { ok: false, error: "The user hasn't said this may go without asking here. Nothing was pushed; offer it in your report." };
       const checks = Array.isArray(args?.checks) ? args.checks.map((x) => String(x).trim().slice(0, 200)).filter(Boolean).slice(0, 12) : [];

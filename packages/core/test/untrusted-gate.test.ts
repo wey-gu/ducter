@@ -109,7 +109,7 @@ test("a standing go doesn't waive it: the person's kept go for pushes covers the
   const d = ask(core, "t1", "branch_push");
   await new Promise((r) => setTimeout(r, 80));
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
-  expect(core.answerFor?.(d.decisionId, "branch_push").ok).toBe(false);
+  expect((await core.answerFor?.(d.decisionId, "branch_push"))?.ok).toBe(false);
   expect(core.always!.tap(d.decisionId).ok).toBe(false);
   expect(pushed).toEqual([]);
 });

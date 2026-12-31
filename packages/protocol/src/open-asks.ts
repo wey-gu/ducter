@@ -85,6 +85,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   direct: "row", // who words it
   goal: "row", // whose work it is part of
   askRead: "row", // what was read of it before it was asked
+  asks: "row", // the step its task named; `always` says what a tap may keep
   offer: "read", form: "read", record: "read", media: "read", routineId: "read", forApp: "read", unsure: "read", loop: "read",
   partnerDraft: "read", moveIn: "read", setting: "read", finish: "read", deploys: "read", rulesRemove: "read", handover: "read",
   keep: "read", // with all it holds: a change to an Auto is its lines (words.lines) or its settings from and to (set.edits), never only its question

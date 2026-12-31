@@ -5,6 +5,8 @@ import type { AlwaysAsk, Attention, Bodies, EvidenceRef, LogEvent, Question, Sta
 import { STEP_WORDS } from "@ducter/protocol/src/standing.ts";
 import { hideMemSecrets } from "@ducter/protocol/src/mem-plugins.ts";
 import { checkValues, formAnswer, type FormValues } from "@ducter/protocol/src/form.ts";
+import { TYPED_TEXT } from "./log-lines.ts";
+import { channelOf } from "@ducter/protocol/src/partners.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { CoreRegistry } from "./registry.ts";
@@ -54,6 +56,8 @@ export interface Decisions {
   decide(decisionId: string, option: "go" | "hold" | "reply", text?: string, extra?: { delivered?: boolean; msgSeq?: number; copied?: true; /** D1021: a bring card whose files went. */ brought?: true; /** D601: Go with Always do this, and the permission it kept. */ always?: true; standing?: string; /** D943: through the CLI: never the person's own words for a standing go. */ relayed?: "cli"; /** D1018: the owner's word in their Auto run's thread. */ thread?: { said: string; messageId: string }; /** D1077: a form's values (option reply): Ducter writes the reply from them. */ form?: FormValues }): LogEvent<"decision_resolved">;
   get(decisionId: string): Bodies["decision"] | undefined;
   isPending(decisionId: string): boolean;
+  /** D1282: this task's open questions the person has said nothing since: what the task is told meanwhile answers none of them. */
+  stillTheirs(taskId: string): string[];
   /** D443: a task's questions still open (oldest first), for a reply to its line under a message. */
   pendingOf(taskId: string): string[];
   /**
@@ -76,7 +80,7 @@ export interface Decisions {
    * D499: Go for the person, under what they said (a kept 不用问我的 covering this step): only a
    * task's plain question (plainAsk), open; forwarded to the task as their go, with the words.
    */
-  goOnTheirWord(decisionId: string, w: { said: string; action: StandingAction; standing: string }): LogEvent<"decision_resolved">;
+  goOnTheirWord(decisionId: string, w: { said: string; action: StandingAction; /** The kept permission it goes under; absent: their words answer this one question (D1282). */ standing?: string }): LogEvent<"decision_resolved">;
   /**
    * Answers resolved before a restart that never reached their task (the process died between
    * decision_resolved and the forward, or #363: the forward was logged and didn't get through).
@@ -209,6 +213,9 @@ function answerText(d: Bodies["decision"], r: Bodies["decision_resolved"]): stri
   // D601: Go with Always do this: the task goes, and hears that this kind goes without asking from now on.
   if (r.option === "go" && r.always && d.always) return alwaysForward(d.goLabel, d.always);
   // D499: answered for the person by their own word: the task goes, and learns not to ask about it again.
+  // D1282: their words for this one question are no permission: the next one is asked again.
+  if (r.option === "go" && r.by === "said" && r.action && !r.standing)
+    return `Go: ${d.goLabel}. Ducter answered this for the user from their own words ("${(r.said ?? "").slice(0, 200)}"). It is for just what this question asked, this once; anything more, and the next one, you ask again.`;
   if (r.option === "go" && r.by === "said" && r.action)
     return `Go: ${d.goLabel}. Ducter answered this for the user: they already allowed ${STEP_WORDS[r.action]} ("${(r.said ?? "").slice(0, 200)}"). From now on in this task, do that without asking and say it in your report; anything else that reaches other people still asks.`;
   // D965: answered for the person by the stand-in, from their own earlier words.
@@ -312,6 +319,8 @@ export function createDecisions(opts: {
    * D601: what a task's card carries for Always do this (always.ts dress): its second choice, or
    * the standing permission that covers its step already (then Ducter says Go for them, D499).
    */
+  /** D1282: the repository a task works in (owner/repo), for the step its question names. */
+  whereOf?: (taskId: string) => string | undefined;
   dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; covered?: StandingView };
   /**
    * D780: a task that started from untrusted content: whether it is marked (the registry's
@@ -548,6 +557,7 @@ export function createDecisions(opts: {
         // D601: a step a tap may keep: its second choice; one the person already let go: Go for them.
         const dressed = opts.dress?.(body, q.step);
         if (dressed?.always) body.always = dressed.always;
+        if (q.step) body.asks = { step: q.step, ...((w) => (w ? { where: w } : {}))(opts.whereOf?.(r.taskId)) }; // D1282
         // 前因后果 / How we got here, from the Log at the moment it is asked: the person's own
         // words that started this subject, the task's reports since, their earlier answers, and
         // the partner's lines. Computed once; it travels with the card to every surface.
@@ -878,6 +888,7 @@ export function createDecisions(opts: {
     else if (e.kind === "decision") {
       const d = e.body as Bodies["decision"];
       all.set(d.decisionId, d);
+      askedAt.set(d.decisionId, e.seq);
       askedTs.set(d.decisionId, Date.parse(e.ts));
       personaOf.set(d.decisionId, e.persona);
       convOf.set(d.decisionId, conversationOf(e.stream));
@@ -911,6 +922,8 @@ export function createDecisions(opts: {
       // watcher's news, a wake or Ducter's own note is a fact for the task, never the person's reply,
       // so it can never resolve a card they have not answered.
       const b = e.body as Bodies["task_event"];
+      // D1282: and only once the person has said something since it was asked. Before that a message of the
+      // partner's is news for the task: the question stays theirs, and open.
       if (b.role === "user" && b.from === "partner" && b.conversation === true && b.text) api.answeredByMessage(b.taskId, plainWords(b.text), "partner");
     }
   });
@@ -944,7 +957,17 @@ export function createDecisions(opts: {
 
   tasks.onStop((taskId) => later(() => restUnderStop(taskId)));
 
+  /** D1282: whether the person said anything, to this partner or in this task, since the question was asked. */
+  const saidSince = (id: string, taskId: string): boolean => {
+    const from = askedAt.get(id);
+    if (from === undefined) return false;
+    const kinds = ["user_msg", "decision_resolved"] as const;
+    const said = log.read({ stream: channelOf(personaOf.get(id)), kinds: [...kinds], fromSeq: from + 1, limit: 500 }).some((e) => e.origin === "user" && (e.kind === "user_msg" || !!(e.body as Bodies["decision_resolved"]).text));
+    return said || log.read({ stream: `task:${taskId}`, kinds: ["task_event"], lines: true, text: TYPED_TEXT, fromSeq: from + 1, limit: 200 }).some((e) => ((b) => b.role === "user" && b.from === "user")(e.body as Bodies["task_event"]));
+  };
+
   const api: Decisions = {
+    stillTheirs: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id) && !saidSince(id, taskId)),
     answeredByMessage(taskId, text, by) {
       for (const id of tasks.pendingDecisions(taskId)) {
         if (resolved.has(id) || !all.has(id)) continue;
@@ -956,6 +979,7 @@ export function createDecisions(opts: {
         // never settles it. Settled as "reply", it pushed nothing and left the person no card to tap
         // (hel 2026-12-15: the 0.10.139 website PR card, closed twice that way).
         if (all.get(id)!.untrusted?.step) continue;
+        if (by === "partner" && !saidSince(id, taskId)) continue;
         silent.add(id);
         log.append({
           stream: "channel",
@@ -971,7 +995,7 @@ export function createDecisions(opts: {
       if (resolved.has(decisionId)) throw new Error("That was answered already.");
       if (!plainAsk(d)) throw new Error("Only a task's plain question can be answered for the user.");
       if (dropped(d.taskId)) throw new Error("That task was dropped.");
-      return log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "go", by: "said", said: w.said.slice(0, 400), action: w.action, standing: w.standing } });
+      return log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "go", by: "said", said: w.said.slice(0, 400), action: w.action, ...(w.standing ? { standing: w.standing } : {}) } });
     },
     decide(decisionId, option, text, extra) {
       if (!all.has(decisionId)) throw new Error(`unknown decision ${decisionId}`);

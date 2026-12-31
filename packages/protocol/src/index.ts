@@ -762,6 +762,9 @@ export interface Bodies {
     // card), which does this one now and keeps a standing permission there; with often (GQ4) it leads
     // with 这类你已经点过两次了，以后直接做？. Set by code only (never by a task, never on the floor).
     always?: AlwaysAsk;
+    // D1282: the step the task said this Go takes, and where: words of the person's answer the question
+    // only when they allow that step. Absent: a question like any other, which never becomes a permission.
+    asks?: { step: StandingAction; where?: string };
     // 前因后果 / How we got here: how this subject got to this question, as Log facts (the person's
     // origin words, the task's report gists since, the person's earlier answers, the partner's
     // lines). Computed by core at ask time; travels with the card to every surface.

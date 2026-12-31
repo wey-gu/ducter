@@ -5139,7 +5139,6 @@ export * from "./refusals.ts";
 export * from "./truth.ts";
 export * from "./backstory.ts";
 export * from "./on-hand-change.ts";
-export * from "./paths.ts";
 
 /** D1053: where a home's CPU went over a window: shares of samples by function, the heaviest stacks. */
 export interface ProfileReport {

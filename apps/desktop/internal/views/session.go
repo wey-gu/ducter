@@ -74,7 +74,7 @@ func heightOf(t *protocol.IndexTurn) int {
 // indexPrompt is a prompt as the index carries it: texts cut, no pictures.
 func indexPrompt(b *Block) *protocol.IndexPrompt {
 	text, _ := clipText(b.Text, promptMax)
-	return &protocol.IndexPrompt{K: b.K, Seq: b.Seq, Text: text, By: b.By, Label: b.Label, Say: b.Say, Name: b.Name, Timer: b.Timer, Limit: b.Limit}
+	return &protocol.IndexPrompt{K: b.K, Seq: b.Seq, Text: text, By: b.By, Label: b.Label, Say: b.Say, Name: b.Name, Timer: b.Timer, Limit: b.Limit, Yours: b.Yours}
 }
 
 // promptBlock is an index's prompt as a block (a turn held from its
@@ -83,7 +83,7 @@ func promptBlock(p *protocol.IndexPrompt) *Block {
 	if p == nil {
 		return nil
 	}
-	return &Block{K: p.K, Seq: p.Seq, Text: p.Text, By: p.By, Label: p.Label, Say: p.Say, Name: p.Name, Timer: p.Timer, Limit: p.Limit}
+	return &Block{K: p.K, Seq: p.Seq, Text: p.Text, By: p.By, Label: p.Label, Say: p.Say, Name: p.Name, Timer: p.Timer, Limit: p.Limit, Yours: p.Yours}
 }
 
 var indexMarks = map[string]bool{"compacted": true, "switched": true, "moved": true, "retuned": true, "account": true, "account_other": true, "interrupted": true}

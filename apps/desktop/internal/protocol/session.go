@@ -23,6 +23,8 @@ type IndexPrompt struct {
 	Name  string  `json:"name,omitempty"`
 	Timer bool    `json:"timer,omitempty"`
 	Limit bool    `json:"limit,omitempty"`
+	// Yours: a partner turn that is the person's own words, passed on whole (D1263).
+	Yours bool `json:"yours,omitempty"`
 }
 
 // IndexMark is something inside a turn the locator can point at.

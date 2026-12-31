@@ -8732,7 +8732,8 @@
      "p": {
       "k": "partner",
       "seq": 102,
-      "text": "Keep it short.\n\n标题也换一个\n\nA friend's line"
+      "text": "Keep it short.\n\n标题也换一个\n\nA friend's line",
+      "yours": true
      },
      "h": 10,
      "v": 13

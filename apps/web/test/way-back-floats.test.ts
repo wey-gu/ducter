@@ -53,6 +53,9 @@ describe.if(!!CHROME)("the way back floats", () => {
             }
             throw new Error(`${w} ${name}: ${what}: ${JSON.stringify(s)}`);
           };
+          // D1263: on a phone an opened thing is its story, with every step behind one line.
+          if (name === "task" && phone)
+            for (let i = 0; i < 100 && !(await tab.probe<boolean>(`((e) => !!e && (e.click(), true))(document.querySelector(".thing-steps button"))`)); i++) await sleep(50);
           await until((s) => s.room > 150, "nothing to scroll");
           await tab.probe(`(document.querySelector(${JSON.stringify(pane)}).scrollTop = 1e6, 1)`);
           // Measured once the page has stopped changing: the line of what waits comes a moment after

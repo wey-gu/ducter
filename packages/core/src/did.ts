@@ -330,7 +330,7 @@ export function createDid(d: DidDeps): Did {
             if (took.length && b.ref) taken.add(b.ref);
             const link = b.ref && /^https:/.test(b.ref) ? b.ref : undefined;
             const pr = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/.exec(b.ref ?? "");
-            const base = { sub: "auto" as const, at: e.ts, undoHow: b.undo ?? "", who: who(b.taskId), go: { by: "handed" as const, at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(link ? { link } : {}) };
+            const base = { sub: "auto" as const, at: e.ts, undoHow: b.undo ?? "", who: who(b.taskId), go: { by: b.words?.startsWith("rule:") && b.quote ? ("said" as const) : ("handed" as const), at: e.ts, ...(b.quote ? { words: b.quote } : b.would === "asked" && b.answer ? { words: clip(b.answer, 90), answered: true as const } : {}) }, ...(b.taskId ? { taskId: b.taskId } : {}), ...(link ? { link } : {}) };
             took.forEach((step, n) => items.push({ ...base, id: n ? `e${e.seq}.${n}` : `e${e.seq}`, kind: "sent", line: clip(b.does || b.question)!, step, ...(pr ? { to: `${pr[1]}#${pr[2]}` } : {}) }));
             if (took.length) break;
             // What was decided, and the question it was decided on; a step only let go, or refused, says itself.

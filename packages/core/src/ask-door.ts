@@ -14,7 +14,7 @@ import type { Bodies, LangTag } from "@ducter/protocol";
 import type { AskReadBody, AskReadingBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
-import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
+import { askPacket, clip, COVERED_ACTS, outward, readAsk, stepsAre, type AskVerdict, type AskWordsDeps, type KeptGo } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { cardMark, goAsk, staysIn } from "./silent-go.ts";
@@ -70,6 +70,8 @@ export interface AskDoor {
   lost(): { taskId: string; text: string; heard: () => void }[];
   /** This question was read and is the person's: the stand-in needn't read it again. */
   read(d: Bodies["decision"]): boolean;
+  /** D1302: it was read, and something in it isn't what a kept permission lets go: no permission answers its card. */
+  holds(askRead: string | undefined): boolean;
   /** A read made beside this one that found its question to be the person's (D1278). */
   noted(b: AskReadBody): void;
 }
@@ -79,8 +81,12 @@ export interface AskDoorDeps extends AskWordsDeps {
   /** They said to ask first, about this task or about everything. */
   asksFirst: (taskId?: string) => boolean;
   ask: () => ((prompt: string) => Promise<{ text: string }>) | undefined;
-  /** A step the person already lets go under a kept permission: answered there, never read here. */
-  covered: (taskId: string, step: string) => boolean;
+  /**
+   * D1302: the kept permissions of theirs that hold for the step this question names, where it would be done; for a task
+   * with outside words in it (D780) only where its goal is the person's own. None: nothing of theirs covers it, or a
+   * merge is named beside it.
+   */
+  kept: (taskId: string, q: Question) => readonly KeptGo[];
   marked: (taskId: string) => readonly string[];
   branchOf: (taskId: string) => string | undefined;
   /** Whether the person can write to this repository; undefined: not known. */
@@ -132,14 +138,19 @@ const OWED_MAX = 3;
 
 const STILL = "Only that is covered: a merge or an approval, a push to the main branch, a message to a person, a new or closed issue, publishing, deleting, spending, keys and anything they hold back still have to be asked.";
 
+/** Reads that found a reason of its own to ask: no kept permission answers that card (D1302). */
+const HOLDS = new Set<AskVerdict["why"]>(["never", "held", "outside", "finding"]);
+/** D946: what Ducter stamps on every push and pull request an Auto asks for. Any other stop is a rule or a check that run met, or a push that waits for its owner's Go. */
+const STAMPED = new Set(["push_gate", "pr_gate"]);
+
 /** What the asker hears (model-visible). */
 export function notAsked(v: AskVerdict, does: string): string {
   const quote = v.quote ? ` ("${v.quote}")` : "";
   const what = clip(does, 300);
   const out = (v.acts ?? []).filter((a) => a !== "own_work");
   // Never more than what was read: the default's own words may hold a step nobody named.
-  const only = out.length ? ` This lets you do exactly this and no more: ${stepsAre(out)}.` : "";
-  if (v.would === "go") return `Not sent to the user: this is inside work they handed over${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
+  const only = out.length ? ` This lets you do exactly this and no more${v.where ? `, in ${v.where} only` : ""}: ${stepsAre(out)}.` : "";
+  if (v.would === "go") return `Not sent to the user: ${v.words?.startsWith("rule:") ? "they let this kind of step go without asking" : "this is inside work they handed over"}${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
   if (v.would === "answer" && v.no) return `Not sent to the user: they answered this already, and it was no${quote}. Don't do it.${v.answer ? ` For this question that means: ${v.answer}` : ""} Go on with what their words leave you; if nothing is left, report that. Don't ask it again.`;
   if (v.would === "answer") return `Not sent to the user: they answered this already${quote}.${v.answer ? ` For this question that means: ${v.answer}` : ` Go ahead: ${what}.`}${only} Keep to every condition in their words. Don't ask it again. ${STILL}`;
   if (v.would === "own") return `Not sent to the user: this is your own choice of method, and it can be undone. Take the way a careful expert takes: ${v.answer} (undone by: ${v.undo}). Say in your report which way you took and why, in one line.`;
@@ -161,7 +172,11 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   const began = log.head();
   /** Reads that found a question to be the person's: nobody else answers its card, after a restart too. */
   const theirs = new Set<string>();
-  const theirsNow = (b: AskReadBody) => void (b.would === "ask" && b.why !== "no_answer" && b.why !== "silence" && theirs.add(b.id));
+  const held = new Set<string>();
+  const theirsNow = (b: AskReadBody) => {
+    if (b.would === "ask" && b.why !== "no_answer" && b.why !== "silence") theirs.add(b.id);
+    if (b.would === "ask" && HOLDS.has(b.why)) held.add(b.id);
+  };
   for (const e of log.read({ stream: "asks", kinds: ["ask_read"], limit: 2000 })) theirsNow(e.body as AskReadBody);
   /** Sent back: task and matter -> times. */
   const back = new Map<string, number>();
@@ -262,8 +277,15 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
     const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
-    if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
-    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
+    // What another AI found stays the person's to weigh, whatever they let go before.
+    const kept = o.kept(taskId, q);
+    if (kept.length && body.look?.left?.length) return undefined;
+    if (!plain || (body.stop && !(STAMPED.has(body.stop.kind) && kept.length)) || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
+    const r = await read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}), ...(kept.length ? { kept } : {}) });
+    // An Auto's push is let go by their permission for pushes, never by a reading of other words.
+    if (body.stop && r && r.v.would !== "ask" && !kept.some((k) => k.id === r.v.words)) return undefined;
+    // What a picture shows is theirs to look at, and the reading never saw it: only a step that goes out, asked for as such, needs no look.
+    return body.media?.length && r && r.v.would !== "ask" && !outward(r.v).length ? { ...r, v: { ...r.v, would: "ask" as const, why: "theirs" as const } } : r;
   }
 
   /**
@@ -434,6 +456,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       });
     },
     read: (d) => !!d.askRead && theirs.has(d.askRead),
+    holds: (id) => !!id && held.has(id),
     async take(taskId, whole, by) {
       if (whole.state !== "needs_input") return undefined;
       const no = whole.media?.length || whole.look || whole.stop ? [] : whole.questions.filter((q) => leftSo(q, taskId));

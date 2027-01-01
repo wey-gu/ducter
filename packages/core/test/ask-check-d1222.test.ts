@@ -39,7 +39,7 @@ function boot(o: { say?: string[]; deps?: Partial<AskDoorDeps>; during?: () => v
   let next: Read = {};
   const door = createAskDoor({
     log, goals, handoffs: () => [], owned: (id) => (id === "t1" ? ["acme/board#41"] : []), repoOf: (id) => (id === "t1" ? "acme/board" : "shop/site"), standing: () => [],
-    on: () => true, asksFirst: () => false, covered: () => false, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
+    on: () => true, asksFirst: () => false, kept: () => [], marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
     ask: () => async (p) => wordsAlone(p) ?? (prompts.push(p), await o.during?.(), { text: JSON.stringify({ ...READ, ...next }) }),
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),
     pr: async () => ({ open: true, draft: true, head: HEAD, labels: [], branch: "fix/a" }),

@@ -204,6 +204,8 @@ import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { causeOf, recordCause, saidOf as startedOn } from "./cause.ts";
 import { createGoals } from "./goals.ts";
+import { createKeptGoes } from "./kept-goes.ts";
+import { createMarkRead } from "./mark-read.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
 import { takeBackAtOnce } from "./mem-takeback.ts";
@@ -1152,7 +1154,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     keeps: (taskId) => Boolean(workRef?.loops.keeps(taskId)),
     awaits: (taskId) => workRef?.waiters.views().find((w) => w.taskId === taskId && w.state === "armed" && !w.limit && !w.watch && (w.check || w.event || w.judge))?.reason,
     rounds: (taskId) => Boolean(workRef?.routines.goalOf(taskId)),
-    dress: (d, step) => alwaysRef?.dress(d, step) ?? {},
+    // D1302: where the read before it found a merge, a hold or somebody else's wish in it, no kept permission answers it.
+    dress: (d, step) => (askDoorRef?.holds(d.askRead) ? {} : (alwaysRef?.dress(d, step) ?? {})),
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
     // D939 (research/304 row 6): from the task's own clone in its scratch folder, when its question named one.
@@ -3414,6 +3417,13 @@ export function startCore(opts: CoreOptions = {}): Core {
       return undefined;
     },
   });
+  // D1302: a mark (D780) that the record shows to be wrong: asked as a task's session starts or takes its next words.
+  const markRead = createMarkRead({ log, handoffs: () => handoffs?.all() ?? [] });
+  api.clearMark = (id) => {
+    if (tasks.get(id)?.untrusted?.from.join() !== "agent") return undefined;
+    const from = markRead.wrong(id);
+    return from && (() => void log.append({ stream: "marks", origin: "system", kind: "mark_cleared", body: { taskId: id, from } }));
+  };
   // D477: the code Ducter knows is on each computer, for the partner's [devices] line: the person's
   // projects (with their origin when kept) and the repositories tasks worked in (a clone's address),
   // never a place that turned out not to be there. A fact to place work by; nothing here decides.
@@ -3435,7 +3445,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   const whereOf = (taskId: string) => ((r) => (r ? { owner: r.owner, ...(r.repo ? { repo: r.repo } : {}) } : {}))(repoOfTask(taskId));
   // D601: 以后这类直接做 / Always do this on a Go card whose step a standing permission can cover.
-  const always = (alwaysRef = createAlways({ log, standing, decisions: () => decisions, ownerOfTask, lang: () => langNow(), now: () => clock.now() }));
+  const always = (alwaysRef = createAlways({ log, standing, decisions: () => decisions, ownerOfTask, repoOfTask: (id) => repoOfTask(id)?.repo, lang: () => langNow(), now: () => clock.now() }));
   api.always = always;
   // D774 (#353): Without asking for connection writes: a kept go runs a covered write now, under code's guards.
   api.writeGoes = createWriteGoes({ log, standing, connections: () => connections, always: () => always, now: () => clock.now() });
@@ -3555,7 +3565,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
-  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
+  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id), marked: (id: string) => tasks.get(id)?.untrusted?.from ?? [] };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
   // D1227: the person's kept permission to finish their own reviewed pull requests: Ducter does it, never a task.
   const finishGh = opts.prFinish?.gh ?? askGh;
@@ -3615,13 +3625,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     notOurs: (pr) => work.owned.on(pr).forEach((id) => nextSteps?.again(id)),
     say: (id, pr, why, who) => void (tasks.get(id) && stillDeps.live(id) && runner?.send(id, `Ducter won't finish ${pr} by itself after all: ${whyWith(FINISH_WHY[why], who)}. If that is something you can put right, do it. If it needs the user, ask them now with report_to_main (needs_input), naming the pull request. Don't merge or approve it yourself.`, "queue", "ducter", undefined, undefined, { cause: "news", keep: true }).catch((err: Error) => console.warn(`[finish] ${id}: ${err.message}`))),
   });
+  // D1302: a copy of the person's own folder names no clone: its project does (by its origin). Only for a step that is read:
+  // a fork's origin is not where its pull request goes, so by the step's name alone its card still waits.
+  const keptAt = (taskId: string): { owner?: string; repo?: string } => {
+    const at: { owner?: string; repo?: string } = whereOf(taskId);
+    const key = at.repo ? undefined : /^github\.com\/([\w.-]+\/[\w.-]+)$/.exec(tasks.get(taskId)?.projectKey ?? "")?.[1]?.toLowerCase();
+    return key ? { owner: key.split("/")[0]!, repo: key } : at;
+  };
+  const keptGoes = createKeptGoes({ standing, goals, from: (id) => tasks.get(id)?.untrusted?.from ?? [], whereOf: keptAt, owned: (id) => work.owned.of(id) });
   askDoorRef = createAskDoor({
     ...askWords,
     on: () => settings.get().handedGo === true,
     asksFirst: (id) => !!standing.asksFirst(id),
     live: stillDeps.live,
     ask: () => askReadRef,
-    covered: (id, step) => !!standing.covers(step as StandingAction, { taskId: id, ...whereOf(id) }),
+    kept: keptGoes,
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
     canWrite,

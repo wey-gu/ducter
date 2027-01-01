@@ -51,6 +51,8 @@ export function createAlways(o: {
   decisions: () => Decisions | undefined;
   /** The GitHub owner a task works in (its repo's owner), lower case. */
   ownerOfTask: (taskId: string) => string | undefined;
+  /** And its repository (owner/repo), for a permission kept for that one alone (D1302). */
+  repoOfTask?: (taskId: string) => string | undefined;
   lang: () => LangTag | undefined;
   now: () => number;
 }): Always {
@@ -109,7 +111,8 @@ export function createAlways(o: {
       const k = kindOf(d, step);
       if (!k) return {};
       if (d.taskId && d.src?.kind !== "reviews") {
-        const covered = o.standing.covers(k.action, { taskId: d.taskId, owner: k.where[0] });
+        const repo = o.repoOfTask?.(d.taskId);
+        const covered = o.standing.covers(k.action, { taskId: d.taskId, owner: k.where[0], ...(repo ? { repo } : {}) });
         if (covered) return { covered };
       }
       return { always: { action: k.action, where: k.where, ...(often(k.action, k.where) ? { often: true as const } : {}) } };

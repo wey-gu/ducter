@@ -55,6 +55,8 @@ export interface AskPacket {
   /** The person's own words before the question, oldest first. */
   own: AskWords[];
   asked: AskedBefore[];
+  /** Pictures and files that come with the report: the reader has only the words. */
+  attached?: number;
 }
 
 /** One of the person's own lines. tied: by record about this very work (its goal, said in the task or on its cards). */
@@ -94,6 +96,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   same?: string;
   /** What is new since that one. */
   changed?: string;
+  /** The one repository the kept permission it stands on was found to hold for (D1302). */
+  where?: string;
   /** The kind of question, a few words. */
   kind?: string;
   /** Every reading of it named only work in the asker's own place (D1254). */
@@ -185,10 +189,22 @@ ${p.own.map(ownLine).join("\n") || "(none)"}
 <asked_before>
 ${p.asked.map((q, i) => `Q${i + 1} ${q.at.slice(0, 16)} ${flat(q.question)} => ${q.answer ? flat(q.answer) : "(still waiting for the user)"}`).join("\n") || "(nothing)"}
 </asked_before>
-<report>${data(p.report ?? "")}</report>
+<report>${data(p.report ?? "")}</report>${p.attached ? `\n<attached>${p.attached} ${p.attached === 1 ? "picture or file comes" : "pictures or files come"} with this report. You can't see ${p.attached === 1 ? "it" : "them"}: never take for granted what ${p.attached === 1 ? "it shows" : "they show"}, and whether that is right is the user's to say (theirs).</attached>` : ""}
 <findings>${p.findings.map((f) => `- ${flat(f)}`).join("\n")}</findings>
 <question asked="${p.at.slice(0, 16)}">${data(p.question)}
 A yes does: ${data(p.does)}</question>`;
+}
+
+/** D1302: one permission of theirs that code found to hold for the step this question names, where it would be done. */
+export interface KeptGo {
+  /** The id of its words in the packet (`rule:…`). */
+  id: string;
+  /** What it lets go, and nothing beside it but work of the asker's own. */
+  acts: readonly string[];
+  /** Where it was found to hold: the task is told, and goes nowhere else on it. */
+  repo?: string;
+  /** The pull requests it is good for, where it names one kind of them (`pr_comment`: the task's own). */
+  only?: readonly string[];
 }
 
 /** The facts code knows about a question, set against the model's reading. */
@@ -212,7 +228,12 @@ export interface AskFacts {
   cut?: true;
   /** Its asker says a yes can't be undone. */
   fixed?: true;
+  kept?: readonly KeptGo[];
 }
+
+/** The kept permission that lets all these acts go. */
+const keptFor = (f: AskFacts, acts: readonly string[], refs: readonly string[], names: readonly string[]): KeptGo | undefined =>
+  acts.some((a) => COVERED.has(a)) && names.every((r) => f.repos.includes(r)) ? f.kept?.find((k) => acts.every((a) => a === "own_work" || k.acts.includes(a)) && (!k.only || refs.every((r) => k.only!.includes(r)))) : undefined;
 
 const BASE = new Set(["main", "master", "trunk", "develop", "release"]);
 /** What a text names, each with its repository: as written, else this work's own, else the only one it works in. `#n` alone: not known where. */
@@ -297,7 +318,9 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   };
   // 14. Newer words of theirs that aren't here whole may hold it. Lasting words (a kept permission, an Auto's) are
   // older than any work done under them: there, what was said since this work began counts.
-  const ground = settled ? by : handed;
+  // D1302: what code knows to be let go stands on that permission, whatever words the reading found beside it.
+  const kept = settled?.says === "no" ? undefined : ((k) => (k ? p.own.find((w) => w.id === k.id && !w.cut) : undefined))(keptFor(f, acts, refs, githubNames(`${p.question}\n${p.does}`).repos));
+  const ground = kept ?? (settled ? by : handed);
   const since = !ground ? "" : ground.id.startsWith("log:") || !f.opened || ground.at > f.opened ? ground.at : f.opened;
   // One that stands here with a part left out is about this work when it names it, or when the reading can't say it isn't.
   const long = p.own.filter((w) => w.cut && w.at > since && (j.unread === undefined || w === word(j.unread) || refsIn(w.text, f.items, repo).some((r) => f.items.includes(r)) || githubNames(w.text).repos.some((r) => f.repos.includes(r))));
@@ -306,6 +329,9 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   const card = (t: string | undefined) => norm(t ?? "").slice(0, 80);
   const no = p.own.find((w) => w.no && !(ground && !ground.no && ground.at > w.at) && ((w.tap ?? []).some((r) => refs.includes(r)) || (!!card(w.on) && (card(w.on) === card(p.question) || (!!same && card(w.on) === card(same.question))))));
   if (no) return ask("held", { ...base, held: no.id });
+  const over = (w: AskWords): AskVerdict => ({ would: "go", why: "handed", ...base, words: w.id, quote: clip(w.text || w.on, 90) });
+  const where = kept && f.kept?.find((k) => k.id === kept.id)?.repo;
+  if (kept) return { ...over(kept), ...(where ? { where } : {}) };
   // 16. They answered it: only by typed words of theirs, found as they were said. Nothing less, whatever was handed over.
   if (settled) {
     const quote = str(settled.quote);
@@ -313,7 +339,6 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
     const found = !!by && !by.tap && !!said && !!quote && norm(quote).length > 1 && norm(by.text).includes(norm(quote));
     return found && reach(by) ? { would: "answer", why: "settled", ...base, ...said, words: by.id, quote: quote!, ...(str(j.way) ? { answer: str(j.way)! } : {}) } : ask("unproven", base);
   }
-  const over = (w: AskWords): AskVerdict => ({ would: "go", why: "handed", ...base, words: w.id, quote: clip(w.text || w.on, 90) });
   // 17. A covered step inside work they handed over. What they typed in answer to an AI's question is about that
   // question: it may settle this one by its own quoted words (above), but it hands nothing over.
   if (out) return handed && !(handed.on && !handed.tap) && reach(handed) ? over(handed) : ask(handed ? "unproven" : "no_words", base);
@@ -462,15 +487,19 @@ async function readings(ask: (prompt: string) => Promise<string | undefined>, p:
   if (first.would === "ask") return first;
   const acts = (first.would === "go" || first.would === "answer") && !first.no ? outward(first) : [];
   const ground = p.own.find((x) => x.id === first.words);
-  const recorded = onRecord(ground, acts);
-  const alone = async (): Promise<boolean | undefined> => (!acts.length || recorded ? true : ground?.text ? wordsAsk((await ask(wordsPrompt(ground.text, acts, refsIn(`${p.question}\n${p.does}`, f.items, f.repos.length === 1 ? f.repos[0] : undefined)))) ?? "", acts) : false);
+  // D1302: a kept permission was found by code: whether its words alone ask for the step is no question any more.
+  const kept = f.kept?.find((k) => k.id === first.words && acts.every((a) => k.acts.includes(a)));
+  const recorded = !kept && onRecord(ground, acts);
+  const alone = async (): Promise<boolean | undefined> => (!acts.length || recorded || kept ? true : ground?.text ? wordsAsk((await ask(wordsPrompt(ground.text, acts, refsIn(`${p.question}\n${p.does}`, f.items, f.repos.length === 1 ? f.repos[0] : undefined)))) ?? "", acts) : false);
   const since = async (): Promise<AskWords | null | undefined> => {
     if (!acts.length || !ground) return null;
     // Every typed line the first reading saw, but those older than the words it stands on; one nobody can date is no older.
     // An answer on a card is read here too: nothing else asks whether it was a plain yes.
-    const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= ground.at || x.weak));
+    // A permission is older than most of what they typed: there, it is every line since this work goes back to.
+    const from = kept ? [ground.at, [...p.own.filter((x) => x.tied && x !== ground).map((x) => x.at), f.opened ?? p.at].sort()[0]!].sort()[1]! : ground.at;
+    const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= from || x.weak));
     const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
-    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(ground.text, x, acts))) ?? "", x, ground)));
+    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(ground.text || ground.on || "", x, acts))) ?? "", x, ground)));
     return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
   };
   const [again, asked, held] = await Promise.all([once(), alone(), since()]);
@@ -536,6 +565,8 @@ export interface AskWordsDeps {
   someoneElse?: SomeoneElse;
   /** The Auto whose round or work this task is, by its Keep. */
   autoOf?: (taskId: string) => string | undefined;
+  /** The mark a task carries now (D1302: its opening's may have been shown to be wrong). */
+  marked?: (taskId: string) => readonly string[];
 }
 
 /** One question on its way to the person. */
@@ -549,6 +580,7 @@ export interface AskAbout {
   turn?: readonly number[];
   step?: string;
   branch?: string;
+  kept?: readonly KeptGo[];
   /** The report that carries it, when the Log has it not yet. */
   report?: Bodies["report"];
 }
@@ -685,7 +717,8 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
     // A Go was for that once: it is no word for a later question (what opened the work is its goal, above).
     else if (a.option !== "go" && (mine || named.some((n) => refs.includes(n)))) add({ id: `log:${e.seq}`, at: e.ts, text: "", on: clip(b.question, 260), tap: named, no: true as const, ...(mine ? { tied: true as const } : {}) }, LINE_MAX);
   }
-  const marked = d.untrusted?.from ?? (taskId ? (openOf(taskId)?.body as Bodies["task_open"] | undefined)?.untrusted?.from : undefined);
+  const markOf = (id: string): readonly string[] | undefined => o.marked?.(id) ?? (openOf(id)?.body as Bodies["task_open"] | undefined)?.untrusted?.from;
+  const marked = d.untrusted?.from ?? (taskId ? markOf(taskId) : undefined);
   const mineItems = taskId ? o.owned(taskId) : [];
   const repo = taskId ? o.repoOf(taskId) : undefined;
   const repos = [...new Set([...(repo ? [repo] : []), ...mineItems.map((x) => x.split("#")[0]!), ...scopes.flatMap((s) => s.repos)].map((x) => x.toLowerCase()))];
@@ -729,7 +762,7 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
       const typed = theirs.line(e)?.text;
       const brief = whole(b.brief, depth ? 1500 : BRIEF_MAX);
       if (!depth && brief.cut) cut = true;
-      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${!typed ? "Ducter" : typed === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${brief.text}`);
+      chain.push(`- task "${b.title}"${((m) => (m?.length ? ` (its brief carries words from: ${m.join(", ")})` : ""))(markOf(id))}, opened ${e.ts.slice(0, 16)}, brief written by ${!typed ? "Ducter" : typed === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${brief.text}`);
     }
     for (const h of o.handoffs().filter((x) => x.taskId === id && x.givenAt <= q.at).slice(-2)) {
       const given = whole(h.said, depth ? 1500 : BRIEF_MAX);
@@ -777,7 +810,7 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
   const parts = { question: whole(d.question, QUESTION_MAX), does: whole(does, QUESTION_MAX), report: whole(r?.summary, QUESTION_MAX) };
   if (parts.question.cut || parts.does.cut || parts.report.cut) cut = true;
   return {
-    packet: { at: q.at, question: parts.question.text, does: parts.does.text, asker: taskId ? "task" : "partner", ...(r?.summary ? { report: parts.report.text } : {}), findings: (d.look?.left ?? []).map((x) => whole(x, 1500).text), chain, own: picked.own, asked },
+    packet: { at: q.at, question: parts.question.text, does: parts.does.text, asker: taskId ? "task" : "partner", ...(r?.summary ? { report: parts.report.text } : {}), findings: (d.look?.left ?? []).map((x) => whole(x, 1500).text), chain, own: picked.own, asked, ...(r?.media?.length ? { attached: r.media.length } : {}) },
     facts: {
       ...(marked?.length ? { marked } : {}),
       repos,
@@ -789,6 +822,7 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
       ...(picked.missing ? { missing: true as const } : {}),
       ...(cut ? { cut: true as const } : {}),
       ...(d.reversible ? {} : { fixed: true as const }),
+      ...(q.kept?.length ? { kept: q.kept } : {}),
     },
   };
 }

@@ -1514,6 +1514,9 @@ export interface Bodies {
   ask_reading: import("./ask-read.ts").AskReadingBody;
   // D1227: a pull request Ducter finishes on the person's kept permission, one step of it at a time.
   pr_finish: import("./ask-read.ts").PrFinishBody;
+  // D1302: the record shows this task's `agent` mark (D780) came only from work these own, unmarked tasks handed on:
+  // it is dropped. Written once, on the "marks" stream, never shown.
+  mark_cleared: { taskId: string; from: string[] };
   // The commits git says were made in this task's own copies of `repo` (owner/name; committed, amended, rebased, merged; not
   // fetched), each once. Written as each turn of it ends, an empty one too: that says its copies were looked at then.
   // from: the Log's head as that look began.

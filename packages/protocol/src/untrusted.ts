@@ -4,14 +4,15 @@
 // agent's message, a page or an account read in that turn); never the model's judgment alone
 // (principle 21: this is an invariant, not a meaning). Work the person's own task hands to their helper
 // is theirs and brings only the mark that task has (D1217). The mark is sticky: a retitle, a switch of
-// agent or a restart keeps it, and nothing clears it.
+// agent or a restart keeps it. One thing clears it: an `agent` mark the Log shows came only from the person's own tasks (D1302).
 //
 // What it changes: such a task can't push its branch or open or merge a PR by itself. Its own
 // `git push` meets a pre-push hook and its `gh pr create|merge|ready` meets a gh shim (both only in
 // its own environment, runner push-gate.ts); it asks instead (report_to_main, step branch_push or
 // pr_open), and on the person's own Go Ducter pushes the branch (and opens the PR) through its own
 // path. No standing go, no Always do this, no default and no voice Go answers that card: an
-// untrusted source asking for an outward effect is the floor (D61 GQ5).
+// untrusted source asking for an outward effect is the floor (D61 GQ5). Before there is a card, a kept permission
+// may let Ducter take the step, where the task's goal is the person's own words (D1302, core's kept-goes.ts).
 import type { LangTag } from "./lang.ts";
 import { words } from "./lang.ts";
 

@@ -2155,6 +2155,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
         if (!t.session && t.owed.length) deviceLost(t, true, !fromBack);
         return;
       }
+      // D1302: its idle session still has the push gate of a mark that is wrong: opened again without, as for another model.
+      if (t.session && !atTurn(t) && !t.stopping && !t.gated && !jobInIt(t) && !openPermission(t) && core.clearMark?.(t.id)) await reopenForRetune(t);
       let woke: { seed: string; after: boolean } | undefined;
       if (!t.session) {
         try {
@@ -2703,6 +2705,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D1155: whatever asks for it: a session that never finishes a turn is not opened for ever.
     if ((t.starts ?? 0) >= MAX_STARTS) throw new Error(`${harnessName(t.base.harness)} was started ${MAX_STARTS} times and never finished a turn`);
     t.starts = (t.starts ?? 0) + 1;
+    // D1302: a mark the record shows to be wrong goes as a session starts, and the push gate with it. Never while an
+    // earlier session of it, which has the gate, may still be there: no session has a gate its task's card doesn't know of.
+    const clear = core.clearMark?.(t.id);
+    if (clear) await lastClosed(t), clear();
+    if (gateStays(t)) withoutGate(t);
     await prepareSpec(t);
     // D156: its agent is being updated on this machine: start once the updater is done (at most 15 min).
     let held = 0; // only this wait is one for an update; whatever else goes by before the start is preparing
@@ -4724,6 +4731,21 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return !("error" in launch) && launch.mcp.includes(core.mcp.configFor({ taskId }).name);
   }
 
+  /** D780: the mark it carries now; its opening's own words where no card says it yet, and never one shown to be wrong (D1302). */
+  const markOn = (id: string, open?: Pick<Bodies["task_open"], "untrusted">) => untrustedOf(core.tasks.get(id)?.untrusted ?? (core.tasks.unmarked?.(id) ? undefined : open?.untrusted));
+  /** Its session would start with a push gate (or its instructions' words for one) that its mark no longer asks for. */
+  const gateStays = (t: TaskRt) => !!t.spec.env?.[UNTRUSTED_ENV] && !core.tasks.get(t.id)?.untrusted && !!core.tasks.unmarked?.(t.id);
+  /** The same start without the gate: everything else as it is now. */
+  function withoutGate(t: TaskRt) {
+    const open = core.log.read({ stream: stream(t.id), kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined;
+    if (!open) return;
+    const { harness, model, effort, account, cwd } = t.base;
+    const now = { ...open, harness, model, effort, account, place: core.tasks.get(t.id)?.place ?? open.place } as Bodies["task_open"];
+    for (const k of ["model", "effort", "account"] as const) if (now[k] === undefined) delete now[k];
+    t.base = { ...specFor(t.id, now, cwd, true, t.dataDir), cwd };
+    t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
+  }
+
   function specFor(id: string, open: Bodies["task_open"], cwd: string, briefed = true, dataDir: string | undefined = core.dataDir): SessionSpec {
     const mcp = core.mcp.configFor({ taskId: id });
     const spec: SessionSpec = {
@@ -4764,8 +4786,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         ...(core.freeBudget?.frugal?.(open.harness ?? "") ? { frugal: true } : {}),
         // D499: what the user already allowed this task to do without asking (kept for it, or for its repo's owner).
         // D780: none for a task that started from untrusted content: its pushes and PRs ask each time.
-        ...((g) => (g.length ? { goes: g.map((s) => ({ action: s.action, words: s.text, ...(s.orgs?.length ? { where: s.orgs } : {}) })) } : {}))(untrustedOf(core.tasks.get(id)?.untrusted ?? open.untrusted) ? [] : (core.goesFor?.(id) ?? [])),
-        ...((u) => (u ? { untrusted: u, ...((a) => (a?.length ? { pushAllow: a } : {}))(core.pushAllowFor?.(id, open.forAuto)) } : {}))(untrustedOf(core.tasks.get(id)?.untrusted ?? open.untrusted)),
+        ...((g) => (g.length ? { goes: g.map((s) => ({ action: s.action, words: s.text, ...(s.orgs?.length ? { where: s.orgs } : {}) })) } : {}))(markOn(id, open) ? [] : (core.goesFor?.(id) ?? [])),
+        ...((u) => (u ? { untrusted: u, ...((a) => (a?.length ? { pushAllow: a } : {}))(core.pushAllowFor?.(id, open.forAuto)) } : {}))(markOn(id, open)),
         // D946: a run of a file-bound Auto reads its rules at the applied commit and names what stops it.
         ...((a) => (a ? { autoRun: a } : {}))(core.autoRunOf?.(id, open.forAuto)),
       }),
@@ -4848,7 +4870,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     // D780: a task that started from untrusted content: its own git push and gh pr create /
     // merge / ready meet the gate (push-gate.ts, set up where the harness starts, a worker too).
-    const marked = untrustedOf(core.tasks.get(id)?.untrusted ?? open.untrusted);
+    const marked = markOn(id, open);
     if (marked) {
       spec.env = { ...(spec.env ?? {}), [UNTRUSTED_ENV]: untrustedEnvValue(marked) };
       // D939 (A): an Auto's own task may push the refs its applied file names by itself (the

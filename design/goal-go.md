@@ -146,8 +146,8 @@ counting as open for it, another agent's words excused by a matching number, a G
 name, a Go answering a later question, a hand-over standing in for words that settled nothing, a reply to one
 question handing over the work. Together they had spared 7 of 207 (research/339 §6).
 
-**Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
-stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
+**Never read, always the card:** a payment, a sign-in, a key, a form, a device, a rule or a check an Auto's run
+met, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
 
 **Still true?** One function (`still-true.ts`) says whether what was read still holds, from the moment the
 reading began. It is asked right before every step Ducter takes (each new try of one too), and once more for every question of
@@ -185,10 +185,42 @@ question read here, and the second look at a repeat. D1120's per-Auto ready perm
 
 ## Work that came through someone else's words
 
-D780 keeps a task that carries outside words from pushing by itself, and no standing go reaches it. The mark
-stays, the words stay data, and the task's own `git push` is still refused. Ducter takes the covered steps
-for it only when the person's own words or their own Go are tied to it by record. An outsider's request
-with no such Go asks every time.
+D780 keeps a task that carries outside words from pushing by itself. The words stay data, and the task's own
+`git push` is still refused. Ducter takes the covered steps for it only when the person's own words or their own Go
+are tied to it by record. An outsider's request with no such Go asks every time.
+
+**A kept permission reaches it in one case** (D1302, `kept-goes.ts`): its recorded goal is the person's own typed words
+or their own Go (never an Auto's words), for a push to its branch, its pull request, and that one's comments and
+checks, in a repository the goal reaches and the permission covers. Where a push goes is what Ducter read, never what
+the question says. Ducter pushes and opens it itself; the gate stays. Words from a chat, a forwarded message or one
+shared in ask all the same.
+
+**A mark that was never right goes** (D1302, `mark-read.ts`). Until D1217, work the person's own task handed to
+their Auto was marked as another agent's words, and the mark went on to what followed. An `agent` mark is dropped
+where the Log shows every origin of it to be a hand-over, or the news, of an own task with no mark by this same
+reading. Anything not shown keeps it: no record, an unknown giver, outside words beside it, a circle. No other kind is
+ever dropped. It is read as a session of the task starts or an idle one takes its next words, from that task's own stream: never
+at Ducter's start, and never in the middle of a turn. The session with the gate is closed first, then the record
+written (`mark_cleared`), then the session opened again without it, so none has a gate its card doesn't know of.
+
+## A step they let go already
+
+A permission kept under **不用问我的 / Without asking** is found by code for the step the task named; what the question
+really asks for is read, as any other (D1302). Every act in it must be one the permission covers, or the asker's own
+work. Rules 1 to 15 come first, a second reading has to agree, and what they typed since this work goes back to is read
+for a hold. Only "do these words alone ask for it?" is left out: code knows the permission holds. Then it goes with no
+card, in Done for you under their words.
+
+- **The reading found another act, a hold, a limit, somebody else's wish or a finding:** the card waits, and the permission
+  doesn't answer it afterwards either. Before D1302 it did: code let the step go by its name, and nobody had read the rest.
+- **Unsure, slow or failed:** as before the reading. An unmarked task's card is answered on the permission by code; a marked one's waits.
+- **A copy of the person's own folder** has no clone on its record, so its repository is its project's (the folder's origin). That is enough
+  for a step that is read, and the task is told the one repository the permission holds for; never for an answer by the step's name alone.
+- **Pictures with it** don't stop the reading, which is told how many there are and that it can't see them. Only a step
+  that goes out may go then: "go on with this look?" is the person's to look at.
+- **An Auto's stop** is of two sorts. The push and pull request gates are stamped by code on every such question, so
+  their permission covers it. A rule or a check the run named, or a push that waits for its owner's Go, asks.
+- **Another AI's open finding** on it is never read away. A merge or a force push in its words puts the permission out of it.
 
 ## Finishing what was reviewed: a permission the person keeps
 

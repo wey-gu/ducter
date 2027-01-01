@@ -27,7 +27,7 @@ export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.att
 /** D1226: a title no name came of this many times keeps it: never asked about at every start for ever. */
 export const NAME_TRIES = 3;
 
-export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "task_gist", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "task_gist", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "mark_cleared", "import_run", "import_removed"] as const;
 
 const PROJECTED = new Set<string>(PROJECTED_KINDS);
 
@@ -156,6 +156,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const partnerNamed = new Set<string>();
   /** D1259: given a name in the place of one that said nothing: once. */
   const renamed = new Set<string>();
+  /** D1302: tasks whose `agent` mark the record showed to be wrong. */
+  const unmarked = new Set<string>();
   const askWords = new Map<string, string[][]>();
   const readOf = new Map<string, string>(); // the title core's call last read each task by
   /** The work each check is about in the end (a review of a review is about the same work), with its checks in the order they were opened. */
@@ -267,7 +269,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           ...(b.projectGroup ? { projectGroup: b.projectGroup } : prev?.projectGroup ? { projectGroup: prev.projectGroup } : {}),
           ...(b.workKind ? { workKind: b.workKind } : prev?.workKind ? { workKind: prev.workKind } : {}),
           // D780: sticky: once marked untrusted, a later task_open (a retitle, a switch) never clears it.
-          ...((u) => (u ? { untrusted: u } : {}))(untrustedJoin(prev?.untrusted, untrustedOf(b.untrusted))),
+          // D1302: but for the kind the record showed to be wrong: a later one copies the first one's body.
+          ...((u) => (u ? { untrusted: u } : {}))(untrustedOf({ from: untrustedJoin(prev?.untrusted, untrustedOf(b.untrusted))?.from.filter((k) => k !== "agent" || !unmarked.has(b.taskId)) })),
           place: movedPlace(b.place),
           ...(b.placing ? { placing: true as const } : {}),
           ...(b.placeBy ? { placeBy: b.placeBy } : {}),
@@ -306,6 +309,14 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         // D1226: whose work it checks, as its opener said: only a task of the same partner.
         if (b.checks && b.checks.task !== b.taskId && !saidChecks.has(b.taskId) && cards.get(b.checks.task)?.persona === cards.get(b.taskId)!.persona) saidChecks.set(b.taskId, { task: b.checks.task, as: b.checks.as }), (byWork = undefined);
         if (nameTries.get(b.taskId)?.title !== b.title) nameTries.delete(b.taskId);
+        break;
+      }
+      case "mark_cleared": {
+        const { taskId } = e.body as Bodies["mark_cleared"];
+        unmarked.add(taskId);
+        const c = cards.get(taskId);
+        const left = untrustedOf({ from: c?.untrusted?.from.filter((k) => k !== "agent") });
+        if (c) left ? (c.untrusted = left) : delete c.untrusted;
         break;
       }
       case "task_named": {
@@ -825,6 +836,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: plainCopy(c.place) } : {}) });
       return out;
     },
+    unmarked: (id) => unmarked.has(id),
     stopOf: (id) => (cardMoved.read(id), stands.of(id)),
     stoppedAt: (id) => stands.place(id),
     wentOnAt: (id) => stands.wentOn(id),

@@ -148,6 +148,8 @@ export interface TaskRegistry {
   namesNow?(persona: string, not?: string): string[];
   /** D1229: the person's Stop that stands on it, and what came in under it (stands.ts); undefined: none. The one place it is asked. */
   stopOf(taskId: string): import("./stands.ts").TaskStop | undefined;
+  /** D1302: its `agent` mark was shown to be wrong and is dropped, whatever its opening says. */
+  unmarked?(taskId: string): boolean;
   onHand(): OnHand;
   setState(taskId: string, attention: Attention, residency: Residency, reason?: string, cant?: import("./index.ts").CantStart, waitsFor?: string): void; // appends task_state
 }
@@ -466,6 +468,8 @@ export interface CoreApi {
    */
   keyCopy?: { refsFor(taskId: string): string[]; withKeys(spec: SessionSpec): SessionSpec };
   /** D499: the kept permissions covering a task's own steps (for its brief and the partner's report line). */
+  /** D1302: the record shows this task's mark to be wrong: writes that down. Undefined: the mark stays. */
+  clearMark?(taskId: string): (() => void) | undefined;
   goesFor?(taskId: string): import("./standing.ts").StandingView[];
   /** D499: the task an open ask is from, its title and its repo's owner (for keeping a go for one task). */
   askOf?(decisionId: string): { taskId: string; title: string; owner?: string; open: boolean } | undefined;

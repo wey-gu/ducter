@@ -5,6 +5,7 @@
 // update, one 断开这台 {device}. Every control here is a shared one (controls.tsx).
 import { SFState } from "./set-land.ts";
 import { computerOf } from "./where.ts";
+import { BACKUP_PANE, BackupRow, BackupSettings } from "./backup-settings.tsx";
 import { MOVE_PANE, MoveRow, MoveSettings } from "./move-settings.tsx";
 import { KeyRow } from "./settings-more.tsx";
 import { PhoneBlock, PhoneInfo, startInstall } from "./phone-use.tsx";
@@ -32,7 +33,7 @@ import { disablePush } from "./push-client.ts";
 import { turnOnPush } from "./views.tsx";
 import { liveSize } from "./live.tsx";
 import { Mark, UpdateAllCard } from "./updateall.tsx";
-import { isWin, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
+import { isWin, UPDATE_LINE_IMAGE, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
 import { Qr } from "./phone.tsx";
 import { AnywhereInfo } from "./anywhere-info.tsx";
 import { AddDeviceRow, CopyLine, LendSheet } from "./lend.tsx";
@@ -134,7 +135,7 @@ const popped = new Map<string, number>();
  */
 export function deviceCardShown(open: string | null): boolean {
   if (A.lend) return true; // D347, D358: the add sheet brings its own back row
-  if (open === MOVE_PANE) return true; // D1211: its two pages bring their own way back
+  if (open === MOVE_PANE || open === BACKUP_PANE) return true; // D1211, D1212: their pages bring their own way back
   if (!open || !A.devices?.length) return false;
   if (open.startsWith("dev:")) return A.devices.some((d) => `dev:${d.id}` === open);
   const f = foldClients(A.devices, A.reach?.clients ?? []);
@@ -159,6 +160,7 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
   // D347: the sheet doesn't wait for the list (the partner's card opens it before Devices has come).
   if (A.lend) return <LendSheet />;
   if (open === MOVE_PANE) return <MoveSettings close={() => setOpen(null)} />;
+  if (open === BACKUP_PANE) return <BackupSettings close={() => setOpen(null)} />;
   const list = A.devices;
   if (!list?.length) return null;
   const f = foldClients(list, A.reach?.clients ?? []);
@@ -206,6 +208,8 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
         {/* D358: one way to add a device, a row like the others; its sheet asks what it is for. */}
         <AddDeviceRow />
       </div>
+      {/* D1212: 备份 / Backup, where it stands. */}
+      <BackupRow open={() => setOpen(BACKUP_PANE)} />
       {/* D1211: 搬到另一台电脑 / Move to another computer (while this Ducter is new: bring mine here). */}
       <MoveRow open={() => setOpen(MOVE_PANE)} />
       {/* D273: the version line and the night's updates, one group, the control at the right edge. */}
@@ -541,8 +545,9 @@ function CoinTray({ dv }: { dv: DeviceView }) {
               {/* D363: Ducter puts them there itself; only one it can't install is left to that computer. */}
               {/* D416: agy goes to ~/.local/bin, not Ducter's folder (its own row says so). */}
               {/* D625: a coming agent has nothing to do on that computer; its own row says so. */}
-              {missing.some((h) => h.trouble?.kind !== "coming") && (
-                <div class="ln small">{t(missing.some((h) => h.installable && h.harness !== "antigravity") ? "ag.where" : "coin.there", dv.name)}</div>
+              {/* D1299: Grok Build's row and the older Cursor's each say where they come from themselves. */}
+              {missing.some((h) => h.trouble?.kind !== "coming" && h.harness !== "grok" && h.harness !== "cursor") && (
+                <div class="ln small">{t(missing.some((h) => h.installable && !["antigravity", "grok", "cursor"].includes(h.harness)) ? "ag.where" : "coin.there", dv.name)}</div>
               )}
               {/* D772: the ACP agents on this computer, added here like any other agent. */}
               <AcpAddPart dv={dv} />
@@ -1041,7 +1046,7 @@ function DucterLine({ dv }: { dv: DeviceView }) {
         {!line && behind(u) && <i class="vd" aria-hidden="true" />}
         {failed ? (
           // D167: 没更新成 opens its why (and what was seen) on a tap.
-          <Btn kind="text" size="sm" class="tx failed" label={line} about={dv.name} expanded={why} onClick={() => setWhy(!why)} />
+          <Btn kind="text" size="sm" two class="tx failed" label={line} about={dv.name} expanded={why} onClick={() => setWhy(!why)} />
         ) : (
           <span class={`tx ${u.phase ?? ""}`}>{line || t("card.ducter.update", u.latest)}</span>
         )}
@@ -1060,9 +1065,16 @@ function DucterLine({ dv }: { dv: DeviceView }) {
       {offer && !here && u.nightly && <NightLine dv={dv} />}
       {offer && !here && !u.nightly && (
         <>
-          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
+          <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t(u.newImage ? "devup.how.newimage" : "devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}
           {updateLine(dv) && <CopyLine text={updateLine(dv)} kind="line" />}
+        </>
+      )}
+      {/* D1300: it didn't run in that container: never only Try again. */}
+      {offer && here && u.tried && (
+        <>
+          <div class="small sub">{t("devup.tried")}</div>
+          <CopyLine text={UPDATE_LINE_IMAGE} kind="line" />
         </>
       )}
       {offer && here && dv.state !== "awake" && <div class="small sub">{t("devup.how.away", dv.name)}</div>}

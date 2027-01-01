@@ -85,12 +85,6 @@ func TestWorkbench(t *testing.T) {
 			case "read":
 				tx := text
 				return protocol.WbAnswer{Op: "read", Path: r.Path, Version: version, Text: &tx}, ""
-			case "write":
-				if r.Base != version {
-					return protocol.WbAnswer{}, "conflict"
-				}
-				version = "v2"
-				return protocol.WbAnswer{Op: "write", Path: r.Path, Version: version}, ""
 			}
 			return protocol.WbAnswer{}, "unsupported"
 		}
@@ -114,15 +108,13 @@ func TestWorkbench(t *testing.T) {
 			}
 		}
 		benchShot(t, tt, "mac-"+string(lang)+"-1-changes")
-		if err := tt.Click("main.ts"); err != nil {
-			t.Fatal(err)
-		}
+		// D1285: every file's change is there, one under the other, nothing to open first.
 		tt.Frame()
 		answerBench(app, sent, reply)
 		tt.Frame()
 		tt.Frame()
 		if all := texts(tt); !strings.Contains(all, "Oolong") {
-			t.Errorf("%s: the diff didn't open: %q", lang, all)
+			t.Errorf("%s: the diffs aren't there: %q", lang, all)
 		}
 		benchShot(t, tt, "mac-"+string(lang)+"-2-diff")
 		// Files: the tree, then a file in the editor; a save over a moved-on version asks.
@@ -144,23 +136,11 @@ func TestWorkbench(t *testing.T) {
 			t.Fatalf("%s: the file didn't open", lang)
 		}
 		benchShot(t, tt, "mac-"+string(lang)+"-3-file")
+		// Typed and not saved (fileedit_test.go has the rest).
 		f.st.Buffer.Set(text + "// mine\n")
-		version = "agent-wrote"
-		app.benchSave("t_tea", f, false)
-		answerBench(app, sent, reply)
 		tt.Frame()
-		if !f.conflict {
-			t.Errorf("%s: a save over a moved-on file didn't ask", lang)
-		}
-		if all := texts(tt); !strings.Contains(all, L.T("wb.conflict")) {
-			t.Errorf("%s: no conflict line: %q", lang, all)
-		}
-		// Keep mine: read again, then write over what it is now.
-		app.benchSave("t_tea", f, true)
-		answerBench(app, sent, reply)
-		answerBench(app, sent, reply)
-		if f.conflict || f.st.Buffer.Modified() {
-			t.Errorf("%s: Keep mine didn't save", lang)
+		if all := texts(tt); !strings.Contains(all, L.T("wb.unsaved")) {
+			t.Errorf("%s: not said to be unsaved: %q", lang, all)
 		}
 		// Preview: the page, and its address from the home's host.
 		app.URL = "ws://hel.example:7777/ws"
@@ -192,7 +172,7 @@ func TestWbFrameDecodes(t *testing.T) {
 		t.Fatalf("%+v", f)
 	}
 	b, _ := json.Marshal(protocol.WbReq{T: "wb", ID: "1", TaskID: "t", Req: protocol.WbRequest{Op: "write", Path: "a", Text: "", Base: "v"}})
-	if !strings.Contains(string(b), `"req":{"op":"write","path":"a","base":"v"}`) {
+	if !strings.Contains(string(b), `"req":{"op":"write","path":"a","base":"v","text":""}`) {
 		t.Fatalf("%s", b)
 	}
 }

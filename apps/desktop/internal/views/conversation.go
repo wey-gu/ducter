@@ -236,9 +236,10 @@ func (a *App) conversation(c *ui.Context) {
 	a.takePlanJump(c)    // D385: 看方案 from Tasks
 	a.followBefore(rows) // D254: the divider, what is new since the reader left the end
 	a.header(c)
-	a.pinStrip(c) // D381: what is pinned, under the bar
-	a.appPins(c)  // D410: the pinned apps, one line of chips
-	a.lensHead(c) // D722: the chip that says which subject the conversation is showing
+	a.pinStrip(c)     // D381: what is pinned, under the bar
+	a.appPins(c)      // D410: the pinned apps, one line of chips
+	a.lensHead(c)     // D722: the chip that says which subject the conversation is showing
+	a.keepCards(rows) // D1266: a card in view never leaves from under the eyes
 	a.list.Key = func(i int) any {
 		if i >= len(rows) {
 			return i
@@ -290,7 +291,7 @@ func (a *App) conversation(c *ui.Context) {
 			case head:
 				top = t.S3
 			case i == 0:
-			case userTurn(i) != userTurn(i-1), !userTurn(i) && a.endsYours(rows[i-1]): // D1167: an answer passes the turn too
+			case userTurn(i) != userTurn(i-1), !userTurn(i) && a.endsYours(rows[i-1]), prev != nil && prev.User != nil && len(a.cardsUnder(prev)) > 0: // D1167: an answer passes the turn too
 				top = t.S4
 			case !when && a.stacks(rows[i-1], rows[i]):
 				top, join = t.S1, true
@@ -1217,22 +1218,37 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		// D1164: only the question is strong.
 		question, under = stalledWords(d, a.Route == RouteTask && a.TaskID == firstNonEmpty(taskID, d.TaskID))
 	}
-	a.askWords(c, d, question, 0)
+	scope := "conv"
+	if id := firstNonEmpty(taskID, d.TaskID); id != "" && a.Route == RouteTask && a.TaskID == id {
+		scope = "task:" + id
+	}
+	var f askFold // D1292 (2)
+	if genericAsk(d) && d.Cal == nil && d.Stalled == nil {
+		f = a.askFoldOf(d, question, t.AskSize, a.colWidth()-2*t.S5)
+	}
+	switch {
+	case f.words != "":
+		a.askWords(c, d, f.words, 0)
+	case f.asked != "":
+		a.askWords(c, d, f.asked, 0)
+	case f.head > 0:
+		a.askEnds(c, t.AskSize*1.45, f.head, func(lines int) { a.askWords(c, d, question, lines) })
+	default:
+		a.askWords(c, d, question, 0)
+	}
 	if a.autoAskLead(d) != "" {
 		ui.Column(c.Key("chg")).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).MinWidth(0).Children(func() { a.autoAskBox(c, d) }) // D1221
 	}
 	a.stalledUnder(c, under)
 	// D640 (#254): what came with the question, on the card. In an opened task the
 	// viewer is that task's (D210's smaller pictures); elsewhere the conversation's.
-	scope := "conv"
-	if id := firstNonEmpty(taskID, d.TaskID); id != "" && a.Route == RouteTask && a.TaskID == id {
-		scope = "task:" + id
+	if !f.short() {
+		a.askFiles(c, d, scope)
 	}
-	a.askFiles(c, d, scope)
-	if d.Look != nil && d.Resolved == nil {
+	if d.Look != nil && d.Resolved == nil && !f.short() {
 		a.lookLine(c, "card:"+d.DecisionID, d.Look.Left) // D437
 	}
-	if d.Untrusted != nil && d.Resolved == nil {
+	if d.Untrusted != nil && d.Resolved == nil && !f.short() {
 		// D780: why a task's push or PR asks: information, in the soft ink (never the needs-you ink).
 		uiText(c, a.untrustedLine(d.Untrusted.From)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(1.45)
 	}
@@ -1240,12 +1256,16 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	if d.Resolved == nil && a.keepRoundLineText(d) != "" {
 		a.keepRoundLine(c, d) // #379: what the round the Keep asks about did, before End
 	}
-	a.goesOutBox(c, d)
+	a.goesOutBox(c, d, f.short())
 	a.todoAskBody(c, d) // D341: the comment as it goes out, or the to-do's chip
+	a.askRestRow(c, d, f, scope, t.NeedsYou.Ink)
 	if d.RoutineID != "" && d.Resolved == nil {
 		a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 	}
 	st := decisionStyle{height: t.ControlMD, quietBg: t.NeedsYou.Surface}
+	if a.land.card {
+		st.height, st.quietBg = t.ControlSM, t.Surface
+	}
 	if d.Resolved == nil && d.SignIn == nil && d.DeviceSignIn == nil {
 		if genericAsk(d) {
 			st.under = a.defaultBelow(c, d) // D482: the default once, under the row
@@ -1257,7 +1277,7 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	if id := firstNonEmpty(taskID, d.TaskID); id != "" && !(a.Route == RouteTask && a.TaskID == id) {
 		// Details sits after Reply…, a text button like it.
 		st.after = func() {
-			if a.buttonFor(c, a.L.T("living.details"), a.decisionAbout(d), btnText, t.ControlMD, t.NeedsYou.Surface) {
+			if a.buttonFor(c, a.L.T("living.details"), a.decisionAbout(d), btnText, st.height, st.quietBg) {
 				a.OpenTask(id)
 			}
 		}

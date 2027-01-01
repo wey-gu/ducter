@@ -270,6 +270,8 @@ func (a *App) mergeAction(c *ui.Context, task *store.Task) {
 			a.glyph(c, 14, drawCheck(t.Done.Ink))
 			uiText(c, a.L.T("result.merged", base)).FontSize(t.SM).FontWeight(700).TextColor(t.Done.Ink)
 		})
+	case stuckNow(task) != nil: // D1285: in the merge's place, the task settling it
+		a.stuckButton(c, task, stuckNow(task), btnSecondary, t.ControlSM)
 	default:
 		label, action := a.L.T("result.merge", base), "merge"
 		if hasPR(task) { // D1159: the PR is what is merged, on GitHub
@@ -285,6 +287,10 @@ func (a *App) mergeAction(c *ui.Context, task *store.Task) {
 // line; finished, the proof (with the changes and its title as links) and
 // Open draft PR. What went out shows above the quiet row.
 func (a *App) resultDetails(c *ui.Context, task *store.Task, detail string) {
+	a.inPlace("details", func() { a.resultDetailsIn(c, task, detail) })
+}
+
+func (a *App) resultDetailsIn(c *ui.Context, task *store.Task, detail string) {
 	if !finished(task) {
 		a.taskLine(c, task, detail)
 		return
@@ -298,7 +304,7 @@ func (a *App) resultDetails(c *ui.Context, task *store.Task, detail string) {
 	}
 	a.proofLine(c, task, evs, true)
 	merged := task.Acted != nil && task.Acted.OK && task.Acted.Action == "merge"
-	if task.CanIntegrate() && task.Acting == "" && !merged && !noRemote(task) && !hasPR(task) { // D508: a PR holds the branch
+	if task.CanIntegrate() && task.Acting == "" && !merged && canDraft(task) && !hasPR(task) { // D508: a PR holds the branch
 		if a.quietLink(c, "pr:"+task.ID, a.L.T("result.pr"), spoken(a.L, a.L.T("result.pr"), task.Title())) {
 			a.integrate(task.ID, "open_pr", "")
 		}
@@ -498,6 +504,16 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			return
 		}
 	}
+	// D1292: its task was put down: the question stays readable, asks nothing, and says how both come back.
+	if openAsk(d) && task != nil && task.Attention() == protocol.Dropped {
+		ui.Column(c.Key("ask:" + d.DecisionID)).Gap(t.S2).Children(func() {
+			a.partnerAskWords(c, d.DecisionID, words, askKind(d), askFold{})
+			if !inTask {
+				a.underBubble(c, func() { a.putDownAsk(c, task) })
+			}
+		})
+		return
+	}
 	// D385: plan first's card stands on its own (its question is its title).
 	if d.Src != nil && d.Src.Kind == "plan" {
 		a.handPlanCard(c, d, false)
@@ -512,6 +528,10 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 	if d.MoveIn != nil {
 		a.moveInCard(c, d)
 		return
+	}
+	var f askFold // D1292 (2)
+	if genericAsk(d) && d.Cal == nil && d.Stalled == nil {
+		f = a.askFoldOf(d, words, t.PartnerSize, min(a.colWidth()*0.84, t.BubbleMeasure)-2*(t.S4-2)-24)
 	}
 	col := ui.Column(c.Key("ask:" + d.DecisionID)).Gap(t.S2)
 	// D535: found by a needs-you count's door: a needs-you wash behind the
@@ -531,14 +551,21 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		}
 		// #379: a Keep's own ask names the Keep as the way to its page, as it does in Tasks.
 		a.keepAsker(c, d, false)
-		a.partnerAskWords(c, d.DecisionID, words, askKind(d)) // D599: its links and codes real; D642: its kind mark
-		a.askFiles(c, d, "conv")                              // D640 (#254): what came with the question
+		a.partnerAskWords(c, d.DecisionID, words, askKind(d), f) // D599: its links and codes real; D642: its kind mark
+		if !f.short() {
+			a.askFiles(c, d, "conv") // D640 (#254): what came with the question
+		}
 		if a.wroteLine(d.Wrote, a.Now()) != "" && openAsk(d) {
 			a.underBubble(c, func() { a.wroteUnder(c, d) }) // D1265
 		}
 		// D437: what another AI still found in what this Go sends.
-		if d.Look != nil && openAsk(d) {
+		if d.Look != nil && openAsk(d) && !f.short() {
 			a.underBubble(c, func() { a.lookLine(c, "ask:"+d.DecisionID, d.Look.Left) })
+		}
+		if d.Untrusted != nil && openAsk(d) && !f.short() { // D780, as the web says it here
+			a.underBubble(c, func() {
+				uiText(c.Key("untrusted"), a.untrustedLine(d.Untrusted.From)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(1.45)
+			})
 		}
 		// #379: what the round the Keep asks about did, before End.
 		if openAsk(d) && a.keepRoundLineText(d) != "" {
@@ -546,7 +573,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		}
 		// D1134: a write in their account: who it goes to and its exact words.
 		if goesOf(d) != nil && openAsk(d) {
-			ui.Column(c.Key("goes")).MaxWidth(t.BubbleMeasure).Children(func() { a.goesOutBox(c, d) })
+			ui.Column(c.Key("goes")).MaxWidth(t.BubbleMeasure).Children(func() { a.goesOutBox(c, d, f.short()) })
 		}
 		// D341: a write-back's comment, whole as it goes out, or the to-do's chip.
 		if d.Src != nil && openAsk(d) {
@@ -621,13 +648,16 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 				ui.Column(c.Key("chg")).MaxWidth(t.BubbleMeasure).Padding(t.S3, t.S4, t.S3, a.askInset()).Radius(t.RadiusMD).Background(t.Surface).Border(1, t.LineSoft).AlignSelf(ui.Start).
 					Children(func() { a.autoAskBox(c, d) }) // D1221: what was asked stays under its question
 			}
+			if f.fold { // an empty row would push the answer from its question (D722)
+				a.underBubble(c, func() { a.askRestRow(c, d, f, "conv", t.InkSoft) })
+			}
 			a.answeredLine(c, d)
 			return
 		}
 		details := task != nil && task.Title() != "" && !inTask
 		// #379: a Keep's own ask has no task; its Details are the round it is about.
 		keepDetails := task == nil && a.keepRoundDetails(d)
-		a.decisionTray(c, d, task, key, details || keepDetails)
+		a.decisionTray(c, d, task, key, details || keepDetails, f)
 		if keepDetails && a.detailsOpen(key) {
 			a.underBubble(c, func() {
 				a.detailsPane(c, key, func() { a.keepRoundDetailsBody(c, d) })
@@ -767,9 +797,7 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 		// (never alone under a presence still putting the ask into words).
 		if defaults >= 2 && asked {
 			ui.Row(c.Key("gather")).Gap(t.S4).Wrap().AlignItems(ui.Center).Children(func() {
-				if a.quietButton(c, "goall", a.L.T("decision.goall", len(a.defaultable())), "", false, 0) {
-					a.GoOnAllDefaults()
-				}
+				a.goAllButton(c, func(label string) bool { return a.quietButton(c, "goall", label, "", false, 0) })
 			})
 		}
 		if block != nil {

@@ -236,16 +236,19 @@ function endsUpThere(b: { place: Place; untrusted?: unknown; autoRun?: unknown; 
   return ` If their own words say what's done must end up in their folder, that holds for the whole task: call \`put_in_folder\` after each finished, checked piece. Never merge or copy files there by hand.`;
 }
 
+/** D1266: a report about one project was pushed into another, because the task happened to stand there. */
+const OTHER_REPO = "Commit or push only into the repository the work is about, never another one because you stand there; a result with no repository is a file.";
+
 function placeLine(p: Place, cwd: string, noReportTool = false): string {
   switch (p.kind) {
     case "repo":
-      return `a git worktree of ${p.repoPath} at ${cwd}, on branch ${p.branch ?? "(current)"}${p.baseBranch ? ` (based on ${p.baseBranch})` : ""}. Commit your work on this branch.`;
+      return `a git worktree of ${p.repoPath} at ${cwd}, on branch ${p.branch ?? "(current)"}${p.baseBranch ? ` (based on ${p.baseBranch})` : ""}. Commit your work on this branch. ${OTHER_REPO}`;
     case "folder":
       // D142: the user's own folder, not a repo. Ducter copies it before the first change, so
       // the user can undo everything with one tap; what can't be undone is asked first.
       return `the folder ${cwd}. It is the user's own folder, not a git repo: your changes land in it directly and they see them at once. Ducter keeps a copy of the folder from before your first change, so the user can undo everything you change with one tap; you don't make backups or commits. Write only inside this folder. Ask first (${noReportTool ? "in your plain-text reply" : `report_to_main, state "needs_input"`}, with no default) before deleting more than 10 files at once, and before writing anything outside this folder.`;
     case "none":
-      return `a scratch directory ${cwd} (no project attached).`;
+      return `a scratch directory ${cwd} (no project attached). If the work is about a repository, find its copy on this computer (or clone it here) and work in a git worktree of your own, never in the user's checkout. If nothing says which repository, ask before you change code, with the likeliest as the default. ${OTHER_REPO}`;
     case "browser":
       return `a browser (see "Your browser" below), with a scratch directory ${cwd} for notes and files.`;
   }
@@ -537,10 +540,10 @@ export const SAVE_BEFORE_COMPACT =
  * D1216: said once to a task whose command just took long on a computer with far more running than its
  * cores can take. What is so, and what can be weighed; nothing it may do changes by it.
  */
-export function overloadedNote(l: ComputerLoad): string {
+export function overloadedNote(l: ComputerLoad, folders: { name: string; path: string }[] = []): string {
   const one = (x: { load: number; cores: number }) => `load ${x.load} on ${x.cores} cores`;
   const free = l.free.length ? `The user's other computers with room now: ${l.free.map((x) => `${x.name} (${one(x)})`).join(", ")}.` : "None of the user's other computers is known to have room now.";
-  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.`;
+  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.${folders.length ? ` Over ssh, this task's own folder is ${folders.map((f) => `${f.path} on ${f.name}`).join(", ")}: make it there and keep the task's files in it.` : ""}`;
 }
 
 /**
@@ -569,9 +572,10 @@ export function noCopyAnswer(answer: string): string {
 }
 
 /** D214: put before the next turn after the user changed the task's files in its workbench. */
-export function userEditsNote(edits: { path: string; how: "edited" | "reverted" }[]): string {
-  const list = (how: "edited" | "reverted") => edits.filter((e) => e.how === how).map((e) => e.path).slice(0, 20).join(", ");
-  const parts = [list("edited") && `edited ${list("edited")}`, list("reverted") && `put ${list("reverted")} back as it was before this task`].filter(Boolean);
+export type UserEdit = "edited" | "reverted" | "undone";
+export function userEditsNote(edits: { path: string; how: UserEdit }[]): string {
+  const list = (how: UserEdit) => edits.filter((e) => e.how === how).map((e) => e.path).slice(0, 20).join(", ");
+  const parts = [list("edited") && `edited ${list("edited")}`, list("reverted") && `put ${list("reverted")} back as it was before this task`, list("undone") && `took back an edit of their own in ${list("undone")} that you had been told of`].filter(Boolean);
   return `(Since your last turn the user ${parts.join(", and ")} themselves, in Ducter. Read those files again before you change them; keep their changes unless they ask otherwise.)`;
 }
 

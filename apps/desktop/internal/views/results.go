@@ -62,7 +62,7 @@ func (a *App) taskFooter(c *ui.Context, task *store.Task, detail string) {
 		a.sentLine(c, task)
 		a.lookLine(c, "footer:"+task.ID, reportLookLeft(task)) // D437
 		a.docLine(c, "footer:"+task.ID, reportDocLeft(task))   // D439
-		a.resultActions(c, task, false)
+		a.inPlace("card", func() { a.resultActions(c, task, false) })
 	})
 }
 
@@ -305,7 +305,7 @@ func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
 	if hasPR(task) { // D508: a PR holds the branch; D1159: its merge is here
 		if openPR(task) != nil {
 			a.prActions(c, task, held)
-		} else if mergedElsewhere(task) != nil {
+		} else if mergedSays(task) != nil {
 			a.mergeLines(c, "result:"+task.ID, task)
 		}
 		return
@@ -339,12 +339,14 @@ func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
 			uiText(c.Key("acted"), a.L.T("result.merged", base)).FontSize(t.SM).FontWeight(700).TextColor(t.Done.Ink)
 		} else {
 			// The primary last, as macOS orders a group (D76). No remote,
-			// no PR to open: only Merge.
-			if a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, h, t.Surface) {
-				act("merge")
-			}
-			if !noRemote(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, h, t.Surface) {
+			// no PR to open: only Merge. D1285: only where it can go through.
+			if canDraft(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, h, t.Surface) {
 				act("open_pr")
+			}
+			if r := stuckNow(task); r != nil {
+				a.stuckButton(c, task, r, btnPrimary, h)
+			} else if a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, h, t.Surface) {
+				act("merge")
 			}
 		}
 	})
@@ -384,10 +386,10 @@ func (a *App) prActions(c *ui.Context, task *store.Task, held bool) {
 			}
 			return
 		}
-		a.mergePRButton(c, task, h)
 		if a.buttonFor(c, a.L.T("info.pr.open"), task.Title(), btnSecondary, h, t.Surface) {
 			c.OpenURL(firstNonEmpty(pr.URL, prLink(pr.PR)))
 		}
+		a.mergePRButton(c, task, h)
 	})
 	a.mergeLines(c, "result:"+task.ID, task)
 }
@@ -486,6 +488,9 @@ func (a *App) drainActionResults(c *ui.Context) {
 	}
 	a.lo.toasts = nil
 	clear(a.says) // noted again as this frame is drawn
+	if a.why.turn() {
+		c.Invalidate()
+	}
 }
 
 func short(ref string) string {

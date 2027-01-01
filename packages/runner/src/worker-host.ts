@@ -5,7 +5,7 @@
 // the main's address and the worker's device token is added (the main's gate accepts a worker
 // token beside the task's role token on /mcp, nowhere else).
 import { firstPush } from "@ducter/protocol/src/untrusted.ts";
-import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { dequeuePr, mergedPr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { MERGE_HOWS, refuse } from "@ducter/protocol/src/refusals.ts";
 import { saidError } from "@ducter/protocol/src/internal.ts";
 import { runCheck } from "@ducter/protocol/src/checks-run.ts";
@@ -148,6 +148,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
         merging.delete(it);
       }
     },
+    prMerged: async (a: { pr?: unknown }) => (typeof a?.pr === "string" ? ((await mergedPr(a.pr, o.ghRun ? { run: o.ghRun } : {})) ?? null) : null),
     // Stop waiting: one under way here merges nothing more; queued: out of GitHub's merge queue too.
     prMergeStop: async (a: { pr?: unknown; queued?: unknown }) => {
       for (const it of merging) if (it.pr === a.pr) it.on = false;
@@ -176,11 +177,15 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     scratchTidy: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined),
     scratchTidyAfter: (a) => here.scratchTidy(String(a.taskId ?? ""), typeof a.since === "string" ? a.since : undefined, Number(a.idleMs) || undefined), // D1112: the same, with a wait an older worker would not have kept
     // D1140: the copies tasks made for themselves here, each by its own age; what was saved out of one, put back.
-    copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false }),
+    copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false, ...(Number(a.need) > 0 ? { need: Number(a.need) } : {}), ...(Array.isArray(a.open) ? { open: a.open.map(String) } : {}), ...(Array.isArray(a.known) ? { known: a.known.map(String) } : {}) }),
     copiesBack: (a) => here.copiesBack(String(a.taskId ?? "")),
     made: (a) => here.made({ taskId: String(a.taskId ?? ""), cwd: String(a.cwd ?? ""), ...(a.since ? { since: Number(a.since) } : {}) }),
     // D1174: how big each task's scratch is here, and its big files (reads only).
     scratchSizes: (a) => here.scratchSizes(Number(a.min) || 0),
+    // D1306: folders of tasks' own outside scratch, counted (reads only).
+    taskFolders: (a) => here.taskFolders(Array.isArray(a.ids) ? a.ids.map(String) : []),
+    // D1303: each file is read again here and is the very one the home was told of, twice, before it goes (left-tidy.ts).
+    leftTidy: (a) => here.leftTidy({ files: Array.isArray(a.files) ? a.files : [], ...(Array.isArray(a.ended) ? { ended: a.ended.map(String) } : {}), ...(Array.isArray(a.boxes) ? { boxes: a.boxes.map(String) } : {}), ...(a.plan === true ? { plan: true } : {}) }),
     // D522: what a repository here says about naming branches, for the home's slug writer (read only).
     branchRules: async (a) => (a.place?.kind === "repo" && typeof a.place.repoPath === "string" ? here.branchRules(a.place) : null),
     folderPrepare: (a) => here.folder.prepare(String(a.taskId), String(a.folder)),

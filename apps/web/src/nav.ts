@@ -17,6 +17,8 @@ import type { Route } from "./app.ts";
 import { wideNow } from "./fold.ts";
 
 export type NavKind = "deeper" | "back" | "task";
+/** Beside those, "face": the same things shown another way (the list and the map), nobody goes anywhere: one goes, then the other comes. */
+type MoveKind = Exclude<NavKind, "task"> | "face";
 
 type VT = { finished: Promise<void>; skipTransition?: () => void };
 type VTDoc = Document & { startViewTransition?: (cb: () => Promise<void> | void) => VT };
@@ -24,7 +26,16 @@ type VTDoc = Document & { startViewTransition?: (cb: () => Promise<void> | void)
 export const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** A route's level: the conversation, On hand, a task. */
-export const depth = (r: Route) => (r.name === "conv" ? 0 : r.name === "onhand" ? 1 : 2);
+export const depth = (r: Route) => (r.name === "conv" ? 0 : r.name === "onhand" || overLand(r) ? 1 : 2);
+/** D1297: a task over the land: the land is still the page. */
+export const overLand = (r: Route) => r.name === "task" && r.land === "over";
+/** To and from the panel over the land: its house, the panel and the whole page it grows into move by themselves
+ *  (land-task.tsx). */
+export function landMove(a: Route, b: Route, apply: () => void) {
+  const same = a.name === "task" && b.name === "task" && a.id === b.id;
+  const k = same ? undefined : overLand(a) && b.name === "conv" ? "back" : overLand(b) && a.name === "conv" ? "deeper" : overLand(a) && depth(b) === 2 ? "deeper" : overLand(b) && depth(a) === 2 ? "back" : undefined;
+  return k ? navMove(k, apply) : apply();
+}
 
 /** The move from one route to another, or none (the same page). */
 export function kindOf(a: Route, b: Route): NavKind | undefined {
@@ -34,10 +45,10 @@ export function kindOf(a: Route, b: Route): NavKind | undefined {
 }
 
 /** The level a location's hash names (app.ts fromHash's routes). */
-export const hashDepth = (h: string) => (/^#task=/.test(h) ? 2 : /^#onhand/.test(h) ? 1 : 0);
+export const hashDepth = (h: string) => (/^#task=.*\/map$/.test(h) ? 1 : /^#task=/.test(h) ? 2 : /^#onhand/.test(h) ? 1 : 0);
 
 /** The last move, for what reacts after it (the partner's look-around). */
-export const last = { kind: undefined as NavKind | undefined, at: 0 };
+export const last = { kind: undefined as NavKind | "face" | undefined, at: 0 };
 let busy = false;
 /** The move on its way, so a press during it ends it at once. */
 let moving: VT | undefined;
@@ -88,7 +99,7 @@ export function pressThrough(e: MouseEvent) {
  * head (data-hero) share the "hero" name, the card in the old picture and the head in the new or
  * the other way round. At once without the API, under reduced motion, or in a hidden tab.
  */
-export function navMove(kind: Exclude<NavKind, "task">, apply: () => void, hero?: string) {
+export function navMove(kind: MoveKind, apply: () => void, hero?: string) {
   last.kind = kind;
   last.at = Date.now();
   if (swiped) {
@@ -102,6 +113,7 @@ export function navMove(kind: Exclude<NavKind, "task">, apply: () => void, hero?
   const tag = () => {
     if (hero) name(`[data-hero="${esc(hero)}"], [data-row="${esc(hero)}"] > .tmain`, "hero", tagged);
     name(".top", "bar", tagged);
+    if (kind === "face") name(".sb-board > main, .pane.side > main, #app > main", "face", tagged);
   };
   const untag = () => {
     for (const e of tagged) e.style.removeProperty("view-transition-name");
@@ -149,6 +161,11 @@ export function popMove(e: PopStateEvent, from: Route, apply: () => void) {
     last.at = Date.now();
     return apply();
   }
+  const map = /^#task=([^/]+).*\/(map|map-page)$/.exec(location.hash);
+  if (map || (from.name === "task" && from.land)) {
+    const to: Route = map ? { name: "task", id: decodeURIComponent(map[1]!), land: map[2] === "map" ? "over" : "page" } : { name: location.hash.startsWith("#onhand") ? "onhand" : "conv" };
+    if (map || !location.hash.startsWith("#task")) return landMove(from, to, apply);
+  }
   const d0 = depth(from), d1 = hashDepth(location.hash);
   const k: NavKind | undefined = d1 > d0 ? "deeper" : d1 < d0 ? "back" : from.name === "task" && d1 === 2 ? "task" : undefined;
   const id = from.name === "task" ? from.id : (/^#task=([^/]+)/.exec(location.hash)?.[1] ?? "");
@@ -177,7 +194,9 @@ const browserSwipes = () => {
  * says whether there is a level above here (a phone, not the conversation, no sheet open); back
  * goes there. Transform only, on #app.
  */
-export function edgeSwipe(app: HTMLElement, canBack: () => boolean, back: () => void, opts: { inApp: boolean }) {
+export function edgeSwipe(page: HTMLElement, canBack: () => boolean, back: () => void, opts: { inApp: boolean }) {
+  // A sheet over the land goes by itself: the land is already there.
+  let app = page;
   if (browserSwipes() && !opts.inApp) return () => {};
   const EDGE = 24;
   let x0 = 0, y0 = 0, t0 = 0, dx = 0, on = false, decided = false;
@@ -194,6 +213,7 @@ export function edgeSwipe(app: HTMLElement, canBack: () => boolean, back: () => 
     dx = 0;
     on = true;
     decided = false;
+    app = document.querySelector<HTMLElement>(".land-task.low") ?? page;
   };
   const move = (e: TouchEvent) => {
     if (!on) return;

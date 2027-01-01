@@ -16,6 +16,7 @@ import { appWords } from "./i18n-apps.ts";
 import { voiceWords } from "./i18n-voice.ts";
 import { workbench } from "./i18n-workbench.ts";
 import { listWords } from "./i18n-list.ts";
+import { landWords } from "./i18n-land.ts";
 import { phoneuse } from "./i18n-phoneuse.ts";
 import { computeruse } from "./i18n-computeruse.ts";
 import { channelWords } from "./i18n-channels.ts";
@@ -40,6 +41,7 @@ import { standInWords } from "./i18n-standin.ts";
 import { calendarWords } from "./i18n-calendar.ts";
 import { updateAllWords } from "./i18n-updateall.ts";
 import { convWords } from "./i18n-conv.ts";
+import { editWords } from "./i18n-edit.ts";
 import { quoteWords } from "./i18n-quotes.ts";
 import { mentionWords } from "./i18n-mentions.ts";
 import { transcriptWords } from "./i18n-transcript.ts";
@@ -51,6 +53,7 @@ import { limitWords } from "./i18n-limits.ts";
 import { usageWords } from "./i18n-usage.ts";
 import { firstWords } from "./i18n-first.ts";
 import { arriveWords } from "./i18n-arrive.ts";
+import { backupWords } from "./i18n-backup.ts";
 import { settingsHome, settingsMore } from "./i18n-settings.ts";
 import { delightWords } from "./i18n-delight.ts";
 import { d475Words } from "./i18n-d475.ts";
@@ -275,6 +278,9 @@ const zh: Record<string, string> = {
   "decision.go.label": "好，%s",
   "decision.hold": "先不用",
   "decision.reply": "回复…",
+  // D1291 (7): a press meant for a question that had just made way for another, or gone.
+  "ask.press.other": "这里刚换成另一个问题，这一下没有算。看一眼再答。",
+  "ask.press.gone": "这个问题刚刚已经了结，这一下没有算。",
   // D482: the reply field's own two: its send stands where Go stood; Cancel (Esc) goes back to the buttons.
   "decision.reply.send": "发送",
   "form.sent": "已提交",
@@ -897,7 +903,15 @@ const zh: Record<string, string> = {
   "cant.clone_to": "拉一份到 %s 上",
   "cant.pick": "选 %s 上的文件夹",
   "cant.pick.title": "它在哪个文件夹里做",
+  "task.placing": "在找你的话里说的那个文件夹…",
+  "task.placed": "照你的话，在 %s 里做",
+  "task.placed.on": "照你的话，在 %[2]s 的 %[1]s 里做",
+  "task.placed.gone": "%s 这个文件夹不在了，先不用文件夹做",
+  "task.placed.change": "换文件夹",
   "cant.pick.sub": "选好，「%s」就在那里开始。",
+  "cant.pick.over": "选好，「%s」就在那里从头开始。它已经改过的东西会留在 %s。",
+  "newtask.often": "%s？",
+  "newtask.often.about": "在 %s 里做",
   "cant.place.hint": "拉一份会把 %s 的代码放进 %s 上的 Ducter 文件夹，再从那里开始；也可以选它上面已有的文件夹。",
   "cant.pick.hint": "选一个 %s 上已有的文件夹，它就在那里开始。",
   "cant.install": "在 %[2]s 上装 %[1]s",
@@ -953,6 +967,19 @@ const zh: Record<string, string> = {
   "result.unsure": "不确定成功了没有，你看一眼",
   // D437: another AI read the result (or what a Go sends) once; this is what is still so.
   "look.lead": "独立复查",
+  "ask.rest.open": "看全文",
+  "ask.rest.found": "独立复查：%d 处没改好",
+  "ask.rest.found.one": "独立复查：1 处没改好",
+  "ask.rest.from.web": "来自网页",
+  "ask.rest.from.account": "来自邮件或文档",
+  "ask.rest.from.forwarded": "来自转发的消息",
+  "ask.rest.from.shared": "来自别的应用",
+  "ask.rest.from.chat": "来自别人的消息",
+  "ask.rest.from.agent": "来自别的 agent",
+  "ask.rest.goes": "要发出去的原文",
+  "ask.rest.files": "%s 等 %d 个文件",
+  "ask.rest.does": "按「好」就是：%s",
+  "ask.rest.first": "太长了，这里放不下。看完全文，才能按「好」。",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "letter.wrote": "这些话是 %s写的，可能已经过时了。",
   "untrusted.line": "这事是从%s来的，内容不是你写的，所以推送之前先问你一声。",
@@ -1615,6 +1642,8 @@ const en: Record<string, string> = {
   "decision.go.label": "%s",
   "decision.hold": "Not now",
   "decision.reply": "Reply…",
+  "ask.press.other": "Another question just took this place, so that press didn’t count. Have a look, then answer.",
+  "ask.press.gone": "That question was just settled, so your press didn’t count.",
   "decision.reply.send": "Send",
   "form.sent": "Sent",
   "form.on": "On",
@@ -2229,7 +2258,15 @@ const en: Record<string, string> = {
   "cant.clone_to": "Clone it onto %s",
   "cant.pick": "Choose a folder on %s",
   "cant.pick.title": "Which folder it works in",
+  "task.placing": "Finding the folder your words are about…",
+  "task.placed": "Working in %s, from your words",
+  "task.placed.on": "Working in %s on %s, from your words",
+  "task.placed.gone": "The %s folder isn't there any more, so this works without one",
+  "task.placed.change": "Change",
   "cant.pick.sub": "Once you choose, “%s” starts there.",
+  "cant.pick.over": "Once you choose, “%s” starts over there. What it has already changed stays in %s.",
+  "newtask.often": "%s?",
+  "newtask.often.about": "Work in %s",
   "cant.place.hint": "Cloning puts %s's code in the Ducter folder on %s and starts there; or choose a folder that's already on it.",
   "cant.pick.hint": "Choose a folder that's already on %s, and it starts there.",
   "cant.install": "Install %[1]s on %[2]s",
@@ -2284,6 +2321,19 @@ const en: Record<string, string> = {
   "result.acting.merge_pr": "Merging the PR…",
   "result.unsure": "Not sure it went through — check",
   "look.lead": "Independent check",
+  "ask.rest.open": "Read it all",
+  "ask.rest.found": "Independent check: %d left",
+  "ask.rest.found.one": "Independent check: 1 left",
+  "ask.rest.from.web": "From a web page",
+  "ask.rest.from.account": "From an email or document",
+  "ask.rest.from.forwarded": "From a forwarded message",
+  "ask.rest.from.shared": "From another app",
+  "ask.rest.from.chat": "From someone's message",
+  "ask.rest.from.agent": "From another agent",
+  "ask.rest.goes": "What goes out, word for word",
+  "ask.rest.files": "%s, %d files in all",
+  "ask.rest.does": "Go means: %s",
+  "ask.rest.first": "Too long to show here. Read it all before you can press Go.",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
   "letter.wrote": "These words were written on %s and may be out of date.",
   "untrusted.line": "This one came from %s, so it asks before anything goes out.",
@@ -2910,6 +2960,9 @@ const devup: Record<Lang, Record<string, string>> = {
     "devup.how.image": "%s 上的 Ducter 在容器里运行，换上新镜像就更新了。在放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；或者用 NAS 自己的更新按钮。",
     "devup.how.image.one": "%s 上的 Ducter 在容器里运行，换上新镜像就更新了。在放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；或者用 NAS 自己的更新按钮。",
     "devup.how.image.many": "%s 上的 Ducter 在容器里运行，换上新镜像就更新了。在每台放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；或者用 NAS 自己的更新按钮。",
+    "devup.how.newimage": "%s 上的 Ducter 自己换不了这个版本：它要配一个更新的镜像。在放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；以后的版本它又能自己更新。",
+    "devup.how.newimage.one": "%s 上的 Ducter 自己换不了这个版本：它要配一个更新的镜像。在放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；以后的版本它又能自己更新。",
+    "devup.how.newimage.many": "%s 上的 Ducter 自己换不了这个版本：它要配一个更新的镜像。在每台放 compose 文件的文件夹里运行下面这行，那个文件里的都会重启；以后的版本它又能自己更新。",
     "devup.why.network": "连不上 GitHub，等有网了再试。",
     "devup.why.no_release": "没有更新的版本。",
     "devup.why.no_asset": "这个版本里没有给这台电脑的文件。",
@@ -2917,7 +2970,10 @@ const devup: Record<Lang, Record<string, string>> = {
     "devup.why.disk": "磁盘空间不够了。",
     "devup.why.selfcheck": "新版本自检没通过，什么都没动。",
     "devup.why.busy": "还有事没做完，等它做完再试。",
-    "devup.why.health": "新版本重启后三分钟里都没应答，所以换回了原来的。可以再试一次。",
+    "devup.why.noexec": "它的文件夹不让运行程序，所以什么都没动。",
+    "devup.why.under_image": "那个版本比容器的镜像还旧。要退到那么早，把它写进 compose 文件里。",
+    "devup.tried": "或者换一个新镜像：在放 compose 文件的文件夹里运行下面这行。那个文件里的都会重启，正在做的事会停下。",
+    "devup.why.health": "那个版本在这里没能跑起来，所以换回了原来的。可以再试一次。",
     "devup.why.downgrade": "那个版本比现在的旧。",
     "devup.why.not_writable": "它所在的文件夹写不进去。",
     "devup.why.app": "它跟着那台 Mac 上的 Ducter 应用更新。",
@@ -3121,6 +3177,9 @@ const devup: Record<Lang, Record<string, string>> = {
     "devup.how.image": "Ducter on %s runs in a container and updates with a new image. Run the line below in the folder with its compose file, which restarts everything in that file, or use your NAS's own update button.",
     "devup.how.image.one": "Ducter on %s runs in a container and updates with a new image. Run the line below in the folder with its compose file, which restarts everything in that file, or use your NAS's own update button.",
     "devup.how.image.many": "Ducter on %s runs in a container and updates with a new image. On each, run the line below in the folder with its compose file, which restarts everything in that file, or use your NAS's own update button.",
+    "devup.how.newimage": "This version needs a newer image, so Ducter on %s can't put it in by itself. Run the line below in the folder with its compose file, which restarts everything in that file. After that it updates itself again.",
+    "devup.how.newimage.one": "This version needs a newer image, so Ducter on %s can't put it in by itself. Run the line below in the folder with its compose file, which restarts everything in that file. After that it updates itself again.",
+    "devup.how.newimage.many": "This version needs a newer image, so Ducter on %s can't put it in by itself. On each, run the line below in the folder with its compose file, which restarts everything in that file. After that they update themselves again.",
     "devup.why.network": "Couldn't reach GitHub. Try again when online.",
     "devup.why.no_release": "Nothing newer is out.",
     "devup.why.no_asset": "This release has no file for this computer.",
@@ -3128,7 +3187,10 @@ const devup: Record<Lang, Record<string, string>> = {
     "devup.why.disk": "Not enough free disk space.",
     "devup.why.selfcheck": "The new version didn't pass its check, so nothing was changed.",
     "devup.why.busy": "Something was still running. Try again once it's done.",
-    "devup.why.health": "The new version didn't answer within three minutes of its restart, so the previous one runs again. You can try again.",
+    "devup.why.noexec": "Programs can't run in its folder, so nothing was changed.",
+    "devup.why.under_image": "That version is older than the container's image. To go back that far, name it in the compose file.",
+    "devup.tried": "Or put it in with a new image: run the line below in the folder with its compose file. Everything in that file restarts, so anything running stops.",
+    "devup.why.health": "That version didn't come up here, so the previous one runs again. You can try again.",
     "devup.why.downgrade": "That version is older than this one.",
     "devup.why.not_writable": "Its folder can't be written to.",
     "devup.why.app": "It updates with the Ducter app on that Mac.",
@@ -3520,7 +3582,7 @@ const where: Record<Lang, Record<string, string>> = {
     "where.ask.default": "不回的话就等它醒，什么都不会丢",
     "where.ask.waited": "等 %s 醒了再做",
     "where.waiting": "%s 睡着了",
-    "where.waiting.room": "在等 %s 腾出内存",
+    "where.waiting.room": "在等 %s 腾出地方",
     "switch.computer.awake": "醒着",
     "switch.computer.asleep": "睡着了",
     "switch.computer.away": "连不上",
@@ -3533,7 +3595,7 @@ const where: Record<Lang, Record<string, string>> = {
     "switch.cant.folder": "文件夹在另一台电脑上，转不过去",
     "switch.waits": "等它醒了再做",
     "switch.waits.away": "等它连上再做",
-    "switch.waits.room": "等它腾出内存再做",
+    "switch.waits.room": "等它腾出地方再做",
     "switch.move.explain": "前面的对话和没提交的改动都会带过去；分支会先推上去。",
     "switch.move.plain": "前面的对话和它自己的文件都会带过去。",
     "switch.move.widens": "会用你的 Chrome，你登录着的网站它都能用。",
@@ -4465,7 +4527,7 @@ const accounts: Record<Lang, Record<string, string>> = {
 import { autofill } from "./i18n-autofill.ts";
 import { errandWords } from "./i18n-errand.ts";
 import { signinCodeWords } from "./i18n-signin-code.ts";
-export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...standInWords.zh, ...arriveWords.zh, ...listWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...standInWords.en, ...arriveWords.en, ...listWords.en } };
+export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...editWords.zh, ...landWords.zh, ...standInWords.zh, ...arriveWords.zh, ...backupWords.zh, ...listWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...editWords.en, ...landWords.en, ...standInWords.en, ...arriveWords.en, ...backupWords.en, ...listWords.en } };
 // D276: 聊天软件 / Chat apps (i18n-channels.ts).
 Object.assign(TABLES.zh, channelWords.zh);
 Object.assign(TABLES.en, channelWords.en);

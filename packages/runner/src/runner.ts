@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, tasksOn, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
-import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type PlaceFound, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { empties, Memory } from "./told.ts";
 import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, jobsQuiet, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
@@ -23,9 +23,15 @@ import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyF
 import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
 import { diskLow } from "@ducter/protocol/src/room.ts";
-import { copiesNote, type CopiesBack } from "./copy-tidy.ts";
-import { createDiskRoom, diskShortWords, type DiskSeen } from "./disk-room.ts";
-import { scratchNote } from "./scratch-size.ts";
+import { tidySize, type DiskAccount } from "@ducter/protocol/src/tidy.ts";
+import { copiesNote, SAVED_KEEP_MS, type CopiesBack, type CopiesTidied } from "./copy-tidy.ts";
+import { createDiskRoom, diskShortWords, notOursWords, type DiskSeen } from "./disk-room.ts";
+import { SAVED_LEAST_MS } from "./saved-tidy.ts";
+import { createDiskBooks } from "./disk-account.ts";
+import { ENDED, longOver } from "./left-over.ts";
+import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
+import { ownPlaceThere, type ReachedComputer, reaches, type TaskFolder } from "./work-elsewhere.ts";
+import type { LeftTidied } from "./left-tidy.ts";
 import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { markPrReady, readPrNow, type PrNow, type ActionResult, type MergeOptions, type PrOptions } from "./integrate.ts";
 import type { CloneAt } from "./clone-push.ts";
@@ -35,7 +41,7 @@ import { createPlaceHost } from "./place-host.ts";
 import { DEVICE_BACK, DeviceOfflineError, deviceOf, isOffline, remoteOps, type PlaceOps } from "./remote.ts";
 import { createFolderStore, type CantKeep } from "./folder.ts";
 import { join, resolve } from "node:path";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { existsSync } from "node:fs";
 import { shownCode } from "./shown.ts";
 import { limitHit, mergeLimits, type FailedOutcome } from "./limit-hit.ts";
@@ -47,7 +53,7 @@ import { theirs, inLineOrder, owedFrom, RECOVERY_KEYS, SAID_MAX, wordsOf, type O
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
 import { WbFail } from "./workbench.ts";
 import { noMarks } from "@ducter/protocol/src/marked-note.ts";
-import { jobsLost, userEditsNote } from "./brief.ts";
+import { jobsLost, userEditsNote, type UserEdit } from "./brief.ts";
 import { backgroundOf } from "@ducter/protocol/src/background.ts";
 import { ducterDenyRules } from "./ducter-boundary.ts";
 import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
@@ -72,7 +78,6 @@ const SCRATCH_LOW_MS = 3600_000;
 const SCRATCH_BIG = 20 * 1024 ** 3;
 const SCRATCH_BIG_LOW = 5 * 1024 ** 3;
 /** D1174: how long a finished task's big files, and the files themselves, sit before they count as left over. */
-const LEFT_OVER_MS = 72 * 3600_000;
 const SIZE_EVERY_MS = 6 * 3600_000;
 
 /** D1111: under this no agent is started on that disk (Codex and Claude Code write as they open). */
@@ -261,6 +266,8 @@ interface StartCtx {
   title: string;
   persona: string;
   partnerName: string;
+  /** D1266: while its folder is read from their words: they chose one themselves. */
+  pick?: (p: PlaceFound) => void;
 }
 
 /** D1155: somebody asking for a task still starting: whether a Stop came since, and its words once they are accepted. */
@@ -385,6 +392,8 @@ interface TaskRt {
   retune?: boolean;
   /** The archive horizon kept its worktree (leftovers) at this card updatedAt: don't retry until it changes. */
   archiveKeptAt?: string;
+  /** D1303: and when it was: looked at again after a day, since what kept it may have ended with no word to the task. */
+  archiveKeptMs?: number;
   running: boolean; // our view: a turn is in flight
   reportedThisTurn: boolean;
   /** This session has no Ducter MCP, so its own reply is the report. */
@@ -454,6 +463,8 @@ interface TaskRt {
   loadLook?: boolean;
   /** D1216: the computer it was told is overloaded, while no look since found otherwise. */
   loadSaid?: string;
+  /** D1306: the computers it reached over ssh and was told its own folder on. */
+  placesSaid?: Set<string>;
   /** D266: a turn ended without a report while background work ran: the nudge waits for it. */
   bgOwed?: boolean;
   /** D515: background jobs that ended since the last turn, what the wake turn says. */
@@ -469,6 +480,8 @@ interface TaskRt {
   pushing?: number;
   /** D1159: Ducter is committing its work on the person's tap: no turn starts until it is over (`notYet`, `workFree`). */
   integrating?: Promise<void>;
+  /** The person's own edit, on its way into its working copy: a merge takes it along. */
+  editing?: Promise<unknown>;
   /** Its scratch is being looked after, on its computer. */
   tidying?: true;
   /** Whose tap that is: this task's, or another's on the same working copy. */
@@ -841,12 +854,32 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     }
     return out;
   };
-  const userEdits = new Map<string, Map<string, "edited" | "reverted">>();
+  const userEdits = new Map<string, Map<string, UserEdit>>();
+  /** D1285: what they changed since the task last heard of it: from the Log after a restart. */
+  const editsOf = (taskId: string): Map<string, UserEdit> => {
+    const have = userEdits.get(taskId);
+    if (have) return have;
+    const out = new Map<string, UserEdit>(), undone = new Map<string, { path: string; heard: boolean }>();
+    const evs = core.log.read({ stream: stream(taskId), kinds: ["task_event"], has: ["effect"], lines: true, limit: 50_000 });
+    for (let i = evs.length - 1; i >= 0; i--) {
+      const raw = (evs[i]!.body as Bodies["task_event"]).raw as { effect?: unknown; path?: unknown; how?: unknown; id?: unknown; kept?: unknown } | undefined;
+      if (raw?.effect === "user_edits_told") break;
+      if (raw?.effect !== "user_edit" || raw.kept !== true || typeof raw.path !== "string") continue; // one from before they were kept: told, or long ago
+      if (raw.how === "undone") undone.set(String(raw.id), undone.get(String(raw.id)) ?? { path: raw.path, heard: true });
+      else if (raw.id && undone.has(String(raw.id))) undone.get(String(raw.id))!.heard = false;
+      else if (!out.has(raw.path)) out.set(raw.path, raw.how === "reverted" ? "reverted" : "edited");
+    }
+    // Taken back after it had been told: that is news, too.
+    for (const { path, heard } of undone.values()) if (heard && !out.has(path)) out.set(path, "undone");
+    userEdits.set(taskId, out);
+    return out;
+  };
   // #295: what the user changed goes after a /command they typed, so the command stays first.
   const takeEdits = (taskId: string, text: string): string => {
-    const e = userEdits.get(taskId);
-    if (!e?.size) return text;
-    userEdits.delete(taskId);
+    const e = editsOf(taskId);
+    if (!e.size) return text;
+    userEdits.set(taskId, new Map());
+    core.log.append({ stream: stream(taskId), origin: "task", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { effect: "user_edits_told" } } });
     return slashKeepsFirst(text, userEditsNote([...e].map(([path, how]) => ({ path, how }))));
   };
   const folderTimer = setInterval(sweepFolders, 60 * 60_000);
@@ -2449,6 +2482,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       tellWarm(t, got);
     }
     await orLeft(t, copiesReturned(t));
+    leftGoneNote(t);
     const seed = await resumeOrSeed(t);
     const after = !!t.seedAfter;
     t.seedAfter = undefined;
@@ -3753,11 +3787,32 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (t.loadSaid === here || t.dropped) return;
     if (t.session !== s || !isBusy(t)) return void (t.loadLook = true); // the turn ended meanwhile: with its next step
     t.loadSaid = here;
-    sayBeforeNextInput(t, overloadedNote(l));
+    const at = reachable(t).filter((c) => c.scratch && l.free.some((f) => f.name === c.name));
+    for (const c of at) (t.placesSaid ??= new Set()).add(c.id);
+    sayBeforeNextInput(t, overloadedNote(l, at.map((c) => ({ name: c.name, path: folderOn(c, t.id) }))));
+  }
+
+  /** D1306: the person's computers besides the task's own. */
+  const reachable = (t: TaskRt): ReachedComputer[] => {
+    const home = core.homeDevice?.();
+    return [...(home && core.dataDir ? [{ id: "local", name: home.name, host: hostname(), scratch: join(core.dataDir, "scratch") }] : []), ...(core.workers?.list().filter((w) => w.online) ?? [])].filter((c) => c.id !== (t.ops.device?.id ?? "local"));
+  };
+  const folderOn = (c: ReachedComputer, id: string) => `${c.scratch}${c.scratch!.includes("\\") ? "\\" : "/"}${id}`;
+  /** D1306: its command reached one of them over ssh: it hears once where its files go there, unless the command shows that it knows. */
+  function reachedOver(t: TaskRt, input: unknown) {
+    const c = (input as { command?: unknown; cmd?: unknown } | undefined)?.command ?? (input as { cmd?: unknown } | undefined)?.cmd;
+    const command = Array.isArray(c) ? c.join(" ") : c;
+    if (typeof command !== "string" || !/ssh|scp|sftp|rsync/.test(command)) return;
+    for (const to of reaches(command, reachable(t))) {
+      if (!to.scratch || t.placesSaid?.has(to.id)) continue;
+      (t.placesSaid ??= new Set()).add(to.id);
+      if (!command.includes(`scratch/${t.id}`)) sayBeforeNextInput(t, ownPlaceThere(to.name, folderOn(to, t.id)));
+    }
   }
 
   /** D1216: what it was told is in a context it no longer has. */
   const loadForgotten = (t: TaskRt) => {
+    delete t.placesSaid;
     if (t.loadSaid) (t.loadSaid = undefined), (t.loadLook = true);
   };
 
@@ -3883,6 +3938,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (ev.tool && /(^|__)report_to_main$/.test(ev.tool.name) && ev.tool.ok !== false) t.reportedThisTurn = true;
     // D477: counted, never judged here: the partner reads them when the task stops without a report.
     if (ev.tool && ev.tool.output !== undefined) t.toolCalls = (t.toolCalls ?? 0) + 1;
+    if (ev.tool && !ev.tool.name.startsWith("mcp__")) reachedOver(t, ev.tool.input);
     if (ev.role === "assistant" && typeof ev.text === "string" && !ev.tool) {
       if (ev.text.trim()) t.lastWords = ev.text.trim().slice(-300);
       // Accumulate streaming chunks (ACP emits one event per agent_message_chunk); cleared on tool
@@ -4372,6 +4428,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (Date.now() - sizedAt >= SIZE_EVERY_MS) {
       sizedAt = Date.now();
       await sweepSizes().catch((err) => console.warn("[tidy] sizes:", (err as Error).message));
+      await sweepOutside().catch((err) => console.warn("[tidy] outside:", (err as Error).message));
+      await accounts().catch((err) => console.warn("[tidy] account:", (err as Error).message));
     }
     const keptPaths = keptCopyPaths(ms);
     for (const t of tasks.values()) {
@@ -4380,7 +4438,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // D514: the keep-rules (protocol tidy.ts): the task's side here, the copy's on its computer.
       const v = taskVerdict(tidyFacts(t, card), ms, windows);
       if (!v.tidy) continue;
-      if (t.archiveKeptAt === card.updatedAt) continue; // kept last time and untouched since
+      if (t.archiveKeptAt === card.updatedAt && ms - (t.archiveKeptMs ?? 0) < 24 * 3600_000) continue; // kept last time and untouched since
       if (t.ops.device && !t.ops.device.online()) continue;
       // Another task that stays works in the same folder (a move, a redo on the same copy): it stays.
       if (keptPaths.has(copyKey(card.place))) continue;
@@ -4399,7 +4457,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
             setState(t, card.attention, "parked");
           }
           // Its computer couldn't tell this time (it went away, it is busy): asked again at the next sweep.
-          if (c.keep !== "cant_tell") t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+          if (c.keep !== "cant_tell") (t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt), (t.archiveKeptMs = ms);
           continue;
         }
       }
@@ -4434,7 +4492,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!a.removed && !a.ok) {
         if (card.residency !== "parked") setState(t, card.attention, "parked");
         // Not looked at at all while an update is under way: the next sweep does, if that update failed.
-        if (a !== held) t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt;
+        if (a !== held) (t.archiveKeptAt = core.tasks.get(t.id)?.updatedAt ?? card.updatedAt), (t.archiveKeptMs = ms);
         continue;
       }
       if (a.removed || a.gone) tidied(t, card.place, a, v.why);
@@ -4475,7 +4533,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const card = core.tasks.get(t.id);
       if (!card || scratchIdleAt.get(t.id) === card.updatedAt) continue;
       if (!atRest(t)) continue;
-      const ended = ["done", "done_claimed", "failed", "superseded", "dropped"].includes(card.attention);
+      const ended = ENDED.includes(card.attention);
       if (!ended && card.residency !== "parked") continue;
       const wait = ended ? SCRATCH_IDLE_MS : SCRATCH_WAITING_MS;
       if (t.ops.device && !t.ops.device.online()) continue;
@@ -4489,7 +4547,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * three computers read copy by copy; DUCTER_TIDY_COPIES=plan only says, in the home's own log, what would go.
    * `only`: one computer, whose disk ran low.
    */
-  async function sweepCopies(only?: string) {
+  async function sweepCopies(only?: string, need?: number) {
     const on = process.env.DUCTER_TIDY_COPIES ?? "on";
     if (on === "off") return;
     const at = new Map<string, { ops: PlaceOps; busy: string[] }>([["local", { ops: localOps, busy: [] }]]);
@@ -4499,18 +4557,28 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!atRest(t) && core.tasks.get(t.id)?.residency !== "archived") c.busy.push(t.id);
       at.set(id, c);
     }
+    // D1303: what was saved out of a task's copies stays until the task is long over and nothing holds it.
+    // Of a Log that came back from a copy nobody knows which went on since: all of it stays 30 more days.
+    const upTo = core.lettersBefore?.() ?? 0;
+    const back = upTo ? core.log.read({ fromSeq: upTo + 1, limit: 1 })[0]?.ts : undefined;
+    const unsure = upTo > 0 && !(back && now().getTime() - Date.parse(back) >= SAVED_LEAST_MS);
+    const open = [...tasks.keys()].filter((t) => unsure || !leftBehind(t));
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
-      const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
+      const r = await ops.copiesTidy({ busy, open, known: [...tasks.keys()], plan: on !== "on", ...(need ? { need: Math.round(need) } : {}) }).catch(() => undefined);
       if (!r) continue;
+      copiesSeen.set(id, r);
+      // D1303: what stayed for good before is written down first, and goes with a later sweep.
+      for (const c of r.planned ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${c.path} would go (${tidySize(c.bytes)}${c.commits || c.files ? ", its work saved first" : ""}${c.words ? `; ${c.words}` : ""}); it goes with a later sweep if nothing changes`);
+      for (const s of r.savedWould ?? []) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: work saved on ${s.at.slice(0, 10)} from ${s.path} would go (${tidySize(s.bytes)})${on === "on" ? `: on ${s.goes.slice(0, 10)}, sooner if room is short there` : ""}`);
       const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
       const b = r.trees;
       // D1248: said when something went, and whenever only a plan is asked for.
       if (b && (b.gone.length || on !== "on")) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${b.looked} Bazel output folders; ${b.gone.length} of copies of tasks' own ${on === "on" ? "went" : "would go"} (${(b.bytes / 1024 ** 3).toFixed(1)} GB, ${b.gone.filter((x) => x.orphan).length} whose copy is gone)${by(b.kept) ? `; stay: ${by(b.kept)}` : ""}`);
       if (!r.looked) continue;
       const kept = by(r.kept);
-      console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}`);
+      console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}${r.why ? `; only there: ${by(r.why)} (${((r.whyBytes ?? 0) / 1024 ** 3).toFixed(1)} GB)` : ""}`);
       if (on !== "on") continue;
       for (const c of r.gone) {
         const persona = tasks.get(c.task)?.persona;
@@ -4518,14 +4586,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
     }
   }
-  const ENDED = ["done", "done_claimed", "failed", "superseded", "dropped"];
+  /** D1303: each computer as the last sweeps read it, for its account. */
+  const copiesSeen = new Map<string, CopiesTidied>();
+  const sizesSeen = new Map<string, ScratchSize[]>();
+  const leftSeen = new Map<string, LeftTidied>();
   /** D1174: how big its scratch was when a task last heard of it: again only once it is half as big again. */
   const scratchTold = new Map<string, number>();
   let sizedAt = 0;
   /**
    * D1174: what no rule can judge from the disk alone, a task's own big files. A task still going hears what its
-   * scratch holds, before its next words: it knows which image is the old one. A finished task has nobody to ask:
-   * its big files three days old, in no report of its, are counted in the home's log, and nothing is removed yet.
+   * scratch holds, before its next words: it knows which image is the old one. D1303: a finished task has nobody to
+   * ask: what it left loose goes a week on, when nothing anywhere names it (left-over.ts, left-tidy.ts).
    */
   async function sweepSizes(only?: string) {
     const at = new Map<string, PlaceOps>([["local", localOps]]);
@@ -4534,18 +4605,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if ((only !== undefined && id !== only) || (ops.device && !ops.device.online())) continue;
       const r = core.deviceLook?.(id);
       const min = opts.scratchBig ?? (diskLow(r) ? SCRATCH_BIG_LOW : SCRATCH_BIG);
-      const list = await ops.scratchSizes(Math.min(1024 ** 3, min)).catch(() => undefined);
+      const list = await ops.scratchSizes(Math.min(BIG_FILE, min)).catch(() => undefined);
       if (!list) continue;
+      sizesSeen.set(id, list);
       const on = ops.device?.name ?? "this computer";
-      let files = 0;
-      let bytes = 0;
       for (const s of list) {
         const t = tasks.get(s.task);
         const card = core.tasks.get(s.task);
-        if (!t || !card) continue;
         // D1196: it works on another computer now. What it built here is nobody's: no sweep of the task's own reaches it.
-        if ((t.ops.device?.id ?? "local") !== id) {
-          const gone = await ops.scratchTidy(s.task, undefined, SCRATCH_IDLE_MS).catch(() => undefined);
+        // D1303: nor one of a task this home doesn't know (any more), after a day.
+        if (!t || !card || (t.ops.device?.id ?? "local") !== id) {
+          const gone = await ops.scratchTidy(s.task, undefined, t && card ? SCRATCH_IDLE_MS : SCRATCH_WAITING_MS).catch(() => undefined);
           if (gone?.removed.length) console.warn(`[tidy] ${s.task}: ${gone.removed.length} build folders it left on ${on} went (${Math.round(gone.bytes / 1048576)} MB)`);
           continue;
         }
@@ -4553,20 +4623,115 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           if (s.bytes < min || s.bytes < (scratchTold.get(s.task) ?? 0) * 1.5) continue;
           scratchTold.set(s.task, s.bytes);
           t.prefix.push(scratchNote(s, on, r?.diskFree));
-          continue;
         }
-        if (now().getTime() - Date.parse(card.updatedAt) < LEFT_OVER_MS || core.tidyHold?.(s.task)) continue;
-        const said = JSON.stringify(core.log.read({ stream: stream(s.task), kinds: ["report"], limit: 200 }).map((e) => e.body));
-        for (const f of s.big) if (f.idleMs >= LEFT_OVER_MS && !said.includes(f.path.split("/").at(-1)!)) files++, (bytes += f.bytes);
       }
-      const all = list.reduce((n, s) => n + s.bytes, 0);
-      console.warn(`[tidy] ${on}: tasks' scratch over 1 GB holds ${(all / 1024 ** 3).toFixed(0)} GB; ${files} big files of finished tasks would go (${(bytes / 1024 ** 3).toFixed(1)} GB)`);
+      const r2 = await books.left(id, on, ops, list, ((x) => (x === "on" || x === "off" ? x : "plan"))(process.env.DUCTER_TIDY_COPIES ?? "on"));
+      if (r2) leftSeen.set(id, r2);
     }
   }
+  /** D1306: on every computer that is there, one no task runs on too: folders tasks made outside scratch, by the id of a task this home knows. */
+  const outsideSeen = new Map<string, TaskFolder[]>();
+  async function sweepOutside() {
+    for (const id of ["local", ...(core.workers?.list().filter((w) => w.online).map((w) => w.id) ?? [])]) {
+      const r = await (id === "local" ? localOps : opsFor({ kind: "none", device: id })).taskFolders([...tasks.keys()]).catch(() => undefined);
+      if (r) outsideSeen.set(id, r);
+    }
+  }
+  /** D1303: finished a week ago, at rest, and nothing holds it: not a wait, a pin, a Keep, an open PR, its piece of work, or a task opened from it. */
+  function leftBehind(id: string): boolean {
+    const t = tasks.get(id);
+    const card = core.tasks.get(id);
+    if (!t || !card || !longOver(card, { hold: core.tidyHold?.(id), group: core.tidyGroup?.(id), busy: atWork(t) || lent(t) || !!t.integrating || bgLive(t) > 0 }, now().getTime())) return false;
+    // Asked for every task in a row: what the others were opened with is read once for all of them.
+    if (!opensSeen || Date.now() - opensSeen.at > 5_000) {
+      const mine = core.log.read({ kinds: ["task_open"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }).map((e) => ({ task: (e.body as Bodies["task_open"]).taskId, body: e.body }));
+      opensSeen = { at: Date.now(), opens: mine.filter((o) => ((c) => !!c && !longOver(c, { busy: false }, now().getTime()))(core.tasks.get(o.task))).map((o) => ({ task: o.task, text: JSON.stringify(o.body) })) };
+    }
+    return !opensSeen.opens.some((o) => o.task !== id && o.text.includes(id));
+  }
+  let opensSeen: { at: number; opens: { task: string; text: string }[] } | undefined;
+  const books = createDiskBooks({
+    dataDir: core.dataDir,
+    log: core.log,
+    now: () => now().getTime(),
+    over: leftBehind,
+    ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
+    going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
+    endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
+    lostUpTo: () => core.lettersBefore?.() ?? 0,
+    went(g, computer) {
+      const t = tasks.get(g.task);
+      if (!t) return;
+      const text = g.container ? `the container ${g.path} went from ${computer}: it had ended, and this task was long finished (${tidySize(g.bytes)})` : g.saved ? `what was saved on ${g.saved.slice(0, 10)} from its copy ${g.path} went from ${computer}: this task was long finished (${tidySize(g.bytes)})` : `${g.path} went from its scratch on ${computer}: a big file of a task long finished, named nowhere (${tidySize(g.bytes)})`;
+      logEvent(t, { role: "system", from: "runner", text, raw: { leftGone: g.path, bytes: g.bytes, ...(g.container ? { container: true } : {}), ...(g.saved ? { saved: g.saved } : {}) } });
+      if (!atRest(t)) leftGoneNote(t); // it went on while this was under way
+    },
+  });
+  /** D1303: what went from a task's scratch since it last worked, said before its next words. */
+  function leftGoneNote(t: TaskRt) {
+    const evs = core.log.read({ stream: stream(t.id), kinds: ["task_event"], has: ["leftGone"], limit: 200 }).filter((e) => {
+      const b = e.body as Bodies["task_event"];
+      return b.role === "system" && typeof (b.raw as { leftGone?: unknown } | undefined)?.leftGone === "string"; // a step's output may hold the word
+    });
+    if (!evs.length) return;
+    // Since its agent last did anything: the words that wake it now may be in the Log already.
+    const worked = (e: LogEvent) => ["assistant", "tool"].includes((e.body as Bodies["task_event"]).role);
+    let heard = 0;
+    for (let before: number | undefined; !heard; ) {
+      const page = core.log.read({ stream: stream(t.id), kinds: ["task_event"], limit: 500, ...(before ? { beforeSeq: before } : {}) }); // the newest first, page by page
+      heard = page.filter(worked).at(-1)?.seq ?? 0;
+      before = page[0]?.seq;
+      if (page.length < 500 || before === undefined || before <= evs[0]!.seq) break;
+    }
+    const gone = evs.filter((e) => e.seq > heard).map((e) => (e.body as Bodies["task_event"]).raw as { leftGone: string; bytes: number; container?: true; saved?: string });
+    if (!gone.length) return;
+    t.prefix.push(`[note from Ducter] You had been finished for over a week, so these went to keep the disk free, and are not saved anywhere:\n${gone.slice(0, 20).map((g) => `- ${g.container ? "container " : g.saved ? `the work saved on ${g.saved.slice(0, 10)} from your copy ` : ""}${g.leftGone} (${tidySize(g.bytes)})`).join("\n")}${gone.length > 20 ? `\n- and ${gone.length - 20} more` : ""}\nMake or fetch again what you still need.`);
+  }
+  /** D1303: each computer's account, from what the sweeps just read; a line a day in the home's log; what has stayed a week, before whoever can act. */
+  let rowsSeen: { at: number; rows: TidyRow[] } | undefined;
+  async function accounts(): Promise<DiskAccount[]> {
+    // Reading every worktree is git's work for each: once a day.
+    if (!rowsSeen || now().getTime() - rowsSeen.at >= 24 * 3600_000) rowsSeen = { at: now().getTime(), rows: (await tidyPlan()).rows };
+    const rows = rowsSeen.rows;
+    const out: DiskAccount[] = [];
+    for (const id of new Set([...sizesSeen.keys(), ...[...outsideSeen].filter(([, x]) => x.length).map(([k]) => k)])) {
+      const sizes = sizesSeen.get(id) ?? [];
+      const outside = outsideSeen.get(id);
+      const look = core.deviceLook?.(id);
+      const name = [...tasks.values()].find((t) => t.ops.device?.id === id)?.ops.device?.name ?? (id === "local" ? core.homeDevice?.()?.name : core.workers?.link(id)?.name);
+      const copies = copiesSeen.get(id);
+      const left = leftSeen.get(id);
+      const mine = rows.filter((r) => r.device === id).map((r) => {
+        const c = core.tasks.get(r.taskId);
+        return { ...r, ...(c && ENDED.includes(c.attention) ? { finishedAt: Date.parse(c.updatedAt) } : {}) };
+      });
+      const a = await books.account({ device: id, ...(name ? { name } : {}), ...(look?.diskFree !== undefined ? { free: look.diskFree } : {}), ...(look?.diskTotal !== undefined ? { total: look.diskTotal } : {}), sizes, ...(copies ? { copies } : {}), ...(left ? { left } : {}), ...(outside ? { outside } : {}), rows: mine });
+      books.say(a);
+      out.push(a);
+      const theirs = books.notOurs(a);
+      if (theirs.length) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: notOursWords(core.talkLang?.(), { ...(name ? { name } : {}), to: theirs[0]!.giveTo!, paths: theirs.map((s) => s.path), bytes: theirs.reduce((n, s) => n + s.bytes, 0) }) } });
+      const rest = books.news(a, (s) => {
+        const t = s.taskId ? tasks.get(s.taskId) : undefined;
+        const c = t && core.tasks.get(t.id);
+        if (!t || !c || ENDED.includes(c.attention) || (t.ops.device?.id ?? "local") !== id) return false;
+        t.prefix.push(`[note from Ducter] ${s.path} on ${name ?? "this computer"} takes ${tidySize(s.bytes)} and has stayed since ${s.since.slice(0, 10)}, because Ducter can't tell that what is in it is saved (${s.why ?? s.keep}). If you still need it, leave it. If not, put what matters where it lasts (a commit on your branch, a file handed over) and remove the folder yourself.`);
+        return true;
+      });
+      if (!rest.length) continue;
+      const items = rest.slice(0, 12).map((s) => ({ path: s.path, bytes: s.bytes, why: s.why ?? KEPT_WHY[s.keep] ?? s.keep, since: s.since, ...(s.taskId ? { taskId: s.taskId } : {}), ...((t) => (t ? { title: t.title } : {}))(s.taskId ? core.tasks.get(s.taskId) : undefined) }));
+      core.log.append({ stream: "channel", origin: "system", kind: "disk_kept", body: { device: id, computer: name ?? "this computer", bytes: rest.reduce((n, s) => n + s.bytes, 0), items, ...(rest.length > 12 ? { more: rest.length - 12 } : {}) } });
+    }
+    return out;
+  }
+  const KEPT_WHY: Record<string, string> = { uncommitted: "files in it were never committed", unpushed: "commits in it are nowhere else", other_branch: "it stands on a branch that isn't the task's", mid_operation: "git is halfway through something in it", cant_tell: "git can't read it", too_big: "more in it than can be saved", depended_on: "another folder hangs on it" };
   /** D1174: a computer ran low: what its tasks can make again, then copies that lose nothing, the longest untouched first. */
-  async function clearDisk(id: string) {
+  const sizedFor = new Map<string, number>();
+  async function clearDisk(id: string, need: number) {
     for (const t of tasks.values()) if ((t.ops.device?.id ?? "local") === id && atRest(t)) await scratchTidied(t, core.tasks.get(t.id)?.updatedAt, SCRATCH_LOW_MS);
-    await sweepCopies(id);
+    await sweepCopies(id, need);
+    // Measuring walks every scratch: not with each of a quick row of clear-outs.
+    if (Date.now() - (sizedFor.get(id) ?? 0) < 30 * 60_000) return;
+    sizedFor.set(id, Date.now());
     await sweepSizes(id);
   }
   const diskRoom = createDiskRoom({
@@ -4582,7 +4747,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     },
     clear: clearDisk,
     async ours(id) {
-      for (const t of tasks.values()) if ((t.ops.device?.id ?? "local") === id) return (await t.ops.scratchSizes(0))?.reduce((n, s) => n + s.bytes, 0);
+      for (const t of tasks.values()) if ((t.ops.device?.id ?? "local") === id) return (await t.ops.scratchSizes(0))?.reduce((n, s) => n + s.bytes, (outsideSeen.get(id) ?? []).reduce((n, x) => n + x.bytes, 0));
       return undefined;
     },
     say: (d) => void core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: diskShortWords(core.talkLang?.(), d) } }),
@@ -4671,7 +4836,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       rows.push({ ...base, ...(facts?.bytes !== undefined ? { bytes: facts.bytes } : {}), verdict });
     }
-    return { rows, tidied: tidiedSoFar() };
+    const disks = books.last();
+    return { rows, tidied: tidiedSoFar(), ...(disks.length ? { disks } : {}) };
   }
 
   /** D514: what was tidied on each computer so far, from the Log. */
@@ -4985,7 +5151,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (open.language) t.lang = open.language;
     let asked = 0; // D142: it asked before changing a folder it couldn't copy
     for (const ev of recoveryEvents.get(stream(open.taskId)) ?? []) {
-      const raw = (ev.body as Bodies["task_event"]).raw as { sessionId?: string; harness?: string; cwd?: string; kind?: string; compactions?: number; switched?: { from: string; to?: string; back?: boolean }; moved?: unknown; folder?: { ask?: string; direct?: boolean }; accountMoved?: { to?: number }; arrived?: { moved: TaskRt["movedFrom"]; was: TaskRt["was"]; session?: string; first?: string } } | undefined;
+      const raw = (ev.body as Bodies["task_event"]).raw as { restarted?: { over?: true }; sessionId?: string; harness?: string; cwd?: string; kind?: string; compactions?: number; switched?: { from: string; to?: string; back?: boolean }; moved?: unknown; folder?: { ask?: string; direct?: boolean }; accountMoved?: { to?: number }; arrived?: { moved: TaskRt["movedFrom"]; was: TaskRt["was"]; session?: string; first?: string } } | undefined;
       // D820: moved to another account of the same agent: it resumes there (the same session id).
       if (raw?.accountMoved) {
         const to = raw.accountMoved.to;
@@ -5018,6 +5184,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         t.was = raw.arrived.was;
         if (raw.arrived.session) (t.sessionId = raw.arrived.session), (t.carried = raw.arrived.first);
       }
+      if (raw?.restarted?.over) t.sessionId = t.loggedSessionId = t.carried = t.past = t.movedFrom = t.was = undefined; // D1266: over, in another folder
       if (raw?.folder?.ask) asked = ev.seq;
       if (raw?.folder?.direct) (asked = 0), (t.direct = true);
     }
@@ -5107,6 +5274,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           await carryOn(t, resumeAfterRestart(t.noReportTool), "main process restarted", "resuming the session");
         } else {
           if (atDoor(t, "brief")) return restsHeld(t);
+          const { placing, ...body } = opens.get(t.id)!.body as Bodies["task_open"];
+          if (placing) {
+            // D1266: this home stopped before its folder was known: it works without one.
+            const r = await t.ops.plan(t.card.place, t.id, t.card.title);
+            core.log.append({ persona: t.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: { ...body, place: r.place } });
+            t.card = { ...t.card, place: r.place };
+            t.base = { ...t.base, cwd: r.cwd };
+            t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
+          }
           tellWarm(t, await t.ops.provision({ place: t.card.place, cwd: t.spec.cwd }));
           await openFresh(t);
           await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief", false, briefMedia(t));
@@ -5138,6 +5314,47 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   const withBranch = (place: Place | undefined, branch: string | undefined): Place | undefined => (branch && place?.kind === "repo" && !place.branch && !place.worktree ? { ...place, branch } : place);
 
+  /**
+   * D1266: the folder of a task that started before it was known. Who does it was chosen for no folder, so it is
+   * chosen again for this one, with what the person asked for; nobody can there, or no answer: no folder.
+   */
+  async function settlePlace(t: TaskRt, c: StartCtx, placing: Promise<PlaceFound | undefined>, input: Parameters<Runner["openTask"]>[0], asked: Parameters<Runner["openTask"]>[0]): Promise<void> {
+    // One they choose themselves while it is still being read is the one.
+    let hand: PlaceFound | undefined;
+    const found = await Promise.race([placing.catch(() => undefined), new Promise<PlaceFound>((r) => (c.pick = (p) => r((hand = p))))]);
+    c.pick = undefined;
+    if (disposed || t.dropped || t.waiting !== c) return;
+    const { placing: _, ...body } = c.body;
+    c.body = { ...body, ...(found?.gone ? { placeGone: found.gone } : {}) };
+    if (found && (found.place.kind !== "none" || found.place.device)) {
+      const picked = await core.bodies?.choose({ title: asked.title, brief: asked.brief, place: found.place, harness: asked.harness, model: asked.model, ...(asked.effort ? { effort: asked.effort } : {}), ...(asked.needs ? { needs: asked.needs } : {}), by: "you" }).catch(() => ({ none: "" }));
+      if (disposed || t.dropped || t.waiting !== c) return;
+      if (!picked || !("none" in picked)) {
+        const ops = opsFor(found.place);
+        const named = await nameFor(found.place, ops, t.id, c.title, input.todo);
+        if (disposed || t.dropped || t.waiting !== c) return;
+        const { projectGroup: __, ...rest } = c.body;
+        c.body = { ...rest, place: byId(withBranch(found.place, named?.branch)) ?? found.place, ...(hand || found.place.kind === "none" ? {} : { placeBy: "words" as const }), ...(found.project ? { project: found.project } : {}), ...(found.projectKey ? { projectKey: found.projectKey } : {}), ...(found.projectName ? { projectName: found.projectName } : {}) };
+        t.card = { ...t.card, project: c.body.project, place: c.body.place };
+        t.ops = ops;
+        if (picked && (picked.harness !== t.base.harness || (picked.model ?? "") !== (t.base.model ?? "")) && (HARNESSES.includes(picked.harness as HarnessId) || acpAgentOn(picked.harness, picked.device))) {
+          t.base = { ...t.base, harness: picked.harness as HarnessId, ...(picked.model ? { model: picked.model } : {}) };
+          if (!picked.model) delete t.base.model;
+          if (picked.effort) t.base.effort = picked.effort;
+          else delete t.base.effort, delete c.body.effort;
+          c.body = { ...c.body, harness: picked.harness, ...(picked.model ? { model: picked.model } : {}), ...(picked.effort ? { effort: picked.effort } : {}) };
+          core.log.append({ persona: t.persona, stream: stream(t.id), origin: "system", kind: "body_selected", body: { taskId: t.id, harness: picked.harness, ...(agentNameOf(picked.harness) ? { name: agentNameOf(picked.harness) } : {}), ...(picked.model ? { model: picked.model } : {}), ...(picked.effort ? { effort: picked.effort } : {}), why: picked.why } });
+        }
+      }
+    }
+    if (t.ops.device && !t.ops.device.online()) {
+      core.log.append({ persona: c.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: c.body });
+      setState(t, "blocked", "offline", unreachableReason(t.ops.device.name));
+      return waitThere(t, c);
+    }
+    await beginThere(t, false, c.body.place.kind === "none" ? `starting without a folder${found?.gone ? `: ${found.gone} isn't there any more` : ""}` : `starting in ${c.body.project || "the folder"}, ${hand ? "as picked" : "from the words"}`);
+  }
+
   async function open(input: Parameters<Runner["openTask"]>[0], briefIn: string | Promise<string>, mediaIn?: Promise<MediaRef[]>): Promise<TaskCard> {
     // D1198: what a page, a comment or another agent wrote can't pass for the person's words.
     if (!input.marked) briefIn = typeof briefIn === "string" ? noMarks(briefIn) : briefIn.then(noMarks);
@@ -5149,6 +5366,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       input = { ...input, place: fresh.place };
       if (line) briefIn = typeof briefIn === "string" ? `${line}\n\n${briefIn}` : briefIn.then((b) => `${line}\n\n${b}`);
     }
+    const asked = input; // D1266: what was asked for, before a computer and an agent were put to it
     const id = newId();
     // D522: the branch's words are written while who does it is chosen (a repo stays where it is).
     const naming = nameFor(input.place, opsFor(input.place), id, input.title.trim() || "Untitled task", input.todo);
@@ -5210,7 +5428,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     let resolved: ResolvedPlace = { place: input.place ?? { kind: "none" }, cwd: "" };
     let sidecar: BrowserSidecar | undefined;
     let sidecarInput: SidecarInput | undefined;
-    if (!away && !roomy) {
+    if (!away && !roomy && !input.placing) {
       resolved = await ops.plan(input.place, id, title);
       // A worker plans its own place; it can't turn it into something this machine then runs
       // (a browser place's browser is the worker's own, D157).
@@ -5245,6 +5463,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D1135: whose words this work goes back to, by record. Shown nowhere; the task isn't told.
     const goal = core.goalFor?.(id, input);
     if (goal) body.goal = goal;
+    const cause = core.causeFor?.(input);
+    if (cause) body.cause = cause;
+    if (input.placing) body.placing = true;
+    if (input.placeBy) body.placeBy = input.placeBy;
+    if (input.placeGone) body.placeGone = input.placeGone;
     const opened = core.log.append({ persona, stream: stream(id), origin: "system", kind: "task_open", body });
     core.log.append({ persona, stream: stream(id), origin: "system", kind: "body_selected", body: { taskId: id, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), why: pick?.why ?? { kind: input.harness ? (you ? "you" : "partner") : "default" } } });
     // D1226: its name goes with it, so no list ever draws the title first. Guarded where it was written.
@@ -5278,6 +5501,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       logEvent(t, { role: "system", from: "runner", text: effortDropped, raw: { effortDropped: input.effort } });
     }
     const start: StartCtx = { body, later, briefIn, ...(mediaIn ? { mediaIn } : {}), title, persona, partnerName };
+    if (input.placing) {
+      // D1266: shown at once; it opens in the folder their words are about once that is read.
+      core.tasks.setState(id, "queued", "provisioning");
+      t.waiting = start;
+      void settlePlace(t, start, input.placing, input, asked).catch((err) => startFailed(t, err)); // like a wait for a computer: a drop never waits for it
+      return core.tasks.get(id) ?? card;
+    }
     if (away) {
       // D157: 在等 · MacBook 睡着了. It starts there when the computer is back (no push, A3).
       const asleep = pick?.waits === "asleep" || !!core.workers?.list().find((w) => w.id === away.id || w.name === away.name)?.asleep;
@@ -5293,7 +5523,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // one task's tsc×3, Playwright and Vite at once on 7.6 GB with no swap stopped the home).
       const name = ops.device?.name ?? pick?.why.where?.device ?? core.homeDevice?.()?.name ?? "this computer";
       core.tasks.setState(id, "blocked", "provisioning", roomReason(name));
-      logEvent(t, { role: "system", from: "runner", text: `waiting for room on ${name}: heavy work starts there when it has the memory free`, raw: { device: pick?.deviceId ?? "local", name, waits: "room" } });
+      logEvent(t, { role: "system", from: "runner", text: `waiting for room on ${name}: heavy work starts there when it has the memory and the disk for it`, raw: { device: pick?.deviceId ?? "local", name, waits: "room" } });
       waitRoom(t, start, pick?.deviceId ?? "local");
       return core.tasks.get(id) ?? card;
     }
@@ -5559,18 +5789,33 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.spec = withBrowser(t.base, t.sidecar, c.partnerName);
   }
 
+  /** D1266: it stops working where it was put; its own copy goes when nothing was done in it, and stays when something was. */
+  async function leavePlace(t: TaskRt): Promise<string | undefined> {
+    const { ops, session } = t;
+    const place = core.tasks.get(t.id)?.place ?? t.card.place;
+    t.session = undefined;
+    t.running = false;
+    t.sessionId = t.loggedSessionId = t.carried = t.past = t.backFrom = t.handedFrom = undefined;
+    await session?.close().catch(() => {});
+    await t.sidecar?.close().catch(() => false);
+    t.sidecar = t.sidecarInput = undefined;
+    // Its own copy goes only when there is nothing in it: what it changed or committed stays, and the line says where.
+    const r = place.kind === "repo" ? await ops.archive(place, { unstarted: true }).catch(() => undefined) : undefined;
+    return r && !r.removed && !r.gone ? r.message : undefined;
+  }
+
   /** D395: the start again itself (restartAt's and reopen's), under t.restarting. */
-  async function restartNow(t: TaskRt, place: Place, o?: { clearLock?: boolean }): Promise<{ ok: boolean; message?: string }> {
+  async function restartNow(t: TaskRt, place: Place, o?: { clearLock?: boolean; over?: Omit<PlaceFound, "place"> }): Promise<{ ok: boolean; message?: string }> {
     const taskId = t.id;
     await t.started.catch(() => {});
     if (t.integrating) await workFree(t);
-    if (t.session || t.sessionId) return { ok: false, message: "It has started already; move it to another computer instead." };
+    if (!o?.over && (t.session || t.sessionId)) return { ok: false, message: "It has started already; move it to another computer instead." };
     const ops = opsFor(place);
     if (ops.device && !ops.device.online()) return { ok: false, message: `${ops.device.name} can't be reached right now.` };
     const opened = core.log.read({ stream: stream(taskId), kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;
     if (!opened) return { ok: false, message: "This task's brief isn't in the Log." };
     // D522: a start again keeps the name it had (never planned twice into two names), else names it now.
-    const had = opened.place?.kind === "repo" ? opened.place.branch : undefined;
+    const had = !o?.over && opened.place?.kind === "repo" ? opened.place.branch : undefined;
     place = withBranch(place, had ?? (await nameFor(place, ops, taskId, t.card.title))?.branch) ?? place;
     let resolved: ResolvedPlace;
     try {
@@ -5579,14 +5824,20 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return { ok: false, message: (err as Error).message };
     }
     if (o?.clearLock) resolved = { ...resolved, clearLock: true };
+    const kept = o?.over ? await leavePlace(t) : undefined;
     t.ops = ops;
     t.dropped = false;
     const body: Bodies["task_open"] = { ...opened, place: resolved.place, harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
-    core.log.append({ persona: t.persona, stream: stream(taskId), origin: "system", kind: "task_open", body });
-    t.card = { ...t.card, place: resolved.place };
+    if (o?.over) {
+      // D1266: the person's pick now, so nothing says it came from their words; its project is this folder's.
+      for (const k of ["placeBy", "placeGone", "placing", "projectKey", "projectName", "projectGroup"] as const) delete body[k];
+      Object.assign(body, { project: "" }, o.over);
+    }
+    core.log.append({ persona: t.persona, stream: stream(taskId), origin: o?.over ? "user" : "system", kind: "task_open", body });
+    t.card = { ...t.card, place: resolved.place, project: body.project };
     t.base = { ...specFor(taskId, body, resolved.cwd, true), harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}), ...(t.base.effort ? { effort: t.base.effort } : {}) };
     t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
-    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}) } } });
+    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}${kept ? `. ${kept}` : ""}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}), ...(o?.over ? { over: true } : {}) } } });
     setState(t, "queued", "provisioning");
     t.started = launch(t, { body, later: false, briefIn: body.brief, title: t.card.title, persona: t.persona, partnerName: partnerNameOf(t.persona) }, resolved);
     return { ok: true };
@@ -5643,7 +5894,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** D157: the computer a waiting task waits for is here (or the user moved it): plan and start. */
-  async function beginThere(t: TaskRt, fromAlreadyOnline = false) {
+  async function beginThere(t: TaskRt, fromAlreadyOnline = false, why?: string) {
     const c = t.waiting;
     if (disposed || !c || t.dropped || t.session) return;
     t.waiting = undefined;
@@ -5671,7 +5922,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.card = { ...t.card, place: resolved.place };
     t.base = { ...specFor(t.id, body, resolved.cwd, !c.later), harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
     t.spec = withBrowser(t.base, t.sidecar, c.partnerName);
-    logEvent(t, { role: "system", from: "runner", text: `${t.ops.device?.name ?? "this machine"} is here; starting`, raw: { device: t.ops.device?.id ?? "local", waits: false } });
+    logEvent(t, { role: "system", from: "runner", text: why ?? `${t.ops.device?.name ?? "this machine"} is here; starting`, raw: { device: t.ops.device?.id ?? "local", waits: false } });
     t.started = launch(t, { ...c, body }, resolved);
   }
 
@@ -5787,6 +6038,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const held = new Promise<void>((r) => (over = r));
     for (const x of [t, ...sharing(t)]) (x.integrating = held), (x.integratingBy = t);
     try {
+      for (const x of [t, ...sharing(t)]) await x.editing?.catch(() => {});
       return await fn();
     } finally {
       for (const x of tasks.values()) {
@@ -6293,6 +6545,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // computer's copy, or a clone, as core re-resolved it. Its brief and agent stay.
     async restartAt(taskId, place, o) {
       const t = get(taskId);
+      if (o?.over && t.waiting?.pick) return t.waiting.pick({ place, ...o.over }), { ok: true };
       // D472: one start again at a time (hel, 2026-11-22: two task_open in one second for one task).
       if (t.restarting) return { ok: true, message: "It is starting again already." };
       t.restarting = true;
@@ -6724,18 +6977,22 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!place) throw new WbFail("missing");
       const ops = t?.ops ?? opsFor(place);
       const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place, taskId) : cwdOf(place, taskId, core.dataDir));
-      if (ops.device && !ops.device.online()) throw new WbFail("offline");
+      if (ops.device && !ops.device.online()) throw Object.assign(new WbFail("offline"), { sent: false as const });
       // D813: a subagent's record lives under the session its agent ran in: every one this task had, newest first.
       const sessions = req?.op === "agent" ? agentSessions(taskId, t) : undefined;
-      const answer = await ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
-      if (answer.op === "write" || answer.op === "revert") {
+      // What is committed for a merge is settled: an edit now would be left out of it.
+      const writes = req.op === "edit" || req.op === "write" || req.op === "revert";
+      if (writes && t?.integrating) throw new WbFail("merging");
+      const doing = ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
+      if (writes && t) t.editing = Promise.allSettled([t.editing, doing]);
+      const answer = await doing;
+      if ((answer.op === "write" && !answer.clashes) || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
         // The user's own change to the task's files: the task hears of it with its next turn,
         // and the Log keeps it (never drawn in the transcript: it has no note, D207).
-        const how = answer.op === "write" ? "edited" : "reverted";
-        const e = userEdits.get(taskId) ?? new Map<string, "edited" | "reverted">();
-        e.set(answer.path, how);
-        userEdits.set(taskId, e);
-        if (t) logEvent(t, { role: "system", from: "user", raw: { effect: "user_edit", path: answer.path, how } });
+        const how = answer.op === "revert" ? "reverted" : req.op === "edit" && req.undo ? "undone" : "edited";
+        const id = (req.op === "edit" || req.op === "write") && typeof req.id === "string" ? req.id.slice(0, 64) : undefined;
+        core.log.append({ stream: stream(taskId), origin: "task", kind: "task_event", body: { taskId, role: "system", from: "user", raw: { effect: "user_edit", path: answer.path, how, kept: true, ...(id ? { id } : {}) } } });
+        userEdits.delete(taskId); // read again from the Log: one taken back is no edit any more
       }
       return answer;
     },

@@ -6,6 +6,7 @@
 // turn folds under how long it worked; while it works, the working line ends the transcript.
 // @ducter/protocol's transcript.ts builds the turns (keys hidden there too) and steps.ts names the
 // steps, the same on every harness and on the Mac.
+import { shortVerb } from "@ducter/protocol/src/ask-text.ts";
 import { refusalLine, Ways } from "./refusal.tsx";
 import type { HandoffLine, Place } from "@ducter/protocol";
 import { HIDDEN, redact } from "@ducter/protocol/src/redact.ts";
@@ -28,6 +29,7 @@ import { chipText, fileKind, fileName, itemsOf, saidOut, toolAct, workOf, type I
 import { openFileLink } from "./fileview.tsx";
 import { SourceChip } from "./todos.tsx";
 import { A, effortWord } from "./app.ts";
+import { benchTalk } from "./bench-talk.ts";
 import { handoffTaskWords } from "./handoff.ts";
 import { duration, harnessName, modelName } from "./format.ts";
 import { markdown } from "./markdown.ts";
@@ -66,15 +68,6 @@ export function shortGo(label: string | undefined): string {
   const l = (label ?? "").trim().replace(/[.。!！]+$/, "").trim();
   if (!l || !shortVerb(l)) return t("decision.go");
   return t("decision.go.label", !A.L.style.cased ? l : l.charAt(0).toUpperCase() + l.slice(1));
-}
-
-/** At most 6 Chinese characters, or 5 English words in 28 letters (D493: "30 分钟后再试" is "Try again
- *  in 30 minutes"), and no sentence in it. */
-export function shortVerb(l: string): boolean {
-  if (/[，,；;：:。]/.test(l)) return false;
-  const words = l.split(/\s+/).filter(Boolean).length;
-  const han = [...l].filter((c) => c.codePointAt(0)! >= 0x2e80).length;
-  return han > 0 ? han <= 6 && words <= 2 : words <= 5 && l.length <= 28;
 }
 
 // D471, D482: how a name is said is one implementation, shared with the home (packages/protocol/src/names.ts).
@@ -205,6 +198,7 @@ const memo = (task: Task): Memo => {
   return m;
 };
 export const taskBlocks = (task: Task): Block[] => memo(task).blocks;
+benchTalk.blocks = taskBlocks;
 /** The task's turns built from what is held (D271, D320). */
 export const taskTurns = (task: Task): Turn[] => memo(task).turns;
 /** How many of the task's turns are built and kept (tests: a page builds only what it draws). */
@@ -281,6 +275,34 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
         </div>
       )}
     </section>
+  );
+}
+
+function placedName(task: Task): string {
+  const p = placeOf(task);
+  return (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop() || task.card?.project || ""; // the folder's own name, as the head says it
+}
+
+/** D1266: the folder a task that has begun would leave its work in when it starts over in another; "" for one that hasn't. */
+export const leftIn = (task: Task): string => (task.card?.placeBy && task.card.attention !== "queued" ? placedName(task) : "");
+
+/**
+ * D1266: the folder Ducter took from their words, under those words, with one tap to another while the task is
+ * open; and before that, that it is being looked for. Nothing for a folder they picked themselves, or for none.
+ */
+function PlacedLine({ task }: { task: Task }) {
+  const c = task.card;
+  if (!c || !["queued", "working", "needs_you", "blocked"].includes(c.attention)) return null;
+  const reading = !!c.placing && c.attention === "queued";
+  if (!reading && !c.placeBy && !c.placeGone) return null;
+  const p = placeOf(task);
+  const name = placedName(task);
+  if (!reading && !c.placeGone && !name) return null;
+  return (
+    <div class="placed">
+      <span>{reading ? t("task.placing") : c.placeGone ? t("task.placed.gone", c.placeGone) : manyComputers() ? t("task.placed.on", name, computerName((p as { device?: string }).device)) : t("task.placed", name)}</span>
+      <Btn kind="text" size="sm" label={t("task.placed.change")} about={t("cant.pick.title")} onClick={() => A.openFolderFor(task.id, p.kind === "repo" || p.kind === "folder" ? p.device : undefined)} />
+    </div>
   );
 }
 
@@ -1367,6 +1389,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
+        {p?.k === "brief" && <PlacedLine task={task} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
         {p?.k === "partner" && <PartnerRelay task={task} b={p} at={seqClock(task, p.seq)} />}
         {p?.k === "you" && <YouBubble task={task} b={p} />}
@@ -1397,7 +1420,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
   // already drew the brief before the runner logged it).
   const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
   const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${task.card?.placing ? "placing" : (task.card?.placeBy ?? task.card?.placeGone ?? "")}:${manyComputers()}:${task.card?.attention === "done"}:${task.card?.project ?? ""}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
   );
   const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.

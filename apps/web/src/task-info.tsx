@@ -6,13 +6,14 @@
 // Wide, a popover under the button; on a phone, a sheet. Only for a task with a working copy.
 import { isLent, type Bodies } from "@ducter/protocol";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { pressedIn, useWhyPlace } from "./why-place.ts";
 import { A, effortWord } from "./app.ts";
 import { Coin } from "./coin.tsx";
 import { Btn, Chev, Facts } from "./controls.tsx";
 import { harnessName, modelName, spoken } from "./format.ts";
-import { attention, canIntegrate, finished, noRemote, placeOf, title, type Task } from "./store.ts";
+import { attention, canDraft, canIntegrate, canMerge, finished, placeOf, title, type Task } from "./store.ts";
 import { prPhaseWords } from "./onhand-pr.tsx";
-import { MergeLines, MergePrBtn } from "./refusal.tsx";
+import { MergeLines, MergePrBtn, StuckBtn, stuckNow } from "./refusal.tsx";
 import { computerName, taskWhere } from "./where.ts";
 import { benchable, dataOf, openBenchAt } from "./workbench.tsx";
 import { failedChecks } from "@ducter/protocol/src/failing-checks.ts";
@@ -123,6 +124,7 @@ const lastPart = (s: string) => s.replace(/\/+$/, "").split("/").at(-1) ?? "";
  *  body on a wide screen, part of the phone's 这个任务 sheet (D484). */
 export function InfoContent({ task, onClose }: { task: Task; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  useWhyPlace(task.id, "info", true, () => A.changed());
   useEffect(() => void A.history(task.id), [task.id]);
   const p = placeOf(task) as { kind: string; device?: string; repoPath?: string; worktree?: string; branch?: string; baseBranch?: string; path?: string };
   const base = p.baseBranch || "main";
@@ -143,6 +145,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
   const pr = integrated?.act === "open_pr" ? integrated.ref : task.acted?.ok && task.acted.action === "open_pr" ? task.acted.ref : undefined;
   const merged = integrated?.act === "merge" || (task.acted?.ok && task.acted.action === "merge");
   const canAct = p.kind === "repo" && finished(task) && canIntegrate(task) && !merged && !task.acting && attention(task) !== "failed";
+  const stuck = canAct ? stuckNow(task) : undefined;
   // D508, D685 fix: the PR the head chip reads decides; a merged PR is not a draft, and never
   // offers the merge again.
   const livePr = task.card?.prs?.length ? prOf(task.card.prs) : undefined;
@@ -223,7 +226,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
         )}
       </dl>
       {p.kind === "repo" && (canAct || task.acting || prLink || merged) && (
-        <div class="info-acts">
+        <div class="info-acts" {...pressedIn("info")}>
           {task.acting ? (
             <span class="small">{t(`result.acting.${task.acting}`, base)}</span>
           ) : prMerged ? (
@@ -233,16 +236,16 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
               {prLink ? (
                 <Btn kind="secondary" size="sm" label={t(liveSaid?.draft ? "info.pr.draft" : "info.pr.open")} onClick={() => window.open(prLink, "_blank", "noopener")} />
               ) : (
-                !livePr && canAct && !noRemote(task) && <Btn kind="secondary" size="sm" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />
+                !livePr && canAct && canDraft(task) && <Btn kind="secondary" size="sm" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />
               )}
-              {livePr ? <MergePrBtn task={task} size="sm" /> : canAct && <Btn kind="primary" size="sm" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
+              {livePr ? <MergePrBtn task={task} size="sm" /> : stuck ? <StuckBtn task={task} r={stuck} size="sm" /> : canAct && canMerge(task) && <Btn kind="primary" size="sm" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
             </>
           )}
         </div>
       )}
       {p.kind === "repo" && (
-        <div data-says={task.id}>
-          <MergeLines task={task} />
+        <div data-says={task.id} data-place="info" {...pressedIn("info")}>
+          <MergeLines task={task} at="info" />
         </div>
       )}
       {who.length > 1 && (

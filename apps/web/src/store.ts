@@ -76,6 +76,8 @@ export type DecisionState = Bodies["decision"] & {
    * at once (resolved holds a stand-in), until the home's own resolution (asks_get) replaces it.
    */
   elsewhere?: true;
+  /** D1292: On hand says it is set aside with its task (put down, or off Tasks): it asks nothing until that is back. */
+  aside?: true;
   /** D965: an answer given for the person, taken back (the same question asked again as theirs). */
   takenBack?: true;
 };
@@ -259,6 +261,15 @@ export const canIntegrate = (t: Task): boolean => {
   const p = placeOf(t);
   return !isLent(t.card) && attention(t) !== "failed" && p.kind === "repo" && !!p.branch && hasBranchChanges(reportOf(t));
 };
+/** D1285: why its branch can't be merged as it stands (counted by the home); absent: nothing known against it. */
+export const stuckOf = (t: Task) => t.card?.changes?.stuck;
+/** Merge is offered only where it can go through: a base to go into, and nothing standing in the way. */
+export const canMerge = (t: Task): boolean => {
+  const p = placeOf(t);
+  return canIntegrate(t) && p.kind === "repo" && !!p.baseBranch && !stuckOf(t);
+};
+/** A draft PR takes a branch that conflicts with its base; it takes no half-merged copy. */
+export const canDraft = (t: Task): boolean => canIntegrate(t) && !noRemote(t) && !(stuckOf(t) && !stuckOf(t)!.code.startsWith("conflict"));
 /** The repo has nowhere to push to, so a PR can't be opened: Open draft PR isn't offered. */
 export function noRemote(task: Task): boolean {
   if ((placeOf(task) as { hasRemote?: boolean }).hasRemote === false) return true;
@@ -371,6 +382,22 @@ export class Store {
   asksWaiting = new Map<number, Bodies["asks"]>();
   /** D653: living cards that came before their message was loaded, kept until it is. */
   cardsWaiting = new Map<number, SubjectCard[]>();
+  /** Cards that left a message not loaded yet (D1266: a row stands in one place): its older page must not bring them back. */
+  cardsGone = new Map<number, SubjectCard[]>();
+  /** D1266: cards taken back for good (their work never started), by key: not ones that moved to other words. */
+  readonly cardsWithdrawn = new Set<string>();
+  /** The card keyed `key`, or that task's, as it is now, wherever it stands (its message may be on an
+   *  older page); undefined when it isn't here. */
+  cardNow(c: { key?: string; taskId?: string }): SubjectCard | undefined {
+    const same = (x: SubjectCard) => (!!c.key && x.key === c.key) || (!!c.taskId && x.taskId === c.taskId);
+    for (let i = this.channel.length - 1; i >= 0; i--) {
+      const hit = this.channel[i]!.cards?.find(same);
+      if (hit) return hit;
+    }
+    return [...this.cardsWaiting.values()].flat().find(same);
+  }
+  /** D1266: the tasks whose card left a message for newer words: the message's own menu still opens them. */
+  readonly wentOn = new Map<number, string[]>();
   jobs = new Map<string, Job>();
   decisions = new Map<string, DecisionState>();
   /** #388: a write card whose write failed on Go → the card that asks again, corrected (it says so). */
@@ -807,11 +834,16 @@ export class Store {
         const remove = (list: SubjectCard[]) => list.filter((x) => x.key !== c.key && (!c.taskId || x.taskId !== c.taskId));
         const at = this.bySeq.get(c.msgSeq);
         if (b.removed) {
+          if (b.to === undefined) this.cardsWithdrawn.add(c.key);
+          else if (c.taskId) this.wentOn.set(c.msgSeq, [...(this.wentOn.get(c.msgSeq) ?? []).filter((x) => x !== c.taskId), c.taskId]);
           if (at?.cards) (at.cards = remove(at.cards)), at.revision++;
           const w = this.cardsWaiting.get(c.msgSeq);
           if (w) this.cardsWaiting.set(c.msgSeq, remove(w));
+          if (!at) this.cardsGone.set(c.msgSeq, put([...(this.cardsGone.get(c.msgSeq) ?? [])]));
           return;
         }
+        this.cardsWithdrawn.delete(c.key);
+        if (this.wentOn.has(c.msgSeq)) this.wentOn.set(c.msgSeq, this.wentOn.get(c.msgSeq)!.filter((x) => x !== c.taskId));
         if (at && (at.user || at.ai || at.job)) {
           at.cards = put([...(at.cards ?? [])]);
           at.revision++;
@@ -1115,7 +1147,10 @@ export class Store {
         const w = this.asksWaiting.get(e.ev.seq);
         if (w) (e.asks = w), this.asksWaiting.delete(e.ev.seq); // the latest lines came first
         const cw = this.cardsWaiting.get(e.ev.seq);
-        if (cw) (e.cards = cw), this.cardsWaiting.delete(e.ev.seq);
+        const gone = this.cardsGone.get(e.ev.seq);
+        const same = (a: SubjectCard, b: SubjectCard) => a.key === b.key || (!!a.taskId && a.taskId === b.taskId);
+        if (cw || gone) e.cards = [...(e.cards ?? []).filter((x) => ![...(cw ?? []), ...(gone ?? [])].some((y) => same(x, y))), ...(cw ?? [])]; // the latest came first
+        this.cardsWaiting.delete(e.ev.seq), this.cardsGone.delete(e.ev.seq);
       }
       added.add(e);
       front.push(e);
@@ -1148,6 +1183,8 @@ export class Store {
     fill(this.pingAt, sc.pingAt);
     fill(this.asksWaiting, sc.asksWaiting);
     fill(this.cardsWaiting, sc.cardsWaiting);
+    fill(this.cardsGone, sc.cardsGone);
+    for (const [k, v] of sc.wentOn) this.wentOn.set(k, [...new Set([...v, ...(this.wentOn.get(k) ?? [])])]);
     for (const [k, v] of sc.setAside) {
       const had = this.setAside.get(k);
       this.setAside.set(k, had ? { n: had.n + v.n, seq: had.seq } : v);
@@ -1267,14 +1304,19 @@ export class Store {
    * missed: a socket that slept, a replay before D481); one open at the home that isn't held here
    * (asked before what this client loaded) is asked for. Either way the home's own events follow.
    */
-  reconcileAsks(a: { ids: string[]; asOf: number }) {
+  reconcileAsks(a: { ids: string[]; asOf: number; aside?: string[] }) {
     const open = new Set(a.ids);
+    const aside = new Set(a.aside);
     const want = (id: string) => {
       if (this.asksAsked.has(id)) return;
       this.asksAsked.add(id);
       this.asksWanted.push(id);
     };
     for (const d of this.decisions.values()) {
+      if (aside.has(d.decisionId)) d.aside = true;
+      else delete d.aside;
+      // Closed here only because the home once left it out: it is open there, so it is here.
+      if (d.elsewhere && open.has(d.decisionId)) delete d.resolved, delete d.elsewhere;
       if (d.resolved || open.has(d.decisionId) || d.seq > a.asOf) continue;
       d.resolved = { decisionId: d.decisionId, option: d.pending || "hold", by: "ended", settled: true };
       d.pending = "";
@@ -1391,7 +1433,7 @@ export class Store {
     return [...this.decisions.values()]
       // D608: the count and every list read one predicate (protocol's open-asks.ts): an offer
       // (D453), a question put off (D382) and one whose default is already due are not open here.
-      .filter((d) => askOpen(d, { resolved: !!d.resolved, pending: d.pending, later: d.later }))
+      .filter((d) => askOpen(d, { resolved: !!d.resolved, pending: d.pending, later: d.later, aside: d.aside }))
       .filter((d) => {
         const t = d.taskId ? this.tasks.get(d.taskId) : undefined;
         return !t || laneOf(attention(t)) !== LANE.hidden;

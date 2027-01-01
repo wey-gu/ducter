@@ -56,6 +56,7 @@ export * from "./agreed.ts";
 export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
+export type * from "./land.ts";
 export * from "./sidebar.ts";
 export * from "./keep-spec.ts";
 export * from "./skill-auto.ts";
@@ -107,6 +108,7 @@ export * from "./task-sources.ts";
 export * from "./library.ts";
 export * from "./handover.ts";
 export * from "./hand-group.ts";
+export * from "./things.ts";
 export * from "./standing.ts";
 export * from "./outward-ask.ts";
 export * from "./asks.ts";
@@ -245,6 +247,8 @@ export interface BranchChanges {
   files?: number;
   adds?: number;
   dels?: number;
+  /** D1285: why a merge can't go through as the branch stands now; absent: nothing known against it. */
+  stuck?: import("./refusals.ts").Refusal;
 }
 
 /** What a task changed so far, for On hand by project and the opened task's Changes header
@@ -254,6 +258,8 @@ export interface DiffStat {
   adds: number;
   dels: number;
   at: string;
+  /** D1285: BranchChanges.stuck, counted with the rest. */
+  stuck?: import("./refusals.ts").Refusal;
 }
 
 /** D142: one thing a task did to a folder that isn't a git repo, against the copy Ducter kept
@@ -328,7 +334,7 @@ export interface Question {
   /** D1021: bring files from another of the person's computers to this task's (set by bring_files only). */
   bring?: import("./bring-files.ts").BringFilesAsk;
   /** D1134: a write in the person's connection the task asked for, staged under this decision (set by connection_ask only). */
-  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut };
+  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: what its card may offer and ask (core/src/write-goes.ts). */ always?: import("./standing.ts").AlwaysAsk; more?: import("./standing.ts").WriteMore };
   /** D235: one action in the person's apps that commits (go), or their own turn (user); set by the app tools only. */
   computer?: ComputerAsk;
   /** D238: may this task use the person's own phone now (set by the home's handset code only). */
@@ -604,6 +610,9 @@ export interface Bodies {
   // D426: what one message asked for, line by line, under it (asks.ts). Logged by core whenever a
   // line is added or its state changes; clients keep the latest per msgSeq, under that message.
   asks: import("./asks.ts").AsksBody;
+  // D1266: the person's message was passed on to work that was there already: from now on that task's row
+  // stands under it, as it does under the message that opens work. Core moves the row; clients draw nothing else.
+  sent_on: { msgSeq: number; taskId: string };
   // D653 (research/244 rules 1 and 8): one living card per subject (subject.ts). The latest
   // event per key wins; clients draw it under the message that started the work, revised in place.
   subject_card: import("./subject.ts").SubjectCardBody;
@@ -621,6 +630,8 @@ export interface Bodies {
   decision: {
     decisionId: string;
     taskId?: string; // absent = a partner-level decision (the partner's own ask, before any task)
+    /** D1266: the one message of theirs the partner's turn answered when it asked this. */
+    askedOn?: number;
     question: string;
     /** D1077 (#675): the task asked a few settings at once: the card draws the form, sent once as the reply. */
     form?: import("./form.ts").TaskForm;
@@ -701,7 +712,7 @@ export interface Bodies {
     anywhere?: { hostname: string }; // D228: create the tunnel in the person's Cloudflare account and point this hostname at the home (Go)
     memPlugin?: MemPluginAsk; // D169: put Nowledge Mem into this agent on that computer (Go); 先不装 / Not now (Hold, the default)
     /** D659 (#257): this card stages a connection write; Go runs it by itself (not a plain ask). */
-    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut };
+    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: the burst's question: Go writes this one and lets the run go on. */ more?: import("./standing.ts").WriteMore };
     /** #388: the staged write this card asks again, corrected, from the turn its failure woke (same
      *  connection and action). Set by code only. Clients fold that earlier card away: this one says
      *  the last try didn't go through, so the same question never stands twice. */
@@ -815,7 +826,8 @@ export interface Bodies {
   // D382: it is back in Needs you: its time came ("time") or the person asked for it now ("user",
   // 现在就定 / Decide now). defaultAt (only by "user", who is looking at it): its countdown again,
   // the length it was first given. Back at its time, no default runs until it is seen.
-  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string };
+  // D1292: listed: from a home that has it on its open list again (before, one past its first default was left off).
+  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string; listed?: true };
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
@@ -832,6 +844,12 @@ export interface Bodies {
     projectName?: string;
     projectGroup?: "computer" | "none";
     place: Place;
+    /** D1266: it started while the home still reads which folder the person's words mean; the next task_open says. */
+    placing?: true;
+    /** D1266: Ducter took the folder from the person's words; they may change it. Absent: it was picked, or isn't a New task. */
+    placeBy?: "words";
+    /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+    placeGone?: string;
     harness: string; // a HarnessId (harnesses.ts)
     model?: string;
     // D202: the reasoning effort the user picked (one of the model's own levels), kept so a resume keeps it.
@@ -886,6 +904,8 @@ export interface Bodies {
     readyCheck?: true;
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
+    /** D1266: what started it, as the door that opened it knew: the one source for its card's place and whose words it goes back to. */
+    cause?: import("./cause.ts").TaskCause;
   };
   task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
@@ -901,15 +921,27 @@ export interface Bodies {
   body_selected: { taskId: string; harness: string; /** issue #343: an ACP agent plugin's own name, never its id. */ name?: string; model?: string; effort?: string; why: BodyWhy };
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line for one report, in the person's
   // language, appended after the report; the card's `gist` is the newest one.
-  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string };
+  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string;
+    /** D1259, of a report that isn't done. waits: what it says it now waits for ("" when it names none; absent: not asked). person: that is
+     *  the person's to decide or do. news: it says something a person coming back would want told. */
+    waits?: string; person?: true; news?: true;
+    /** act, with person: what they can do, a bare action. doing, of a progress report: what is being done now. */
+    act?: string; doing?: string;
+    /** D1259, of a report that asks: the sentences of each long question that are the question itself, word for word (short.ts checks them). */
+    asks?: string[][] };
+  /** D1259: what a wait says, in the few words a card has room for, for exactly those words (`of`, their mark); what "": none short was found.
+   *  person: it waits for the person themself. Asked once (core's wait-words.ts). */
+  wait_said: { taskId: string; of: string; what: string; person?: true; act?: string };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for
   // how lists draw it). `none`: an answer that said neither a name nor that (three on one title: no more).
-  task_named: { taskId: string; name?: string; by: "partner" | "ducter"; as?: import("./task-name.ts").CheckKind; of?: string; none?: true };
+  task_named: { taskId: string; name?: string; by: "partner" | "ducter"; as?: import("./task-name.ts").CheckKind; of?: string; none?: true; /** D1259: the name that said nothing, which this one takes the place of, once (thing-names.ts). */ was?: string };
   // D1028: the person gave this task work of their own (their words, relayed in a turn their message
   // started, or typed into it): it is theirs from now on, never an Auto's item or round.
-  task_owner: { taskId: string; owner: "person" };
+  // request (D1259): the words were a request of their own, so it is one of their things, not only its Auto's; false:
+  // an answer, or an instruction that went to several. Absent: from before that was recorded.
+  task_owner: { taskId: string; owner: "person"; request?: boolean };
   // role "user" + from "user" = text the user sent straight into the task (logged by the runner).
   task_event: {
     taskId: string;
@@ -1090,6 +1122,7 @@ export interface Bodies {
     /** D1253: the task set it itself, so it may end it (absent: the partner, Ducter, or from before). */
     setBy?: "task";
     held?: boolean; // a routine's watch re-armed while the condition still holds: fires only once it stops and holds again
+    leftUnsure?: string; // D1292: what a look it couldn't trust saw, once the person answered that Not now: seen again just so, nobody is asked again
     // D144: a wait that ended without its condition says why, in the user's words (有一项检查挂了 /
     // a check failed). unmetSays is given at arm time for failWhen; unmet is set when it ends
     // ("cancelled" with unmet = it can't come true; "expired" = it ran out of time).
@@ -1168,12 +1201,22 @@ export interface Bodies {
    * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
    * act: how often it was told while the work stood so (`moved`), and for which step of the person's.
    */
+  /** D1259: the person looked away from the Tasks page, on the last of their devices that showed it (stream "looks"). */
+  things_seen: Record<string, never>;
+  /**
+   * D1259: whether a task is a part of the thing it came from (things.ts). read: two answers of a small model, asked once;
+   * it is kept with the link. user: 单独放 / Show on its own (part false), and its undo (part true).
+   */
+  thing_link: { taskId: string; part: boolean; by: "read" | "user" };
   next_step: {
     taskId: string;
     key: string;
     steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string; }[];
+    /** D1259: they said to leave what it waits for from them; their last word then (its seq). A later one opens it again. */
+    aside?: number;
     standing?: true;
-    said?: "own" | "person" | "wait";
+    /** rest (D1286): nothing was left, and it was asked to say done or what it waits for. */
+    said?: "own" | "person" | "wait" | "rest";
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;
@@ -1275,6 +1318,8 @@ export interface Bodies {
   // the teammate here (the taken line goes to `thread` once the Auto's task claims the record).
   /** D1265: a letter that waited over a day for Nowledge Mem: the partner looks at it again before it goes. */
   letter_old: { opId: string; to: string; since: string; text: string; /** A reply: the message it answers. */ inReplyTo?: string; /** A message the person said Go to, or a task's: who it goes to. */ contact?: string; taskId?: string; /** Not old: it may or may not have arrived, and never goes again by itself. */ unknown?: true };
+  /** D1303: what finished tasks left on a computer and Ducter can't let go by itself, a week on: the partner looks. */
+  disk_kept: { device: string; computer: string; bytes: number; items: { path: string; bytes: number; why: string; since: string; taskId?: string; title?: string }[]; more?: number };
   chat_other: { kind: ChannelKind; chat: string; thread?: string; who: string; whoId?: string; text: string; messageId: string };
   // Outgoing operations (D106): every "out" carries `opId`, and one op is logged once per `state`
   // it passes through: "pending" (a send card is up; `contact` is the handle), "held" (the user
@@ -1423,8 +1468,10 @@ export interface Bodies {
     // a turn on it went through again (or the person chose another agent), and the hold is over.
     // D591: turn_used, one partner turn's tokens (`turn`, on the model it ran on), so `ducter usage`
     // counts the partner's own replies too.
-    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used";
+    // D1266: untold, the unseen look at a turn's things the person had nothing of, and what came of it.
+    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used" | "untold";
     harness: string;
+    untold?: { things: string[]; undone?: string[]; left?: number; said?: true; why?: string };
     model?: string;
     turn?: TurnTokens;
     held?: { why: "quota" | "rate_limited" | "error"; until: string; resetKnown: boolean; since: string; source?: string; said?: string; told?: string; /** D1224: the causes said since an answer last got through */ causes?: string[]; /** D449 */ free?: import("./free-budget.ts").FreeProvider; /** D1224 */ trouble?: import("./ai-trouble.ts").AiTrouble };
@@ -1499,7 +1546,7 @@ export interface Bodies {
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"
   // stream, never shown; the replay and `ducter usage` read it.
   decide_read: {
-    door: "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply";
+    door: "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply" | "place";
     backend: "model" | "jev" | "gemini" | "none";
     model?: string;
     /** The question's id (its wording's version), so a change of wording splits the measurements. */
@@ -1573,11 +1620,25 @@ export interface Bodies {
     answer?: "go" | "hold" | "reply";
     /** D1134: failed because no answer came: it may or may not have happened. */
     lost?: true;
+    /** D1301: it ran, and its answer doesn't say that all of it was written: never told as done, never made again by itself. */
+    unsure?: true;
     /** D774 (#353): ran with no card under this standing go (不用问我的, its id); `said`: its words or the tapped label. */
     standing?: string;
     said?: string;
     /** D774 (#353): that go was kept by a tap on Always do this (Done for you says so, never as their words). */
     tapped?: true;
+    /**
+     * D1301 (#1054): the run a write belongs to (the seq of the person's words it began with), set
+     * only when nothing outside was read before it; the burst is counted in it.
+     */
+    run?: number;
+    /** D1301: its Go also let the writes after it go without a card (Always do this, or the burst's Go). */
+    goesOn?: true;
+    /** D1301: a look whose whole answer was names (titles, ids, dates), measured by code, and the account it looked in (ConnGo.who). */
+    names?: true;
+    who?: string;
+    /** D1301: this write's outcome is in the words of a service that doesn't vouch for it (a refusal, or the answer to one that reaches people): words from outside, as a read's. */
+    says?: boolean;
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */
     undoOf?: string;
     /** D774 (#353): done without asking: what it was, in the partner's card words (its goLabel), for Done for you. */
@@ -1782,6 +1843,12 @@ export interface TaskCard {
   /** D780: it started from content that isn't the person's own words (untrusted.ts); its pushes and PRs ask. */
   untrusted?: import("./untrusted.ts").TaskUntrusted;
   place: Place;
+  /** D1266: its folder is still being read from the person's words (true only until it starts). */
+  placing?: true;
+  /** D1266: its folder came from the person's words, not from their pick. */
+  placeBy?: "words";
+  /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+  placeGone?: string;
   harness: string;
   /** issue #343: an ACP agent plugin's own name, for the card's who line (never its id). */
   harnessName?: string;
@@ -1877,6 +1944,10 @@ export interface TaskCard {
   /** D661 (private research, 2026-11-27 §3.3 rule 5): its outside thing is shown under another holder's row;
    *  the board leaves this row out and the holder names it as an attribute. */
   heldUnder?: import("./truth.ts").HeldUnder;
+  /** D1259: names it had before, the last one first: Find answers to them. */
+  was?: string[];
+  /** D1259: the thing it belongs to, by record; `OnHand.things` has those with something to show. Missing: an older home. */
+  thing?: import("./things.ts").ThingId;
   /** It has a list: how far it is. Its things come in a task_list frame. */
   list?: import("./pieces.ts").TaskListLine;
   /** D661: the other holders of the outside thing this row holds (作者… / 复审…), each its own element. */
@@ -2010,9 +2081,10 @@ export interface OnHand {
    * D481: every question still open at the home (the one source of truth for "open"), as of Log
    * seq asOf. A client closes any question it holds open that isn't here and was asked at or before
    * asOf (it missed the resolution), and asks the home (asks_get) for the ones here it doesn't hold.
-   * Offers and put-off questions count as open.
+   * Offers and put-off questions count as open. `aside` (D1292): those of them whose task was put down, or taken off
+   * Tasks: a client keeps them for when that is back, and counts, shows and names none of them until then.
    */
-  openAsks?: { ids: string[]; asOf: number };
+  openAsks?: { ids: string[]; asOf: number; aside?: string[] };
   /** D507 (D494): the person's helpers that are on, each with the work it keeps (HelperWork, the one
    *  home-side model of a helper's state): On hand gives each its own sheet with its work under it. */
   helpers?: import("./helpers.ts").HelperWork[];
@@ -2024,6 +2096,10 @@ export interface OnHand {
   sidebar?: import("./sidebar.ts").SidebarView;
   /** D661 (private research, 2026-11-27 §3.3): the one computed state every surface reads. */
   truth?: import("./truth.ts").OnHandTruth;
+  /** D1259: the things the person asked for, over these tasks. Missing: an older home (things.ts). */
+  things?: import("./things.ts").Things;
+  /** D1288: where each of them stands on the land, one for all of the person's devices (land.ts). Only to a window that said it shows it. */
+  land?: import("./land.ts").LandView;
   /** D662 (private research, 2026-11-27 §3.5): the person's saved views, kept on the home so every device has
    *  them. The three built-ins are not here; clients add them (BUILTIN_VIEWS). */
   views?: import("./views.ts").BoardView[];
@@ -2421,7 +2497,7 @@ export type ClientFrame =
   // D327: the person tapped the first words' look start: the home reads their agents' records and
   // answers with the partner's offers (an ai_msg with first.look). Nothing happens with looking off.
   | { t: "local_agents_look"; tz?: string }
-  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string }
+  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string }
   // media (D206): ids from POST /api/media; the home turns them into refs. text may be empty then.
   // reply (D236): the one message this answers (core fills in its quote from the Log).
   // via (D277): the Mac app's iMessage bridge relays words the person wrote in iMessage.
@@ -2516,6 +2592,8 @@ export type ClientFrame =
   // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
   // changes while the socket stays; asking for another task's ends that.
   | { t: "task_list"; taskId: string }
+  // D1259: the Tasks page in front of the person, and a task put on its own (things.ts).
+  | import("./things.ts").ThingsFrame
   // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id); good without one: all that was made is good, taken only when nothing is left unmade.
   // rest: its maker says it is done and some of it was never made: those are to be made now.
   | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string }
@@ -2531,6 +2609,8 @@ export type ClientFrame =
   // D293: liveness (a home from D293 on answers pong), and "this computer is going to sleep" (the Mac app, before system sleep).
   /** D1280: Tasks was opened, on which face: the time and this word are kept on the home, nothing else. */
   | { t: "tasks_opened"; face: "list" }
+  /** D1288: from now on this window shows the land, or no longer does. The answer is On hand, with it or without. */
+  | { t: "land_show"; on: boolean }
   | { t: "ping" }
   | { t: "sleep" }
   // D228: on the home, "remote" off turns 从外面连 / From outside off (stops the tunnel, clears
@@ -2802,6 +2882,9 @@ export type ClientFrame =
   // when the user picked someone other than the top candidate: it is pinned for this task.
   // clientId: a resend with the same id opens nothing twice and gets the same result.
   | { t: "task_new_options"; place?: Place }
+  // D1266: which folder these words are about, asked after a pause in typing while none was picked; device:
+  // only folders on the computer they picked. Answered with a task_new_place frame.
+  | { t: "task_new_place"; words: string; clientId: string; device?: string }
   // when (D185): absent or now opens it at once; at / every make a routine of the user's own
   // (task_new_result carries routineId, no taskId); when / until open it now with its wait or loop.
   // D202: model and effort only when the user picked other than the defaults (an effort the model
@@ -2809,7 +2892,7 @@ export type ClientFrame =
   // D285: from, 带着它开新任务 / New task from this: the brief carries what that task found.
   // D357: handed: the to-do was handed over from Tasks (交给{name} / Hand to {name}); no place was
   // picked, so the home finds the repository's own folder.
-  | { t: "task_new"; words: string; place?: Place; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
+  | { t: "task_new"; words: string; place?: Place; /** D1266: they picked this place themselves. An app from before it sends its first offer as if they had. */ picked?: true; /** D1266: they picked no folder: the home takes it from the words (device: only on that computer). */ find?: true | { device: string }; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
   // D186: add a folder on the home's computer as a project (a repo or not). Answered with
   // project_add_result; On hand's projects and the card's places then include it. device (D197):
   // the folder is on that worker (the Mac app's own, when the home is elsewhere), read there.
@@ -2991,6 +3074,7 @@ export interface PlaceChoice {
   added?: boolean; // D186: a project the user added by hand (listed even with no task yet)
   computer?: string; // D197: the computer it is on, only when the places span more than one
   remote?: string; // D202: a repo's origin URL, normalized (host/owner/repo), so its copy on another computer is found
+  often?: true; // D1266: where the person's own work went most, lately; at most one. Offered beside No folder, never chosen for them
   found?: true; // D203, D204: a project in that computer's Ducter folder (no task there yet, not added); its branches come when it is asked for as `place`
 }
 
@@ -3126,7 +3210,7 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer" | "tasks_opened")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer" | "tasks_opened" | "land")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).
@@ -3270,6 +3354,8 @@ export type ServerFrame =
   // after each welcome, null when the turn ends. Never logged: it is presence, not history.
   | { t: "activity"; activity: PartnerActivity | null }
   // D128: New task. card: the task as On hand will show it; message: a reason in words (English).
+  // D1266: the folder the words are about, as the card offers it; absent: none, or it can't be told.
+  | { t: "task_new_place"; clientId: string; place?: PlaceChoice }
   | { t: "task_new_options"; places: PlaceChoice[]; candidates: Candidate[]; models?: AgentModels[]; ducterFolders?: DucterFolderView[] }
   | { t: "close_result"; device: string; ok: boolean; none?: boolean; decisionId?: string; message?: string }
   | { t: "task_new_result"; ok: boolean; clientId?: string; taskId?: string; card?: TaskCard; routineId?: string; routine?: RoutineView; reason?: NewTaskReason; message?: string }
@@ -3632,6 +3718,8 @@ export interface DeviceHarness {
  * D416: what stands between an agent that is partly there and a task on it:
  *  - too_old: its command line is below the version OAR needs (`need`; `version` says what it is);
  *    安装 updates that copy with its own updater;
+ *    `from: "cursor"` (D1299): what is there is Cursor's older command line, and its own updater
+ *    turns it into Grok Build;
  *  - broken: its command line is there but doesn't answer (a damaged file); 安装 puts a fresh one there;
  *  - app_only: only its desktop app (`app`) is there, which carries no command line (or only a
  *    link an older app left, pointing at nothing); 安装 puts the command line beside it;
@@ -3643,7 +3731,7 @@ export interface DeviceHarness {
  *    Ducter can update its own Node through the same install flow; it says nothing about updating
  *    Ducter itself, which would point at the wrong thing.
  */
-export type AgentTrouble = { kind: "too_old"; need: string } | { kind: "broken" } | { kind: "app_only"; app: string } | { kind: "root" } | { kind: "coming" } | { kind: "node_old"; need: string; have: string; via: "ducter" | "system" };
+export type AgentTrouble = { kind: "too_old"; need: string; from?: "cursor" } | { kind: "broken" } | { kind: "app_only"; app: string } | { kind: "root" } | { kind: "coming" } | { kind: "node_old"; need: string; have: string; via: "ducter" | "system" };
 
 /** D363: what an agent_setup asks of a device. */
 export type AgentSetupAction = "install" | "login" | "code" | "cancel" | "look" | "logout";
@@ -4009,15 +4097,16 @@ export interface DeviceMemView {
 /**
  * self: a Linux `ducter` or a compiled Windows one updates itself (the server bundle; the Windows
  * zip, D690). app: a Mac whose ducter lives in Ducter.app; the app's own updater does it (D72).
- * source: run from a checkout (git pull). image: Ducter's container image; a new version is a new
- * image (`docker compose pull && docker compose up -d --force-recreate`), never a download inside it (design/box.md).
+ * source: run from a checkout (git pull). image: Ducter's container, which can't put this version in
+ * by itself (an image from before D1300, a version that needs a newer one, a folder no program can run in, an updater
+ * beside it that does it): a new image (`docker compose pull && docker compose up -d --force-recreate`; design/box.md).
  */
 export type UpdateHow = "self" | "app" | "source" | "image" | "manual"; // manual: a Ducter too old to update from here (before 0.0.4): run the installer there once
 /** 在下载 · 在核对 · 等正在做的任务停好 · 在重启 · 回来了 · 没更新成 */
 export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting" | "done" | "failed";
 /**
  * Why an update didn't happen. network: GitHub couldn't be reached; no_release: nothing newer is
- * published; no_asset: the release has no file for this machine; checksum: the download doesn't
+ * published; noexec: no program can run from a container's folder; under_image: asked for a version older than the container's image; no_asset: the release has no file for this machine; checksum: the download doesn't
  * match SHA256SUMS.txt; disk: too little free space; selfcheck: the new ducter didn't start;
  * busy: a merge or an undo kept running; health: the new one didn't come up (rolled back);
  * downgrade: older than this one without an explicit version; not_writable: its folder can't be
@@ -4027,7 +4116,7 @@ export type UpdatePhase = "downloading" | "verifying" | "waiting" | "restarting"
  * was started); app_password = Ducter.app there was installed by an administrator, so its password
  * is needed once, at that Mac.
  */
-export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
+export type UpdateReason = "network" | "no_release" | "no_asset" | "checksum" | "disk" | "noexec" | "under_image" | "selfcheck" | "busy" | "health" | "downgrade" | "not_writable" | "app" | "source" | "image" | "manual" | "offline" | "running" | "failed" | "app_closed" | "app_password";
 
 export interface DeviceUpdate {
   current: string;
@@ -4047,6 +4136,10 @@ export interface DeviceUpdate {
   fromHere?: boolean;
   /** D1232: how "image": an updater beside the container replaces it at night. Absent: none came by lately. */
   nightly?: import("./updater.ts").NightUpdater;
+  /** D1300: how "image": this version needs something the container's image hasn't got. */
+  newImage?: true;
+  /** D1300: the latest one didn't run in that container: a tap tries it again, a night doesn't, and the image's line stands beside it. */
+  tried?: true;
   /** An update under way or just finished; absent when idle. */
   phase?: UpdatePhase;
   progress?: number; // downloading, 0..1

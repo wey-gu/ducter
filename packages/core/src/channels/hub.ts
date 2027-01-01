@@ -26,14 +26,19 @@
 //    like an @: the model still judges the rest and passes on, D486), else the one the thread is
 //    with (chosen, and kept until they change it), else the default. Asking for one switches
 //    (the partner tool, D649); every partner's asks and results reach the one place.
+import { onlyAgrees, shortVerb } from "@ducter/protocol/src/ask-text.ts";
 import { CHANNEL_KINDS } from "@ducter/protocol";
 import type { Bodies, ChannelKind, ChannelView, ChatThread, LangTag, LogEvent, ReplyWant, ServerFrame } from "@ducter/protocol";
 import { fill, THREAD_CHARS, THREAD_MESSAGES, words as wordsIn } from "@ducter/protocol";
 import { formPlain } from "@ducter/protocol/src/form.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { redact } from "@ducter/protocol/src/redact.ts";
+import { cutAtWord } from "@ducter/protocol/src/names.ts";
 import { memoryLineLink, notedLine, recallLineWords } from "@ducter/protocol/src/memory-line.ts";
+import { unsaidScope } from "@ducter/protocol/src/write-told.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
+import { wasThereBefore } from "../cause.ts";
+import { GO_WORDS, HOLD_WORDS } from "../go-words.ts";
 import { realClock, type Clock } from "../clock.ts";
 import type { MediaStore } from "../media.ts";
 import { defaultLine, inQuiet, quietEndsAt, type Quiet } from "../push.ts";
@@ -73,9 +78,6 @@ export const THREAD_WAIT_MS = 2_500;
 export const GO_WORD_MS = 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 
-const GO_WORDS = /^(好|好的|好啊|行|可以|嗯|ok|okay|go|yes|sure)[\s!！。.~～]*$/i;
-const HOLD_WORDS = /^(先等等|等等|先别|先不|不用|hold|wait|not now|no)[\s!！。.~～]*$/i;
-
 // The hub's own words in a chat app (D292: zh and en; any other language falls back, ko → en).
 const HUB_WORDS = {
   zh: {
@@ -86,6 +88,7 @@ const HUB_WORDS = {
     already: "这个已经定了",
     hold: "先等等",
     go: "好，{label}",
+    does: "按「好」就是：{label}",
     goPlain: "就这样",
     said: "你说：{s}",
     byDefault: "你没回，我照原计划做了",
@@ -116,6 +119,7 @@ const HUB_WORDS = {
     already: "Already decided",
     hold: "Hold",
     go: "Go: {label}",
+    does: "Go means: {label}",
     goPlain: "OK",
     said: "You said: {s}",
     byDefault: "No answer, so I went ahead",
@@ -152,6 +156,8 @@ export interface ChannelDeps {
   /** The conversation's language (D292); the hub's own words come through the fallback chain (ko → en). */
   lang: () => LangTag;
   personaName: () => string;
+  /** D1266: the events that woke the turn a partner is in now; none: it is in no turn. */
+  turn?: (persona: string) => readonly number[];
   /** D516: the home's partners, the default first; absent or one: nothing about partners shows. */
   partners?: () => { id: string; name: string }[];
   /** D531: a partner's name and look (the default's too, with one partner), for a chat app that shows each sender's own. */
@@ -396,10 +402,15 @@ export function createChannels(deps: ChannelDeps): Channels {
   const typing = new Map<ChannelKind, { until: number; timer?: unknown }>();
   const held: { decisionId?: string; run: () => void }[] = [];
   let releaseTimer: unknown;
-  let lastUser: { seq: number; via?: ChannelKind; at: number; who?: string } | undefined;
   /** D1076: the chat (and thread) of the person's message that started a task, from its job;
    *  only that task's questions go there, never another task's or an Auto's that asks meanwhile. */
   const taskTurn = new Map<string, Route>();
+  /** D1298: a task that was there before the words it now answers → those words. It asks where they were said
+   *  only until they are answered; its own work asks in the person's own place, before and after. */
+  const guests = new Map<string, number>();
+  const guestsGone = (seq: number) => {
+    for (const [taskId, words] of guests) if (words === seq) guests.delete(taskId), taskTurn.delete(taskId);
+  };
   let fromChat = 0; // >0 while the hub itself logs a message or a decision (synchronous appends)
   let paused = false;
   let binding: ChannelBinding | undefined; // D856
@@ -412,6 +423,7 @@ export function createChannels(deps: ChannelDeps): Channels {
     already: () => w().already,
     hold: () => w().hold,
     go: (label: string) => fill(w().go, { label: label || w().goPlain }),
+    does: (label: string) => fill(w().does, { label }),
     said: (s: string) => fill(w().said, { s }),
     byDefault: () => w().byDefault,
     still: (t: string) => fill(w().still, { t }),
@@ -883,6 +895,8 @@ export function createChannels(deps: ChannelDeps): Channels {
   type Route = { kind: ChannelKind; mode: "turn" | "own"; chat?: string; thread?: string };
   /** D531: the person's @-mentions in a shared channel this run (their seq → the channel and the thread to answer in). */
   const mentionOf = new Map<number, { chat: string; thread: string }>();
+  /** D1298: the words in a thread that already have an answer there; what comes late after it is news, for the person's own place. */
+  const answeredThere = new Set<number>();
   const placeNow = (): ChannelKind | undefined => {
     const r = store.lastRoute();
     return r !== "app" && reach(r) ? r : undefined;
@@ -1036,10 +1050,12 @@ export function createChannels(deps: ChannelDeps): Channels {
     releaseTimer = undefined;
     const q = deps.quiet();
     if (inQuiet(clock.now(), q)) return void (releaseTimer = clock.setTimeout(release, quietEndsAt(clock.now(), q) - clock.now() + 1000));
-    for (const h of held.splice(0)) if (!h.decisionId || decisions.isPending(h.decisionId)) h.run();
+    for (const h of held.splice(0)) if (!h.decisionId || askable(h.decisionId)) h.run();
   };
 
   // ---------- decisions ----------
+  /** D1292: no answer yet, and neither put off nor set aside with its task: only then is it sent, or answered by a typed word. */
+  const askable = (id: string) => decisions.isPending(id) && !["later", "aside", "over"].includes(decisions.stands?.(id) ?? "");
 
   const tapData = (option: "go" | "hold" | "always", id: string) => `${option === "go" ? "g" : option === "always" ? "a" : "h"}:${id}`;
   const openButton = (decisionId?: string): OutButton[] => {
@@ -1084,13 +1100,17 @@ export function createChannels(deps: ChannelDeps): Channels {
       card.words = labelled(kind, who, said);
       // D601 (GQ4): the offer leads the card, in one line, when this kind was said go to twice.
       if (d.always?.often) card.words = `${W.often()}\n\n${card.words}`;
-      text = `${card.words}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
+      // D1292: a chat app cuts a long button, so what the Go does is said whole over it.
+      const does = buttoned && !onlyAgrees(d.goLabel) && !shortVerb(d.goLabel.trim()) ? `\n\n${W.does(d.goLabel.trim())}` : "";
+      // D1301: what Always do this would cover, before the press, where there is one to press.
+      const scope = buttoned && deps.always ? unsaidScope(deps.lang(), d.always?.conn) : undefined;
+      text = `${card.words}${does}${scope ? `\n\n${scope}` : ""}\n\n_${defaultLine(d, deps.lang(), clock.now(), buttoned && d.goLabel ? W.go(d.goLabel) : undefined)}_`;
       // No buttons there (WeChat): say which words answer it; the hub reads them (GO_WORDS).
       if (!buttoned) text += `\n\n${W.reply(d.goLabel)}`;
       // D837: a teammate's ask also offers 以后 {name} 交来的都接 / Always take from {name}
       // (the tap keeps the rule and takes this one; core's always dep carries it out).
       const second = d.always && deps.always ? { label: W.always(d), data: tapData("always", d.decisionId) } : d.handFrom && deps.always ? { label: W.takeFrom(d.handFrom.name), data: tapData("always", d.decisionId) } : undefined;
-      buttons = [{ label: W.go(d.goLabel), data: tapData("go", d.decisionId), style: "primary" }, ...(second ? [second] : []), { label: W.hold(), data: tapData("hold", d.decisionId) }];
+      buttons = [{ label: W.go(d.goLabel), data: tapData("go", d.decisionId), style: "primary" }, ...(second ? [second] : []), { label: holdWords(d), data: tapData("hold", d.decisionId) }];
     }
     text += hintOf(kind);
     void say(kind, text, { buttons, seq, who, ...(r.chat ? { chat: r.chat } : {}), ...(r.thread ? { replyTo: r.thread } : {}) }).then((ids) => {
@@ -1100,12 +1120,14 @@ export function createChannels(deps: ChannelDeps): Channels {
     });
   };
 
+  /** D1301: a run's question is held in its own words (先停下 / Stop here). */
+  const holdWords = (d: Bodies["decision"] | undefined) => (d?.write?.more && d.holdLabel ? d.holdLabel : W.hold());
   const endLine = (r: Bodies["decision_resolved"], d: Bodies["decision"] | undefined) => {
     if (r.by === "ended") return W.settled(); // D481: closed by what happened
     if (r.by === "default") return W.byDefault();
     if (r.option === "go" && r.always && d) return W.alwaysSaid(W.always(d));
     if (r.option === "go") return W.said(W.go(d?.goLabel ?? ""));
-    if (r.option === "hold") return W.said(W.hold());
+    if (r.option === "hold") return W.said(holdWords(d));
     return W.said((r.text ?? "").slice(0, 120));
   };
   const resolvedOf = new Map<string, Bodies["decision_resolved"]>();
@@ -1117,6 +1139,12 @@ export function createChannels(deps: ChannelDeps): Channels {
     void edit(c.kind, c.chat, c.ids[c.ids.length - 1]!, text);
   };
 
+  /** The message of theirs the partner's turn answers now: the newest, when they were all said in one place. */
+  const askedIn = (e: LogEvent): number | undefined => {
+    const seqs = e.origin === "partner" ? (deps.turn?.(whoseOf(e.stream) ?? DEFAULT_PARTNER) ?? []).filter((s) => users.has(s)) : [];
+    const spots = new Set(seqs.map((s) => ((at) => `${users.get(s)!.via ?? "app"}|${at?.chat ?? ""}|${at?.thread ?? ""}`)(mentionOf.get(s))));
+    return spots.size === 1 ? seqs.at(-1) : undefined;
+  };
   const onDecision = (e: LogEvent) => {
     const d = e.body as Bodies["decision"];
     if (d.findId) return; // a find's step rides in its note (D165)
@@ -1129,20 +1157,17 @@ export function createChannels(deps: ChannelDeps): Channels {
     const asked = d.taskId ? taskTurn.get(d.taskId) : undefined;
     if (asked) route = reach(asked.kind) ? asked : undefined;
     else if (d.taskId) route = place ? { kind: place, mode: "own" } : undefined;
-    // The partner's own question during a turn that is still now, the same partner's: where it
-    // started (an app's turn: not mirrored). D1033: in the thread of the @-mention that started it.
-    else if (lastUser && clock.now() - lastUser.at < TURN_MS && lastUser.who === whoseOf(e.stream)) {
-      const at = mentionOf.get(lastUser.seq);
-      route = lastUser.via && reach(lastUser.via) ? { kind: lastUser.via, mode: "turn", ...(at ? { chat: at.chat, thread: at.thread } : {}) } : undefined;
-    }
-    else if (place) route = { kind: place, mode: "own" };
+    // D1266: the partner's own question goes where the message its turn answers was said (an app's turn: not
+    // mirrored; D1033: in that @-mention's thread). A turn nothing of theirs woke asks in their own place,
+    // never in the thread that happens to be the latest.
+    else route = routeOf(askedIn(e)) ?? (askedIn(e) === undefined && place ? { kind: place, mode: "own" } : undefined);
     if (!route || (route.mode === "own" && deps.notifyOff?.())) return;
     const r = route;
     // The partner's own words about a task's question (D129), when they come in time.
     const go = (said: string) => {
       const w = words.get(d.decisionId);
       if (w) clock.clearTimeout(w.timer), words.delete(d.decisionId);
-      if (!decisions.isPending(d.decisionId)) return;
+      if (!askable(d.decisionId)) return;
       const run = () => sendCard(r.kind, d, said, e.seq, r, whoseOf(e.stream));
       if (r.mode === "own") own(run, d.decisionId);
       else run();
@@ -1165,6 +1190,8 @@ export function createChannels(deps: ChannelDeps): Channels {
     else run();
     const job: Job = { kind: r.kind, who, chat: r.chat ?? acc.chat, ...(r.thread ? { thread: r.thread } : {}), title: b.text, replyTo: b.replyTo };
     jobs.set(b.jobId, job);
+    // D1298: a shared thread hears the answer, never a line about the work: 👀 on their message says it is under way.
+    if (r.thread) return;
     // An app that can't edit gets no status line: one more message there, never brought up to date.
     if (!live.get(r.kind)?.ch.caps.edit) return void jobs.set(b.jobId, job);
     job.timer = clock.setTimeout(() => {
@@ -1184,19 +1211,30 @@ export function createChannels(deps: ChannelDeps): Channels {
       jobs.delete(id);
     }
   };
+  /** What they said, short enough for a line about it. */
+  const theirWords = (seq: number): string | undefined => {
+    const e = log.read({ fromSeq: seq, limit: 1 })[0];
+    const text = e?.seq === seq && e.kind === "user_msg" ? String((e.body as Bodies["user_msg"]).text ?? "").replace(/\s+/g, " ").trim() : "";
+    return text ? cutAtWord(text, 40) : undefined;
+  };
   const onJob = (b: Bodies["job_status"]) => {
     const job = jobs.get(b.jobId);
     if (!job) return;
-    if (b.taskId && !taskTurn.has(b.taskId)) {
+    // D1298: a task that was there before these words has its own work, its own name and its own questions.
+    const guest = !!b.taskId && job.replyTo !== undefined && wasThereBefore(log, b.taskId, job.replyTo);
+    if (b.taskId && guest && b.state === "running" && !taskTurn.has(b.taskId)) guests.set(b.taskId, job.replyTo!);
+    if (b.taskId && !taskTurn.has(b.taskId) && (!guest || b.state === "running")) {
       taskTurn.set(b.taskId, { kind: job.kind, mode: "turn", chat: job.chat, ...(job.thread ? { thread: job.thread } : {}) });
       if (taskTurn.size > 500) taskTurn.delete(taskTurn.keys().next().value!);
     }
-    if (b.text) job.title = b.text;
+    if (guest) job.title = theirWords(job.replyTo!) ?? job.title;
+    else if (b.text) job.title = b.text;
     if (b.state === "running") {
       job.started = true;
       if (job.statusId) void edit(job.kind, job.chat, job.statusId, W.still(job.title));
       return;
     }
+    if (job.replyTo !== undefined) guestsGone(job.replyTo);
     job.done = true;
     job.finalLine = b.state === "done" ? W.done(job.title) : W.failed(job.title);
     if (job.timer) clock.clearTimeout(job.timer);
@@ -1216,14 +1254,11 @@ export function createChannels(deps: ChannelDeps): Channels {
           // D516: words one partner passed on (D486) during a chat app's turn: the partner they went
           // to answers in that chat app too, and the person is talking with it there now.
           if (b.passed) {
-            const t = lastUser;
-            // D649: a switch carries the chat app it was asked in, so a later message in another
-            // chat app can't move the wrong thread; a plain pass (D486) reads the turn as before.
-            const via = b.passed.via && (CHANNEL_KINDS as readonly string[]).includes(b.passed.via) ? b.passed.via : t?.via;
-            const turnSeq = b.passed.seq ?? t?.seq;
+            // D649, D1266: it carries the chat app and the message it was asked in; with none, it came from no chat.
+            const via = b.passed.via && (CHANNEL_KINDS as readonly string[]).includes(b.passed.via) ? b.passed.via : undefined;
+            const turnSeq = b.passed.seq;
             const at = turnSeq !== undefined ? mentionOf.get(turnSeq) : undefined;
-            const now = b.passed.via ? true : !!t && clock.now() - t.at < TURN_MS;
-            if (via && now) {
+            if (via) {
               users.set(e.seq, { seq: e.seq, via, at: clock.now() });
               // D571: passed during a turn in a channel thread: it answers in that thread, which is with it now.
               const id = whoseOf(e.stream);
@@ -1236,8 +1271,7 @@ export function createChannels(deps: ChannelDeps): Channels {
             return;
           }
           const via = hubVia(b.via);
-          lastUser = { seq: e.seq, ...(via ? { via } : {}), at: clock.now(), who: whoseOf(e.stream) };
-          users.set(e.seq, lastUser);
+          users.set(e.seq, { seq: e.seq, ...(via ? { via } : {}), at: clock.now() });
           if (users.size > 500) users.delete(users.keys().next().value!);
           store.setLastRoute(via ?? "app");
           if (via) startTyping(via);
@@ -1252,7 +1286,13 @@ export function createChannels(deps: ChannelDeps): Channels {
           if (b.decisionId) return void words.get(b.decisionId)?.send(b.text);
           if (!b.text.trim() && !b.media?.length) return;
           dropUnstartedJobs(b.replyTo);
-          const r = routeOf(b.replyTo);
+          if (b.replyTo !== undefined) guestsGone(b.replyTo);
+          // D1298: the first answer to words said in a thread lands there however late: it was promised there, and
+          // whoever reads the thread waits for it.
+          const u = b.replyTo !== undefined && b.text.trim() && !answeredThere.has(b.replyTo) ? userAt(b.replyTo) : undefined;
+          const first = u?.via && reach(u.via) ? mentionOf.get(u.seq) : undefined;
+          if (first) answeredThere.add(b.replyTo!), keepFew(answeredThere);
+          const r: Route | undefined = first ? { kind: u!.via!, mode: "turn", chat: first.chat, thread: first.thread } : routeOf(b.replyTo);
           if (!r) return;
           // A late answer quotes the message it answers, so it never reads as about the last one.
           const quoted = r.mode === "own" && b.replyTo !== undefined ? svcOf.get(b.replyTo) : undefined;
@@ -1314,7 +1354,7 @@ export function createChannels(deps: ChannelDeps): Channels {
           return;
         }
         case "decision":
-          if (!(e.body as Bodies["decision"]).taskId) dropUnstartedJobs(lastUser && clock.now() - lastUser.at < TURN_MS ? lastUser.seq : undefined);
+          if (!(e.body as Bodies["decision"]).taskId) ((seq) => seq !== undefined && dropUnstartedJobs(seq))(askedIn(e));
           return onDecision(e);
         case "decision_resolved": {
           const r = e.body as Bodies["decision_resolved"];
@@ -1367,6 +1407,8 @@ export function createChannels(deps: ChannelDeps): Channels {
     // in a Slack channel it was added to is, for the linked person only. D571: so is a reply in a
     // thread a partner answers in, without an @ (a teammate's there: silence, no stranger line).
     const thread = !m.direct && !m.mention && m.replyTo ? threadOf(kind, m.chat, m.replyTo) : undefined;
+    // D1298: a reply that opens by naming someone else is for them; the thread notes it missed it (D580).
+    if (thread && m.toOthers) return missedIn(kind, m.chat, thread.ts, m.id), note(kind, "ignored: a thread reply to someone else");
     if (!m.direct && !m.mention && !thread) return note(kind, m.replyTo && !m.direct ? "ignored: a thread it doesn't answer in" : "ignored: not a direct message");
     const acc = rec.linked;
     // D580: dropped unread; the thread notes it missed something, so the person's next words there bring it.
@@ -1436,7 +1478,7 @@ export function createChannels(deps: ChannelDeps): Channels {
     if (!m.forwarded && !m.files?.length && !m.externalQuote && (!m.replyTo || [...cards.values()].some(inThread))) {
       const goWord = GO_WORDS.test(text) ? "go" : HOLD_WORDS.test(text) ? "hold" : undefined;
       if (goWord) {
-        const open = [...cards].filter(([id, c]) => c.kind === kind && inThread(c) && c.policy === "buttons" && clock.now() - c.at < GO_WORD_MS && decisions.isPending(id));
+        const open = [...cards].filter(([id, c]) => c.kind === kind && inThread(c) && c.policy === "buttons" && clock.now() - c.at < GO_WORD_MS && askable(id));
         if (open.length === 1) return decideFromChat(kind, open[0]![0], goWord);
       }
     }

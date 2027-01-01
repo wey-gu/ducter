@@ -41,7 +41,7 @@ test("words of a turn the work opened are read with their reason, and still show
   expect(x.inputs[0]).toContain(UNASKED_NOTE);
 });
 
-test("a line written after say is asked about, never shown as it is", async () => {
+test("a line written after say, with nothing learnt since, is not said again (D1266)", async () => {
   const x = setup(async (i, s) => {
     if (!i.includes("[whose step") && i.includes("copied")) {
       await x.fc.callTool("say", { text: "The photos are on the NAS.", why: "result" });
@@ -52,7 +52,7 @@ test("a line written after say is asked about, never shown as it is", async () =
   x.report("done", "copied");
   await x.partner.idle();
   expect(x.said()).toEqual(["The photos are on the NAS."]);
-  expect(x.inputs[1]).toContain('after you had said what matters, so it wasn\'t shown: "Noted."');
+  expect(x.inputs).toHaveLength(1);
 });
 
 test("words with no reason are read without one", async () => {

@@ -102,7 +102,7 @@ func (a *App) bare(r row) bool {
 	case e == nil:
 		return false
 	case e.User != nil:
-		return true
+		return len(a.cardsUnder(e)) == 0 // D1266: its card stands between
 	case e.AI != nil:
 		return e.AI.Cal == nil && len(e.AI.UI) == 0 && len(e.AI.Media) == 0 && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
 	case e.Job != nil:
@@ -236,7 +236,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
-		if (d.Stalled != nil || d.Keep != nil) && d.HoldLabel != "" {
+		if (d.Stalled != nil || d.Keep != nil || d.Write != nil && d.Write.More != nil) && d.HoldLabel != "" {
 			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
 		}
 	}
@@ -262,7 +262,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 // D482: one grammar): the action first, named by what it does; 先不用 · 回复… ·
 // 晚点再问我 as quiet text after it; the default once, inside the card, with
 // Details when a task asks; Reply… opens its field in place of the row.
-func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Task, key string, details bool) {
+func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Task, key string, details bool, f askFold) {
 	t := a.T
 	about := a.decisionAbout(d)
 	ui.Column(c.Key("tray:" + d.DecisionID)).Gap(t.S2).MaxWidth(t.BubbleMeasure).MaxWidthPercent(84).Children(func() {
@@ -292,6 +292,7 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 			if a.autoAskLead(d) != "" {
 				ui.Column(c.Key("chg")).Padding(t.S1, 0, t.S2, 0).Children(func() { a.autoAskBox(c, d) }) // D1221
 			}
+			a.askRestRow(c, d, f, "conv", t.InkSoft)
 			a.decideRow(c, d, about, t.ControlSM, t.Surface, nil, func() {
 				if d.Cal == nil {
 					a.defaultUnder(c, d, t.InkMuted, t.XS+1, foot)

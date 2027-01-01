@@ -4,15 +4,22 @@
 //
 // Migrations run on open, by PRAGMA user_version:
 //   1: the bigram index (back-filled from every indexed event) and the spine tables.
+//
+// A new schema takes two releases (D1300). First one that can open it (OPENS_SCHEMA) and still writes the old one, then,
+// once people have that, one that brings Logs to it (SCHEMA_VERSION). So the release before can always take over from
+// one that doesn't run, in a container or on a server. A Log past OPENS_SCHEMA is refused before anything is written.
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
+import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { createReadLog } from "./kept.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
+import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
@@ -25,13 +32,44 @@ export interface SqliteLog extends LogStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 2;
+/** The newest schema this Ducter can open and write: raised a release before SCHEMA_VERSION is. */
+export const OPENS_SCHEMA = 2;
+/** How a Ducter ends that is older than its Log: nobody should count it as one that crashed (docker/keep.py). */
+export const EXIT_OLDER = 78;
+
+export class NewerLog extends Error {
+  constructor(zh = /^zh/i.test(process.env.DUCTER_LOCALE || process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "")) {
+    super(
+      zh
+        ? `这个 Ducter（${DUCTER_VERSION}）比存下这些对话的那个旧，打不开，所以什么都没动。换上更新的版本再启动。`
+        : `This Ducter (${DUCTER_VERSION}) is older than the one that kept this conversation and can't open it, so nothing was changed. Start it with a newer version.`,
+    );
+  }
+}
+
+/** Throws for a Log that a newer Ducter brought further than this one knows. Only reads. */
+function refuseNewer(db: Database): void {
+  if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version > OPENS_SCHEMA) throw new NewerLog();
+}
+/** The same for a folder, before a start touches anything in it. */
+export function refuseNewerLog(path: string): void {
+  if (!existsSync(path)) return;
+  using db = new Database(path, { readwrite: true });
+  refuseNewer(db);
+}
+/** The schema a Log is at; undefined where there is none. Only reads. */
+export function schemaIn(path: string): number | undefined {
+  if (!existsSync(path)) return undefined;
+  using db = new Database(path, { readwrite: true });
+  return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+}
 const CANDIDATES = 50; // per ranked list, before fusion
 
 const MAX_INDEXED_CHARS = 16_000;
 
 /** Views with no words of their own to search: a hit lands on the source (D667's info line has none). D838: a task card's title and line are searchable in the conversation. */
-const DERIVED_KINDS = new Set(["subject_info"]);
+const DERIVED_KINDS = new Set(["subject_info", /* D1212: a number held for an entry that was lost */ "missing"]);
 
 /** Collects searchable text from an event body (skips raw harness payloads). */
 export function textOf(body: unknown): string {
@@ -47,6 +85,74 @@ export function textOf(body: unknown): string {
   };
   walk(body);
   return out.join("\n").slice(0, MAX_INDEXED_CHARS);
+}
+
+/** What the search indexes hold of one event; empty: nothing. */
+const indexed = (kind: string, body: unknown) => (DERIVED_KINDS.has(kind) ? "" : textOf(body));
+
+/** Rows in place of ones that only held their number (`held`: that kind), search too. Some at a time: Ducter may be writing. */
+export function putRows(db: Database, rows: [number, ...(string | number | null)[]][], held: string): void {
+  const put = db.prepare("UPDATE events SET ts = ?, persona = ?, stream = ?, origin = ?, kind = ?, body = ?, supersedes = ? WHERE seq = ? AND kind = ?");
+  const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
+  const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
+  for (let i = 0; i < rows.length; i += 200)
+    db.transaction(() => {
+      for (const [seq, ...r] of rows.slice(i, i + 200)) {
+        if (!put.run(...r, seq, held).changes) continue;
+        const text = indexed(r[4] as string, JSON.parse(r[5] as string));
+        if (text) fts.run(seq, text), bg.run(seq, indexText(text));
+      }
+    })();
+}
+
+/** Forgotten: written down for good (forget.ts), and gone from every entry here it holds for, search and digests too. `done`: what an entry is after already; `had`: what all that was here is. */
+export function forgetIn(db: Database, some: Forget[], now = new Date().toISOString(), had: string[] = [], done = new Map<number, string[]>()): void {
+  for (const { seq, ...w } of wordsIn(db).now) {
+    const body = leftOf({ ...w, done: done.get(seq) ?? had }, some.filter((f) => f.until !== UNREAD), now)!.body;
+    if (body === w.body) continue;
+    db.query("UPDATE events SET body = ? WHERE seq = ?").run(body, seq);
+    db.query("DELETE FROM events_fts WHERE rowid = ?").run(seq);
+    db.query("DELETE FROM events_bg WHERE rowid = ?").run(seq);
+    const text = textOf(JSON.parse(body));
+    if (text) db.query("INSERT INTO events_fts (rowid, text) VALUES (?, ?)").run(seq, text), db.query("INSERT INTO events_bg (rowid, text) VALUES (?, ?)").run(seq, indexText(text));
+  }
+  noteForgets(db, some, now, had);
+}
+
+/**
+ * The one way words from outside come into a Log (a backup that comes back, Try again): `put`, and in the same step everything that
+ * was ever forgotten, as it is in this Log and as the place has it (`told`), is done to all that isn't after it. What is after a forget
+ * is never judged by a clock: what was here is after all this Log knew (`had`), and what comes says for itself what it is after
+ * (`Apart.done`; `put` returns it by number), and a forget what was missing when it was said (`Forget.also`). Only between two ways of one home, which have no order, does the time decide; by the
+ * newest entry when the clock is behind it.
+ */
+export function bringWords(db: Database, put: () => Map<number, string[]>, told: Forget[], had = forgetsIn(db).map((f) => f.id)): void {
+  db.transaction(() => {
+    const done = put();
+    const own = forgetsIn(db);
+    const last = (db.query("SELECT max(ts) AS ts FROM events").get() as { ts: string | null }).ts ?? "";
+    const now = new Date().toISOString();
+    forgetIn(db, [...own, ...told.filter((f) => !own.some((x) => x.id === f.id))], last > now ? last : now, had, done);
+  })();
+}
+
+/** Search made again for a Log whose events were put in by themselves (D1212, a backup). Nothing else has it open. */
+export function indexEvents(db: Database, said?: (seq: number) => void): void {
+  const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
+  const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
+  const next = db.query("SELECT seq, kind, body FROM events WHERE seq > ? ORDER BY seq LIMIT 2000");
+  for (let at = 0; ; ) {
+    const rows = next.all(at) as Pick<Row, "seq" | "kind" | "body">[];
+    if (!rows.length) return;
+    db.transaction(() => {
+      for (const r of rows) {
+        const text = indexed(r.kind, JSON.parse(r.body));
+        if (text) fts.run(r.seq, text), bg.run(r.seq, indexText(text));
+      }
+    })();
+    at = rows.at(-1)!.seq;
+    said?.(at);
+  }
 }
 
 /**
@@ -140,6 +246,12 @@ export const logCacheKb = (memory: number) => Math.round(Math.min(64, Math.max(4
 export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
   const db = new Database(opts.path, { create: true });
+  try {
+    refuseNewer(db);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
   // The Log is every conversation: owner-only, like devices.db and mcp.secret. SQLite creates
   // -wal/-shm with the main file's mode, so it is set before WAL is on (and fixed on old installs).
   const ownerOnly = () => {
@@ -232,6 +344,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     }, ms);
     washing.unref?.();
   };
+
+  const washSoon = () => ((toWash = true), washLater(0));
 
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
@@ -326,7 +440,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     // Seq is taken inside the write transaction, so it stays gapless and unique.
     e.seq = (maxSeq.get() as { h: number }).h + 1;
     insert.run(e.seq, e.ts, e.persona, e.stream, e.origin, e.kind, json, e.supersedes ?? null);
-    const text = DERIVED_KINDS.has(e.kind) ? "" : textOf(e.body);
+    const text = indexed(e.kind, e.body);
     if (text) {
       insertFts.run(e.seq, text);
       insertBg.run(e.seq, indexText(text));
@@ -419,6 +533,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     read,
     wouldRead: (q) => reads.read(q),
 
+    words(fromSeq, beforeSeq, steps) {
+      const step = `(kind = 'task_event' AND instr(body, '"role":"tool"') > 0)`;
+      return (db.query(`SELECT seq, stream, kind, body AS text, ${step} AS step FROM events WHERE seq >= ? AND seq < ? AND (NOT ${step}${steps ? " OR instr(body, 'scratch/') > 0" : ""})`).all(fromSeq, beforeSeq) as { seq: number; stream: string; kind: string; step: number; text: string }[]).map((x) => ({ ...x, step: !!x.step }));
+    },
+
     search(query, { stream, limit = 20, beforeSeq } = {}) {
       const terms = query.trim().split(/\s+/).filter(Boolean);
       if (!terms.length) return [];
@@ -499,27 +618,21 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       drop: (taskId, key) => void db.prepare("DELETE FROM session_links WHERE task = ? AND key = ?").run(taskId, key),
     },
 
-    forgetIn(seq, body) {
+    forget(o) {
       // D327: the one exception to append-only. The person told Ducter to forget what it read from
       // outside the conversation (their agents' records) and showed them; their words and the
       // partner's are never rewritten. D651 (private research, 2026-11-28): content brought in from another
       // app is the one further case — it is the person's own words said elsewhere, read from
       // outside, so removing that source forgets them too (phase 2's removal). The search
       // indexes forget it too.
-      db.transaction(() => {
-        db.prepare("UPDATE events SET body = ? WHERE seq = ?").run(JSON.stringify(body), seq);
-        db.prepare("DELETE FROM events_fts WHERE rowid = ?").run(seq);
-        db.prepare("DELETE FROM events_bg WHERE rowid = ?").run(seq);
-        const text = textOf(body);
-        if (text) {
-          insertFts.run(seq, text);
-          insertBg.run(seq, indexText(text));
-        }
-      })();
+      const now = new Date(clock.now()).toISOString();
+      // What Try again found and waits for a start has words of before.
+      const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), reads.redone(), lies(), washSoon();
+      const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
+      lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
       start?.forget();
-      reads.redone();
-      toWash = true;
-      washLater(0);
+      reads.redone(), lies(), washSoon();
     },
 
     spine,

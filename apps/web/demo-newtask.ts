@@ -5,12 +5,15 @@
 // DEMO_FAIL=offline|failed: every task_new is refused that way (the card's error line).
 // D416 DEMO_AGY=app_only|too_old|broken|signin|login|ready: Antigravity on the home in that state
 // (its card row; ready: on New task's agent list with its own models and effort menu).
+// D1299 DEMO_GROK=missing|old|signedout|ready: Grok Build on the home in that state.
+// D1266 DEMO_READ=900: the folder their words name is read by a stand-in for the small model, in that many ms.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startCore } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
 import type { Bodies, BranchChanges, DeviceHarness, Place, TaskCard } from "@ducter/protocol";
 import type { ListedModel, Runner } from "@ducter/protocol/src/internal.ts";
+import type { DecideQuestion } from "../../packages/core/src/decide.ts";
 import { createModelCatalog } from "../../packages/core/src/models.ts";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
@@ -64,6 +67,9 @@ if (agy) {
   });
 }
 
+const grok = process.env.DEMO_GROK;
+if (grok) harnesses.push({ harness: "grok", installed: grok === "signedout" || grok === "ready", loggedIn: grok === "ready", canBePartner: false, ...(grok === "ready" ? { version: "2.0.21", billing: "plan" as const } : {}), ...(grok === "old" ? { version: "1.0.106", trouble: { kind: "too_old" as const, need: "2.0.5" }, installable: true } : {}) });
+
 // D202: each agent's own model list, as Claude Code 2.1.322 and Codex 0.167.1 gave it (trimmed).
 const E = ["low", "medium", "high", "xhigh", "max"];
 const lists: Record<string, ListedModel[]> = {
@@ -84,6 +90,10 @@ const lists: Record<string, ListedModel[]> = {
     { id: "gpt-6-luna", label: "GPT-6-Luna", efforts: E, defaultEffort: "medium" },
   ],
   // D416: an Antigravity listing as OAR 0.124 describes it (Flash with low/medium/high; Pro's menu read from its own).
+  grok: [
+    { id: "grok-4.7", label: "Grok 4.7", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", default: true },
+    { id: "grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"], defaultEffort: "high" },
+  ],
   antigravity: [
     { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", efforts: ["low", "medium", "high"] },
     { id: "gemini-3.8-pro", label: "Gemini 3.8 Pro", efforts: ["low", "high"] },
@@ -91,7 +101,15 @@ const lists: Record<string, ListedModel[]> = {
   ],
 };
 
+const readMs = Number(process.env.DEMO_READ ?? 0);
+const readPlace = async (q: DecideQuestion) => {
+  await Bun.sleep(readMs);
+  const [list = "", words = ""] = q.state.split("Their words:");
+  const hit = [...list.matchAll(/^(f\d+): ([^ ,]+)/gm)].find((m) => words.toLowerCase().includes(m[2]!.toLowerCase()));
+  return { pick: hit?.[1] ?? "none" };
+};
 const core = startCore({ ooSource: noOo,
+  ...(readMs ? { decide: { backend: () => ({ id: "model" as const, read: readPlace }) } } : {}),
   persona: { id: "default", name: "Ducter", identity: "" },
   models: createModelCatalog({ read: async (_device, harness) => lists[harness] }),
   hostname: process.env.DUCTER_HOST || "127.0.0.1",
@@ -108,9 +126,18 @@ const runner = {
     if (fail) throw Object.assign(new Error(fail === "offline" ? "MacBook is offline" : "the worktree couldn't be made"), fail === "offline" ? { name: "DeviceOfflineError" } : {});
     const taskId = `t_you${++n}`;
     const place = input.place?.kind === "repo" ? { ...input.place, branch: `ducter/${taskId}`, baseBranch: input.place.baseBranch ?? "main" } : (input.place ?? { kind: "none" as const });
-    log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_open", body: { taskId, title: input.title, project: input.project ?? "", place, harness: input.harness ?? "claude-code", ...(input.model ? { model: input.model } : {}), brief: input.brief, ...(input.origin ? { origin: input.origin } : {}) } });
+    log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_open", body: { taskId, title: input.title, project: input.project ?? "", place, harness: input.harness ?? "claude-code", ...(input.model ? { model: input.model } : {}), brief: input.brief, ...(input.placeBy ? { placeBy: input.placeBy } : {}), ...(input.origin ? { origin: input.origin } : {}) } });
     log.append({ stream: `task:${taskId}`, origin: "system", kind: "body_selected", body: { taskId, harness: input.harness ?? "claude-code", why: { kind: input.harness ? "you" : "default" } } });
     core.tasks.setState(taskId, "working", "hot");
+    if (input.placing) {
+      const again = (more: object) => log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_open", body: { ...(log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]!.body as Bodies["task_open"]), ...more } });
+      core.tasks.setState(taskId, "queued", "provisioning");
+      again({ placing: true });
+      void input.placing.then((f) => {
+        again(f ? { place: { ...f.place, branch: `ducter/${taskId}`, baseBranch: "main" }, placeBy: "words", ...(f.project ? { project: f.project } : {}) } : {});
+        core.tasks.setState(taskId, "working", "hot");
+      });
+    }
     return core.tasks.get(taskId)!;
   },
   send: async () => ({ delivered: "prompted" as const }),

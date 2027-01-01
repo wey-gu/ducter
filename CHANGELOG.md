@@ -1,5 +1,421 @@
 # Changelog
 
+## 0.1.406 - 2027-01-01
+
+<!-- whats-new
+zh: 任务留下的大文件、旧存档和容器，到时间会自己清掉
+en: Big files, old saves and containers that tasks leave behind now go by themselves
+-->
+
+**Ducter clears more of what it leaves on a disk**
+
+- Saved work is kept for at least 90 days after it was saved, and as long as its task isn't over, then deleted for good. When the disk is short, the oldest goes first, never before 30 days.
+- A week after a task finished, files over 50 MB it left outside its copies go, unless they, or anything beside them, were ever mentioned.
+- Containers a task starts with `docker run` or `docker create` from now on go a week after it finished, once they have been stopped for a day.
+- The first pass after this update only writes down what would go.
+- Heavy work goes to another computer, or waits, when a disk is nearly full.
+
+**Nothing is cleared on a server's word**
+
+- Work in a submodule, or in a clone with only part of its history, was let go when the server had it on a branch. That branch can be deleted the next day, so it is now always saved first.
+- A clone and the worktrees made from it are saved together and come back together. A worktree with submodules made from your own repository stays where it is.
+- Commits made in one of Ducter's worktrees on no branch stay in your repository when the worktree goes.
+
+## 0.1.405 - 2027-01-01
+
+<!-- whats-new
+zh: Mac 地图上的长问题，文字不再叠在一起
+en: A long question on the Mac's map no longer draws over itself
+-->
+
+**A long question reads right on the Mac's map**
+
+- A long question with no question mark in it was drawn over its own buttons and details in the card on the map. Each line now has its own place.
+- The card on the map now measures words by its own width, so what Go does is always said whole there.
+
+## 0.1.404 - 2027-01-01
+
+<!-- whats-new
+zh: 清理任务的工作副本前，先确认里面的东西都留好了
+en: Before a finished working copy is cleared, everything in it is proven kept
+-->
+
+**Clearing up after tasks loses nothing**
+
+- Before a working copy a task made is removed, Ducter now saves every stash, your own tags and notes, staged changes, commits on no branch, and files git ignores that no build makes. It compares the save with the copy first, and puts it all back if the task goes on, its remotes and git settings too.
+- A full copy saved after a shallow clone now keeps its whole history.
+- Whatever it can't save or can't check stays where it is.
+- A disk or folder mounted inside a working copy is never touched.
+- A project server that doesn't answer no longer holds up the clearing.
+
+## 0.1.403 - 2027-01-01
+
+<!-- whats-new
+zh: 在 NAS 或 Docker 里，Ducter 也能自己更新了
+zh: 新版本跑不起来时，自动换回原来的
+en: Ducter on a NAS or in Docker now updates itself
+en: A new version that doesn't run there is undone by itself
+-->
+
+**Ducter in a container updates itself**
+
+- Tap Update, or turn on Update automatically: it happens in the same container, with nothing beside it.
+- If a new version doesn't run there, the one before it comes back by itself, and the card says so.
+- If yours is from before this, run this one more time where your compose.yaml is: docker compose pull && docker compose up -d --force-recreate
+- Security: in a container, nothing a task leaves in your folder can run as root any more.
+
+## 0.1.401 - 2027-01-01
+
+<!-- whats-new
+zh: 往自己的笔记里连写很多条，不用一条条点了
+en: Adding many entries to your own notes no longer asks for each one
+-->
+
+**Many entries, two taps**
+
+- Always do this now also works for services that don't say who can see a change. It holds for adding more entries like the one you saw, in the same page or folder, not for changing what is there, and the card says so first.
+- A long run stops once to ask whether to keep going. What you allowed stays.
+- Looking up a page's name first no longer brings the question back.
+- When a service doesn't say clearly whether an entry was written, or only some were, Ducter says so and looks before it writes again.
+- This was tried with a made-up account, not a real one. If yours still asks each time, tell us which action the card names.
+
+## 0.1.400 - 2027-01-01
+
+<!-- whats-new
+zh: 原来的 Cursor 现在叫 Grok Build，可以把任务交给它了
+en: Cursor is now Grok Build, and it can take your tasks
+-->
+
+**Grok Build, formerly Cursor, takes tasks**
+
+- Install it on one of your computers, sign in from its card in Your devices, and pick it when you start a task.
+- If Cursor's older command line or an older Grok is there, its card says so and Update moves it to Grok Build.
+- If you added Cursor to Ducter before, it stays, and its card offers the newer version when it needs one.
+- This was built from its documentation and not yet tried with a real account. If something looks wrong, tell us.
+
+## 0.1.399 - 2027-01-01
+
+<!-- whats-new
+zh: Mac 上，任务也在地图上面打开，关上就回到原处
+en: On the Mac too, tasks open over the map; close one and you are where you were
+-->
+
+**On the Mac, a task opens over the map**
+
+- Press a house and its task opens in a panel beside it, while the map stays in view.
+- Esc, Back, the map itself or the button at the top lead back to the same spot.
+- The whole page is one press away, and its way back leads to the map again.
+
+## 0.1.398 - 2027-01-01
+
+<!-- whats-new
+zh: 在地图上点开一个任务，地图还在，关上就回到原处
+en: Open a task on the map and the map stays; close it and you are where you were
+-->
+
+**A task opens over the map**
+
+- Press a house and its task opens in a panel over the map. On a phone it comes up as a sheet.
+- Every way back leads to the same spot: Esc, Back, the map itself, or the button at the top. On a phone, pull the sheet down.
+- Press another house and the panel changes to that task.
+- The whole page is one press away, with what you were typing kept. Its way back leads to the map again.
+- The panel has the same name as its house, and opens the part of the work the house is talking about.
+
+## 0.1.397 - 2027-01-01
+
+<!-- whats-new
+zh: Slack 帖子里只有你问的事，不再冒出别的
+en: A Slack thread holds only what you asked there
+-->
+
+**Slack threads keep to the point**
+
+- Ask by @ in a channel and the thread gets the answer, without lines about how the work is going. The eyes on your message say it is under way.
+- When a task that was already busy with something else answers you, its other work no longer shows up in that thread.
+- The answer comes back to the thread you asked in, also when it takes long.
+- A reply that opens by naming someone else is left to them.
+
+## 0.1.396 - 2027-01-01
+
+<!-- whats-new
+zh: 手机上的地图像一幅画，跟着手走
+en: On a phone the map is one picture that moves with your hand
+-->
+
+**The map under your finger**
+
+- Pull the map past its top or its bottom and there is more land, hills above and meadow below, before it settles back.
+- Going near a place and back is one smooth movement. Two fingers or a double tap do it too, and you can stop halfway or turn round.
+- Names are written on the ground and are easier to read, by day and by night. What needs you is the one that stands out.
+- A question sits in a tray at the bottom that follows your finger, up to answer it, down to one line. On a small phone it starts as that line, so you see the map first.
+- A question that arrives while you are moving the map waits at the edge, and a press never lands on something that has just changed under your finger.
+- Fixed: in a browser, a long question could freeze the page, in the conversation, in an opened task and on the map.
+
+## 0.1.394 - 2027-01-01
+
+<!-- whats-new
+zh: 长问题不再占满屏幕，前面的对话一直看得见
+en: A long question no longer fills the screen; the conversation stays in view
+-->
+
+**A long question leaves room for the conversation**
+
+- When a question would take most of the screen, its card shows what it asks, its pictures small, and your answers. Read it all opens the rest in the same place.
+- Before you answer, the card says what else there is: what an independent check found, where the task came from, a file, or the exact words that go out.
+- Going to a question that needs you puts it low on the screen, with what was said before it above.
+- What Go does is always said in full, on the button or on a line above it. If there is too much to show, the card says so, and Read it all stands where Go would until you open it. This is so for short questions too.
+- In the list of tasks, the Mac's menu bar and notifications, a Go too long to read there is no longer cut short. Open the question to answer it.
+- On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
+- Pictures that come with a question now show in the conversation. They took no room there and were never seen.
+- A short question looks as it did.
+
+## 0.1.393 - 2027-01-01
+
+<!-- whats-new
+zh: 地图一按就到，从别处回来还在原来的地方
+en: The map is there the moment you press, and where you left it when you come back
+-->
+
+**The map comes at once**
+
+- Show the map answers right away. Every place, name and question is there first, over a soft picture of the land; the sharp pictures follow in their own places, and nothing moves.
+- Coming back to the map from a task or the conversation shows the same spot at once.
+- The list and the map no longer show through each other while they change.
+- The Mac app now brings the map's pictures with it, so the first look doesn't wait for your home. The download is about 11 MB larger.
+
+## 0.1.392 - 2027-01-01
+
+<!-- whats-new
+zh: 已经解决的问题，不会再挂着说在等你
+en: A question already settled no longer says it needs you
+-->
+
+**No more questions with nowhere to answer**
+
+- A task could go on saying it needs you after its question was already settled, for example a push that went out on your earlier Go. Its title showed the old question, and there was no card to answer it. Now it says what it is really waiting for.
+- Tasks stuck like that put themselves right when Ducter updates.
+
+## 0.1.391 - 2027-01-01
+
+<!-- whats-new
+zh: 在「文件」里改整个文件，你写的和它写的都不会丢
+en: Edit a whole file in Files, and neither your words nor its work get lost
+-->
+
+**Editing a file yourself loses nothing**
+
+- What you type while a save is on its way stays in the editor and says Not saved. Before, it looked saved and wasn't.
+- If the task changed other lines of the file since you opened it, both are kept. On the same lines, you see both and choose, place by place. Keep mine used to write over everything it had done.
+- When you choose, you see the line numbers and the lines around each place.
+- If you both added the same line, an import say, it is there once.
+- If the task deleted or renamed the file while you were in it, what you typed stays, and Put it back makes the file again.
+- Saving no longer depends on git. When git on that computer was broken, a save could be called saved without being written.
+- When no answer comes, Try again never writes twice and never blames the task for your own save.
+- Leave the file and come back: what you typed is still there, as long as the app or page stays open.
+
+## 0.1.390 - 2027-01-01
+
+<!-- whats-new
+zh: 你放下的事不会再提醒你，“晚点再问我”的问题一定会回来
+en: What you put down stays quiet, and a question you put off always comes back
+-->
+
+**What you set aside stays aside**
+
+- When you put a task down, its question goes with it. It is no longer counted as needing you, and the morning note doesn't mention it.
+- Undo cancel brings back the task and the same question, once. The task doesn't start by itself; it waits for your answer.
+- A question you put off with Ask me later could go missing if its first time limit passed while it was away. Now it always comes back. If one went missing in the last two days, it asks again after the update; older ones stay quiet.
+- After Not now, the same question isn't put to you again unless there is something new in it. That goes for a late round, a watch that is unsure of the same thing, and a task that repeats itself word for word.
+
+## 0.1.389 - 2027-01-01
+
+<!-- whats-new
+zh: 预览：Mac 应用里也能把任务看成一张地图
+en: Preview: your tasks as a map, now in the Mac app too
+-->
+
+**A preview: the map comes to the Mac app**
+
+- All tasks in the Mac app has the button Show the map, as in the browser. It is off until you press it, and Show the list brings the list back.
+- It is the same map as on your other devices: every task has its house in the same place among the others of its group or project, lit while it is worked on, with a raised flag when it asks you. The first question stands open with its answers.
+- When you switch to the dark theme, the night comes in over the day and the lamps go on one after another.
+- Every house has its name and state for VoiceOver, and with Reduce Motion on, nothing moves.
+- It needs Ducter 0.1.387 or later at home.
+
+## 0.1.388 - 2027-01-01
+
+<!-- whats-new
+zh: 看到哪个数字不对，直接在改动里改掉，不用跟它解释
+en: See a wrong number in a change? Fix it right there
+-->
+
+**Fix a line of a change yourself**
+
+- In Changes, press E on a line, or Edit beside its note, and type. Not on a phone, where a note does it.
+- The edit goes into the task's own working copy. The task isn't interrupted, and keeps it when it goes on.
+- If the task was writing in the same file, both are kept. On the same line, you see both and choose.
+- Undo is right under the line. What you typed and didn't save waits for you, also after you quit.
+- The end of the page says when the task hasn't checked your edit yet, or when it isn't in the open pull request.
+- Merging never drops your edit silently. If it isn't saved, or not in the pull request yet, Ducter names the file first.
+
+## 0.1.387 - 2027-01-01
+
+<!-- whats-new
+zh: 预览：任务可以看成一张地图，谁在忙、谁在等你，一眼就知道
+en: Preview: see your tasks as a map, and who is busy or asks you at a glance
+-->
+
+**Your answer goes to the question you meant**
+
+- When a new question came in above another in the list, the rows moved down, and a press meant for one could land on the other's button. Now a question that has just taken another's place takes no press for a moment, and a press that began on one question never answers another.
+- A press that didn't count is never silent. The question it fell on gets a ring, and one line tells you, so you always know which ones you have answered.
+- Go on all defaults answers the ones that were there when you pressed it, never one that came in at that moment.
+- It is the same in the list, the conversation and an opened task: in the Mac app, in the browser and on the phone.
+
+**A preview: your tasks as a map**
+
+- In the browser and on the phone, All tasks has a new button, Show the map. It is off until you press it, each device remembers its own choice, and Show the list brings the list back.
+- Every task you asked for has its own little house and stays in its spot, among the others of its group or project. Lit windows and smoke mean it is being worked on. Closed shutters mean it waits for something. An orange name and a raised flag mean it asks you.
+- The first question stands open beside your partner with all its answers, and stays there until you are done with it. Press a house to open its task, or a place to go near it.
+- When something is finished it is carried to the garden. If ten finish at once, you see one of them go and read one line about the rest. Come back later, and one line tells you what changed while you were away.
+- By day it is a day, and with the dark theme it is night. With Reduce Motion on, nothing moves.
+- The Mac app doesn't have the map yet.
+
+## 0.1.385 - 2027-01-01
+
+<!-- whats-new
+zh: 回来再看改动，只看你看过之后变了的那几行
+en: Back at a task's changes, see only what moved since
+-->
+
+**Back at a change, only what is new since you looked**
+
+- When a task has changed something since you looked, Changes opens on just that. All changes is one press away.
+- Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
+- A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
+- At the end of a long change, it says how many files you haven't reached, and takes you to the first.
+- On the Mac, Merge is now the last button in its row, as in the browser.
+- Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
+
+**One answer to "what needs me"**
+
+- The number on Tasks, the list and Next now count the same things. A task that waits for something only you can do says so, and what it is; it used to be listed as waiting.
+
+## 0.1.384 - 2027-01-01
+
+<!-- whats-new
+zh: 看改动全用键盘，看到不对就在那一行写，一次发给它
+en: Read changes by keyboard, note what's wrong, send at once
+-->
+
+**Say what isn't right, on the line, and send it from there**
+
+- In Changes, the arrow keys go line by line and from file to file, N and P go by file, and Return writes a note on the line.
+- Your notes are sent from the end of the page, or with ⌘Return. On a phone, Send is at the bottom.
+- On the Mac, a note on a line of code now stays after you quit. It also reaches removed lines by keyboard.
+- With no notes, the end of the page has the buttons to merge or open a draft PR.
+
+**On the Mac, the opening scene in its own colours**
+
+- The colours of the opening scene are the ones it was drawn with.
+
+## 0.1.383 - 2027-01-01
+
+<!-- whats-new
+zh: 可以每天夜里自动备份，上了锁，放到你选的地方；换台电脑也能接着来。
+en: Locked backups every night, where you choose. Lose the computer, carry on
+-->
+
+**Every night, a locked backup of your Ducter**
+
+- Choose a place in Settings › Your devices › Backup (in the Mac app, Settings › Where it runs › Backup): the folder of a cloud drive whose app is on that computer, a disk, a NAS, any folder, or a bucket of your own that works like S3. Only what is new is sent. It's off until you turn it on.
+- In it: the conversation, every task's record, settings, Autos, and the passwords and cards you saved with Ducter. Not in it: your code repositories, work you haven't pushed, and your AI agents' sign-ins.
+- You get a passphrase, once. Write it down, and not only on that computer. Nobody can open the backups without it, Ducter included.
+- Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest.
+
+**Lost the computer? Start again on another one**
+
+- Choose "The old computer is gone, I have a backup", type the passphrase, and take the latest one or an earlier one. Every piece is checked first, and anything that is missing is named.
+- Only want one file back? Look into a backup opens it as a folder and changes nothing.
+
+**On a server or in a container**
+
+- `ducter backup to` and `ducter backup restore` do the same from a terminal. In a container, mount a folder of your NAS beside Ducter's own, or use a bucket.
+
+**You hear about it when something is wrong**
+
+- After seven days without a backup your partner tells you once, and why. On a Mac, Ducter also sees whether a backup has really gone up to the drive. On Windows and Linux it can't, and says so.
+
+**What was tried, and what wasn't**
+
+- Tried from end to end, with made-up data: a folder, iCloud Drive on a Mac, and a bucket on MinIO.
+- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, a real NAS, and Ducter on Windows. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
+
+## 0.1.382 - 2027-01-01
+
+<!-- whats-new
+zh: 一个任务改了什么，一页从头看到尾，代码排在最前
+en: Everything a task changed on one page, code first
+-->
+
+**What a task changed, on one page**
+
+- See changes now shows every file in one scroll, with what you asked at the top. No more opening files one at a time.
+- Code comes first, then notes and settings, then tests. In each part, the files with the most changed lines come first.
+- Files that all got exactly the same change, and files a tool wrote, are closed at the end and say why. Press one to open it.
+- A long file that was rewritten shows the start of what was removed and of what is new.
+- On the web and the phone, the words that changed inside a line are marked, as on the Mac.
+
+**Merge is offered when it can work**
+
+- While a file has a conflict, the button asks the task to fix it and one line says what is in the way. Merge comes back after that.
+
+## 0.1.381 - 2027-01-01
+
+<!-- whats-new
+zh: 任务的名字不再只是一个编号，一眼看出是什么事
+en: Tasks named only by a number now say what they are
+-->
+
+**Names that say what it is**
+
+- A task called only by a number or a repository gets a name that says what the work is, once. It stays where it was in the list, the old name still finds it, and a name you gave is never changed.
+- When a task waits for something only you can do and hasn't asked you, Ducter tells it to ask, once.
+
+## 0.1.380 - 2026-12-31
+
+<!-- whats-new
+zh: 任务停下了，但没有事要你做，就不再算「待你处理」
+en: Needs you now means there is something to answer or do
+-->
+
+**Needs you means there is something to answer or do**
+
+- A task that stopped without a question, or without naming a step that is yours, no longer counts under Needs you. It stands under In progress and says that it stopped, with the last thing it said. Continue and Put down are still there; on a phone, open the task for them.
+- When nothing seems left in such a task, Ducter asks it once what it waits for. If it still doesn't say, your partner takes a look. It is closed as done only when it had already said so after your last words, every pull request it had is merged, and nothing of it is open.
+- A question, or a step only you can do, still comes to you as before.
+- The line at the top of All tasks counts stopped tasks as stopped, not as waiting.
+
+## 0.1.379 - 2026-12-31
+
+<!-- whats-new
+zh: 一次说几件事，每件各归各的任务，不再混在一起
+en: Say several things at once and each goes to its own task
+-->
+
+**Each thing in its own place**
+
+- When you say several things at once, each gets its own task, holding only your words about it, and its own reply. When you correct yourself, the change goes to the work it is about.
+- A new task no longer takes its folder, its subject or where it came from out of whatever you used last. Ducter goes by what you said and what it recorded; when it doesn't know, it leaves it empty.
+- If something you said got no answer, your partner looks once more before it finishes. If you write again first, your new words go ahead of that.
+- With several questions open, a bare "yes" that could mean more than one is asked back in one short line.
+
+**The conversation keeps still**
+
+- When your words go to a task already under way, that task's card moves under them, so it is never there twice. From the older message, the menu still opens the task.
+- If you have scrolled up, what you are reading stays where it is when something above it changes.
+- A card says the same as Tasks: one that stopped to wait says Waiting or Stopped, not Needs you.
+
 ## 0.1.378 - 2026-12-31
 
 <!-- whats-new

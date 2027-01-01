@@ -1,11 +1,13 @@
 package views
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/hints"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
 // #378: a person mid-reply never loses what they wrote. What the composers
@@ -61,6 +63,8 @@ func (c composeDraft) same(o composeDraft) bool {
 type draftsSnap struct {
 	partners map[string]composeDraft
 	tasks    map[string]string
+	lines    map[string][]protocol.LineQuote
+	edits    map[string][]hints.KeptEdit // D1285
 }
 
 // draftKeep is what was last seen and kept.
@@ -94,7 +98,7 @@ func held(text string, qs []quoteDraft, r *replyTo) composeDraft {
 // snapDrafts reads every composer: the shown partner's, the partners held
 // aside, the ones kept and not shown yet, and every task's.
 func (a *App) snapDrafts() draftsSnap {
-	s := draftsSnap{partners: map[string]composeDraft{}, tasks: map[string]string{}}
+	s := draftsSnap{partners: map[string]composeDraft{}, tasks: map[string]string{}, lines: map[string][]protocol.LineQuote{}, edits: a.keptEdits()}
 	for id, c := range a.dk.away {
 		s.partners[id] = c
 	}
@@ -109,6 +113,11 @@ func (a *App) snapDrafts() draftsSnap {
 	for id, t := range a.taskDrafts {
 		if t != "" {
 			s.tasks[id] = t
+		}
+	}
+	for id, qs := range a.lines.by {
+		for _, q := range qs {
+			s.lines[id] = append(s.lines[id], q.LineQuote)
 		}
 	}
 	return s
@@ -137,7 +146,19 @@ func diffDrafts(was, now draftsSnap) (changed, lost bool) {
 		}
 		changed = changed || n != t
 	}
-	return changed || len(now.partners) != len(was.partners) || len(now.tasks) != len(was.tasks), false
+	for id, qs := range was.lines {
+		if len(now.lines[id]) < len(qs) {
+			return true, true
+		}
+		changed = changed || !slices.Equal(now.lines[id], qs)
+	}
+	for id, es := range was.edits {
+		if len(now.edits[id]) < len(es) {
+			return true, true
+		}
+		changed = changed || !slices.Equal(now.edits[id], es)
+	}
+	return changed || len(now.edits) != len(was.edits) || len(now.partners) != len(was.partners) || len(now.tasks) != len(was.tasks) || len(now.lines) != len(was.lines), false
 }
 
 // keepDraftsFrame watches the composers each frame and writes what changed.
@@ -186,6 +207,11 @@ func (a *App) noteDraftTimes(was, now draftsSnap, at time.Time) {
 			a.dk.at["t:"+id] = at
 		}
 	}
+	for id, qs := range now.lines {
+		if !slices.Equal(was.lines[id], qs) {
+			a.dk.at["l:"+id] = at
+		}
+	}
 }
 
 // FlushDrafts writes what waits (the app quitting).
@@ -206,7 +232,7 @@ func stamp(t time.Time) string {
 
 func (a *App) writeDrafts() {
 	a.dk.dirty = false
-	d := hints.Drafts{Partners: map[string]hints.KeptCompose{}, Tasks: map[string]hints.KeptText{}}
+	d := hints.Drafts{Partners: map[string]hints.KeptCompose{}, Tasks: map[string]hints.KeptText{}, Lines: map[string]hints.KeptLines{}}
 	for id, c := range a.dk.last.partners {
 		k := hints.KeptCompose{At: stamp(a.dk.at["p:"+id])}
 		if !LooksSecret(c.text) {
@@ -227,6 +253,23 @@ func (a *App) writeDrafts() {
 	for id, t := range a.dk.last.tasks {
 		if !LooksSecret(t) {
 			d.Tasks[id] = hints.KeptText{Text: t, At: stamp(a.dk.at["t:"+id])}
+		}
+	}
+	for id, qs := range a.dk.last.lines {
+		k := hints.KeptLines{At: stamp(a.dk.at["l:"+id])}
+		for _, q := range qs {
+			if !LooksSecret(q.Part) && !LooksSecret(q.Note) {
+				k.Quotes = append(k.Quotes, q)
+			}
+		}
+		d.Lines[id] = k
+	}
+	d.Edits = map[string][]hints.KeptEdit{}
+	for id, es := range a.dk.last.edits {
+		for _, e := range es {
+			if !LooksSecret(e.Before) && !LooksSecret(e.Text) {
+				d.Edits[id] = append(d.Edits[id], e)
+			}
 		}
 	}
 	_ = hints.WriteDrafts(a.DraftsDir, d)
@@ -271,6 +314,17 @@ func (a *App) RestoreDrafts() {
 			a.dk.at["t:"+id] = at
 		}
 	}
+	for id, k := range d.Lines { // where they stand now is looked at when the task is opened
+		var qs []*lineDraft
+		for _, q := range k.Quotes {
+			qs = append(qs, &lineDraft{LineQuote: q})
+		}
+		a.setLineQuotes(id, qs)
+		if at, err := time.Parse(time.RFC3339Nano, k.At); err == nil {
+			a.dk.at["l:"+id] = at
+		}
+	}
+	a.bringEdits(d.Edits)
 	a.dk.last, a.dk.seen = a.snapDrafts(), true
 }
 

@@ -1,4 +1,4 @@
-// D1232 (design/box.md "Updating itself at night"): what the updater beside Ducter's container
+// D1232 (design/box.md "The updater beside it"): what the updater beside Ducter's container
 // (Watchtower) asks through `ducter updater look|ready`, its hooks in the image. Loopback only.
 export const UPDATER_PATH = "/updater";
 /** The exit code Watchtower reads as "skip this container this time". */
@@ -9,7 +9,7 @@ export type UpdaterAsk = "look" | "ready";
 export type UpdaterAnswer = { ok: true } | { ok: false; busy: RestWhy[] };
 
 /** What a restart would cut or disturb right now. */
-export type RestWhy = "task" | "background" | "partner" | "person" | "terminal" | "browser" | "call" | "update" | "move" | "critical";
+export type RestWhy = "task" | "background" | "partner" | "person" | "terminal" | "browser" | "call" | "update" | "move" | "backup" | "critical";
 
 /** On the home's card: the updater was here in the last days. */
 export interface NightUpdater {

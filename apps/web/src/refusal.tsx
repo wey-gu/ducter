@@ -2,12 +2,14 @@
 // what can be done about it (protocol refusals.ts); this says it in the person's language and draws
 // each way as a button that does it. One line for every place: the result, the working copy, the
 // workbench. The Mac's twin is views/refusal.go.
-import { refusalAsk, refusalSaid, waysOf, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
+import { refusalAsk, refusalSaid, stuckSaid, waysOf, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { isLent } from "@ducter/protocol";
-import { mergedElsewhere, prOf, prSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
+import { mergedSays, prOf, prSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
-import { attention, finished, noRemote, title, type Task } from "./store.ts";
+import { attention, canIntegrate, finished, noRemote, stuckOf, title, type Task } from "./store.ts";
+import { tellsWhy, type WhyPlace } from "./why-place.ts";
+import { goUnsaved } from "./line-edit.tsx";
 import { openBenchAt } from "./workbench.tsx";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -21,11 +23,12 @@ export function takeWay(taskId: string, r: Refusal, w: RefusalWay) {
   switch (w.do) {
     case "act":
       if (w.action === "undrop") return A.taskAction(taskId, "reopen");
+      if (w.how === "as_is" && r.code.startsWith("edit_unsaved")) return A.goOnUnsaved(taskId);
       return w.action && A.taskAction(taskId, w.action, w.how, w.action === "merge_pr" ? { ...(typeof r.facts?.pr === "string" ? { pr: r.facts.pr } : {}), ...(w.head ? { head: w.head, base: w.base } : {}) } : undefined);
     case "ask": {
       const words = refusalAsk(r, A.L.locale);
       // Said as the person's own message; what stopped it is the task's now.
-      if (words && A.sendToTask(taskId, words, true) && task) task.acted = undefined;
+      if (words && A.sendToTask(w.task ?? taskId, words, true) && task) task.acted = undefined;
       return A.changed();
     }
     case "sign_in":
@@ -33,7 +36,7 @@ export function takeWay(taskId: string, r: Refusal, w: RefusalWay) {
     case "open":
       return void window.open(w.url, "_blank", "noopener");
     case "changes":
-      return task && openBenchAt(task, "changes");
+      return task && (r.code.startsWith("edit_unsaved") ? goUnsaved(task) : openBenchAt(task, "changes"));
     case "update":
       return A.openSettings("devices");
   }
@@ -63,6 +66,16 @@ export function RefusalLine({ taskId, r, message }: { taskId: string; r?: Refusa
       {r && <Ways taskId={taskId} r={r} />}
     </div>
   );
+}
+
+/** D1285: a branch that can't be merged as it stands: what is in the way, and in the merge's place its
+ *  first way on, the task settling it. Undefined: nothing is known against it, or a PR says it itself. */
+export function stuckNow(task: Task): Refusal | undefined {
+  return finished(task) && canIntegrate(task) && !task.acting && !prOf(task.card?.prs) ? stuckOf(task) : undefined;
+}
+export function StuckBtn({ task, r, size, kind = "primary" }: { task: Task; r: Refusal; size?: "sm"; kind?: "primary" | "secondary" }) {
+  const way = waysOf(r, A.L.locale).find((x) => x.way.do === "ask");
+  return way ? <Btn kind={kind} {...(size ? { size } : {})} label={way.label} about={title(task)} onClick={() => takeWay(task.id, r, way.way)} /> : null;
 }
 
 /** The task's open PR that Merge speaks of. */
@@ -119,15 +132,24 @@ export function PrNext({ task }: { task: Task }) {
 }
 
 /** A merge the person asked for that waits, with the way back; and what stopped the last try. */
-export function MergeLines({ task }: { task: Task }) {
+export function MergeLines({ task, at = "page" }: { task: Task; at?: WhyPlace }) {
   if (task.acting) return null;
-  // An open PR's, or that the merge of this one went into another branch.
+  const here = tellsWhy(task.id, at);
+  // An open PR's, or what is to say of one that is merged.
   const pr = prOf(task.card?.prs);
-  const merge = openPrOf(task)?.merge ?? (pr && mergedElsewhere(pr) ? pr.merge : undefined);
+  const merge = openPrOf(task)?.merge ?? (pr && mergedSays(pr) ? pr.merge : undefined);
   const a = task.acted;
-  const no = a && !a.ok && (a.action === "merge" || a.action === "open_pr" || a.action === "merge_pr") ? a : undefined;
+  const stuck = stuckNow(task);
+  const why = stuck && stuckSaid(stuck, A.L.locale);
+  // Tried or not, what is in the way is said once.
+  const no = here && a && !a.ok && !(why && a.refusal && (a.refusal.code === stuck.code || a.action === "merge")) && (a.action === "merge" || a.action === "open_pr" || a.action === "merge_pr") ? a : undefined;
   return (
     <>
+      {why && (
+        <div class="refusal" role="status" dir="auto">
+          <span class="refusal-why">{why}</span>
+        </div>
+      )}
       {merge?.state === "waiting" && (
         <div class="refusal wait" role="status">
           <span class="refusal-why">{t("pr.merge.waiting")}</span>
@@ -144,7 +166,7 @@ export function MergeLines({ task }: { task: Task }) {
       ) : no ? (
         <RefusalLine taskId={task.id} r={no.refusal} message={no.action === "open_pr" ? t("result.pr.failed", no.message ?? "") : t("result.action.failed", no.message ?? "")} />
       ) : (
-        merge?.state === "stopped" && <RefusalLine taskId={task.id} r={merge.refusal} />
+        here && merge?.state === "stopped" && <RefusalLine taskId={task.id} r={merge.refusal} />
       )}
     </>
   );

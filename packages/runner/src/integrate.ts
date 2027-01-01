@@ -3,6 +3,7 @@
 // Never forces anything; every no a person can meet is a code with its facts and ways on
 // (protocol refusals.ts, D1159), its English sentence made from them.
 import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { BranchChanges, CopyFacts, Place } from "@ducter/protocol";
@@ -15,6 +16,8 @@ import { forkPoint } from "./fork-point.ts";
 import { ghWithin as run, gitWithin, homeLimit, TooLong, type Limit } from "./long-git.ts";
 import { addressOf, nameOf, sendBranch, type Sent } from "./one-push.ts";
 import { expandHome, git } from "./places.ts";
+import { keepLines } from "./only-here.ts";
+import { mountsIn } from "./remove-tree.ts";
 
 // Kept where callers have always found it (integrate's own stats and branchChanges); the one
 // implementation lives in fork-point.ts, beside the workbench and the Mac's diff.
@@ -97,7 +100,22 @@ export async function branchChanges(place: Place): Promise<BranchChanges | undef
   if (!ahead.ok || !status.ok) return undefined;
   const commits = Number(ahead.out);
   if (!Number.isFinite(commits)) return undefined;
-  return { commits, uncommitted: status.out.length > 0, ...(await diffStat(p.worktree!, p.baseBranch, fork)) };
+  const uncommitted = status.out.length > 0;
+  const stuck = commits || uncommitted ? await stuckOf(p, uncommitted) : undefined;
+  return { commits, uncommitted, ...(await diffStat(p.worktree!, p.baseBranch, fork)), ...(stuck ? { stuck } : {}) };
+}
+
+/** D1285: why a merge would be refused as things stand, read without touching anything. What passes
+ *  by itself (another git at work) isn't said, nor a conflict with the base while there is work not
+ *  committed, which may be what settles it. */
+async function stuckOf(p: RepoPlace, uncommitted: boolean): Promise<Refusal | undefined> {
+  const no = (await copyStands(p))?.refusal;
+  if (no) return no.code === "index_locked" || no.code === "checkout_gone" ? undefined : no;
+  if (uncommitted) return undefined;
+  const plan = await mergeAhead(p.repoPath, `refs/heads/${p.baseBranch}`, `refs/heads/${p.branch}`);
+  if (!plan || !("conflicts" in plan)) return undefined;
+  const at = { branch: p.branch!, base: p.baseBranch! };
+  return (plan.conflicts.length ? refuse("conflict", { ...at, files: plan.conflicts }, [ASK, SEE]) : refuse("conflict_any", at, [ASK, SEE])).refusal;
 }
 
 /** D128: files, lines added and removed since the branch left its base, committed or not
@@ -167,8 +185,8 @@ async function copyStands(p: RepoPlace): Promise<ReturnType<typeof refuse> | und
   if (g.unread) return refuse("checkout_gone", { path: wt });
   // What is in conflict first: it says which files, whatever left them so (a stash applied leaves no merge behind).
   const left = [...new Set((await git(wt, ["ls-files", "-z", "-u"])).out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1)))];
-  if (g.busy) return refuse("git_busy", undefined, [ASK]);
   if (left.length) return refuse("unmerged", { files: left }, [ASK, SEE]);
+  if (g.busy) return refuse("git_busy", undefined, [ASK]);
   if (g.otherBranch) return refuse("other_branch", { branch: p.branch!, on: g.otherBranch }, [ASK]);
   if (g.detached) return refuse("detached", { branch: p.branch! }, [ASK]);
   return undefined;
@@ -696,7 +714,7 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
     const cleared = await dropRecord(p.repoPath, wt);
     return { ok: true, removed: false, ...(cleared ? { gone: true } : {}), message: cleared ? "The worktree was already gone; its record is cleared." : "The worktree was already gone." };
   }
-  const status = await git(wt, ["status", "--porcelain"]);
+  const status = await git(wt, ["status", "--porcelain", "--untracked-files=normal"]); // whatever its settings say to hide (D1304)
   if (!status.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't read it (${status.err.split("\n")[0]}).` };
   if (status.out) {
     const n = status.out.split("\n").filter(Boolean).length;
@@ -713,6 +731,10 @@ export async function archiveWorktree(place: Place, dataDir: string, o: { unstar
   if (ahead === null) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't say whether its commits are pushed.` };
   if (ahead > 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: it has ${ahead} commit${ahead === 1 ? "" : "s"} not pushed anywhere and not in ${p.baseBranch ?? "its base"}. ${p.branch} stays.` };
   const bytes = await sizeOnDisk(wt);
+  // D1304: git removes what is under it, another disk's files too.
+  if ((await mountsIn(wt))?.length !== 0) return { ok: false, removed: false, message: `Kept the worktree ${wt}: a disk or another folder is mounted inside it.` };
+  // D1303: commits no branch or tag names: the record that does goes with the worktree, and a remote's branch may go any day.
+  if (!(await keptLines(p.repoPath, wt))) return { ok: false, removed: false, message: `Kept the worktree ${wt}: git couldn't keep the commits that are on no branch.` };
   const removed = await git(p.repoPath, ["worktree", "remove", wt]);
   if (!removed.ok) return { ok: false, removed: false, message: `Kept the worktree ${wt}: ${removed.err.split("\n")[0]}` };
   // D198: <worktrees>/<repo>/<slug>: the repo's folder goes once it holds nothing.
@@ -794,9 +816,32 @@ async function recorded(repoPath: string, wt: string): Promise<boolean> {
   return list.out.split("\n").some((l) => l.startsWith("worktree ") && resolve(l.slice(9)) === wt);
 }
 
+/** Keeps the commits only this worktree's record names (keepLines); false: it can't be said that they are. */
+async function keptLines(repoPath: string, wt: string): Promise<boolean> {
+  try {
+    const mine: string[] = [];
+    if (existsSync(wt)) {
+      const own = await git(wt, ["rev-parse", "--absolute-git-dir"]);
+      if (own.ok && own.out.trim()) mine.push(own.out.trim());
+    } else {
+      const common = (await git(repoPath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).out.trim();
+      for (const n of common ? await readdir(join(common, "worktrees")) : []) {
+        const own = join(common, "worktrees", n);
+        const at = (await readFile(join(own, "gitdir"), "utf8").catch(() => "")).trim(); // a broken record of somebody else's says nothing of this one
+        if (at && dirname(resolve(own, at)) === wt) mine.push(own);
+      }
+    }
+    if (!mine.length) return false;
+    for (const own of mine) await keepLines(repoPath, own);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** D514: the record of one of Ducter's worktrees whose folder is gone, and only that one. */
 async function dropRecord(repoPath: string, wt: string): Promise<boolean> {
-  if (!existsSync(repoPath) || !(await recorded(repoPath, wt))) return false;
+  if (!existsSync(repoPath) || !(await recorded(repoPath, wt)) || !(await keptLines(repoPath, wt))) return false;
   if ((await git(repoPath, ["worktree", "remove", wt])).ok) return true;
   // git checks a copy is clean before it removes it, which a missing folder can't answer; with
   // nothing on disk there is nothing to lose, so the record alone goes.
@@ -813,7 +858,7 @@ export async function copyFacts(place: Place, dataDir: string, brief?: boolean):
   const wt = resolve(p.worktree!);
   if (!worktreesRootOf(wt, dataDir)) return { ours: false, exists: existsSync(wt), dirty: 0, unpushed: 0 };
   if (!existsSync(wt)) return { ours: true, exists: false, dirty: 0, unpushed: 0 };
-  const status = await git(wt, ["status", "--porcelain"]);
+  const status = await git(wt, ["status", "--porcelain", "--untracked-files=normal"]);
   if (!status.ok) return { ours: true, exists: true, dirty: 0, unpushed: null };
   const g = await copyGuards(wt, p.branch!);
   const dirty = status.out.split("\n").filter(Boolean).length + g.hidden;

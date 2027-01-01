@@ -3,9 +3,11 @@
 // the worktree, run the harness session, merge, open a PR. Local ops call places.ts / OAR /
 // integrate.ts directly; remote ops send the same calls down the worker's outbound socket
 // (WorkerLink), where worker-host.ts runs them. The runner keeps all task state on the main.
+import type { LeftAsk, LeftTidied } from "./left-tidy.ts";
 import type { CarryCall } from "./carry-host.ts";
 import type { CopiesBack, CopiesTidied, Made } from "./copy-tidy.ts";
 import type { ScratchSize } from "./scratch-size.ts";
+import type { TaskFolder } from "./work-elsewhere.ts";
 import { randomBytes } from "node:crypto";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
 import { basename } from "node:path";
@@ -51,13 +53,17 @@ export interface PlaceOps {
   copyFacts(place: Place, brief?: boolean): Promise<CopyFacts | undefined>;
   /** D1000: the rebuildable folders in a task's scratch on that computer go (scratch-tidy.ts); undefined: an older worker. */
   /** D1140: one pass over the working copies tasks made for themselves on that computer; `plan` only says. */
-  copiesTidy(o: { busy: string[]; plan: boolean }): Promise<CopiesTidied | undefined>;
+  copiesTidy(o: { busy: string[]; plan: boolean; /** D1303: how much is wanted before the disk is low (an older worker looks at its disk alone). */ need?: number; /** D1303: tasks that aren't over, or are held: what was saved out of theirs stays. */ open?: string[]; /** All of this home's tasks: saved work of any other stays too. */ known?: string[] }): Promise<CopiesTidied | undefined>;
   /** D1140: before a task goes on, what was saved out of its copies goes back. */
   copiesBack(taskId: string): Promise<CopiesBack | undefined>;
   /** D1227: the commits made in a task's own copies there (copy-tidy.ts); undefined: they can't be looked at, or an older worker. */
   made(a: { taskId: string; cwd: string; since?: number }): Promise<Made[] | undefined>;
   /** D1174: the tasks whose scratch on that computer holds at least `min` bytes, and their big files; undefined: an older worker. */
   scratchSizes(min: number): Promise<ScratchSize[] | undefined>;
+  /** D1306: folders right in that computer's home folder that carry one of these tasks' ids, and their sizes; undefined: an older worker. */
+  taskFolders(ids: string[]): Promise<TaskFolder[] | undefined>;
+  /** D1303: big loose files and ended containers of tasks long over: written down first, gone with a later call. */
+  leftTidy(o: LeftAsk): Promise<LeftTidied | undefined>;
   scratchTidy(taskId: string, since?: string, idleMs?: number): Promise<{ removed: string[]; bytes: number; live?: number } | undefined>;
   /** D522: what the repository says about naming branches (branch-name.ts branchRules), read where it is; undefined: nothing, or an older worker. */
   branchRules(place: Place): Promise<string | undefined>;
@@ -376,7 +382,10 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
   /** The workbench's no comes back as a value, so its code survives the way (wbErrorOf there). */
   const wb = async <T>(op: string, args: object, ms: number): Promise<T> => {
     const r = await guard(link.call<{ ok: true; answer: T } | { ok: false; error: WbError; message?: string }>(op, args, ms)).catch((err) => {
-      throw isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
+      const f = isOffline(err) ? new WbFail("offline") : new WbFail("unsupported", (err as Error).message);
+      // An older one refuses what it doesn't know; one that was away was never asked.
+      if (isOldOp(err as Error) || (isOffline(err) && !(err as { interrupted?: boolean }).interrupted)) f.sent = false;
+      throw f;
     });
     if (!r?.ok) throw new WbFail(r?.error ?? "failed", r?.message);
     return r.answer;
@@ -414,6 +423,8 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     copyFacts: (place, brief) => (brief ? look("copyBrief", { place }, 15_000) : look("copyFacts", { place }, 60_000)),
     copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
     scratchSizes: (min) => look("scratchSizes", { min }, 20 * 60_000),
+    taskFolders: (ids) => look("taskFolders", { ids }, 20 * 60_000),
+    leftTidy: (o) => look("leftTidy", o, 20 * 60_000),
     made: (a) => look("made", a, 30_000),
     copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),
     // D1112: a worker before 0.1.263 reads no idleMs and clears after an hour. A longer wait has its own name, which it refuses.

@@ -3,6 +3,7 @@
 // says is one budget, decided in row-says.ts (D1152): one mark, one title, one time, one sentence and
 // at most three facts. Density grows with use: the find field from ten tasks, by project from two projects,
 // keys and selection only where a keyboard and a pointer are.
+import { scrollerOf, seatOf } from "./ask-fold.tsx";
 import { mergeOffer } from "./refusal.tsx";
 import { copyKeyTitle } from "./autofill.tsx";
 import { handsetAskLine } from "./handset.tsx";
@@ -32,7 +33,7 @@ import { seeDraft } from "./finds.tsx";
 import { openDid } from "./did.tsx";
 import { ago, clock, day, harnessName, spoken, when } from "./format.ts";
 import { CallRow } from "./phone.tsx";
-import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, heldBy, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
+import { attention, canDraft, canIntegrate, canMerge, cantOf, endable, ended, finished, harnessOf, headlineEvidence, heldBy, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { nameOf, nameWords, wholeTitle } from "./task-name.tsx";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
 import { mendBrowser } from "./set-land.ts";
@@ -49,6 +50,7 @@ import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, longWait, until
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
+import { askMarkAll } from "./ask-guard.ts";
 import { answersInRow, askGo, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { linesOfPart } from "./asks.tsx";
 
@@ -267,12 +269,14 @@ export function stoppedWait(task: Task, now = Date.now()): boolean {
   const at = lastChange(task);
   return Number.isFinite(at) && now - at >= STOPPED_AFTER;
 }
-/** D539: a group's part as its row reads it: a wait that stopped with nothing to bring it back is
- *  the person's (等你), never 在等, the same as the task's own row (stoppedWait). */
+/** D1286: a stop that is the person's: the home says there is something in it to answer or do. Any other is only stopped. */
+export const stopIsYours = (x: Task, now = Date.now()): boolean => stoppedWait(x, now) && (needsUnderTruth(x) ?? true);
+/** D539: a group's part as its row reads it: a stop that is the person's is 等你, the same as the
+ *  task's own row (stopIsYours). */
 function memberAttention(id: string) {
   const t = A.S.tasks.get(id);
   if (!t) return undefined;
-  return stoppedWait(t) ? "needs_you" : attention(t);
+  return stopIsYours(t) ? "needs_you" : attention(t);
 }
 /** D467: finished on today's local date, done (or done and being checked): 今天做完 lists these. */
 export function doneToday(task: Task, now = Date.now()): boolean {
@@ -578,8 +582,8 @@ function AskActs({ d, about, onOpen }: { d?: DecisionState; about: string; onOpe
   const go = askGo(d);
   return (
     <>
-      <Btn kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
-      <Btn kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
+      <Btn answers={d} kind="secondary" size="sm" label={go} about={about} onClick={() => A.decide(d.decisionId, "go")} />
+      <Btn answers={d} kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
     </>
   );
 }
@@ -590,7 +594,7 @@ const AskReply = ({ d, about }: { d: DecisionState; about: string }) => (
     <DecideRow d={d} about={about} sm dflt={false} />
   </div>
 );
-const replying = (d: DecisionState | undefined): d is DecisionState => !!d && A.replyOpen.has(d.decisionId);
+export const replying = (d: DecisionState | undefined): d is DecisionState => !!d && A.replyOpen.has(d.decisionId);
 
 /** D1154: what asks and is no task's: the partner's own question, another partner's, an Auto's. The same
  *  row as a task that asks: whose it is, what is asked, and its buttons. */
@@ -617,14 +621,25 @@ function AskRow({ id, name, persona, ask, d, onOpen, acts }: { id: string; name:
 }
 
 /** The partner's own question: opened where it was asked, or an Auto's on its page. */
+function openOwnAsk(d: DecisionState) {
+  if (d.keep) return openKeep(d.keep.id);
+  if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
+  A.flash = d.decisionId;
+  A.go({ name: "conv" });
+}
+const ownAsk = (d: DecisionState) => ({ name: d.keep?.title ?? A.speakerFor().name, ask: d.said || autoAskLead(d) || d.question });
 function OwnAskRow({ d }: { d: DecisionState }) {
-  const onOpen = () => {
-    if (d.keep) return openKeep(d.keep.id);
-    if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
-    A.flash = d.decisionId;
-    A.go({ name: "conv" });
-  };
-  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || autoAskLead(d) || d.question} d={d} onOpen={onOpen} />;
+  return <AskRow id={d.decisionId} {...ownAsk(d)} d={d} onOpen={() => openOwnAsk(d)} />;
+}
+
+/** D1288: what asks and is no thing's, for the land: the rows above, as data. `not`: an Auto whose question a thing has already. */
+export function askedOfNoThing(not: ReadonlySet<string>): { key: string; name: string; ask: string; open: () => void }[] {
+  const { partnerDs, otherAs, looseNeeds } = needsLoose();
+  return [
+    ...partnerDs.filter((d) => !d.keep || !not.has(d.keep.id)).map((d) => ({ key: d.decisionId, ...ownAsk(d), open: () => openOwnAsk(d) })),
+    ...otherAs.map((a) => ({ key: a.decisionId, name: A.partners?.find((p) => p.id === a.persona)?.name ?? "", ask: a.question, open: () => A.switchPartner(a.persona) })),
+    ...looseNeeds.flatMap((it) => ((k) => (k && not.has(k) ? [] : [{ key: it.key, ...needOf(it) }]))(it.keepId ?? it.keepOf)),
+  ];
 }
 
 /** Another partner's question: opened in its conversation. */
@@ -633,24 +648,28 @@ function OtherAskRow({ a }: { a: PartnerAsk }) {
   return p ? <AskRow id={a.decisionId} name={p.name} persona={p.id} ask={a.question} onOpen={() => A.switchPartner(p.id)} /> : null;
 }
 
-/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
- *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
-function NeedRow({ it }: { it: NeedItem }) {
+function needOf(it: NeedItem) {
   const k = (A.S.onHand?.keeps ?? []).find((x) => x.id === (it.keepId ?? it.keepOf) || (!!it.routineId && x.routineId === it.routineId));
   const paused = !!k && k.life === "paused" && it.need === "routine";
   const p = A.partners?.find((x) => x.id === it.partner);
-  const onOpen = () => {
+  const open = () => {
     if (k) return openKeep(k.id);
     if (p && p.id !== (A.S.persona || A.partnerShown)) A.switchPartner(p.id);
     A.go({ name: "conv" });
   };
-  const name = k?.title ?? p?.name ?? A.speakerFor().name;
+  return { k, paused, open, name: k?.title ?? p?.name ?? A.speakerFor().name, ask: (paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic") };
+}
+
+/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
+ *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
+function NeedRow({ it }: { it: NeedItem }) {
+  const { k, paused, name, ask, open: onOpen } = needOf(it);
   const busy = !!k && A.acting(`keep:${k.id}:resume`);
   return (
     <AskRow
       id={askRowId(it)}
       name={name}
-      ask={(paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic")}
+      ask={ask}
       onOpen={onOpen}
       acts={
         paused ? (
@@ -922,7 +941,7 @@ export function lensGroups(): LensGroup[] {
       g.where = ids.map((id) => computerName(id));
     }
   }
-  const needsHere = (g: LensGroup) => g.tasks.some((x) => attention(x) === "needs_you" || attention(x) === "failed" || stoppedWait(x));
+  const needsHere = (g: LensGroup) => g.tasks.some((x) => attention(x) === "needs_you" || attention(x) === "failed" || stopIsYours(x));
   // The person hid this project: its tasks still count under All and needs-you; it shows again the
   // moment something there needs the person.
   const shown = out.filter((g) => !g.hidden || needsHere(g));
@@ -1110,12 +1129,13 @@ function lookWords(stopped: number, failed: number): string {
   return t("onhand.line.stopped.failed", stopped, failed);
 }
 
-/** What is on its way in a lens: at work (an Auto on a round and a live call too, D1234), and waiting (a wait of no task too). */
-function waySplit(lens: string): { working: number; waiting: number; going: number } {
+/** What is on its way in a lens: at work (an Auto on a round and a live call too, D1234), stopped (D1286: it waits for nothing), and waiting (a wait of no task too). */
+function waySplit(lens: string): { working: number; waiting: number; going: number; still: number } {
   const signs = onTheWayIn(lens).map(signOf);
   const working = signs.filter((s) => s === "working").length + autosAtWork(lens).length + liveCallsIn(lens).filter((c) => c.state !== "question").length;
   const going = signs.filter((s) => s === "going").length; // D1099: its round is done, nothing to wait for
-  return { working, going, waiting: wayCount(lens) - working - going };
+  const still = signs.filter((s) => s === "stopped").length;
+  return { working, going, still, waiting: wayCount(lens) - working - going - still };
 }
 
 /** D702: while a filter is on, the partner's line speaks of the filtered set, so the
@@ -1133,18 +1153,17 @@ export function filteredHeadLine(shown: Task[]): string {
 export function headLine(lens: string, n = stateCounts(lens), now = Date.now()): string {
   const truth = A.S.onHand?.truth;
   const p = SAY_MARKS[A.L.lang];
-  const { working, waiting, going } = waySplit(lens);
-  const parts = [working ? t("onhand.say.working", working) : "", waiting ? t("onhand.say.waiting", waiting) : "", going ? t("onhand.say.going", going) : ""].filter(Boolean);
+  const { working, waiting, going, still } = waySplit(lens);
+  const parts = [working ? t("onhand.say.working", working) : "", waiting ? t("onhand.say.waiting", waiting) : "", still ? t("onhand.say.stopped", still) : "", going ? t("onhand.say.going", going) : ""].filter(Boolean);
   const way = parts.length ? parts.join(p.comma) + p.stop + (A.L.style.spaced ? " " : "") : "";
   const needs = (k: number) => way + (k === 1 ? t("onhand.say.needs.one") : t("onhand.say.needs", k));
   let stopped = 0;
   let failed = 0;
   if (truth) {
-    // D661 turn 2: a needs-you stop counts in its stopped list; a real question leads. A failure
+    // D1286: whatever needs the person has something in it to answer or do, a stop too. A failure
     // stands in the truth's failed list, so it is named from there, never called a stop.
-    stopped = truthInLens(truth.needsYou, lens).filter((x) => x.needs === "stopped" && !browserHeldOn(reasonOfId(x.taskId))).length; // held for a browser, it waits: never called a stop
+    if (n[0]) return needs(n[0]);
     failed = truthInLens(truth.failed, lens).length;
-    if (n[0] && n[0] > stopped) return needs(n[0]);
   } else {
     // D467: the line is true to the body: what only stopped or didn't work out is said as it is,
     // never 没有要你定的 and never a failure called a stop.
@@ -1554,7 +1573,7 @@ export function finishedOf(task: Task): Finished | undefined {
   const p = placeOf(task);
   const integrated = !!task.card?.integrated || !!(task.acted?.ok && (task.acted.action === "merge" || task.acted.action === "open_pr"));
   // D508: a repo task with a branch and no PR offers its merge and a draft PR in ⋯. An ending never does.
-  const integrate = !failed && !ending && p.kind === "repo" && canIntegrate(task) && !integrated && !task.acting && !hasPR(task) ? { base: p.baseBranch ?? "main" } : undefined;
+  const integrate = !failed && !ending && p.kind === "repo" && canIntegrate(task) && !integrated && !task.acting && !hasPR(task) ? { base: p.baseBranch ?? "main", ...(canMerge(task) && canDraft(task) ? {} : { no: { merge: !canMerge(task), pr: !canDraft(task) } }) } : undefined;
   return { name: nameWords(task) || t("task.unknown"), taskIds: [task.id], failedIds: failed ? [task.id] : [], openId: task.id, ...(integrate ? { integrate } : {}), ...(endable(task) ? { ends: true } : {}) };
 }
 
@@ -1603,7 +1622,8 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const failed = s.mark === "failed" && a === "failed";
   const quiet = s.mark === "waiting" && quietWait(task);
   const left = heldStands(task);
-  const hov = quiet || left; // D1164: a rest offers its two ways out on hover only
+  const rests = stopped && !stopIsYours(task);
+  const hov = quiet || left || rests; // D1164, D1286: a rest offers its two ways out on hover only
   const fresh = s.mark === "new" && !isGoing(task);
   const arrived = a !== "blocked" && A.S.justArrived(task.id);
   if (fresh && !cheered.has(task.id)) cheered.set(task.id, Date.now());
@@ -1629,7 +1649,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const d = a === "needs_you" && s.mark === "needs" ? A.S.pendingDecision(task.id) : undefined;
   const acts = d ? (
     <AskActs d={d} about={s.title} onOpen={() => openRow(task.id, room)} />
-  ) : stuck ? (
+  ) : rests && room === "phone" ? null : stuck ? ( // no hover there: the opened task has them
     <StuckActs n={stuck} onRetry={fin ? () => runFinished("retry", fin, full) : undefined} />
   ) : stopped || quiet || left ? (
     <>
@@ -1765,7 +1785,7 @@ function HelperSheet({ h, room }: { h: HelperWork; room: Room }) {
   const stacked = room === "phone" || room === "side";
   const ts = h.items.flatMap((x) => (A.S.tasks.has(x.taskId) ? [A.S.tasks.get(x.taskId)!] : []));
   const loose = h.items.filter((x) => !A.S.tasks.has(x.taskId));
-  const you = h.items.filter((x) => x.at === "you" || (A.S.tasks.has(x.taskId) && stoppedWait(A.S.tasks.get(x.taskId)!))).length;
+  const you = h.items.filter((x) => x.at === "you" || (A.S.tasks.has(x.taskId) && stopIsYours(A.S.tasks.get(x.taskId)!))).length;
   const line = g === "address" ? t(`peers.helper.${h.mem}`) : you ? t("helper.you", you) : h.items.length ? t("peers.helper.open", h.items.length) : t("helper.idle");
   const beat = h.week > 0 ? t("peers.helper.week", h.week) : "";
   return (
@@ -1977,7 +1997,7 @@ export function OnHandList({ room }: { room: Room }) {
   );
   const needsN = filtered || finding ? all.filter((x) => waitsForYou(x)).length + looseN : needsYouItems(lens).length;
   const openN = defaultable().length;
-  const goAll = openN >= 2 ? <Btn kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
+  const goAll = openN >= 2 ? <Btn answers={askMarkAll(defaultable())} kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
   const cls = `onhand-list room-${room}${entering ? " entering" : ""}`;
   // D1234: an Auto at work now is one row under its own name; its rounds at rest are no rows of what is on
   // its way. While finding, every match is a row.
@@ -2105,7 +2125,7 @@ export function OnHandList({ room }: { room: Room }) {
   const byKeep = ks.flatMap((k) => k.taskIds).filter((id) => !handedOn(id) && (!A.S.tasks.has(id) || !waitsForYou(A.S.tasks.get(id)!)));
   const hws = keepsOn || q || filtered || (lens && lens !== OTHER) ? [] : (A.S.onHand?.helpers ?? []);
   const kept = new Set([...hws.flatMap((h) => h.items.map((x) => x.taskId)), ...byKeep]);
-  const helperYou = (h: HelperWork) => helperGlance(h) === "you" || h.items.some((x) => A.S.tasks.has(x.taskId) && stoppedWait(A.S.tasks.get(x.taskId)!));
+  const helperYou = (h: HelperWork) => helperGlance(h) === "you" || h.items.some((x) => A.S.tasks.has(x.taskId) && stopIsYours(A.S.tasks.get(x.taskId)!));
   const hsYou = hws.filter(helperYou);
   const hsRest = hws.filter((h) => !helperYou(h));
   const hIds = (hs: HelperWork[]) => hs.flatMap((h) => h.items.filter((x) => A.S.tasks.has(x.taskId)).map((x) => x.taskId));
@@ -2834,11 +2854,11 @@ function Find({ auto }: { auto?: boolean }) {
 export function bulkOf(ids: Iterable<string>) {
   const ts = [...ids].map((id) => A.S.tasks.get(id)).filter((x): x is Task => !!x);
   const integrated = (x: Task) => !!x.card?.integrated || !!(x.acted?.ok && (x.acted.action === "merge" || x.acted.action === "open_pr"));
-  const merge = ts.filter((x) => finished(x) && canIntegrate(x) && !integrated(x) && !x.acting && !hasPR(x)); // D508
+  const can = ts.filter((x) => finished(x) && canIntegrate(x) && !integrated(x) && !x.acting && !hasPR(x)); // D508
   return {
     all: ts,
-    merge,
-    pr: merge,
+    merge: can.filter(canMerge),
+    pr: can.filter(canDraft),
     pause: ts.filter((x) => attention(x) === "working"),
     drop: ts.filter((x) => !finished(x) && attention(x) !== "dropped"),
   };
@@ -2919,7 +2939,7 @@ export function Peek() {
       </div>
       {beat && <p class={`pbeat k-${k}`}>{beat}</p>}
       {prr && <PrLine task={task} pr={prr.pr} said={prr.said} stands={prr.stands} />}
-      {stuck ? <p class="pnow needs">{stuckClause(stuck)}</p> : !finished(task) && <p class={`pnow${s.tone ? ` ${s.tone}` : ""}`}>{s.words}</p>}
+      {stuck ? <p class={a === "failed" || stopIsYours(task) ? "pnow needs" : "pnow"}>{stuckClause(stuck)}</p> : !finished(task) && <p class={`pnow${s.tone ? ` ${s.tone}` : ""}`}>{s.words}</p>}
       {said.length > 0 && (
         <div class="presult said">
           <p class="plabel">{t("onhand.peek.said")}</p>
@@ -3054,12 +3074,12 @@ export function openDoor(partner = ""): boolean {
 /** D535: scrolls an element to the middle of its own list, and only that list: scrollIntoView also
  *  moves every scrolling ancestor, the page itself included, which slid the two panes off the window. */
 export function centerIn(el: HTMLElement) {
-  let sc = el.parentElement;
-  while (sc && !(sc.scrollHeight > sc.clientHeight && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+  const sc = scrollerOf(el);
   if (!sc) return;
   const r = el.getBoundingClientRect();
   const box = sc.getBoundingClientRect();
-  const top = sc.scrollTop + (r.top - box.top) - Math.max(0, (box.height - r.height) / 2);
+  // D1292 (2): a question in the conversation goes low, with what was said before it above.
+  const top = sc.scrollTop + (r.top - box.top) - (el.matches(".askq") ? seatOf(box.height, r.height) : Math.max(0, (box.height - r.height) / 2));
   sc.scrollTo({ top: Math.max(0, top), behavior: still() ? "auto" : "smooth" });
 }
 

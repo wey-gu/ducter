@@ -125,6 +125,12 @@ func (a *App) taskCrumbs(c *ui.Context) {
 	if !rail {
 		a.sidebarToggle(c)
 	}
+	if a.land.task.page { // D1297: opened from the map, one way back, to it
+		if a.quietButton(c, "to-map", a.L.T("land.task.back"), "", true, -1) {
+			a.landBackTo()
+		}
+		return
+	}
 	if !a.compactBar() {
 		a.crumb(c, a.L.T("nav.conversation"), RouteConversation)
 	}
@@ -360,8 +366,10 @@ func (a *App) taskStanding(c *ui.Context, task *store.Task) {
 		state, tone = a.L.T("subject.left"), tagPlain // D1164
 	} else if a.yourTurn(task) {
 		state = a.L.T("task.your.turn")
-	} else if a.stoppedWait(task) {
+	} else if a.stopIsYours(task) {
 		state, tone = a.tagLabel(protocol.NeedsYou), tagNeeds // D1171: as the bar over its composer says
+	} else if a.stoppedWait(task) {
+		state = a.L.T("onhand.state.stopped") // D1286
 	} else if stillGoing(task) {
 		state = a.L.T("going.state") // D1099
 	} else if att == protocol.Blocked {
@@ -654,7 +662,7 @@ func (a *App) nextActs(c *ui.Context, task *store.Task) {
 		return
 	}
 	if task.Attention() != protocol.Failed {
-		if offersResult(task) || mergedElsewhere(task) != nil {
+		if offersResult(task) || mergedSays(task) != nil {
 			ui.Column(c.Key("next-acts")).Gap(t.S3).MinWidth(0).Padding(t.S2, 0, 0, 0).Children(func() { a.resultActions(c, task, a.heldBeside(task)) })
 		}
 		return
@@ -752,7 +760,9 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 	if a.held != nil && a.held.taskID == task.ID {
 		a.aboveComposerAt(c, readMeasure, func() { a.heldLine(c) })
 	}
-	if d := a.S.PendingDecision(task.ID); d != nil && d.Resolved == nil && d.Pending == "" {
+	if task.Attention() == protocol.Dropped {
+		// D1292: put down, it asks nothing here either; the bar below says so, with the way back.
+	} else if d := a.S.PendingDecision(task.ID); d != nil && d.Resolved == nil && d.Pending == "" {
 		var extra float32
 		if task.Card != nil && task.Card.Background != nil && len(task.Card.Background.Jobs) > 0 {
 			extra = 120

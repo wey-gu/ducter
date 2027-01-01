@@ -257,6 +257,29 @@ task waits).
 New task never parses the words for needs (it is the power path, words unchanged, D128); the
 user who wants their Chrome picks the MacBook.
 
+**Which folder (D1266).** The card opens on **不用文件夹 / No folder**, never on the folder used last.
+700 ms after the typing stops, the home reads the words against the folders it knows (names and paths
+only, the cheap model behind every small read) and the Where pill takes the answer; the pill turns
+while it reads. A folder picked by hand, or a computer picked for No folder, is never overruled. Start never
+waits: pressed first, `task_new.find` lets the home settle the place before the agent opens
+(`task_open.placing`, then `placeBy: "words"`), at most 15 s, and the opened task says, under the
+words, **在找你的话里说的那个文件夹… / Finding the folder your words are about…**, then **照你的话，在
+{folder} 里做 / Working in {folder}, from your words** with **换文件夹 / Change** (the folder sheet, with
+No folder in it). Unsure, no model, no known folder: no folder, and nothing is said; beside **No folder** the folder most of
+their own work was in stands as a question (**tinycart？**), one tap away, never chosen. A to-do of a
+repository Ducter knows starts in it, without a read. ⌘N in a task takes that task's place.
+
+- **The computer is part of it.** The reader sees which computers hold each folder; a computer their words name
+  as where to work wins, and one they only talk about ("mem crashes on haswell") doesn't. No copy there: no folder,
+  on that computer, never another's copy. With more than one computer the line says it: **照你的话，在 {computer} 的
+  {folder} 里做 / Working in {folder} on {computer}, from your words**.
+- **Only their own words count.** A folder named only in what they quote or paste chooses nothing.
+- **A folder that is gone** never refuses Start: **{folder} 这个文件夹不在了，先不用文件夹做 / The {folder} folder isn't
+  there any more, so this works without one**, with Change.
+- **An older app** sends the first folder it was offered with no sign that anybody picked it (`task_new.picked`):
+  the words decide, and the line says so.
+- **Changed after work began:** the task starts over there from its brief; the sheet says that what it already changed stays where it is.
+
 ## 7. Moving (E3, reconciled)
 
 A repo's branch moves by being pushed (E3); its conversation and what isn't committed go along by
@@ -1031,7 +1054,7 @@ person's 少放 rule; then can it start now (room, for heavy work); then the per
 agent rule's computer, a 多放 rule's computer: D1061, the most specific 多放 rule for this work counts
 most, its words before its kind before heavy or web before all work, newest first within each, so two
 computers' rules never tie); then Ducter's own heuristics. A heavy task whose
-computer has no room waits (**在等 hel 腾出内存 / Waiting for room on hel**), looked at again every
+computer has no room, in memory or on a nearly full disk (D1303), waits (**在等 hel 腾出地方 / Waiting for room on hel**), looked at again every
 15 s, and starts by itself when there is room. When the partner itself names a computer that the
 person's 少放 rule excludes, or that has no room while another does, pre-flight gives it the facts and
 it places the work again; a computer the person named holds.
@@ -1069,7 +1092,7 @@ already did at its own timeout, and words are read then. Its end wakes the task 
 words sent at 14 s were answered while the command ran, and only at its end without the setting.
 
 **Said.** The reason on a task: **为什么在 haswell 上：hel 内存不够。**, **MacBook 现在很忙。** or **按你的规则「验证的活多放
-haswell」**. The card's row: **等它腾出内存再做 / Waits until it has room**.
+haswell」**. The card's row: **等它腾出地方再做 / Waits until it has room**.
 
 **关于这台 / About this computer** on every computer's card (Mac `views/aboutcomputer.go`, web
 `about-computer.tsx`, the facts from `protocol/src/about-computer.ts`): a fold, its summary **64 GB

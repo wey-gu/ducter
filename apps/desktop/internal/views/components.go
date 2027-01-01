@@ -1058,9 +1058,20 @@ func (a *App) decideRowLead(c *ui.Context, d *store.DecisionState, about string,
 func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color, after, under, lead func()) {
 	t := a.T
 	id := d.DecisionID
+	var fold askFold
+	if a.foldNow.id == id {
+		fold = a.foldNow.f
+	}
+	opens := a.foldNow.open
+	a.foldNow.id, a.foldNow.open = "", nil
+	goWords, does, offered := a.goOffered(d, fold)
 	// D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line.
 	if d.Always != nil && d.Always.Often && !a.replyOpen[id] {
 		uiText(c, a.L.T("always.often")).FontSize(t.SM).FontWeight(700).TextColor(t.NeedsYou.Ink).LineHeight(1.45)
+	}
+	// D1301 (#1054): what Always do this would cover, and what the service doesn't say, before the press.
+	if s := a.writeScope(d); s != "" && offered && lead == nil && d.Key == nil && !a.replyOpen[id] && a.standInReady(id) == nil {
+		uiText(c.Key("ask-scope"), autospace(s)).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0)
 	}
 	// D967: an answer the stand-in has ready is this card's own choice: its words above, 好，就这样 the
 	// primary, 改一下 opening the reply with them, 晚点再问我 kept (one set of actions, as the web).
@@ -1090,56 +1101,93 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 			a.laterToggle(c, d, about, height, bg)
 		})
 	} else {
+		named := (lead == nil || d.Form != nil) && d.Key == nil // its Go's own words, not another way in
+		first := !offered && named
+		if opens == nil {
+			opens = func() {
+				if a.open == nil {
+					a.open = map[string]bool{}
+				}
+				a.open["ask-whole:"+id] = true
+				a.asksAt.turned, a.asksAt.turnedAt = id, a.Now()
+				c.Invalidate()
+			}
+		}
+		a.foldNow.go_ = goWords
+		if first { // D1292 (2): why there is no Go yet
+			uiText(c.Key("ask-first"), autospace(a.L.T("ask.rest.first"))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
+		if does != "" && named { // D1292 (2): more than the button holds, whole
+			uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", does))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
-			if lead != nil {
+			if first {
+				if a.buttonFor(c, a.L.T("ask.rest.open"), about, btnPrimary, height, bg) {
+					opens()
+				}
+				ui.Box(c).Width(t.S2).Shrink(0)
+			} else if lead != nil {
 				lead()
 				ui.Box(c).Width(t.S2).Shrink(0)
-			} else if d.Key == nil {
+			} else if d.Key == nil && offered {
 				// D233: a key card's Go is its own, carrying the key; a plain Go
 				// here could only be refused by the home and hide the card.
-				if a.buttonFor(c, a.goLabel(d), about, goKind, height, bg) {
+				if a.buttonFor(c, goWords, about, goKind, height, bg) {
 					a.giveAnswer(id, "go", "")
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			}
 			// D601: 以后这类直接做 / Always do this, the second choice beside Go
 			// (secondary, never the default): Go now and from now on.
-			if (d.Always != nil || d.HandFrom != nil) && lead == nil && d.Key == nil {
+			if (d.Always != nil || d.HandFrom != nil) && offered && lead == nil && d.Key == nil {
 				if a.buttonFor(c, a.alwaysLabel(d), about, btnSecondary, height, bg) {
 					a.DecideAlways(id)
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
 			}
-			if d.Asker != nil && d.Asker.Other != "" {
-				// X1 (D170): the asking agent's second option, answered in its own
-				// words (a reply), never Hold.
-				if a.buttonFor(c, d.Asker.Other, about, btnText, height, bg) {
-					a.giveAnswer(id, "reply", d.Asker.Other)
-				}
-			} else if a.buttonFor(c, a.holdLabel(d), about, holdKind, height, bg) {
-				a.giveAnswer(id, "hold", "")
-			}
-			if d.Deploys != nil {
-				ui.Box(c).Width(t.S2).Shrink(0)
-			}
-			// D650: the stall ask's third choice: change when it ends, on its page.
-			if d.Keep != nil && d.Keep.Ask == "stall" {
-				if a.buttonFor(c, a.L.T("keep.ask.changeEnd"), about, btnText, height, bg) {
-					a.openKeepEdit(d.Keep.ID, "until")
+			// D493: the quiet ways are one group: beside the Go, or under it with the first word at the card's edge.
+			quiet := func(draw func()) { draw() }
+			if d.Deploys == nil {
+				quiet = func(draw func()) {
+					pad := a.textPad(height)
+					if lead != nil || d.Key == nil && (offered || first) {
+						ui.Box(c).Width(pad - t.S1).Shrink(0)
+					}
+					ui.Row(c.Key("quiet")).Gap(t.S1).Wrap().AlignItems(ui.Center).MinWidth(0).MarginStart(-pad).Children(draw)
 				}
 			}
-			// D650: a Keep's own ask (stall, budget) has its own choices; no Reply or Ask me later
-			// on it (the page is where the person says more).
-			if d.Keep == nil && d.Budget == nil {
-				if a.buttonFor(c, a.L.T("decision.reply"), about, btnText, height, bg) {
-					a.replyOpen[id] = true
-					delete(a.laterOpen, id)
+			quiet(func() {
+				if d.Asker != nil && d.Asker.Other != "" {
+					// X1 (D170): the asking agent's second option, answered in its own
+					// words (a reply), never Hold.
+					if a.buttonFor(c, d.Asker.Other, about, btnText, height, bg) {
+						a.giveAnswer(id, "reply", d.Asker.Other)
+					}
+				} else if a.buttonFor(c, a.holdLabel(d), about, holdKind, height, bg) {
+					a.giveAnswer(id, "hold", "")
 				}
-				a.laterToggle(c, d, about, height, bg)
-			}
-			if after != nil {
-				after()
-			}
+				if d.Deploys != nil {
+					ui.Box(c).Width(t.S2).Shrink(0)
+				}
+				// D650: the stall ask's third choice: change when it ends, on its page.
+				if d.Keep != nil && d.Keep.Ask == "stall" {
+					if a.buttonFor(c, a.L.T("keep.ask.changeEnd"), about, btnText, height, bg) {
+						a.openKeepEdit(d.Keep.ID, "until")
+					}
+				}
+				// D650: a Keep's own ask (stall, budget) has its own choices; no Reply or Ask me later
+				// on it (the page is where the person says more).
+				if d.Keep == nil && d.Budget == nil {
+					if a.buttonFor(c, a.L.T("decision.reply"), about, btnText, height, bg) {
+						a.replyOpen[id] = true
+						delete(a.laterOpen, id)
+					}
+					a.laterToggle(c, d, about, height, bg)
+				}
+				if after != nil {
+					after()
+				}
+			})
 		})
 	}
 	if d.Asker != nil && d.Asker.Suggests {
@@ -1236,6 +1284,20 @@ func (a *App) leftDraft(c *ui.Context, d *store.DecisionState, st decisionStyle)
 	})
 }
 
+// writeScope is, for a write whose service says nothing of itself (D1301),
+// what a tap on Always do this keeps, and what the service left unsaid.
+func (a *App) writeScope(d *store.DecisionState) string {
+	if d.Always == nil || d.Always.Conn == nil || !d.Always.Conn.Unsaid {
+		return ""
+	}
+	conn := d.Always.Conn
+	scope := a.L.T("always.scope.here")
+	if conn.At != nil && conn.At.Name != "" {
+		scope = a.L.T("always.scope.at", conn.At.Name)
+	}
+	return a.L.T("always.scope.line", scope, a.L.T("standing.write.unsaid", conn.Connection))
+}
+
 // holdLabel is Hold's words: 先等等, or what holding means for a where ask
 // (等它醒) or the closing card (先不搬) (D157).
 func (a *App) holdLabel(d *store.DecisionState) string {
@@ -1326,6 +1388,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	}
 	if d.Phone != nil && d.Phone.Kind == "user" && d.Phone.On != nil {
 		return a.L.T("handset.user.done") // D238: their own step on their own phone: 好了 / Done
+	}
+	if d.Form != nil && d.GoLabel != "" {
+		return d.GoLabel // D1077: its send, as the card named it
 	}
 	return a.shortGo(d.GoLabel)
 }
@@ -1787,6 +1852,22 @@ func (a *App) wordsWell(c *ui.Context, key, label string, v *string, placeholder
 		in.Border(2, t.Accent)
 	}
 	return in
+}
+
+// codeWell is lines of code to type in, in the code's own type and with no
+// ground of its own (D1285; the web's TextBox with code): what holds it has the ring.
+func (a *App) codeWell(c *ui.Context, key, label string, v *string, placeholder string) ui.Element {
+	t := a.T
+	return ui.TextArea(c.Key("code:"+key), v).Lines(1, 16).MinHeight(0).Placeholder(placeholder).Label(label).
+		Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).Padding(t.S1, 0).
+		Border(0, t.Surface).Background(t.Surface).FocusRing(false).FontFeatures("liga=0", "calt=0")
+}
+
+// codeLines are lines of code said in a card, whole.
+func (a *App) codeLines(c *ui.Context, key, text string) {
+	t := a.T
+	uiText(c.Key("code:"+key), text).Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).TextColor(t.Ink).FontFeatures("liga=0", "calt=0").
+		Padding(t.S1+2, t.S3).Radius(t.RadiusSM).Background(t.SurfaceSunken).FillWidth().MinWidth(0).Selectable()
 }
 
 // pageLine is one line of a page the person keeps (说好的 / What we agreed; the web's PageLine): plain
@@ -2411,17 +2492,21 @@ func (a *App) droppedBar(c *ui.Context, task *store.Task) {
 	})
 }
 
-// stoppedBar (D1171) says over the composer why this task counts as needing you, with the same ways
-// on as its row in Tasks: what it said it is blocked on, then 接着做 / Continue and 放下 / Put down.
+// stoppedBar (D1171) says over the composer why this task stopped, with the same ways on as its row in
+// Tasks: 接着做 / Continue and 放下 / Put down. In the colour of what needs you only when it does (D1286).
 func (a *App) stoppedBar(c *ui.Context, task *store.Task) {
 	t := a.T
 	f := a.stuckFix(task)
 	why := firstNonEmpty(a.stopSaid(task), f.clause())
+	bg, ink := t.SurfaceSunken, t.InkMuted
+	if a.stopIsYours(task) {
+		bg, ink = t.NeedsYou.Surface, t.NeedsYou.Ink
+	}
 	a.aboveComposerAt(c, readMeasure, func() {
 		ui.Row(c.Key("stopped-bar")).MinHeight(52).Gap(t.S3).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusMD).
-			Background(t.NeedsYou.Surface).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {
-			uiText(c, keepWords(autospace(why))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.NeedsYou.Ink).Grow(1).Shrink(1).MinWidth(0).MaxLines(3)
-			ui.Row(c.Key("do")).Shrink(0).Children(func() { a.fixButtons(c, "fix", f, t.NeedsYou.Surface, nil) })
+			Background(bg).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {
+			uiText(c, keepWords(autospace(why))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink).Grow(1).Shrink(1).MinWidth(0).MaxLines(3)
+			ui.Row(c.Key("do")).Shrink(0).Children(func() { a.fixButtons(c, "fix", f, bg, nil) })
 		})
 	})
 }

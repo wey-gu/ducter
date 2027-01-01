@@ -164,6 +164,20 @@ test("answered in the app, the card in Telegram is edited too; a typed 好 answe
   expect(rig.userMsgs().some((m) => m.text === "好")).toBe(false);
 });
 
+test("D1292: a card put off, or put down with its task, is no card a typed 好 answers", async () => {
+  rig = channelRig();
+  const { tg, decisions } = rig;
+  await rig.linked("telegram");
+  tg.says(PERSON, "开始吧");
+  await waitFor(() => rig!.userMsgs().length);
+  const id = (rig.ask({ question: "先跑测试？", goLabel: "跑" }).body as { decisionId: string }).decisionId;
+  await waitFor(() => tg.sent("sendMessage").some((m) => m.text.startsWith("先跑测试")));
+  decisions.later(id, rig.clock.now() + 3 * 3600_000);
+  tg.says(PERSON, "好");
+  await waitFor(() => rig!.userMsgs().some((m) => m.text === "好"));
+  expect(decisions.isPending(id)).toBe(true);
+});
+
 test("D912: with two cards open, a bare 好 answers neither and goes to the partner, who asks which", async () => {
   rig = channelRig();
   const { tg, decisions } = rig;
@@ -281,6 +295,19 @@ test("a long job gets one status line after a minute, edited in place; the resul
   await waitFor(() => tg.sent("editMessageText").some((m) => m.message_id === status.id && m.text === "做完了：跑全部测试"));
   rig.say("全部通过，412 个。", u.seq);
   await waitFor(() => tg.sent("sendMessage").some((m) => m.text === "全部通过，412 个。"));
+});
+
+test("D1298: a task that was there before the words: the line says what they asked, not that task's own name", async () => {
+  rig = channelRig();
+  const { tg, log } = rig;
+  await rig.linked("telegram");
+  log.append({ stream: "task:t_old", origin: "partner", kind: "task_open", body: { taskId: "t_old", title: "复查安装包的签名", harness: "claude-code", machine: "here", brief: "", place: { kind: "scratch", path: "/tmp/t_old" }, residency: "hot" } } as never);
+  tg.says(PERSON, "现在测试覆盖率多少");
+  const u = await waitFor(() => rig!.userMsgs()[0]);
+  log.append({ stream: "channel", origin: "partner", kind: "ack", body: { jobId: "job_1", text: "我去看。", replyTo: u.seq } });
+  log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: "job_1", text: "复查安装包的签名", state: "running", taskId: "t_old" } });
+  await rig.later(61_000);
+  await waitFor(() => tg.sent("sendMessage").some((m) => m.text === "还在做：现在测试覆盖率多少…"));
 });
 
 test("with notifications off, nothing Ducter starts itself goes to the chat app; a turn's answer still does", async () => {

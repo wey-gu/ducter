@@ -190,7 +190,7 @@ test("another computer alone is enough when the repository is known", async () =
   const s = old(w, broken);
   await hours(w, 1);
   expect(s.asks()[0]).toMatchObject({ goLabel: "Move to attic", roundPlace: { act: "move", on: [{ id: "dev_b" }] } });
-  expect(s.asks()[0]!.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget and can't download it. attic can download it. Move there?");
+  expect(s.asks()[0]!.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget and can't download it. Run this Auto on attic, which can download the code?");
   go(s);
   await flush();
   expect(s.opened[0]).toMatchObject({ device: "dev_b", clone: "acme/widget" });
@@ -239,7 +239,7 @@ test("the computers that would do are offered, the ones that have the code first
   const ask = s.asks()[0]!;
   expect(ask.roundPlace!.on.map((c) => c.name)).toEqual(["loft", "attic", "shed"]);
   expect(ask.goLabel).toBe("Move to loft");
-  expect(ask.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget, and its GitHub account, ada, can't see it. loft has it. Move there?");
+  expect(ask.question).toBe("“Status watch” is stopped: studio has no copy of acme/widget, and its GitHub account, ada, can't see it. Run this Auto on loft, which has the code?");
   expect(ask.roundPlace!.signIn).toBeUndefined();
   go(s, { device: "dev_b" });
   await flush();

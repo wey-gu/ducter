@@ -41,11 +41,11 @@ const signIn = w("在 studio 上登录 GitHub", "Sign in to GitHub on studio");
 const pick = w("选个文件夹", "Choose a folder");
 const cards: Record<string, Partial<Bodies["decision"]>> = {
   move: {
-    question: w(`「${name}」停着：studio 上没有 acme/widget 的代码，也拉不下来。Ada's MacBook Air 上有，改到那里做？`, `“${name}” is stopped: studio has no copy of acme/widget and can't download it. Ada's MacBook Air has it. Move there?`),
+    question: w(`「${name}」停着：studio 上没有 acme/widget 的代码，也拉不下来。Ada's MacBook Air 上有，改到那里做？`, `“${name}” is stopped: studio has no copy of acme/widget and can't download it. Run this Auto on Ada's MacBook Air, which has the code?`),
     goLabel: air, roundPlace: { act: "move", at: "dev_a", on: [{ id: "local", name: "Ada's MacBook Air", label: air }, { id: "dev_b", name: "attic", label: attic }] },
   },
   signin: {
-    question: w(`「${name}」停着：studio 上没有 acme/widget 的代码，那里也没登录 GitHub，拉不下来。登录一下就接着做？`, `“${name}” is stopped: studio has no copy of acme/widget and can't download it, because it isn't signed in to GitHub. Sign in and carry on?`),
+    question: w(`「${name}」停着：studio 上没有 acme/widget 的代码，那里也没登录 GitHub，拉不下来。登录一下就接着做？`, `“${name}” is stopped: studio has no copy of acme/widget and can't download it, because it isn't signed in to GitHub. Sign in to GitHub so this Auto can carry on?`),
     goLabel: signIn, roundPlace: { act: "sign_in", at: "dev_a", on: [], signIn, pick },
   },
   code: {

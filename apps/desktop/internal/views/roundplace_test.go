@@ -28,9 +28,9 @@ func TestRoundPlaceCard(t *testing.T) {
 		air, attic := w("改到 Ada's MacBook Air", "Move to Ada's MacBook Air"), w("改到 attic", "Move to attic")
 		sign, pick, hold := w("在 studio 上登录 GitHub", "Sign in to GitHub on studio"), w("选个文件夹", "Choose a folder"), w("让它先停着", "Leave it stopped")
 		cards := map[string]protocol.Decision{
-			"move": {Question: w("「盯着状态页」停着：studio 上没有 acme/widget 的代码，也拉不下来。Ada's MacBook Air 上有，改到那里做？", "“Status watch” is stopped: studio has no copy of acme/widget and can't download it. Ada's MacBook Air has it. Move there?"),
+			"move": {Question: w("「盯着状态页」停着：studio 上没有 acme/widget 的代码，也拉不下来。Ada's MacBook Air 上有，改到那里做？", "“Status watch” is stopped: studio has no copy of acme/widget and can't download it. Run this Auto on Ada's MacBook Air, which has the code?"),
 				GoLabel: air, RoundPlace: &protocol.RoundPlace{Act: "move", At: "studio", On: []on{{"air", "Ada's MacBook Air", air}, {"attic", "attic", attic}}}},
-			"signin": {Question: w("「盯着状态页」停着：studio 上没有 acme/widget 的代码，那里也没登录 GitHub，拉不下来。登录一下就接着做？", "“Status watch” is stopped: studio has no copy of acme/widget and can't download it, because it isn't signed in to GitHub. Sign in and carry on?"),
+			"signin": {Question: w("「盯着状态页」停着：studio 上没有 acme/widget 的代码，那里也没登录 GitHub，拉不下来。登录一下就接着做？", "“Status watch” is stopped: studio has no copy of acme/widget and can't download it, because it isn't signed in to GitHub. Sign in to GitHub so this Auto can carry on?"),
 				GoLabel: sign, RoundPlace: &protocol.RoundPlace{Act: "sign_in", At: "studio", SignIn: sign, Pick: pick}},
 			"code": {Question: w("在 studio 上登录 GitHub，登好了「盯着状态页」就接着做。", "Sign in to GitHub on studio, and “Status watch” carries on."),
 				GoLabel: w("再要一个码", "Get a new code"), RoundPlace: &protocol.RoundPlace{Act: "sign_in", At: "studio", SignIn: sign},

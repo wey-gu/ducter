@@ -5828,6 +5828,9 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 
 ## Fewer questions, after D1222
 
+- **Ship D1305** (text files read with their question, a kept permission settling its own steps): built, kept as a draft, since it takes away about one card a day at
+  best. *Trigger:* three or more such cards a day on a Log of a week, or work with outside words comes to count (most cards are of that work, and there no permission does). First: the readings with files tried on a model.
+
 - **Finishing reviewed pull requests, live** (D1227). Only fakes were used. *Trigger:* the person keeps the permission. Read the first ten
   acts and every card that still asked with its reason: which facts are strict for no gain, and whether `/lgtm cancel` is taken by the bot in time.
 - **An approval that names its commit** (D1227). *Trigger:* the repository's bot can hold an approval to a commit (`/lgtm <sha>`, or a review

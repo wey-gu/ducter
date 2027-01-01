@@ -126,7 +126,7 @@ at names nothing and belongs to no known task, their words let something go only
 | 14 | newer words of theirs aren't here whole, and may be about it: ask | they may hold it |
 | 15 | a Not now on this very thing, and nothing said since: ask | a tap to wait still counts |
 | 16 | their typed words answer it, found as they were said: **answer**; not found: ask | whatever else was handed over, words read as an answer that aren't there show the reading is wrong |
-| 17 | a covered step, inside work their words or their opening Go handed over: **go**; else ask | an answer to one question hands over nothing more |
+| 17 | a covered step, inside work their words or their opening Go handed over, or one their kept permission is for (below): **go**; else ask | an answer to one question hands over nothing more |
 | 18 | a choice of method, with a way and a way back: **own** | they would see no difference |
 | 19 | going on with its own work, handed over: **go** | same as 17, and nothing leaves |
 | 20 | anything else: ask | |
@@ -141,12 +141,33 @@ twice, "asked" once, then the person sees it; a smaller part only where Ducter t
 on one hand-over in ten minutes; ready only for the task's own draft, with another task's review of the present commit and no hold label (without one the task hears so once,
 then it is a card); no step of Ducter's once the report's time is up, since the agent may have given up on the answer.
 
+**A kept permission settles its own steps** (D1305). Once every rule above that asks has had its say, and no words of theirs hand
+the step over, a permission they kept may. The reading names the steps; code holds the list of each permission's:
+
+| Kept | Steps |
+|---|---|
+| pushing branches | a push to the work's own branch |
+| opening pull requests | opening this work's, and the push before it |
+| commenting on pull requests | a comment on the work's own pull request, which the question names |
+| running checks again | the same |
+
+One permission must cover every step a yes takes, and the step the task itself named; two don't add up. It is for this task's
+own place: its one repository, its own pull requests, its own branch and copy. Any other name written like a repository makes it a card. It never
+counts on work that carries outside words, while another AI's look has a point open (read from the look itself, whatever the reading
+says of it), while words of theirs about this work aren't here whole, or when it was kept after the question or for an Auto. Both readings name the same steps, and the lines about
+this work are read alone for a hold, older than the permission or not. It is looked at again right before the answer goes: taken back, it lets nothing go.
+
+**Files handed in with a question** (D1305, `handed-files.ts`). They are read with it when every one is plain text or Markdown, all of
+them together at most 16,000 characters, and no picture is shown in them. They stand in the reading whole, as the task's own and
+never as the person's words, and it is told that they are in front of the person: a question that wants their look or their choice
+is theirs. With a file, only a kept permission lets a question go; every other outcome is the card, as before.
+
 **No way round to save a tap.** Six small ones were taken out on 2026-12-29: a card that didn't name the pull request
 counting as open for it, another agent's words excused by a matching number, a Go reaching what its card didn't
 name, a Go answering a later question, a hand-over standing in for words that settled nothing, a reply to one
 question handing over the work. Together they had spared 7 of 207 (research/339 §6).
 
-**Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture, an Auto's own
+**Never read, always the card:** a payment, a sign-in, a key, a form, a device, a picture or any file that isn't short plain text (D1305), an Auto's own
 stop, what any agent brings over Bridge (the person's own too) or a teammate asks for, and everything in the right column.
 
 **Still true?** One function (`still-true.ts`) says whether what was read still holds, from the moment the

@@ -17,6 +17,7 @@ import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
+import type { HandedFile } from "./handed-files.ts";
 import { cardMark, goAsk, staysIn } from "./silent-go.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
 import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
@@ -85,6 +86,8 @@ export interface AskDoorDeps extends AskWordsDeps {
   branchOf: (taskId: string) => string | undefined;
   /** Whether the person can write to this repository; undefined: not known. */
   canWrite: (repo: string) => Promise<boolean | undefined>;
+  /** D1305: the files of a report, when all of them are words that can be read whole. */
+  files?: (media: NonNullable<Bodies["report"]["media"]>) => Promise<HandedFile[] | undefined>;
   /** The task is still at it: not ended, dropped, or stopped by the person. */
   live?: (taskId: string) => boolean;
   /** Ducter's own push or draft pull request for a task that can't (D780), read back. by: the person's words it is taken on, and whether they still hold (asked before every try). */
@@ -139,7 +142,7 @@ export function notAsked(v: AskVerdict, does: string): string {
   const out = (v.acts ?? []).filter((a) => a !== "own_work");
   // Never more than what was read: the default's own words may hold a step nobody named.
   const only = out.length ? ` This lets you do exactly this and no more: ${stepsAre(out)}.` : "";
-  if (v.would === "go") return `Not sent to the user: this is inside work they handed over${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
+  if (v.would === "go") return `Not sent to the user: ${v.kept ? "they let this step go without asking, and that still holds" : "this is inside work they handed over"}${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
   if (v.would === "answer" && v.no) return `Not sent to the user: they answered this already, and it was no${quote}. Don't do it.${v.answer ? ` For this question that means: ${v.answer}` : ""} Go on with what their words leave you; if nothing is left, report that. Don't ask it again.`;
   if (v.would === "answer") return `Not sent to the user: they answered this already${quote}.${v.answer ? ` For this question that means: ${v.answer}` : ` Go ahead: ${what}.`}${only} Keep to every condition in their words. Don't ask it again. ${STILL}`;
   if (v.would === "own") return `Not sent to the user: this is your own choice of method, and it can be undone. Take the way a careful expert takes: ${v.answer} (undone by: ${v.undo}). Say in your report which way you took and why, in one line.`;
@@ -182,7 +185,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   const anew = (v: AskVerdict, still: Still): AskVerdict => ((why) => (v.would !== "ask" && why ? { ...v, would: "ask", why } : v))(still(v));
 
   /** The read, held to the facts code knows by itself. */
-  async function read(end: number, d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string }) {
+  async function read(end: number, d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string; files?: readonly HandedFile[]; here?: boolean }) {
     const ask = o.ask();
     if (!ask) return undefined;
     const still = begin(d.taskId);
@@ -221,7 +224,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
 
   /** On the record, and its question knows its read: a card is matched with what was read by that, never by its words, which may have grown since. */
   const note = (said: AskVerdict, a: Asked, ms: number, more: { ref?: string; done?: true } = {}, shown = a.q.text) => {
-    const { part: _p, ...v } = said;
+    const { part: _p, kept: _k, ...v } = said;
     const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.q.text, 600), of: cardMark(shown), ...(a.does ? { does: clip(a.does, 300) } : {}), ...v, ...more, ms };
     log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
     if (!more.done) a.q.askRead = body.id;
@@ -262,8 +265,12 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
     const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
-    if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
-    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
+    if (!plain || body.stop || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
+    // D1305: files that are words are read with the question; anything else of a file is for the person's own eyes.
+    const files = body.media?.length ? await o.files?.(body.media) : [];
+    if (!files) return undefined;
+    const here = !q.repoDir && !q.to && !q.laterPushes && (!q.branch || q.branch === o.branchOf(taskId));
+    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}), ...(files.length ? { files } : {}), here });
   }
 
   /**

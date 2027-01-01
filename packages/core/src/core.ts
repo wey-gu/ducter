@@ -304,6 +304,7 @@ import { allowanceOf, createAccountUsage, type UsageAnswer } from "./account-usa
 import { accountSignedInNow, realEnvExec } from "./accounts.ts";
 import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/accounts.ts";
 import { createAgentLimits } from "./agent-limits.ts";
+import { handedFiles } from "./handed-files.ts";
 import { retireOnOpen } from "./replaces.ts";
 import { createLimitWaits } from "./limits.ts";
 import { createSignedBack } from "./signed-back.ts";
@@ -3620,6 +3621,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     on: () => settings.get().handedGo === true,
     asksFirst: (id) => !!standing.asksFirst(id),
     live: stillDeps.live,
+    files: (m) => handedFiles(m, (id) => media.path(id)), // D1305
     ask: () => askReadRef,
     covered: (id, step) => !!standing.covers(step as StandingAction, { taskId: id, ...whereOf(id) }),
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],

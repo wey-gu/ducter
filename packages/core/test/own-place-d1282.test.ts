@@ -149,6 +149,20 @@ test("(b) another repository, pull request, issue, branch or copy is not its own
   for (const text of ["Push it to acme/board?", "Push it to #41?"]) expect([text, await boot({ deps: { repoOf: () => undefined, owned: () => [] } }).goes({}, { text })]).toEqual([text, false]);
 });
 
+test("(b) a file of the task's own copy is no repository; a name its copy doesn't have asks, file ending or not", async () => {
+  const files = (...have: string[]) => ({ deps: { filesIn: async (_id: string, names: string[]) => names.filter((x) => have.includes(x)) } });
+  const asked: string[][] = [];
+  const goes = (text: string, o: Parameters<typeof boot>[0] = files("src/app.ts", "Docs/Plan", "acme/other")) => boot(o).goes({}, { text });
+  for (const text of ["Push src/app.ts to #41?", "Push the fix in src/app.ts and Docs/Plan?", "推送 src/app.ts。"]) expect([text, await goes(text)]).toEqual([text, true]);
+  for (const text of ["Push it to other/site?", "Push src/app.ts to other/site?", "Push it to other/next.js?", "Push src/gone.ts?", "Push it to acme/other?", "Push src/app.ts to https://github.com/other/site?"]) expect([text, await goes(text)]).toEqual([text, false]);
+  // Its computer doesn't answer, answers late, or can't be asked: not known, so it asks.
+  for (const filesIn of [async () => Promise.reject(new Error("away")), () => new Promise<string[]>(() => {}), undefined]) expect(await goes("Push src/app.ts?", { deps: { filesIn } })).toBe(false);
+  // Looked at only for what code can't place already.
+  const look = { deps: { filesIn: async (_id: string, names: string[]) => (asked.push(names), names) } };
+  expect(await goes("Push it to acme/board, on origin/fix/a?", look)).toBe(true);
+  expect(asked).toEqual([]);
+});
+
 test("(b) an issue this work is about has a permission of its own; a pull request's doesn't reach it", async () => {
   const say = ["看一下 acme/board#7"];
   const q = { text: "Post the result on #7?" };

@@ -31,6 +31,9 @@ export const BURST = 6;
 const BURST_MS = 10 * 60_000;
 /** How many times one matter is sent back before the person sees it. */
 const BACK_MAX = 2;
+/** At most this many names are looked up in a task's copy for one question, and no longer than this: else it asks. */
+const FILES_MAX = 6;
+const FILES_MS = 3_000;
 
 type Question = Bodies["report"]["questions"][number];
 type Taken = { said: string; left: Bodies["report"]["questions"] };
@@ -97,6 +100,8 @@ export interface AskDoorDeps extends AskWordsDeps {
   };
   marked: (taskId: string) => readonly string[];
   branchOf: (taskId: string) => string | undefined;
+  /** Of these names, the files the task's own copy has now. */
+  filesIn?: (taskId: string, names: string[]) => Promise<string[]>;
   /** Whether the person can write to this repository; undefined: not known. */
   canWrite: (repo: string) => Promise<boolean | undefined>;
   /** The task is still at it: not ended, dropped, or stopped by the person. */
@@ -205,7 +210,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const still = begin(d.taskId);
     const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
-    const rule = a && ruleOf(end, a, facts);
+    const rule = a && ruleOf(end, a, facts, await ownFiles(end, a));
     const v = await readAsk(async (p) => {
       try {
         return (await inTime(ask(p), end)).text;
@@ -217,27 +222,47 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     return { v, packet, facts, still, rule, ms: Date.now() - t0 };
   }
 
+  /** `a/b` with no number, as written: a repository, a branch, a file, or only words. */
+  const slashed = (text: string) => [...text.matchAll(/(?<![\w./-])[\w.-]+\/[\w.-]+(?![\w/-])/g)].map((m) => m[0].replace(/\.+$/, "")).filter((x) => /[a-z]/i.test(x));
+  /** What a question may name as its own place. */
+  const placeOf = (taskId: string | undefined) => {
+    const home = taskId && o.repoOf(taskId)?.toLowerCase();
+    const prs = taskId ? o.owned(taskId).map((x) => x.toLowerCase()) : [];
+    const repos = new Set([...(home ? [home] : []), ...prs.map((x) => x.split("#")[0]!)]);
+    const branch = taskId ? o.branchOf(taskId) : undefined;
+    const b = branch?.toLowerCase();
+    return { prs, repos, branch, has: (x: string) => repos.has(x.toLowerCase()) || (!!b && [b, `origin/${b}`].includes(x.toLowerCase())) };
+  };
+  /**
+   * The names with a slash that are files of its copy, so no repository. How a name ends proves nothing (`next.js` is a
+   * repository's name too), nor does a file under the name of an owner it works for. Unknown: none of them.
+   */
+  const ownFiles = async (end: number, a: Asked): Promise<ReadonlySet<string>> => {
+    const { taskId } = a;
+    if (!taskId || !o.filesIn || a.marked.length) return new Set();
+    const p = placeOf(taskId);
+    const owners = new Set([...p.repos].map((x) => x.split("/")[0]!));
+    const names = [...new Set(slashed(`${a.q.text}\n${a.does}`))].filter((x) => !p.has(x) && !owners.has(x.split("/")[0]!.toLowerCase()));
+    if (!names.length || names.length > FILES_MAX) return new Set();
+    return new Set(await inTime(o.filesIn(taskId, names), Math.min(end, Date.now() + FILES_MS)).catch(() => []));
+  };
+
   /**
    * D1282: a permission of theirs that is for every step a question holds, in its task's own place and nowhere else:
    * its repository, its own pull requests and its own branch (D1305). What the task or the reading calls the place
    * counts for nothing; anything named that code can't tell to be its own is the person's to see.
    */
-  function ruleOf(end: number, a: Asked, f: AskFacts) {
+  function ruleOf(end: number, a: Asked, f: AskFacts, files: ReadonlySet<string>) {
     const { taskId, q } = a;
     const text = `${q.text}\n${a.does}`;
     const low = (s: string) => s.toLowerCase();
-    const home = taskId && o.repoOf(taskId)?.toLowerCase();
-    const prs = taskId ? o.owned(taskId).map(low) : [];
-    const repos = new Set([...(home ? [home] : []), ...prs.map((x) => x.split("#")[0]!)]);
-    const branch = taskId ? o.branchOf(taskId) : undefined;
+    const { prs, repos, branch, has } = placeOf(taskId);
     const named = githubNames(text).repos;
     const refs = refsIn(text, f.items, f.repos.length === 1 ? f.repos[0] : undefined);
-    // `owner/repo` with no number may be another repository, or another branch.
-    const bare = [...text.matchAll(/(?<![\w./-])[\w.-]+\/[\w.-]+(?![\w/-])/g)].map((m) => low(m[0].replace(/\.+$/, ""))).filter((x) => /[a-z]/.test(x));
     const here =
       !!taskId && !a.marked.length && !a.report?.look?.left.length && !beyondStanding(text) &&
       !q.repoDir && !q.laterPushes && (!q.branch || q.branch === branch) && (!q.to || repos.has(low(q.to))) &&
-      named.every((r) => repos.has(r)) && bare.every((x) => repos.has(x) || (!!branch && (x === low(branch) || x === `origin/${low(branch)}`)));
+      named.every((r) => repos.has(r)) && slashed(text).every((x) => has(x) || files.has(x));
     const at: RowAt = { taskId: taskId ?? "", repos: named };
     /** The steps of a permission these acts are; undefined: one of them is none, or isn't done to something of its own. */
     const stepsOf = (acts: readonly string[]): StandingAction[] | undefined => {

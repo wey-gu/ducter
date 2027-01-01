@@ -136,6 +136,7 @@ test("pr_finish: words put up the card and keep nothing; a wider or a guessed ow
   expect([core.standing.list(), cards().length]).toEqual([[], 1]);
   core.decisions.decide(cards()[0]!.decisionId, "go");
   expect(core.standing.list()).toEqual([expect.objectContaining({ action: "pr_finish", orgs: ["acme-labs"], text: said })]);
+  await Bun.sleep(2); // a tap and a line typed after it are never the same millisecond
   core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "PR 还是先问我" } });
   expect((await call({ do: "take_back", action: "pr_finish", said: "PR 还是先问我" })).ok).toBe(true);
   expect(core.standing.list()).toEqual([]);

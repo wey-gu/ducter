@@ -229,7 +229,9 @@ stays in the list, lets nothing go, and the first card says the words it stood o
 **Only in the task's own place** (learnt in D1305, which never shipped). A permission settles a step only for the task's own
 repository, its own pull requests (or, by the permission for issues, an issue this very work is about) and its own branch in
 its own copy. Code compares what the question names with the record: another number, repository, address, branch or folder, a
-bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. The task is told the
+bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. A name with one slash is
+no repository when the task's own copy has that file now, looked up on its computer; the file's ending proves nothing
+(`next.js` is a repository's name too), and with no answer it asks. The task is told the
 same place in words, and that it asks anywhere else. The partner's own questions go on no such permission.
 
 **What another AI's look left open always asks** (D1305), whatever the reading makes of it, whatever they let go or handed

@@ -3699,6 +3699,15 @@ export function startCore(opts: CoreOptions = {}): Core {
     }))((a) => (a.repos.length ? a.repos.map((repo) => ({ taskId: a.taskId, owner: repo.split("/")[0]!, repo })) : [{ taskId: a.taskId, ...whereOf(a.taskId) }])),
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
+    // A task with no repository of its own keeps its clones one folder down.
+    filesIn: async (id, names) => {
+      const deep = tasks.get(id)?.place.kind === "none";
+      const has = async (x: string) => {
+        const a = await runner?.workbench?.(id, { op: "find", q: x });
+        return a?.op === "find" && a.paths.some((p) => p === x || (deep && p.slice(p.indexOf("/") + 1) === x));
+      };
+      return (await Promise.all(names.map(async (x) => ((await has(x).catch(() => false)) ? [x] : [])))).flat();
+    },
     canWrite,
     step: (id, step, q, words, by) => takeStep(id, step, targetOf(q, tasks.get(id)?.place), words, by.still, by.quote ? { quote: by.quote } : {}),
     pr: async (pr) => runner?.readPr?.(pr),

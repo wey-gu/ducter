@@ -1259,7 +1259,7 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	a.goesOutBox(c, d, f.short())
 	a.todoAskBody(c, d) // D341: the comment as it goes out, or the to-do's chip
 	a.askRestRow(c, d, f, scope, t.NeedsYou.Ink)
-	if d.RoutineID != "" && d.Resolved == nil {
+	if d.RoutineID != "" && d.RoundPlace == nil && d.Resolved == nil {
 		a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 	}
 	st := decisionStyle{height: t.ControlMD, quietBg: t.NeedsYou.Surface}

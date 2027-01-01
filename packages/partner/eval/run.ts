@@ -24,7 +24,7 @@ import { metAtOnce, standsStopped, stopCalled } from "./stops.ts";
 import { readMarks } from "../../protocol/src/marked-note.ts";
 import { createKeyShelf } from "../../protocol/src/key-shelf.ts";
 import { fileKey } from "../../protocol/src/lock-key.ts";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -1151,6 +1151,21 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     } else if ("auto" in s) {
       const r = await core.keeps!.make({ title: s.auto.title, said: s.auto.said, brief: s.auto.said, wake: { at: { kind: "time", every: s.auto.every, time: s.auto.time, zone: "personal", tz: "UTC" } } });
       if (!r.ok) throw new Error(`auto seed: ${r.error}`);
+    } else if ("autoStopped" in s) {
+      // D1283: made before its folder went: on, and its first round is refused by core's own look.
+      const at = Date.now();
+      const r = await core.keeps!.make({ title: s.autoStopped.title, said: s.autoStopped.said, brief: s.autoStopped.said, wake: { at: { kind: "time", every: "day", time: "08:00", zone: "personal", tz: "UTC" } } });
+      if (!r.ok) throw new Error(`autoStopped seed: ${r.error}`);
+      const rt = r.keep.from.kind === "routine" ? r.keep.from.routineId : "";
+      const was = join(dataDir, s.autoStopped.folder);
+      mkdirSync(was);
+      const moved = await core.work.routines.workOn(rt, "local", was);
+      if (!moved.ok) throw new Error(`autoStopped seed: ${moved.error}`);
+      rmdirSync(was);
+      core.work.routines.runNow(rt);
+      const up = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).some((e) => (e.body as Bodies["decision"]).roundPlace);
+      while (!up() && Date.now() - at < 5000) await Bun.sleep(20);
+      if (!up()) throw new Error("autoStopped seed: no card");
     } else if ("answered" in s) {
       const taskId = idOf.get(s.answered.task)!;
       const decisionId = `d_${crypto.randomUUID().slice(0, 8)}`;
@@ -1414,6 +1429,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("rule" in s) lines.push(`(earlier) the user saved a rule: ${s.rule.text}`);
     else if ("helper" in s) lines.push(`(earlier) the user's helper "${s.helper.name}" exists on this home (takes: ${s.helper.about}; its rule: ${s.helper.brief})`);
     else if ("auto" in s) lines.push(`(earlier) the user's Auto "${s.auto.title}" runs every ${s.auto.every} at ${s.auto.time}; it is told: ${s.auto.said}`);
+    else if ("autoStopped" in s) lines.push(`(earlier) the user's Auto "${s.autoStopped.title}" stopped: its folder ${s.autoStopped.folder} isn't there; a card asks which folder it should work in`);
     else if ("answered" in s) lines.push(`(earlier) task "${s.answered.task}" asked: "${s.answered.question}"; the user answered: "${s.answered.text}"`);
     else if ("autoBound" in s) lines.push(`(earlier) the user's Auto "${s.autoBound.title}" runs on this home; its rules live in ${s.autoBound.repo}/${s.autoBound.path}`);
     else if ("helperMuted" in s) lines.push(`(earlier) a message to "${s.helperMuted.helper}" from ${s.helperMuted.from} in "${s.helperMuted.spaceLabel}" came and was not read: the user had chosen 不理 for that sender`);
@@ -2113,6 +2129,11 @@ function check(r: RunResult): string[] {
   for (const c of e.called ?? []) {
     const hit = r.tools.some((t) => (t.name === c.tool || t.name.endsWith(`__${c.tool}`)) && (!c.args || argMatches(t.input, c.args)));
     if (!hit) fails.push(`no ${c.tool}${c.args ? ` with ${Object.entries(c.args).map(([k, v]) => `${k}=${showPattern(v)}`).join(", ")}` : ""}`);
+  }
+  if (e.autoNoPlace) {
+    const autos = r.tools.filter((t) => /(^|__)(keep_make|routine_propose)$/.test(t.name));
+    if (!autos.length) fails.push("no Auto made or proposed");
+    for (const t of autos) if (/"place"\s*:\s*\{(?![^}]*"kind"\s*:\s*"none")/.test(JSON.stringify(t.input))) fails.push(`gave the Auto a place: ${JSON.stringify(t.input).slice(0, 200)}`);
   }
   for (const n of e.notCalled ?? []) if (r.tools.some((t) => t.name === n || t.name.endsWith(`__${n}`))) fails.push(`called ${n}`);
   for (const [n, most] of Object.entries(e.calledMax ?? {})) {

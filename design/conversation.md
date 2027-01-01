@@ -248,7 +248,7 @@ At the turn's end each message is judged once (`packages/core/src/fold.ts`) and 
 records it, with no words in it: shown by *card, files, question, why, look* or *no_look*; folded by *same* or *look*;
 `lines` is how many unread lines its subject would have. **Phase 1 is a shadow: nothing is held back.** A blocked report waits
 in the partner's queue, up to 120 s, for the reading of whose step is next (`nextRead`); a newer report takes its place, and it
-survives a restart. That reading also decides the card's word: `outside` on a waiting card is 等结果 / Waiting.
+survives a restart. What the card says is the one truth's to say (D1266, D1286, D1289), never this reading's.
 
 **Coming back** (behind `foldOn`, which only tests and `apps/web/demo-away.ts` set; drawn on the web, the phone and the Mac).
 Folding for real writes an `away_line` on the conversation for each message: its subject, its line, the unread lines it takes

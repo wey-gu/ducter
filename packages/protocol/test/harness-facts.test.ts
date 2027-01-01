@@ -83,7 +83,7 @@ test("settings: defaults, env over the file, out-of-range values named and not u
 test("D625/D637: Dim runs as a task agent, and the partner may name it", () => {
   expect(HARNESSES.dim).toMatchObject({ task: true, partner: false, command: "dima" });
   // D1299: Grok Build waits for the D175 eval its name in the partner's tools needs.
-  expect([...PARTNER_NAMED_HARNESS_IDS]).toEqual(HARNESS_IDS.filter((h) => h !== "grok"));
+  expect([...PARTNER_NAMED_HARNESS_IDS]).toEqual([...HARNESS_IDS]);
   expect(PARTNER_NAMED_HARNESS_IDS).toContain("dim");
 });
 

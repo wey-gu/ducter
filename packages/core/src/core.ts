@@ -247,7 +247,7 @@ import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs,
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { folderInfo, projectShortName, realGit as realGitInfo, type FolderInfo } from "@ducter/protocol/src/folder-info.ts";
-import { createPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
+import { createPlaces, createRoundPlaces, type RoundPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
 import { newProjectFolder, type NewFolderResult } from "@ducter/protocol/src/new-folder.ts";
 import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import { createGhInstaller, useOwnTools, type GhInstaller } from "./gh-install.ts";
@@ -884,7 +884,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "routine") {
     const r = e.body as Bodies["routine"];
     if (r.news) return r.state === "active";
-    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review";
+    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review" && r.pauseReason !== "place"; // D1283: its card says it
   }
   // D587: a done made in a turn the person opened in the task (direct) wakes nobody: they read it
   // there, the card says it, and an ask it carries is its own card.
@@ -1440,7 +1440,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   const ranFor = new Map<string, number>();
   let bringRef: BringFiles | undefined;
   let browserRef: DucterBrowser | undefined;
+  let roundPlacesRef: RoundPlaces | undefined;
   const work = createWork({
+    roundPlaces: () => roundPlacesRef,
     hand: (...a) => bringRef?.hand(...a),
     log,
     tasks,
@@ -3347,8 +3349,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}), ...(c.diskShort ? { disk: true } : {}) }));
   // D1216: the awake ones with every core taken now, with their load.
   const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
+  // D1283: the copies of a repository Ducter knows on a computer, from its tasks and projects: what an away one can be asked about.
+  const knownCopies = (dev: string, remote: string): string[] => {
+    const places = [...tasks.list().sort((a, b) => b.openedAt.localeCompare(a.openedAt)).map((c) => c.place), ...projects.list().map((p) => p.place)];
+    return [...new Set(places.flatMap((p) => (p.kind === "repo" && (p.device || "local") === dev && p.repoPath && remoteKey(projectIdentities.of(p).remote ?? p.clone ?? "") === remote ? [p.repoPath] : [])))];
+  };
   const repoWhere = createRepoWhere({
     computers: whereComputers,
+    known: knownCopies,
     async clones(dev, remote, probe, ms) {
       if (dev === "local") return homeClones(remote, probe);
       if (computers.clones) return computers.clones(dev, remote, probe, probe ? ms + 15_000 : ms);
@@ -3410,6 +3418,15 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     return out;
   };
+  // D1283: where an Auto's rounds work, from the same facts.
+  const folderOn = (dev: string, path: string, ms: number) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const));
+  roundPlacesRef = createRoundPlaces({
+    where: repoWhere,
+    computers: whereComputers,
+    folder: folderOn,
+    remoteOf: (p) => projectIdentities.of(p).remote,
+    ...(whereTesting && !opts.gitLoginHome ? {} : { github: (dev, action) => gitLoginOn(newTaskDeps, dev, action) }),
+  });
   api.places = createPlaces({
     where: repoWhere,
     computers: whereComputers,
@@ -3428,7 +3445,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     staged: () => taskSourcesRef?.stagedItem(),
     fs: { isDir: (p) => realFs.isDir(p), readText: (p) => realFs.readText?.(p), home: homedir() },
     // D472: a folder task's folder looked for there first.
-    folder: (dev, path, ms) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const)),
+    folder: folderOn,
     // D477: the person's word on where, as the partner recorded it on the task (its task_open's bound).
     boundKept: (id) => {
       for (const e of log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).reverse()) {
@@ -4595,6 +4612,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const c = computerBy(whereComputers(), name);
     return c ? (c.home ? "local" : c.id) : (computers.nameOf(name) ? name : undefined);
   }, {
+    routines: work.routines,
     isOf,
     nameOf: keepOwnerName,
     theirTurn: () => personTurn(log, actingPersona() ?? persona.id, elsesPartner),
@@ -4732,7 +4750,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D272: 在 {computer} 上新建一个文件夹 / New folder on {computer}, made there, then added there.
     newFolder: (device: string | undefined, name: string) => newFolderProject(newTaskDeps, device, name, (path, dev) => newTask.addProject(path, dev)),
     // D272: 在 {computer} 上登录 GitHub / Sign in to GitHub on {computer}.
-    gitLogin: (device: string | undefined, action: GitLoginAction, token?: string) => gitLoginOn(newTaskDeps, device, action, token),
+    gitLogin: async (device: string | undefined, action: GitLoginAction, token?: string) => {
+      const s = await gitLoginOn(newTaskDeps, device, action, token);
+      // D1283: an Auto stopped for want of it goes on.
+      if (s.state === "signed_in" && action !== "status") void work.routines.signedIn(device ?? "local").catch((err) => console.warn(`[routine] ${(err as Error).message}`));
+      return s;
+    },
     // D204 (the person's choice): move that computer's Ducter folder.
     changeFolder: async (device: string | undefined, path: string) => {
       const r = await changeDucterFolder(newTaskDeps, device, path);

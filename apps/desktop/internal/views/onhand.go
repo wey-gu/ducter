@@ -1014,7 +1014,7 @@ func (a *App) partnerDecisionCard(c *ui.Context, d *store.DecisionState) {
 		a.askFiles(c, d, "conv") // D640 (#254): what came with the question
 		a.askWarns(c, d)         // D1292
 		a.wroteUnder(c, d)       // D1265
-		if d.RoutineID != "" {
+		if d.RoutineID != "" && d.RoundPlace == nil {
 			a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 		}
 		a.whereLines(c, d)

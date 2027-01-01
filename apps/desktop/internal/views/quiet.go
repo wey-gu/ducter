@@ -582,7 +582,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			})
 		}
 		// A routine's proposal card (D29, D114): what it would do, before one Go.
-		if d.RoutineID != "" && d.Resolved == nil {
+		if d.RoutineID != "" && d.RoundPlace == nil && d.Resolved == nil {
 			ui.Column(c.Key("facts")).MaxWidth(t.BubbleMeasure).Padding(t.S4, t.S4).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Children(func() {
 				a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 			})

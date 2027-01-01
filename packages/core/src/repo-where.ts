@@ -19,6 +19,7 @@
 // a computer they excluded is never asked, picked, offered or cloned on.
 import { basename } from "node:path";
 import { harnessName, type CantStart, type Place, type RuleView, type TaskCard, type TaskNeeds } from "@ducter/protocol";
+import type { GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import type { FolderInfo } from "@ducter/protocol/src/folder-info.ts";
 import { remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { originOf, type RepoHint } from "@ducter/protocol/src/repos.ts";
@@ -47,6 +48,8 @@ export interface WhereComputer {
 
 export interface RepoWhereDeps {
   computers(): WhereComputer[];
+  /** D1283: the folders on that computer Ducter knows to be copies of this repository (host/owner/name), for one that is away. */
+  known?(device: string, remote: string): string[];
   /** "Which clones of <remote> do you have" on that computer (with probe: and can your git read it). */
   clones(device: string, remote: string, probe: boolean, ms: number): Promise<ClonesAnswer | "offline" | "old">;
   /** What a folder on that computer is (exists, a repo, its origin). */
@@ -126,6 +129,8 @@ export interface RepoWhereApi {
   check(place: RepoPlace, remote?: string): Promise<"ok" | "missing" | "not_repo" | "other_remote" | "offline">;
   /** D1127: that computer's own copies, the one to use first; undefined when it couldn't say (away, too old). */
   copies(device: string, remote: string): Promise<RepoHint[] | undefined>;
+  /** D1283: what that computer says of a repository: its copies, else whether its git can fetch it and why not. Away: the copies last known there; undefined: it can't say. */
+  reach(device: string, remote: string): Promise<(ClonesAnswer & { away?: true }) | undefined>;
   /** Forget what a computer said (a clone there just made a copy). */
   forget(device?: string): void;
 }
@@ -287,6 +292,20 @@ export function createRepoWhere(d: RepoWhereDeps): RepoWhereApi {
       const a = c ? await ask(c, remoteKey(remote), false) : "offline";
       return a === "offline" || a === "old" ? undefined : a.clones;
     },
+    async reach(device, remote) {
+      const c = d.computers().find((x) => (device === "local" ? x.home : x.id === device));
+      const want = remoteKey(remote);
+      if (!c || !want) return undefined;
+      const a = c.online ? await ask(c, want, false) : "offline";
+      if (a === "old") return undefined;
+      if (a === "offline") {
+        const last = kept.get(`${c.id}\u0000${want}`)?.a.clones ?? [];
+        return { away: true, clones: last.length ? last : (d.known?.(c.home ? "local" : c.id, want) ?? []).map((path) => ({ name: basename(path), path }) as RepoHint) };
+      }
+      if (a.clones.length) return a;
+      const p = await ask(c, want, true);
+      return p === "offline" || p === "old" ? undefined : p;
+    },
     forget(device) {
       for (const k of [...kept.keys()]) if (!device || k.startsWith(`${device}\u0000`)) kept.delete(k);
     },
@@ -431,6 +450,7 @@ export function createPlaces(d: PlacesDeps): PlacesPort {
   const api: PlacesPort = {
     quick(place, remote) {
       if (place.kind !== "repo" || (place.device && place.device !== "local") || !d.fs) return false;
+      if (!place.repoPath) return false; // D1283: named by its address only
       const p = place.repoPath.startsWith("~/") ? `${d.fs.home}/${place.repoPath.slice(2)}` : place.repoPath;
       if (!d.fs.isDir(`${p}/.git`)) return false;
       if (!remote) return true;
@@ -548,7 +568,7 @@ export function createPlaces(d: PlacesDeps): PlacesPort {
       const remote = remoteOfTask(c, o ? [o.title, o.brief] : []);
       // D415: the agent's own name when it is the agent that didn't start; a repository's name for a
       // lock (the lock's own path is never the card's word); else the repository or the folder.
-      const repoOf = c?.place.kind === "repo" ? basename(c.place.repoPath) : "";
+      const repoOf = c?.place.kind === "repo" ? basename(c.place.repoPath || "") : "";
       const agentWhy = p.why === "agent" || p.why === "not_installed" || p.why === "signed_out" || p.why === "old" || p.why === "refuses_root" || p.why === "slow" || p.why === "full" || p.why === "other";
       // D472: a folder that isn't there may still be a repository Ducter knows by its name (a project's origin).
       // D476: from every project and task place Ducter knows, and the task's own words ("Nowledge Mem").
@@ -679,4 +699,108 @@ export function createPlaces(d: PlacesDeps): PlacesPort {
     nameOf: (dev) => nameOf(dev),
   };
   return api;
+}
+
+// ---------- D1283: where an Auto's rounds work ----------
+
+/**
+ * Why a round has nowhere to work: nothing recorded, not there, no copy and its git can't fetch one (it
+ * may not read it, there is no such repository, its disk is full; "cant": it didn't say why), or its computer gone. "away" and
+ * "network" pass by themselves: the round is tried again, and nobody is asked.
+ */
+export interface PlaceLack {
+  why: "unnamed" | "missing" | "no_access" | "not_found" | "network" | "full" | "cant" | "gone" | "away";
+  kind: "repo" | "folder";
+  /** The computer's name, when it is one of this home's, and its id ("local": the home). */
+  computer?: string;
+  device?: string;
+  /** The folder or the repository (owner/name) that isn't there. */
+  what?: string;
+  /** The repository's address, when anything recorded says it. */
+  remote?: string;
+}
+export type SettledPlace = { ok: true; place: Place } | { ok: false; lack: PlaceLack };
+/** D1283: the ways out of a lack: the computers that would do, the one to use first, and what a GitHub sign-in there would do. */
+export interface PlaceWays {
+  on: { id: string; name: string; /** It has the code (else its git can fetch it). */ has?: true; /** Not connected now; `path`: its copy as last known. */ away?: true; path?: string }[];
+  /** GitHub on the computer it was on: not signed in, or the account that can't see the repository. */
+  github?: { signedOut: true } | { account: string };
+}
+/** At most this many computers are offered on a card. */
+const WAYS_MAX = 3;
+export interface RoundPlaces {
+  /** The place as it is there now: itself, or its repository's copy (or a clone) by its address on the same computer. */
+  settle(place: Place, how?: { remote?: string; /** No computer was named: the one with a copy. */ anywhere?: boolean; /** The computers are asked again, not what they said before. */ fresh?: boolean }): Promise<SettledPlace>;
+  computers(): { id: string; name: string }[];
+  ways(lack: PlaceLack): Promise<PlaceWays>;
+  /** A GitHub sign-in on that computer: its code, and its end. */
+  github(device: string, action: "start" | "wait"): Promise<GitLoginState | undefined>;
+}
+
+/**
+ * D1283: a place is read before a round opens, and as an Auto is made. A model may name a repository by
+ * its address alone, and a folder may be gone since. The record's own address (or the origin Ducter read
+ * for it before) finds the code again on the computer it names, never on another one by itself.
+ */
+export function createRoundPlaces(d: { where: RepoWhereApi; computers(): WhereComputer[]; folder(device: string, path: string, ms: number): Promise<FolderInfo | "offline">; remoteOf?(place: Place): string | undefined; github?(device: string, action: "status" | "start" | "wait"): Promise<GitLoginState> }): RoundPlaces {
+  const idOf = (c: WhereComputer) => (c.home ? "local" : c.id);
+  return {
+    computers: () => d.computers().map((c) => ({ id: idOf(c), name: c.name })),
+    github: async (device, action) => d.github?.(device, action).catch(() => undefined),
+    async ways(l) {
+      const cs = d.computers().filter((c) => idOf(c) !== l.device);
+      const github = async (): Promise<PlaceWays["github"]> => {
+        if (!d.github || !l.device || !l.remote || !/^github\.com\//.test(remoteKey(l.remote)) || !["no_access", "not_found", "cant"].includes(l.why)) return undefined;
+        const s = await d.github(l.device, "status").catch(() => undefined);
+        return s?.state === "signed_out" ? { signedOut: true } : s?.state === "signed_in" && s.account ? { account: s.account } : undefined;
+      };
+      const said = async (c: WhereComputer) => ({ c, a: l.remote ? await d.where.reach(idOf(c), l.remote).catch(() => undefined) : undefined });
+      const [gh, answers] = await Promise.all([github(), Promise.all(cs.map(said))]);
+      const on = answers
+        .flatMap(({ c, a }) => {
+          const path = a?.clones[0]?.path;
+          if (!a || (!path && a.canRead !== true)) return [];
+          const rank = a.away ? 2 : path ? 0 : 1;
+          return [{ rank, build: c.build, way: { id: idOf(c), name: c.name, ...(path ? { has: true as const } : {}), ...(a.away ? { away: true as const, path: path! } : {}) } }];
+        })
+        .sort((x, y) => x.rank - y.rank || y.build - x.build)
+        .map((x) => x.way);
+      return { on: on.slice(0, WAYS_MAX), ...(gh ? { github: gh } : {}) };
+    },
+    async settle(place, how = {}) {
+      if (place.kind !== "repo" && place.kind !== "folder") return { ok: true, place };
+      if (how.fresh) d.where.forget();
+      const cs = d.computers();
+      const dev = place.device || "local";
+      const c = dev === "local" ? cs.find((x) => x.home) : cs.find((x) => x.id === dev || x.name === dev);
+      const path = place.kind === "repo" ? place.repoPath : place.path;
+      const lack = (why: PlaceLack["why"], what?: string, remote?: string): SettledPlace => ({ ok: false, lack: { why, kind: place.kind, ...(c ? { computer: c.name, device: idOf(c) } : {}), ...(what ? { what } : {}), ...(remote ? { remote } : {}) } });
+      const { remote: named, ...rest } = place as typeof place & { remote?: unknown };
+      if (place.kind === "folder") {
+        if (!c) return lack("gone", path);
+        if (!path) return lack("unnamed");
+        const info = await d.folder(idOf(c), path, 8_000).catch(() => "offline" as const);
+        // Away: the task opens and waits for it there, as any does (D157).
+        return info === "offline" || info.exists ? { ok: true, place: { ...(rest as typeof place), device: idOf(c) } } : lack("missing", path);
+      }
+      if (c && path) {
+        const r = await d.where.check({ ...place, device: idOf(c) });
+        if (r === "ok" || r === "offline") return { ok: true, place: { ...(rest as typeof place), device: idOf(c) } };
+      }
+      const said = [how.remote, named, place.clone, path ? d.remoteOf?.(place) : undefined].find((x): x is string => typeof x === "string" && !!x.trim());
+      const remote = said && remoteKey(said) ? said.trim() : undefined;
+      if (!c) return lack("gone", remote ? shortRemote(remoteKey(remote)) : path, remote);
+      if (!remote) return path ? lack("missing", path) : lack("unnamed");
+      const r = await d.where.resolve({ remote, ...(how.anywhere ? {} : { named: idOf(c) }), ...(place.baseBranch ? { given: { kind: "repo", device: idOf(c), repoPath: "", baseBranch: place.baseBranch } } : {}) });
+      // Which computer gets a new copy is the maker's choice (D477), never a guess.
+      if (r.ok && !(how.anywhere && r.how === "clone" && cs.filter((x) => x.online).length > 1)) {
+        const on = cs.find((x) => x.id === r.place.device || x.name === r.place.device);
+        return { ok: true, place: { ...r.place, device: on ? idOf(on) : r.place.device } };
+      }
+      const what = shortRemote(remoteKey(remote));
+      if (!r.ok && r.why === "away") return lack("away", what, remote);
+      const why = how.anywhere ? undefined : (await d.where.reach(idOf(c), remote).catch(() => undefined))?.why;
+      return lack(why === "network" || why === "not_found" || why === "full" || why === "no_access" ? why : "cant", what, remote);
+    },
+  };
 }

@@ -404,6 +404,8 @@ type Decision struct {
 	Keep *KeepAsk `json:"keep,omitempty"`
 	// D650: a routine paused by Ducter for the month's budget: Go raises it.
 	Budget *BudgetAsk `json:"budget,omitempty"`
+	// RoundPlace (D1283): an Auto with nowhere to work: the ways on from here.
+	RoundPlace *RoundPlace `json:"roundPlace,omitempty"`
 	// SignIn marks a sign-in card (D151): Go is 好了 / Done in the live view of
 	// Ducter's browser.
 	SignIn *SignInAsk `json:"signIn,omitempty"`
@@ -807,6 +809,28 @@ type AlwaysAsk struct {
 	Conn *ConnGo `json:"conn,omitempty"`
 }
 
+// RoundPlace (D1283): what an Auto's card about where its rounds work offers.
+// Go does Act: move (to On's first), sign_in (GitHub on At) or pick (a folder,
+// in the sheet). SignIn and Pick are those buttons' words, where they are offered.
+type RoundPlace struct {
+	Act string `json:"act"`
+	On  []struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Label string `json:"label"`
+	} `json:"on"`
+	At     string `json:"at,omitempty"`
+	SignIn string `json:"signIn,omitempty"`
+	Pick   string `json:"pick,omitempty"`
+}
+
+// RoundPlacePick (D1283) is the way chosen on that card.
+type RoundPlacePick struct {
+	Device string `json:"device,omitempty"`
+	Path   string `json:"path,omitempty"`
+	SignIn bool   `json:"signIn,omitempty"`
+}
+
 // DeviceSignInAsk (D599, packages/protocol/src/device-signin.ts): a
 // sign-in with a one-time code typed on a page.
 type DeviceSignInAsk struct {
@@ -815,6 +839,8 @@ type DeviceSignInAsk struct {
 	Code    string `json:"code,omitempty"`
 	Until   string `json:"until"`
 	CLI     string `json:"cli,omitempty"`
+	// On (D1283): the computer it signs in, where no task says it: the card's question is its title.
+	On string `json:"on,omitempty"`
 }
 
 type ReadReceipt struct {
@@ -2255,6 +2281,8 @@ type Decide struct {
 	// Form (D1077): a form's values, by field id (string, []string or bool); a
 	// pointer, so the frame stays comparable.
 	Form *map[string]any `json:"form,omitempty"`
+	// Place (D1283): another way than its first, on a card with RoundPlace.
+	Place *RoundPlacePick `json:"place,omitempty"`
 }
 
 // Later (D382) puts a question off to Until (RFC 3339); a nil Until brings

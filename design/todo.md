@@ -1756,8 +1756,8 @@ Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
   its code; does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
 - [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
   in the background, compacts, resumes after a restart with its instructions still there.
-- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
-  same change.
+- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): named (D1299 (8)); the D175
+  eval of it runs with D1283's and D1284's.
 - [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
   (`nmem t save --from grok` exists; the context's app name is not known).
 - [ ] **A coin of its own** (D183's pipeline); it shows the clay token now.

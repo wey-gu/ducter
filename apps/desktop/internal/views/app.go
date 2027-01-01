@@ -1314,6 +1314,28 @@ func (a *App) DecideNow(id, option, text string) {
 	a.send(protocol.Decide{T: "decide", DecisionID: id, Option: option, Text: text})
 }
 
+// pressPlace is decidePlace from a button of the card: never a press meant for another question (D1291).
+func (a *App) pressPlace(id string, p protocol.RoundPlacePick, words string) {
+	if a.answers(id) {
+		a.decidePlace(id, p, words)
+	}
+}
+
+// decidePlace (D1283) answers a card about where an Auto works with another
+// way than its first; words is that way as the card says it. The folder sheet,
+// opened from the card, answers by it too.
+func (a *App) decidePlace(id string, p protocol.RoundPlacePick, words string) {
+	d := a.S.Decisions[id]
+	if d == nil || d.Resolved != nil || d.Pending != "" {
+		return
+	}
+	d.Pending, d.PendingText, d.AnsweredAt = "go", words, a.Now()
+	a.decideSent = append(a.decideSent, id)
+	a.replyOpen[id] = false
+	a.markRead()
+	a.send(protocol.Decide{T: "decide", DecisionID: id, Option: "go", Place: &p})
+}
+
 // decideRefused puts back the oldest answer the home refused: the error frame
 // says only "decide: ..." (the frame's kind, not the card), and answers come
 // back in the order they went. A pending answer that was refused must not hide

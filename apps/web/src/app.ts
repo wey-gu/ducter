@@ -1,5 +1,6 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
 import type { TabTo } from "./desk-model.ts";
+import { unsavedEdits } from "./edits-kept.ts";
 import { ACT_WAIT_MS, Acts } from "./acts.ts";
 import { onWbFrame } from "./workbench-ask.ts";
 import { askFilesAgain, onFileOpenFrame } from "./filelink-ask.ts";
@@ -27,6 +28,7 @@ import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { detectLang, langOfText, strings, TABLE_LANGS, type Handheld, type Lang, type Strings, type TableLang } from "./i18n.ts";
 import { moveRefusedWords } from "./move-refused.ts";
+import { askedHere, tellsWhy, type WhyPlace } from "./why-place.ts";
 import { refusalSaid, waysOf, type ActHow, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { prOf } from "@ducter/protocol/src/pr-state.ts";
 import { takeWay } from "./refusal.tsx";
@@ -40,7 +42,7 @@ import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage,
 import { harnessName, learnModelLabels, modelName, noteAgentNames, shownDeviceName, spoken, stamp, withoutStaleAgentUpdate, withoutStaleFailure } from "./format.ts";
 import { noteAcpAgents } from "./coin.tsx";
 import { canFillNow, currentSplit, wideNow } from "./fold.ts";
-import { kindOf, navMove, swapIn } from "./nav.ts";
+import { kindOf, landMove, navMove, overLand, still, swapIn } from "./nav.ts";
 import { forgetGlance, keepEvents, loadGlance, saveGlance, type Glance } from "./glance.ts";
 import { gotKeys } from "./media-fresh.ts";
 import { forgetCompose, keepCompose, keepDraft, keepLineQuotes, type LineDraft, readLineQuotes, keepTaskDrafts, readCompose, readDraft, readTaskDrafts, withoutGone } from "./follow.ts";
@@ -85,6 +87,16 @@ class KeptMap extends Map<string, string> {
   private later() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.keep(Object.fromEntries([...this].filter(([, v]) => v.trim()))), 300);
+  }
+}
+
+/** D1288: whether Tasks shows as the land, kept on this device. */
+const LAND_KEY = "ducter.tasks.land";
+function savedLand(): boolean {
+  try {
+    return localStorage.getItem(LAND_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -180,13 +192,26 @@ export const HANDHELD: Handheld = typeof navigator === "undefined" ? "phone" : d
 
 /** full (D184): wide, the level takes the whole screen as the Mac shows it, instead of standing
  *  beside the conversation. A phone ignores it. */
-export type Route = { name: "conv" } | { name: "onhand"; full?: boolean } | { name: "task"; id: string; full?: boolean };
+export type Route = { name: "conv" } | { name: "onhand"; full?: boolean } | { name: "task"; id: string; full?: boolean; /** D1297: opened from the land. "over": as a panel over it; "page": the whole page, the land one step back. */ land?: "over" | "page" };
 
 /** #onhand, #onhand/full, #task=<id>, #task=<id>/full (an id is encoded, so it holds no "/"). */
 export function routeHash(r: Route): string {
   const full = r.name !== "conv" && r.full ? "/full" : "";
-  return r.name === "onhand" ? `#onhand${full}` : r.name === "task" ? `#task=${encodeURIComponent(r.id)}${full}` : "";
+  return r.name === "onhand" ? `#onhand${full}` : r.name === "task" ? `#task=${encodeURIComponent(r.id)}${full}${r.land === "over" ? "/map" : r.land === "page" ? "/map-page" : ""}` : "";
 }
+
+/** D1297: the whole page's words, between it and its panel: "off" they go, "on" they come (app.css, data-leaf). Paper moves in between. */
+export function leafing(how: "off" | "on", ms: number, then?: () => void) {
+  const root = document.documentElement;
+  root.dataset.leaf = how;
+  leafing.busy = how === "off";
+  setTimeout(() => {
+    then?.();
+    if (root.dataset.leaf === how) delete root.dataset.leaf;
+    leafing.busy = false;
+  }, ms);
+}
+leafing.busy = false;
 
 const isFull = (r: Route) => r.name !== "conv" && !!r.full;
 /** A move that changes the layout (beside ↔ whole screen) on a wide screen. */
@@ -683,6 +708,8 @@ class AppState {
   /** D1160: the lines quoted in each task's composer, not sent yet; and the one whose note is open. */
   lineQuotes = new Map<string, LineDraft[]>(readLineQuotes());
   lineNote?: string;
+  /** By task, its newest event when quoted lines last went to it (toldAndQuiet). */
+  linesTold = new Map<string, number>();
   /** D534: the home's answers to the composers' @ and / lists (mentions.ts sets this; no import cycle). */
   mentionFrame?: (f: Extract<ServerFrame, { t: "mention_list" } | { t: "slash_list" }>) => void;
   /** #378: the quotes and the reply this partner's composer held when the page last closed. */
@@ -864,7 +891,7 @@ class AppState {
     this.conn = new Connection(
       wsUrl(base),
       token,
-      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
+      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
       (f) => this.receive(f),
       (s) => {
         this.status = s;
@@ -956,6 +983,8 @@ class AppState {
    *  conversation gone, is an empty shell. */
   private shellAlive(): boolean {
     if (typeof document !== "object") return true;
+    // D1211: the page of a move or a backup has the whole screen, and no bar.
+    if (document.querySelector("#app > .mv")?.textContent?.trim()) return true;
     const top = document.querySelector("#app .top");
     if (!top || !top.textContent?.trim()) return false;
     const wantsList = this.route.name === "conv" && this.manyPartners() && this.railMode !== "hidden" && !this.partnersOpen && !currentSplit() && typeof innerWidth === "number" && innerWidth >= 700;
@@ -4217,20 +4246,27 @@ class AppState {
   go(r: Route, over = false) {
     // D184: a task opened from the whole-screen On hand (or from another whole-screen task) opens
     // at the whole screen too, as on the Mac; one opened from the conversation stands beside it.
+    // D1297: from the land every way into a task opens over it; from a page that came out of it, the next one is such a page too.
+    if (r.name === "task" && !r.land && this.route.name !== "conv" && this.landUp?.()) {
+      if (this.route.name === "onhand" || overLand(this.route)) return this.openOver(r.id);
+      if (this.route.land) r = { ...r, land: "page" };
+    }
     if (r.name === "task" && r.full === undefined && this.route.name !== "conv" && this.route.full) r = { ...r, full: true };
     if (r.name === "task" && this.route.name !== "task") this.taskFrom = this.route.name === "onhand" ? "onhand" : "conv";
-    const mark = r.name === "task" ? { from: this.taskFrom } : null;
+    const was0 = this.route, stepIn = r.name === "task" && !!r.land && (r.land === "over" ? was0.name === "onhand" : overLand(was0));
+    const mark = r.name === "task" ? { from: this.taskFrom, ...(stepIn ? { map: 1 } : {}) } : null;
     const hash = routeHash(r);
     // D578: a sheet's own entry on top (a task chosen in a sheet) gives its place to the route, so
     // Back from the task goes to the place under the sheet, never to a step with nothing on it.
     if (location.hash !== hash) {
-      if (over || isLayerEntry(history.state)) history.replaceState(mark, "", hash || location.pathname);
+      if (over || isLayerEntry(history.state)) history.replaceState(over && r.name === "task" && r.land && history.state ? history.state : mark, "", hash || location.pathname);
       else history.pushState(mark, "", hash || location.pathname);
     }
     if (over) return this.applyRoute(r);
     const was = this.route;
     // Taking the whole screen, or going back beside the conversation, morphs rather than jumps
     // (a view transition where the browser has one; none under reduced motion).
+    if (overLand(was) || overLand(r)) return landMove(was, r, () => this.applyRoute(r));
     if (morphs(was, r)) return morph(() => this.applyRoute(r));
     // D290: a level deeper, back, or one task to the next moves as its kind says (nav.ts).
     // Wide, the conversation and On hand beside it look the same: nothing moves between them.
@@ -4240,12 +4276,54 @@ class AppState {
     this.applyRoute(r);
   }
 
+  /** D1297: a thing on the land opens over it; another one takes its place there. */
+  landUp?: () => boolean;
+  /** The panel that stands now was the whole page a moment ago. */
+  fromPage = false;
+  openOver(id: string) {
+    const r = this.route;
+    this.go({ name: "task", id, ...(r.name !== "conv" && r.full ? { full: true } : {}), land: "over" }, overLand(r));
+  }
+  /** The panel as the whole page, workbench and all. */
+  overToPage() {
+    if (overLand(this.route)) this.go({ ...(this.route as Route & { name: "task" }), land: "page" });
+  }
+  /** One step back towards the land: the whole page into its panel, the panel into its house. */
+  landBack() {
+    const r = this.route;
+    if (r.name !== "task" || !r.land) return;
+    if (r.land === "page" && !leafing.busy && !still()) return leafing("off", 60, () => this.landBack());
+    leafing.busy = false;
+    // The step in was an entry of its own: Back and this are the same step, also after a reload.
+    if ((history.state as { map?: number } | null)?.map) return history.back();
+    const to: Route = r.land === "page" ? { ...r, land: "over" } : { name: "onhand", ...(r.full ? { full: true } : {}) };
+    history.replaceState(null, "", routeHash(to));
+    landMove(r, to, () => this.applyRoute(to));
+  }
+
   /** D184: the level shown takes the whole screen (on) or goes back beside the conversation. */
   fill(on: boolean) {
     const r = this.route;
     if (r.name === "conv") return on ? this.go({ name: "onhand", full: true }) : undefined;
     if (on) return this.go({ ...r, full: true });
     this.go(r.name === "task" ? { name: "task", id: r.id, full: false } : { name: "onhand" });
+  }
+
+  /** D1288: this device shows Tasks as the land. Off until the person presses it. */
+  landOn = savedLand();
+  /** A home that has no land (an older one) isn't offered it; before it answers, what this page kept says. */
+  landKnown() {
+    return this.homeCan ? this.homeCan.includes("land") : !!this.S.onHand?.land;
+  }
+  showLand(on: boolean) {
+    if (on === this.landOn) return;
+    this.landOn = on;
+    try {
+      if (on) localStorage.setItem(LAND_KEY, "1");
+      else localStorage.removeItem(LAND_KEY);
+    } catch {}
+    this.send({ t: "land_show", on });
+    this.changed();
   }
 
   /** D1280: Tasks was opened and the home doesn't know yet. */
@@ -4274,6 +4352,7 @@ class AppState {
     // conversation of the partner shown last; the list of partners opens only from its own control
     // (the others' faces), the edge swipe or #partners.
     if (r.name === "conv") this.partnersOpen = false;
+    this.fromPage = overLand(r) && this.route.name === "task" && this.route.land === "page" && this.route.id === (r as { id: string }).id;
     this.route = r;
     if (r.name !== "conv") this.markRead();
     if (r.name === "task") this.history(r.id);
@@ -4303,11 +4382,12 @@ class AppState {
     const task = /^#task=(.+)$/.exec(hash);
     const d = /^#d=(.+)$/.exec(hash);
     if (task) {
-      const [id, full] = task[1]!.split("/");
+      const [id, ...parts] = task[1]!.split("/");
+      const land = parts.includes("map") ? "over" : parts.includes("map-page") ? "page" : undefined;
       const from = (history.state as { from?: string } | null)?.from;
       if (from === "onhand" || from === "conv") this.taskFrom = from;
       else if (this.route.name !== "task") this.taskFrom = "conv"; // a link or a push: the conversation is under it
-      return this.applyRoute(full === "full" ? { name: "task", id: decodeURIComponent(id!), full: true } : { name: "task", id: decodeURIComponent(id!) });
+      return this.applyRoute({ name: "task", id: decodeURIComponent(id!), ...(parts.includes("full") ? { full: true } : {}), ...(land ? { land } : {}) });
     }
     // D513: #partners: a phone's list of partners (wide, the list is always beside: the conversation).
     if (hash === "#partners") {
@@ -5080,6 +5160,17 @@ class AppState {
     if (any) this.setLineQuotes(taskId, list), this.changed();
   }
 
+  /** D1285: a button's own words to a task: what is begun in its composer stays there. */
+  sayToTask(id: string, text: string) {
+    const clientId = this.cid("t"), sd = this.S.addSend(id, text, Date.now(), clientId), had = this.S.tasks.get(id);
+    haptic("light");
+    // Told this, its result isn't offered as it was.
+    this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+    const mode = had && ["working", "queued"].includes(attention(had)) ? "steer" : undefined;
+    if (mode) sd.mode = mode;
+    this.sendKept({ t: "task_send", taskId: id, text, clientId, ...(mode ? { mode } : {}) });
+    this.changed();
+  }
   /** D268: while the task works a message steers it (it reads it at its next step) unless `mode`
    *  `queue` (After this, ⌥↩: it waits until the task is done). */
   /** Work with a list: the one thing what they say next is about; its maker answers. By task. */
@@ -5104,7 +5195,11 @@ class AppState {
     // D706 (#294, Phase 2): the pins leave the composer with the words; a resend carries them too
     // (they are the anchors the task lands the edit on, never left to dangle).
     if (points.length) (sd.points = points), this.previewPoints.delete(id);
-    if (quotes.length) (sd.quotes = quotes), this.setLineQuotes(id, []);
+    if (quotes.length) {
+      const had = this.S.tasks.get(id);
+      this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+      (sd.quotes = quotes), this.setLineQuotes(id, []);
+    }
     const refs = liveRefs(text, this.refsFor.get(id) ?? []);
     this.refsFor.delete(id);
     if (refs.length) sd.refs = refs;
@@ -5532,8 +5627,29 @@ class AppState {
     this.taskActionKey(`task:${id}:end`, id, "end"); // D715 (tapnow): its own id and busy
   }
 
-  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }) {
+  /** What was asked of a task and waits for their word about it. */
+  private heldForEdits = new Map<string, () => void>();
+  /** They go on without what they typed and didn't save. */
+  goOnUnsaved(id: string) {
+    this.heldForEdits.get(id)?.();
+  }
+
+  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }, unsaved = false) {
     const t = this.S.tasks.get(id);
+    if (action === "merge" || action === "open_pr" || action === "merge_pr") askedHere(id);
+    if (t && how !== "stop" && (action === "merge" || action === "open_pr" || action === "merge_pr")) {
+      // D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
+      const files = unsaved ? [] : unsavedEdits(id);
+      if (files.length) {
+        const refusal: Refusal = { code: action === "open_pr" ? "edit_unsaved_pr" : "edit_unsaved", facts: { files }, ways: [{ do: "changes" }, { do: "act", action, how: "as_is" }] };
+        this.heldForEdits.set(id, () => this.taskAction(id, action, how, saw, true));
+        const message = refusalSaid(refusal, this.L.locale) ?? "";
+        t.acted = { action, ok: false, message, refusal };
+        this.actionRefused({ t: "action_result", taskId: id, action, ok: false, message, refusal });
+        return this.changed();
+      }
+      this.heldForEdits.delete(id);
+    }
     if (t && (action === "merge" || action === "open_pr" || action === "merge_pr")) (t.acting = how === "stop" ? undefined : action), (t.acted = undefined);
     // D1159: the PR the tap was made on, never another the task opened since, and the commit and base
     // they saw it at: what a refusal's words said (saw), else what the card shows. Anything else there now is refused.
@@ -5555,7 +5671,7 @@ class AppState {
     if (typeof document !== "object") return false;
     return [...document.querySelectorAll<HTMLElement>("[data-says]")].some((el) => {
       const r = el.getBoundingClientRect();
-      return el.dataset.says === id && r.height > 0 && r.top < innerHeight && r.bottom > 0;
+      return el.dataset.says === id && tellsWhy(id, (el.dataset.place as WhyPlace) ?? "page") && r.height > 0 && r.top < innerHeight && r.bottom > 0;
     });
   }
 

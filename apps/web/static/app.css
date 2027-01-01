@@ -121,6 +121,23 @@
   --floating: 0 10px 32px rgba(43, 33, 24, 0.14);
   /* Under a sheet the page only dims a little, in warm brown: grey at this weight reads as dark mode. */
   --scrim: rgba(60, 40, 20, 0.14);
+  /* D1291: the light over the map of tasks, as it goes, comes back, and lies near a place. */
+  --land-dusk: linear-gradient(#5b6ca6, #46708f 60%, #3f6a78);
+  --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
+  --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
+  --land-night: #191925;
+  /* D1295: the light a name is written in, by the ground it stands on. */
+  --name-meadow: #e9f2d3;
+  --name-sand: #fff4d6;
+  --name-lawn: #e6f2c6;
+  --name-earth: #f6e6d2;
+  --name-lavender: #efe6f9;
+  --name-stone: #f5f1e8;
+  --land-air: #dbe7c3;
+  --land-air-night: #2b3857;
+  --land-first: linear-gradient(#f3eee3, #b0ce99 14%); /* the ground and its light, before any picture */
+  --land-first-night: linear-gradient(#262b3e, #406473 14%);
+  --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
 
   --font: "Bricolage Grotesque", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, "Segoe UI", sans-serif;
   --head: "Bricolage Grotesque", "Ducter Rounded SC", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
@@ -6891,7 +6908,8 @@ ol.tries b {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 1.5px solid var(--line-2);
+  /* 3:1 and over on every ground, light and dark: --line-2 is a ledge's shade, near black in the dark. */
+  border: 1.5px solid color-mix(in srgb, var(--ink-muted) 75%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7438,7 +7456,9 @@ button.dev-name {
 .dc-ver .btn.text.dc-notes { align-self: flex-start; padding-left: 0; }
 .dc-ver .how > .lend-copy { align-self: stretch; }
 .dc-versions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 4px 0; }
-.dc-ver .row1 .btn.tx { flex: 1; justify-content: flex-start; padding-left: 0; color: var(--failed-ink); }
+/* How it failed is the card's title too: on its left edge and in its rhythm, the tap reaching past the words.
+   row: .tx.failed, the conversation's own, is a column, which centred it. */
+.dc-ver .row1 .btn.tx { flex: 1 1 0; flex-direction: row; justify-content: flex-start; margin-block: -8px; padding: 8px 0; text-align: start; color: var(--failed-ink); }
 .dc-foot { display: flex; flex-direction: column; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line-soft); align-items: flex-start; }
 .dc-foot .dev-cut { align-self: stretch; }
 /* D398: what a device can and can't touch, short lines each with a drawn mark, in one soft group. */
@@ -9797,28 +9817,32 @@ dl.call-summary dd { margin: 0; }
   --code-bg: var(--surface);
   --code-ln: var(--faint);
   --code-add: #e3f6e6;
+  --code-add-word: #b9e6c1;
+  --code-del-word: #f3bccb;
   --code-add-ink: #1f5e2f;
   --code-del: #fbe3e9;
   --code-del-ink: #8a1f3b;
   --code-hunk: var(--sunken);
-  --tk-k: #b4511b;
-  --tk-s: #2f7a46;
-  --tk-c: #9a8a73;
+  --tk-k: #a84a17;
+  --tk-s: #2b7040;
+  --tk-c: #75664f;
   --tk-n: #7a4fb8;
-  --tk-t: #1e6fb0;
+  --tk-t: #1b66a3;
   --tk-y: #8a5a12;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --code-bg: #1d1712;
     --code-add: #1b3322;
+    --code-add-word: #2f5b3c;
+    --code-del-word: #6a2f40;
     --code-add-ink: #9fe3b1;
     --code-del: #3a1c24;
     --code-del-ink: #ffb3c4;
     --code-hunk: #231c16;
     --tk-k: #ffab73;
     --tk-s: #93d9a6;
-    --tk-c: #8a7a66;
+    --tk-c: #b3a28b;
     --tk-n: #c9a7ff;
     --tk-t: #8cc8ff;
     --tk-y: #f2cf8a;
@@ -9827,13 +9851,15 @@ dl.call-summary dd { margin: 0; }
 :root[data-theme="dark"] {
   --code-bg: #1d1712;
   --code-add: #1b3322;
+  --code-add-word: #2f5b3c;
+  --code-del-word: #6a2f40;
   --code-add-ink: #9fe3b1;
   --code-del: #3a1c24;
   --code-del-ink: #ffb3c4;
   --code-hunk: #231c16;
   --tk-k: #ffab73;
   --tk-s: #93d9a6;
-  --tk-c: #8a7a66;
+  --tk-c: #b3a28b;
   --tk-n: #c9a7ff;
   --tk-t: #8cc8ff;
   --tk-y: #f2cf8a;
@@ -10138,6 +10164,9 @@ dl.call-summary dd { margin: 0; }
 .code :is(.wl, .cl).hunk .tx { color: var(--ink-muted); font-style: italic; }
 .code .wl.hunk .ln { min-height: 20px; }
 .wb-more { margin: 8px 16px; }
+.wb-more.in { display: block; margin: 0; padding: 8px 16px; width: 100%; text-align: start; }
+.wb-more.in.del { background: var(--code-del); }
+.wb-more.in.add { background: var(--code-add); }
 /* D1160: 引用 / Quote on a line. The numbers are the handle for a mouse, the whole line for a finger;
    quoted lines keep the accent's tint, and the note stands under them, still as wide as the well
    while the code scrolls sideways. */
@@ -10381,7 +10410,85 @@ dl.call-summary dd { margin: 0; }
 .code .cl, .code .wl { align-items: baseline; }
 .code .ln { font-variant-numeric: tabular-nums; }
 .as-sheet .wb-bar .seg { display: none; }
-.as-sheet .code .wl .ln:first-child { display: none; }
+/* D1285: on a phone a result's buttons are one line; what isn't in it is under the bar's ⋯. */
+@media (max-width: 699px) { .btn.off-phone { display: none; } }
+/* D1285: every change in one scroll. The bar and the name of the file under the eye stay at the top. */
+.wb-changes.scroll-all { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; }
+.wb-changes:focus { outline: none; }
+/* The end of the scroll: what comes next. */
+.wb-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 6px 4px 0; font-size: var(--sm); color: var(--ink-soft); }
+.wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
+.wb-end > .btns { order: 1; margin: 0; }
+.wb-end > .wb-reached { flex: 1 1 auto; }
+/* Why it didn't go stands under the button that was pressed, with its ways on. */
+.wb-end > .refusal:has(.ways) { order: 2; flex-basis: 100%; align-items: flex-end; margin-top: 4px; }
+.wb-end { scroll-margin-bottom: 20px; }
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-reached .btn { min-height: 44px; }
+}
+/* Since they looked: the choice stands where the sum does. */
+.wb-sum > .seg { align-self: center; flex: none; }
+.wb-sum > .seg button { flex: 1 0 auto; } /* each as wide as its own words: equal halves ran the longer one into its edge */
+.wb-sum:has(> .seg) { align-items: center; padding-left: 16px; }
+.fc .wb-st.note { margin-left: auto; }
+.fc.back > .fh { gap: 8px; padding: 0 16px 0 36px; }
+.fc.back .nm { color: var(--ink-muted); }
+.wb-changes .sec-head { margin: 4px 4px -4px; padding: 0; min-height: 0; }
+.wb-asked { display: grid; gap: 2px; padding: 0 4px; text-align: start; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-soft); }
+.wb-asked > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wb-asked.open > span { -webkit-line-clamp: none; }
+.wb-asked b { font-weight: 600; color: var(--ink-muted); }
+/* Stuck at the page's edge, past its 16 of padding. */
+.scroll-all .wb-sum { position: sticky; top: -16px; z-index: 4; min-height: 44px; margin: 0 -16px; padding: 0 20px; background: var(--bg-deep); }
+.wb-all { display: inline-flex; align-items: center; flex: none; white-space: nowrap; gap: 4px; min-height: 44px; font: inherit; font-size: var(--sm); font-weight: 700; color: var(--ink); }
+.wb-jump { position: absolute; z-index: 5; top: 100%; left: 16px; right: 16px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--floating), 0 0 0 1px var(--line-soft); }
+.fc { position: relative; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 2px 0 var(--line); }
+.fc > .fh { position: sticky; top: 28px; z-index: 3; display: flex; align-items: center; min-height: 44px; padding-right: 8px; background: var(--surface); border-radius: var(--r-lg); }
+.fc:not(.shut) > .fh, .fc.whole:has(.fc-once) > .fh { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* Held at the top, its lines go by under it: the page's own ground stands behind its round corners. */
+.fc:not(.shut) > .fh { border-radius: 0; background: linear-gradient(var(--bg-deep) 24px, transparent 0); }
+.fc:not(.shut) > .fh::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface); }
+.fc.whole > .fh { padding-right: 14px; }
+.fh-fold { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 12px; text-align: start; border-radius: var(--r-lg); }
+.fh .more-btn { min-width: 32px; min-height: 32px; }
+.fh .wb-path .nm { font-weight: 700; flex: 0 1 auto; max-width: 100%; }
+.fh .wb-path .dir { flex: 1 2 0; }
+.fc.st-deleted .nm { text-decoration: line-through; text-decoration-color: var(--ink-muted); }
+.fc.clash .wb-st { color: var(--failed-ink); font-weight: 700; }
+.fh-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.fh .st-t { font-size: var(--sm); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.fh .st-w { font-size: var(--xs); line-height: 1.4; color: var(--ink-muted); }
+.fc-in { display: flex; flex-direction: column; gap: 10px; padding-left: 14px; }
+.fc-say { padding: 4px 16px 14px; }
+.fc .wb-confirm { margin: 0 12px 12px; }
+.fc-pic { margin: 0 12px 12px; }
+.fc .code { border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--surface); box-shadow: inset 0 1px 0 var(--line-soft); padding: 6px 0 10px; overflow: visible; }
+.fc .code .wl { min-width: 0; align-items: baseline; }
+.fc .code .wl .ln { width: 3.4em; padding-right: 8px; font-size: 0.86em; color: var(--tk-c); }
+.fc .code .wl .tx { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 2ch; text-indent: -2ch; }
+.fc .code .wl.hunk { height: auto; min-height: 10px; margin: 4px 0; background: var(--surface-sunken); }
+.fc .code .wl.hunk .ln { min-height: 0; }
+.fc .code .wl.hunk .tx { font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0; text-indent: 0; }
+.fc .code .wl.hunk:first-child { display: none; }
+.fc.st-added .code .wl.add:not(.quoted, .picked) { background: none; }
+.fc.st-added .code.pickable .wl.add.quoted:not(.picked) { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.fc.st-added .code .sg { width: 0.6em; visibility: hidden; }
+.fc-once .wl .sg { width: 3em; }
+/* Walked to by the keyboard, a line stands clear of the two names held at the top. */
+.fc .code.pickable [data-i] { scroll-margin: 84px 0 24px; }
+/* On its deeper ground a changed word is in the plain ink: no token colour is dark enough there. */
+.wl mark.wd { background: var(--code-add-word); color: var(--ink); border-radius: 3px; }
+.wl.del mark.wd { background: var(--code-del-word); }
+.fc .line-note { margin-left: 3.4em; width: auto; max-width: calc(100% - 3.4em - 14px); }
+/* On a phone the lines take the whole width: no numbers. */
+.as-sheet .fc .code .wl .ln { display: none; }
+.as-sheet .fc .code { font-size: 0.875rem; line-height: 1.3125rem; }
+.as-sheet .fc .code .wl .sg { width: 1.6em; }
+.as-sheet .fc.st-added .code .sg { width: 0.8em; }
+.as-sheet .fc .line-note { margin-left: 12px; max-width: calc(100% - 26px); }
+.fh .tell { display: none; }
+.as-sheet .fh .wb-path .dir { display: none; }
+.as-sheet .fh .tell { display: inline; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--xs); color: var(--ink-muted); }
 .as-sheet .bench-tab { padding: 0 12px; }
 /* D217 · Ducter's phone. The live view is D190's (.live) with the screen shown as a phone's: its
    own rounded glass on the sunken page, the Android keys under it in the user's turn. */
@@ -10659,7 +10766,7 @@ a.cal-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .askq.record { width: 100%; min-width: 0; max-width: min(100%, 46rem); }
 .askq.record > .ask-words { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--ink-soft); font-size: var(--sm); line-height: 1.55; }
 .askq.record > .ask-words .ask-text { font-size: inherit; }
-.decision .q > .kind-mark { vertical-align: -2px; margin-inline-end: 8px; color: var(--needs-ink); opacity: 0.7; }
+.decision .q > .kind-mark, .decision .q > .ask-head > .kind-mark { vertical-align: -2px; margin-inline-end: 8px; color: var(--needs-ink); opacity: 0.7; }
 
 /* After Go or Hold: the card settles in place. */
 .cal-settle { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 32px; padding-inline-start: var(--s4); font-size: var(--sm); font-weight: 700; color: var(--ink-soft); animation: settle 320ms var(--spring); }
@@ -15017,6 +15124,30 @@ button.chip-file {
   animation: nav-in var(--t-push) var(--ease-push) both;
   --nav-in: calc(-1 * var(--nav-recede));
 }
+/* The list and the map are two faces of the same things: nobody goes anywhere. The bar answers the press at once; what leaves is
+   gone first, then the other comes over the plain page: never two titles or two sets of names in one frame. */
+:root[data-nav="face"]::view-transition-group(*),
+:root[data-nav="face"]::view-transition-old(*),
+:root[data-nav="face"]::view-transition-new(*) {
+  animation: none;
+}
+:root[data-nav="face"]::view-transition-old(root),
+:root[data-nav="face"]::view-transition-old(bar) {
+  display: none;
+}
+:root[data-nav="face"]::view-transition-old(face) {
+  animation: fade-out 80ms linear both;
+}
+:root[data-nav="face"]::view-transition-new(face) {
+  animation: fade-in calc(var(--t-across) - 80ms) var(--ease) 80ms both;
+}
+/* The panel over the land and its whole page are one paper (D1297): words go, the paper moves (land-task.tsx), words come. */
+[data-leaf] :is(.desk-col.lone > *, #app > :not(.top, .pair, .full), .pane.side > :not(.top)) {
+  animation: fade-in 130ms var(--ease) both;
+}
+[data-leaf="off"] :is(.desk-col.lone > *, #app > :not(.top, .pair, .full), .pane.side > :not(.top)) {
+  animation: fade-out 60ms linear both;
+}
 ::view-transition-group(bar) {
   animation-duration: var(--t-across);
   z-index: 2;
@@ -18200,8 +18331,8 @@ svg .wave.w2.on {
 .ag-login p { margin: 0; }
 .ag-login .soft { color: var(--ink-muted); }
 .ag-link { margin: 0; font-size: var(--xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* where the link goes, said; 打开链接 opens it */
-.ag-code { display: flex; align-items: center; gap: var(--s3); }
-.ag-code code { font-family: var(--mono); font-size: 1.375rem; font-weight: 700; letter-spacing: 0.08em; color: var(--ink); }
+.ag-code { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.ag-code code { white-space: nowrap; font-family: var(--mono); font-size: 1.375rem; font-weight: 700; letter-spacing: 0.08em; color: var(--ink); }
 .ag-paste { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .ag-paste .dev-input { flex: 1 1 160px; min-width: 0; min-height: 40px; } /* D518: on a narrow phone the button goes under, the code stays readable */
 .ag-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -20477,6 +20608,7 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   border-radius: var(--r-md);
   background: var(--surface-sunken);
 }
+.talk-card .talk-does { flex: 1 0 100%; margin: 0; font-size: var(--sm); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .talk-card .talk-q {
   margin: 0;
   font-size: var(--body);
@@ -30011,6 +30143,9 @@ button.bk-step:hover, button.bk-step:focus-visible { background: var(--row-hover
   pointer-events: none;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-deep) 0%, transparent), var(--bg-deep));
 }
+/* And under what stays above the list, once a row has gone beneath it. */
+.sb-fade.top { top: 0; bottom: auto; transform: scaleY(-1); opacity: 0; transition: opacity 120ms; z-index: 1; }
+.sb-list.under > .sb-fade.top { opacity: 1; }
 .sb-foot {
   flex: none;
   display: flex;
@@ -31272,6 +31407,8 @@ html.kb body { touch-action: none; }
   font-size: var(--sm);
   line-height: 1.5;
 }
+/* D1286: it stopped and asks nothing: said, never in the colour of what needs you. */
+.stopped-bar.rests { background: var(--surface-sunken); color: var(--ink-muted); }
 .stopped-bar .why { flex: 1 1 240px; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .stopped-bar .do { display: flex; flex: none; flex-direction: row-reverse; align-items: center; gap: 4px; }
 /* issue 895: the websites a 1Password item names, under the words that say it fills only there. */
@@ -31378,7 +31515,7 @@ html.kb body { touch-action: none; }
 @keyframes mv-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes mv-fade { from { opacity: 0; } }
 .mv-lead { margin: 0; text-align: center; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
-.mv-small { margin: 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; }
+.mv-small { margin: 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; overflow-wrap: anywhere; }
 .mv-acts { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
 .mv-acts .btn, .mv-acts .btn.sm.two { min-height: 44px; }
 .mv-acts .btn.lg { align-self: stretch; margin-bottom: var(--s2); }
@@ -31427,8 +31564,8 @@ html.kb body { touch-action: none; }
 .acct-field .field-note { font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
 .mv .g-group { margin: 0; border-radius: var(--r-lg); }
 .mv .g-group > * + *,
-.mv-copies .select-row + .select-row { border-top: 1px solid var(--line-soft); }
-.mv-copies b { overflow-wrap: anywhere; font-size: var(--md); }
+.mv-copies .select-row + .select-row, .mv-whose .select-row + .select-row { border-top: 1px solid var(--line-soft); }
+.mv-copies b, .mv-whose b { overflow-wrap: anywhere; font-size: var(--md); }
 .mv-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
 .mv-redo .ag-row { padding: var(--s2) var(--s4); box-sizing: border-box; }
 .mv-redo .ag-row .btn, .mv-redo .chat-row .btn { min-height: 44px; }
@@ -31468,9 +31605,11 @@ html.kb body { touch-action: none; }
 .mv-items h4 { margin: 0 0 4px; font-size: var(--sm); color: var(--ink); }
 .mv-items ul { list-style: none; margin: 0; padding: 0; }
 .mv-items li { padding: 3px 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
-.mv-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.mv-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3) var(--s4); }
 .mv-next .btn { min-height: 44px; }
-.mv-next small { flex: 1 1 12em; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.mv-next .btn ~ .btn ~ small { flex-basis: 100%; }
+/* Beside the buttons only where it is a line or two there; else the whole width under them. */
+.mv-next small { flex: 1 1 24em; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
 .mv-two { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--s3); }
 .mv-two .acct-field input { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
 .chat-step .mv-why { color: var(--failed-ink); font-size: var(--sm); font-weight: 600; line-height: 1.5; }
@@ -31482,8 +31621,75 @@ html.kb body { touch-action: none; }
 @media (max-width: 389px) {
   .mv-two, .chat-step .mv-why { margin-inline-start: -40px; }
 }
+/* D1212: backups. The row, its page, and the same places on a new Ducter's first page. One title, one line and
+   one card keep their height from the first look at a place to every night after. */
+.mv-facts.tone-bad small { color: var(--failed-ink); }
+.mv-row .grow > b { display: block; }
+.bkp-set .set-title:focus { outline: none; }
+.set-page.pushed .bkp-body .set-card, .set-page.pushed .bkp-body .set-card + .set-card { margin: 0; }
+.bkp-body { display: flex; flex-direction: column; gap: var(--s3); animation: mv-in 220ms var(--ease) both; }
+.bkp-lead { margin: 0; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
+.bkp-lead .btn { display: flex; width: fit-content; min-height: 44px; margin-inline-start: calc(-1 * var(--btn-text-in, var(--s2))); }
+.bkp-set[data-doing="use"] .bkp-places { pointer-events: none; }
+.bkp-what { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s1) var(--set-in, var(--s4)); }
+.bkp-what p { margin: 0; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); text-wrap: pretty; }
+.bkp-what p.strong { color: var(--ink); font-weight: 700; }
+.bkp-what p b { display: block; color: var(--ink-soft); font-weight: 700; }
+.bkp-what.in { padding: var(--s1) var(--set-in, var(--s4)) var(--s3); }
+.bkp-path { overflow-wrap: anywhere; user-select: text; }
+.set-page.pushed .set-card.bkp-form { padding: var(--s4) var(--set-in, var(--s4)); display: flex; flex-direction: column; gap: var(--s4); }
+.set-page.pushed .set-card.bkp-form > * { border: 0; }
+.bkp-form .acct-field { max-width: none; }
+.bkp-form .acct-field > span { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
+.bkp-form .acct-field input { width: 100%; max-width: none; min-height: 44px; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
+.bkp-form .acct-field input::placeholder { color: var(--faint); }
+.bkp-now { position: relative; }
+.bkp-now b { font-variant-numeric: tabular-nums; }
+.bkp-now small { font-variant-numeric: tabular-nums; }
+.bkp-now b .spin { display: inline-block; margin-inline-end: var(--s2); vertical-align: -1px; }
+/* While one is made, the size stands at the title's end and the bar where the line was: the row keeps its height and
+   its edges, so a backup that starts or ends moves nothing. */
+.bkp-now.going b { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.bkp-now.going b small { flex: none; font-weight: 500; }
+.bkp-now .mv-bar { width: 100%; max-width: none; height: 6px; margin: calc((1.5 * var(--sm) - 6px) / 2) 0; }
+.bkp-bad.long b { color: var(--failed-ink); }
+/* What isn't as it should be: a loss in the title's own weight, a file that can't be read as a quiet line. */
+.bkp-flaw.quiet b { font-weight: 500; color: var(--ink-soft); }
+/* Its words are what is seen: the room to press under them is the row's own air. */
+.bkp-which:last-child { margin-bottom: calc(-1 * var(--s2)); }
+.bkp-names { list-style: none; margin: 0 0 var(--s1); padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); overflow-wrap: anywhere; user-select: text; }
+/* On the narrowest phone its button is always under the words, so a spinner in it moves nothing. */
+@media (max-width: 360px) { .bkp-flaw:has(> .btn) > .grow { flex: 1 1 100%; } }
+/* The passphrase is read off the screen: it keeps one whole line, and Copy goes under it when both do not fit. */
+@container (max-width: 300px) { .bkp-pass .otc { flex-direction: column; align-items: stretch; gap: var(--s3); } }
+.bkp-acts { --chat-col: 0px; }
+/* A day in the title is long: the size goes under it where both don't fit. */
+.bkp-look .bkp-now.going b { flex-wrap: wrap; row-gap: 0; }
+.bkp-acts > .g-confirm { flex-wrap: wrap; justify-content: flex-end; }
+.bkp-acts > .g-confirm > .grow { flex: 1 1 100%; }
+.bkp-acts > .g-confirm small.strong { margin-block: var(--s1); color: var(--ink); font-weight: 700; }
+.bkp-acts > .g-confirm b { display: block; font-size: var(--md); font-weight: 700; line-height: 1.5; }
+.bkp-body .notice { margin: 0; }
+.bkp-set .dc-fold-row { padding-inline: var(--set-in, var(--s4)); }
+.mv .bkp-lead .btn { margin-inline: auto; }
+.mv .notice { margin: 0; border-radius: var(--r-md); }
+.mv-less { text-align: start; }
+.mv-less .bkp-which { align-self: flex-start; }
+/* Under what is said over them, with the button still in sight. */
+.mv .notice ~ .mv-copies.all > div { max-height: calc(3.5 * var(--copy-h)); }
+/* Many of them scroll in the card, so what uses one stays in sight. */
+.mv-copies.all > div { max-height: calc(5.5 * var(--copy-h)); overflow-y: auto; overscroll-behavior: contain; }
+.mv-copies { --copy-h: 57px; }
+.mv-copies.all .select-row { height: var(--copy-h); box-sizing: border-box; }
+.mv-copies .select-row:disabled { cursor: default; }
+.mv-copies .select-row:disabled b { color: var(--ink-muted); }
+.mv-copies small.bad { color: var(--failed-ink); }
+.mv-gap { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
+.mv-gap .btn { margin-top: var(--s2); }
+.mv-copies small.lacks { color: var(--ink); font-weight: 600; }
+.bkp-heard { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) {
-  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }
+  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set, .bkp-body { animation: none; }
   .mv-bar i, .mv-heard { transition: none; }
 }
 /* ---------- A task's list (one-work.md §13): the line on top of its talk, the panel's page, what the talk says ---------- */
@@ -31606,3 +31812,1253 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   max-width: 420px;
   margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
 }
+/* D1285: 直接改 / a small edit in place: the line itself becomes the box, in the code's own type. */
+.line-edit, .line-edit-said { margin: 4px 14px 4px 3.4em; font-family: var(--font); font-size: var(--sm); line-height: var(--lh-read); cursor: auto; }
+.line-edit { padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface); box-shadow: 0 0 0 2px var(--accent); animation: menu-in var(--t-fast) var(--ease) both; }
+.line-edit.over { box-shadow: 0 0 0 1px var(--line), 0 2px 0 var(--line); }
+.line-edit .textbox { display: block; box-sizing: border-box; width: 100%; min-height: 1.6em; max-height: 40vh; padding: 2px 4px; border: 0; background: none; color: var(--ink); caret-color: var(--accent); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; tab-size: 2; resize: none; overflow-y: auto; outline: none; field-sizing: content; overflow-wrap: anywhere; }
+.line-edit .textbox:focus-visible { outline: none; }
+.line-edit .textbox::placeholder { font-family: var(--font); color: var(--ink-muted); }
+.line-edit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-top: 6px; }
+.line-edit-foot > [role="status"] { flex: 1 1 12em; min-width: 0; padding-inline-start: 4px; color: var(--ink-muted); text-wrap: pretty; }
+.line-edit-foot > [role="status"]:empty { flex-basis: 0; padding: 0; }
+.line-edit-foot > [role="status"].bad { color: var(--ink); }
+.line-edit-acts { display: flex; gap: 6px 10px; margin-inline-start: auto; }
+.line-edit-both { display: flex; flex-direction: column; gap: 6px; }
+.line-edit-both > p { margin: 0; padding-inline-start: 4px; color: var(--ink-soft); }
+.line-edit-code { margin: 0; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--ink); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; tab-size: 2; }
+.line-edit-code.numbered { display: flex; flex-direction: column; padding-inline-start: 0; }
+.line-edit-code.numbered > span { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 10px; }
+.line-edit-code.numbered i { font-style: normal; text-align: end; color: var(--ink-muted); user-select: none; font-variant-numeric: tabular-nums; }
+.line-edit-code.numbered > .near { color: var(--ink-muted); }
+.line-edit-said { display: flex; align-items: center; gap: 0 8px; min-height: 36px; color: var(--ink-muted); }
+.line-edit-said > b { flex: none; max-width: 60%; color: var(--ink); font-weight: 700; }
+.line-edit-said > span { min-width: 0; text-wrap: pretty; }
+.line-edit-said > button { flex: none; }
+.line-edit-said > code { flex: 0 1 auto; min-width: 3em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.92em; color: var(--ink-soft); }
+.wb-clashes { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.wb-file > .bench-note.warn { margin-block: 8px; }
+.wb-clashes > .line-edit { margin: 0; }
+.line-edit-loose { padding-bottom: 8px; }
+.line-edit-loose > .line-edit, .line-edit-loose > .line-edit-said { margin-inline: 14px; }
+.as-sheet .fc .line-edit, .as-sheet .fc .line-edit-said { margin-left: 12px; }
+.wb-end > .wb-edited { flex: 1 1 100%; display: flex; flex-direction: column; }
+.wb-edited > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; color: var(--ink); }
+@media (pointer: coarse) {
+  .line-edit .textbox { font-size: 1rem; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-edited .btn, .line-edit .btn, .line-edit-said .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-edit { animation: none; }
+}
+/* A narrow workbench: the note's words are never cut; its buttons go under it. */
+.line-note { container-type: inline-size; }
+@container (max-width: 25em) { .line-note-row:has(.field ~ .btn) { flex-wrap: wrap; justify-content: flex-end; } .line-note-row:has(.field ~ .btn) .field { flex-basis: calc(100% - 3em); } }
+/* D1288: Tasks as a land (src/land/). Pictures below, words over them at their own size, then a list of clear buttons a key and
+   VoiceOver go through. The sky is the theme's: day on the light paper, night on the dark. */
+.land {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--sky);
+  --sky: var(--bg);
+  --bar: 0px; /* the page's own bar, where it lies in the sky */
+  /* What moves across the land does so by one curve and one length (slide.ts has the same two); what a finger does is answered in 70. */
+  --land-ease: cubic-bezier(0.22, 0.8, 0.2, 1);
+  --t-land: 420ms;
+  /* The light a name is written in: the ground under it, paler by day and deeper by night. */
+  --name-light: color-mix(in srgb, var(--name-meadow) 72%, transparent);
+}
+.land[data-sky="night"] {
+  --name-light: color-mix(in srgb, var(--land-night) 56%, transparent);
+  --sky: var(--land-night); /* the top of the night picture, which has no paper in it */
+}
+.land:not(.ready) {
+  background: var(--land-first);
+}
+.land[data-sky="night"]:not(.ready) {
+  background: var(--land-first-night);
+}
+.land-roll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.land-roll::-webkit-scrollbar {
+  display: none;
+}
+.land.near:not(.narrow) .land-roll {
+  overflow: hidden;
+  touch-action: none;
+}
+.land-in {
+  position: relative;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+.land-roll:has(> [data-trip]) {
+  overflow: hidden;
+}
+.land-in[data-trip],
+.land-ghost > * {
+  overflow: visible;
+}
+.land-in[data-trip],
+.land-ghost > * {
+  will-change: transform, opacity;
+}
+.land-face {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+/* The other of the two drawings while a place opens or closes: the further one lies under, the nearer over. */
+.land-ghost {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.land-ghost.over {
+  z-index: 0;
+}
+.land-ghost > * {
+  transform-origin: 0 0;
+}
+/* Past both ends. The hills go on behind the first ones, paler, and the meadow under the last thing. */
+.land-beyond {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  background: linear-gradient(var(--sky), var(--land-air) 220px);
+}
+.land-beyond i {
+  position: absolute;
+  background-repeat: no-repeat;
+}
+.land[data-sky="night"] .land-beyond {
+  background: linear-gradient(var(--sky), var(--land-air-night) 220px);
+}
+.lb-hills {
+  inset: calc(var(--bar) - 10px) 0 auto;
+  height: 300px;
+  background-size: 210% auto;
+  background-position: 70% 0;
+  opacity: 0.62;
+  --ends: linear-gradient(transparent, black 50px, black 180px, transparent);
+  -webkit-mask-image: var(--ends);
+  mask-image: var(--ends);
+}
+.lb-meadow {
+  inset: 50% -2% 0;
+  background-size: 100% auto;
+  background-position: 0 100%;
+}
+.land-mist {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--bar) + 14px);
+  z-index: 4; /* over all that goes under it, the page's own first words too */
+  background: linear-gradient(color-mix(in srgb, var(--sky) 97%, transparent) 62%, color-mix(in srgb, var(--sky) 70%, transparent) 82%, transparent);
+  pointer-events: none;
+}
+.land-world .lay.soil {
+  --ends: linear-gradient(transparent calc(var(--bar) - 14px), black calc(var(--bar) + 34px), black calc(100% - 90px), transparent);
+  overflow: hidden;
+  -webkit-mask-image: var(--ends);
+  mask-image: var(--ends);
+}
+.land.near .land-world .lay.soil {
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7), black calc(100% - 90px), transparent);
+}
+.land:not(.narrow) .land-world .lay.soil {
+  --ends: linear-gradient(transparent, black calc(var(--bar) * 0.7));
+}
+.land-in[data-trip="near"] .soil {
+  visibility: hidden; /* it stands on the further one's meadow until it has come */
+}
+.land.near .lb-hills {
+  display: none;
+}
+.land.near .lb-meadow {
+  inset: 0 -2%;
+}
+.land-world,
+.land-world .lay {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.land-world {
+  transform-origin: 0 0;
+  opacity: 0;
+}
+.land.ready .land-world {
+  opacity: 1;
+  transition: opacity var(--t-med) var(--ease);
+}
+/* A task over the land (D1297): the land glides aside as one, wider than its window so that its ground never ends there. */
+.land:not(.narrow) .land-roll {
+  right: calc(-1 * var(--land-wide, 0px));
+  translate: var(--lean, 0px) 0;
+  transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
+}
+.land.placed .land-roll,
+.land.placed .land-face > .land-head {
+  transition: none !important;
+}
+/* What says how things are is the window's, not the ground's: it stays where it is. */
+.land:not(.narrow) .land-face > .land-head {
+  translate: calc(-1 * var(--lean, 0px)) 0;
+  transition: translate 420ms cubic-bezier(.3, .05, .1, 1); /* it has far to go: it sets off softly */
+}
+.land-task {
+  position: absolute;
+  z-index: 8;
+  background: var(--bg);
+  top: 12px;
+  bottom: 12px;
+  right: 12px;
+  flex: none;
+  border-radius: var(--r-lg);
+  box-shadow: 0 0 0 1px var(--line), var(--floating);
+  overflow: hidden;
+  outline: none;
+}
+.land-task.low {
+  top: calc(28px + var(--bar));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+/* The one that is open. */
+.land .land-in .land-tag.open {
+  z-index: 3;
+  box-shadow: 0 0 0 2px var(--ink), var(--floating);
+}
+/* A name without a plate gets one, drawn round it so its words don't move. */
+.land .land-in.land-in .land-tag.open:not(.asks, .tip) {
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 3px;
+  box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--ink), var(--floating);
+}
+.land-task > .desk-col {
+  height: 100%;
+}
+/* What the window says of itself keeps to the part that is left: a count that no longer fits whole goes. */
+.land.tasked:not(.narrow) .land-face > .land-head .land-say {
+  max-width: calc(var(--land-w) - var(--beside) - 2 * var(--s5));
+  max-height: calc(1.3 * var(--t28) + 1.5 * var(--md));
+  overflow: hidden;
+}
+/* Who holds a question up goes with its card: half of it beside the panel tells nobody anything. */
+.land-world i:is([data-k^="me/"], [data-k^="rest/"], [data-k^="held/"]) {
+  transition: opacity 160ms var(--ease);
+}
+.land.hushed .land-world i:is([data-k^="me/"], [data-k^="rest/"], [data-k^="held/"]) {
+  opacity: 0;
+}
+.land-sign.mid {
+  transition: opacity var(--t-med) var(--ease);
+}
+.land-sign.yields {
+  opacity: 0;
+}
+/* News of another task is said beside the panel, never under it. */
+.land.tasked:not(.narrow) .land-told {
+  left: var(--s5);
+  right: calc(var(--beside) + var(--s5));
+  top: auto;
+  bottom: var(--s5);
+  max-width: none;
+  width: fit-content;
+  translate: 0 8px;
+}
+.land.tasked:not(.narrow) .land-told.on {
+  translate: 0 0;
+}
+/* What is above the sheet is the land and nothing half said. */
+.land.narrow.tasked .land-told {
+  opacity: 0;
+}
+.land.narrow .land-head {
+  transition: opacity var(--t-med) var(--ease);
+}
+.land.narrow.tasked .land-head {
+  opacity: 0;
+}
+.lt-bar {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 52px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.lt-bar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--head);
+  font-size: var(--body);
+  font-weight: 700;
+}
+.land-task.low .lt-bar {
+  height: 60px;
+  padding-top: 8px;
+}
+.lt-bar .grip {
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .land:not(.narrow) .land-roll,
+  .land:not(.narrow) .land-face > .land-head {
+    transition: none;
+  }
+}
+.land.ready.moving:not(.narrow) .land-world {
+  transition: transform var(--t-land) var(--land-ease);
+}
+.land-world .lay {
+  isolation: isolate;
+}
+.land-world i {
+  position: absolute;
+  display: block;
+  background-repeat: no-repeat;
+  transition: opacity var(--t-land), scale 220ms var(--land-ease), translate 220ms var(--land-ease);
+}
+/* The thing itself gives under a finger, its name with it. */
+.land .pressed {
+  scale: 0.94;
+  translate: 0 3px;
+  transition: scale 70ms, translate 70ms !important;
+}
+.land-world i.tile {
+  background-size: 100% 100%;
+}
+.land-world i.far {
+  opacity: 0.16;
+}
+/* What waits for something outside is quiet; what is at work moves, and so catches the eye. */
+.land-world i.rest {
+  filter: saturate(0.7) brightness(0.92);
+}
+.land[data-sky="night"] .land-world i.rest {
+  filter: saturate(0.72) brightness(0.88);
+}
+.land.ready .land-world i.puffs {
+  animation: land-puff 8s ease-in-out infinite; /* its own length and start, by its name (land.tsx, beat) */
+}
+.land.ready .land-world i.busy {
+  transform-origin: 50% 96%;
+  animation: land-busy 5s ease-in-out infinite;
+}
+/* One slow breath of smoke, then a clear sky. */
+@keyframes land-puff {
+  0% {
+    opacity: 0;
+    transform: translateY(12%) scale(0.84);
+  }
+  22% {
+    opacity: 0.9;
+  }
+  62%,
+  100% {
+    opacity: 0;
+    transform: translateY(-20%) scale(1.1);
+  }
+}
+/* Three strokes, then a rest. */
+@keyframes land-busy {
+  0%,
+  46%,
+  100% {
+    transform: none;
+  }
+  8%,
+  24% {
+    transform: rotate(-2.4deg);
+  }
+  16%,
+  32% {
+    transform: rotate(2.6deg) translateY(-3%);
+  }
+}
+/* What has come late sharpens where it stands: over its own shape out of focus, which goes once it is covered. */
+.land-world i.late {
+  animation: fade 420ms var(--ease) both;
+}
+.land-world i.soft.gone {
+  opacity: 0;
+  transition: opacity 260ms 320ms;
+}
+.land-world i.in {
+  animation: fade var(--t-med) var(--ease) both;
+}
+.land-world i.p-thing.in {
+  animation: land-in 480ms var(--spring-soft) both;
+}
+@keyframes land-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+}
+.land-words > *,
+.land-list {
+  transition: opacity 220ms;
+}
+.land:not(.ready) :is(.land-words, .land-card, .land-list) {
+  opacity: 0;
+}
+.land-words {
+  position: absolute;
+  inset: 0;
+  z-index: 2; /* over the list: a key's ring goes round the thing, never through its name */
+  pointer-events: none;
+}
+.land-over {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.land-over i {
+  position: absolute;
+  display: block;
+  background-repeat: no-repeat;
+}
+.land-list {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  z-index: 1;
+}
+.land-spot {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.land-spot:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A place's name at its landmark, a thing's at its foot: small tags of the same clay. */
+.land-sign,
+.land-tag {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--head);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--line), 0 4px 8px -4px var(--scrim);
+}
+.land-sign {
+  text-align: center;
+  padding: 0 9px 2px;
+  border-radius: 10px;
+}
+.land-sign b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--body);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.land-sign:not(.mid) {
+  width: max-content;
+}
+.land-sign b[data-name] {
+  display: -webkit-box;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.land-sign small {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 7px;
+  max-height: 1.25em; /* what doesn't fit on its one line isn't said here; the place open says it */
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-family: var(--font);
+  font-size: var(--xs);
+  font-weight: 500;
+  line-height: 1.25;
+}
+.land-sign.mid {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  transform: translate(-100%, -50%); /* it ends before the first mill */
+}
+.land-sign.big {
+  padding: 2px 14px 4px;
+  border-radius: 13px;
+}
+.land-sign.big b {
+  font-size: var(--t20);
+  line-height: 1.3;
+}
+.land.narrow .land-sign.big {
+  padding: 2px 10px 4px;
+}
+.land .land-sign.snug b {
+  font-size: var(--sm);
+}
+.land-tag {
+  transform: translateX(-50%);
+  padding: 0 7px 1px;
+  border-radius: var(--r-xs);
+  text-align: center;
+  font-size: var(--sm);
+  line-height: 1.23;
+}
+/* A name is written on the ground, in a patch of light with no edge. Only a place's name, what asks and what is pointed at have a plate. */
+.land-tag:not(.asks, .tip, .cause) {
+  --pad: 3px;
+  padding: 0 3px 1px;
+  background: var(--name-light);
+  box-shadow: 0 0 9px 4px var(--name-light);
+  border-radius: 12px;
+}
+.land-tag:not(.tip) {
+  width: max-content;
+}
+.land-tag.tip {
+  transform: none;
+  max-width: min(320px, calc(100% - 12px));
+  z-index: 2;
+}
+.land-tag > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.land-tag .lt-s {
+  color: var(--ink-muted);
+  font-family: var(--font);
+  font-size: var(--xs);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.land-tag.two {
+  --pad: 8px;
+  padding: 1px 8px 2px;
+}
+.land-tag.asks.snug {
+  font-size: var(--xs);
+}
+.land.tiny .land-sign {
+  padding: 0 6px 1px;
+}
+.land.tiny .land-sign:not(.big) b {
+  font-size: var(--sm);
+}
+/* A name has two lines, broken and cut where a word ends. */
+.land .land-tag.two > * {
+  display: -webkit-box;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.land:not(.near) .land-tag.two .lt-s {
+  -webkit-line-clamp: 1;
+}
+.land[data-sky="day"] :is([data-ground="sand"], [data-ground="straw"]) {
+  --name-light: color-mix(in srgb, var(--name-sand) 72%, transparent);
+}
+.land[data-sky="day"] [data-ground="lawn"] {
+  --name-light: color-mix(in srgb, var(--name-lawn) 72%, transparent);
+}
+.land[data-sky="day"] :is([data-ground="earth"], [data-ground="pebble"]) {
+  --name-light: color-mix(in srgb, var(--name-earth) 76%, transparent);
+}
+.land[data-sky="day"] [data-ground="lavender"] {
+  --name-light: color-mix(in srgb, var(--name-lavender) 78%, transparent);
+}
+.land[data-sky="day"] :is([data-ground="stone"], [data-ground="snow"]) {
+  --name-light: color-mix(in srgb, var(--name-stone) 76%, transparent);
+}
+.land[data-sky="night"] .land-tag:not(.asks, .tip, .cause) {
+  box-shadow: 0 0 14px 7px var(--name-light);
+  border-radius: 16px;
+}
+/* How it stands is told apart by its weight and size, not by a paler ink: it is read in the sun. */
+.land-tag:not(.asks, .tip, .cause) .lt-s {
+  color: var(--ink-soft);
+}
+/* A name at work is as strong as any; one that waits is read, not called out. */
+.land-tag.rests:not(.tip) {
+  color: var(--ink-soft);
+  font-family: var(--font);
+  font-weight: 500;
+}
+.land :is(.land-sign, .land-tag).asks {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 2px 0 var(--press-accent), 0 4px 8px -4px var(--scrim);
+}
+.land :is(.land-sign, .land-tag).asks :is(small, .lt-s) {
+  color: var(--on-accent);
+}
+.land-q {
+  position: absolute;
+  rotate: -45deg;
+  border-radius: 50% 50% 50% 6px;
+  background: var(--accent);
+  box-shadow: -2px 2px 0 var(--press-accent), 0 5px 10px -2px var(--scrim);
+}
+.land-q span {
+  display: block;
+  rotate: 45deg;
+  color: var(--on-accent);
+  font-family: var(--head);
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: center;
+}
+.land-q.off {
+  visibility: hidden;
+}
+.land-card {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: var(--s4) 18px var(--s4);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 4px 0 var(--needs-ledge), var(--floating);
+}
+/* Back after a task: in its place at once, a phone's tray too. */
+.land .land-card.comes.comes.comes {
+  animation: land-card-comes 160ms var(--ease);
+}
+@keyframes land-card-comes {
+  from {
+    opacity: 0;
+  }
+}
+/* The partner looks over the card's edge, with what asks held up. */
+.land-peek {
+  position: absolute;
+  inset: 0 auto auto 0;
+  clip-path: inset(-200px -400px 0 -100px);
+}
+/* On a tray it goes down behind the edge while a name or what asks is under it. */
+.land-peek .lp {
+  position: absolute;
+  top: 0;
+}
+.land.narrow .land-peek .lp {
+  translate: 0 130px;
+  transition: translate 220ms var(--land-ease);
+}
+.land.narrow .land-peek .lp.up {
+  translate: 0 0;
+}
+/* Its first line goes on where it can't be seen. */
+.lc-dots {
+  position: absolute;
+  z-index: 2;
+  background: var(--surface);
+  color: var(--ink);
+  font-style: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.folded > .lc-dots {
+  opacity: 1;
+}
+.land-peek i {
+  position: absolute;
+  background-repeat: no-repeat;
+}
+.land-card.pinned {
+  right: var(--s5);
+  bottom: var(--s5);
+  z-index: 6;
+}
+.land-card.pinned .lc-ask {
+  display: block;
+}
+.land-card .lc-in {
+  margin: 0 -18px calc(-1 * var(--s4));
+  padding: 0 18px var(--s4); /* a button's own edge is drawn whole */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 2em;
+}
+/* Whose question it is stays over a long one that scrolls. */
+.land-card.pinned .lc-who {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+/* The task's own card, on the ground of this one, which says whose it is. */
+.land-card .decision {
+  margin-top: var(--s1);
+  padding: 0 0 4px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.land-card .decision .q {
+  font-size: var(--body);
+}
+.land-card .decision > .ask-rest {
+  margin-block: -6px -8px;
+}
+.land-card .keep-ask {
+  display: none;
+}
+/* A phone: a tray at the lower edge, up or down to its first line; it follows the finger (slide.ts). Its buttons answer once it stands. */
+.land.narrow .land-in {
+  transition: height var(--t-land) var(--land-ease); /* folding the card at the land's end settles the land, never jumps it */
+}
+.land.narrow .land-card.pinned {
+  right: auto;
+  bottom: 0;
+  padding-top: var(--s5);
+  padding-bottom: calc(var(--s4) + var(--safe-bottom));
+  --foot: var(--safe-bottom);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--floating);
+  touch-action: pan-x;
+  animation: land-rise var(--t-land) var(--land-ease), land-hold 520ms;
+}
+.land.narrow .land-card.pinned::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  background: var(--surface);
+  height: 80px; /* pulled past its place, the tray goes on under the page's edge */
+}
+.land-card .lc-in {
+  transition: opacity 160ms;
+}
+/* Down, it ends with the first line: no slice of the next one stands at the page's edge. */
+.land.narrow .land-card.pinned::before {
+  content: "";
+  position: absolute;
+  inset: var(--first, 100%) 0 0;
+  z-index: 2;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.land.narrow .land-card.folded::before {
+  opacity: 1;
+}
+.land-raise {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: none;
+  cursor: pointer;
+}
+.land-raise:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -4px;
+}
+@keyframes land-rise {
+  from {
+    transform: translateY(calc(100% + 90px));
+  }
+}
+@keyframes land-hold {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}
+/* What happened, in one line: over the land for a few seconds, and for a reader. */
+.land-told {
+  position: absolute;
+  top: calc(var(--s4) + var(--bar));
+  left: 50%;
+  z-index: 8;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(460px, calc(100% - 48px));
+  margin: 0;
+  padding: 6px 14px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: 0 2px 0 var(--line), var(--floating);
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: var(--body);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  translate: -50% -8px;
+  transition: opacity 200ms, translate 200ms var(--ease);
+  pointer-events: none;
+}
+.land-told.on {
+  opacity: 1;
+  translate: -50% 0;
+}
+.land-told.aside {
+  right: var(--s4);
+  left: auto; /* clear of the title */
+  max-width: min(380px, calc(100% - 280px));
+  translate: 0 -8px;
+}
+.land-told.aside.on {
+  translate: 0 0;
+}
+.land.narrow .land-told {
+  font-size: var(--md);
+}
+.land.narrow.near .land-told {
+  top: calc(72px + var(--bar));
+}
+.ls-told {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  animation: land-in 200ms both;
+}
+/* The light that goes when the theme turns, and the light that leans in over a place that is open. Below every word. */
+.land-dusk,
+.land-light {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.land-dusk {
+  background: var(--land-dusk);
+  mix-blend-mode: multiply;
+}
+.land-dusk.dawn {
+  background: var(--land-dawn);
+  mix-blend-mode: screen;
+}
+.land-light {
+  background: var(--land-sun);
+  transition: opacity 900ms;
+}
+.land-light.on {
+  opacity: 1;
+}
+.land[data-sky="night"] .land-light {
+  background: var(--land-lamp);
+}
+.land-grip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 96px;
+  height: 28px;
+  margin-left: -48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.land-grip::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0; /* a finger's room */
+}
+.land-grip::after,
+.land-raise::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 18px);
+  top: 8px;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.land-grip:focus-visible {
+  outline: 3px solid var(--accent);
+  border-radius: var(--r-btn);
+}
+.land-edge .le-more {
+  flex: none;
+  margin-left: var(--s2);
+  font-weight: 500;
+}
+/* Nothing on hand: the partner at rest, one line, and the way to start. */
+.land-none {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  gap: var(--s4);
+  justify-items: center;
+  width: min(420px, calc(100% - 48px));
+  transform: translateX(-50%);
+  text-align: center;
+  z-index: 3;
+}
+.land-none p {
+  margin: 0;
+  padding: var(--s2) var(--s4);
+  border-radius: var(--r-btn);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-family: var(--head);
+  font-size: var(--lg);
+  font-weight: 700;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.lc-who {
+  display: flex;
+  gap: var(--s3);
+  justify-content: space-between;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+  font-weight: 600;
+}
+button.lc-name {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin: -10px 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.lc-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lc-more {
+  flex: none;
+  align-self: center;
+  margin: -10px -10px -10px 0; /* its words end where the card's do */
+  font-weight: 500;
+}
+.lc-ask {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: var(--s1) 0 var(--s3);
+  font-family: var(--head);
+  font-size: var(--lg);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+/* What stands at the window's top: how things are, or the way back. */
+.land-veil {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 120px;
+  z-index: 3;
+  background: radial-gradient(ellipse 480px 110px at 0 0, color-mix(in srgb, var(--sky) 88%, transparent) 30%, transparent 100%);
+  pointer-events: none;
+}
+.land-face > .land-veil {
+  inset: -34px 0 auto;
+  height: 150px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--name-meadow) 80%, transparent) 40%, color-mix(in srgb, var(--name-meadow) 80%, transparent) 62%, transparent);
+  mask-image: linear-gradient(to right, black 50%, transparent);
+}
+.land[data-sky="night"] .land-face > .land-veil {
+  background: linear-gradient(transparent, color-mix(in srgb, var(--land-night) 52%, transparent) 40%, color-mix(in srgb, var(--land-night) 52%, transparent) 62%, transparent);
+}
+.land-head {
+  position: absolute;
+  top: var(--s4);
+  left: var(--s5);
+  right: var(--s5);
+  z-index: 4;
+  display: flex;
+  gap: var(--s4);
+  align-items: center;
+  pointer-events: none;
+}
+/* It comes when the page's first words, which stood here, are gone. */
+.land > .land-head {
+  z-index: 5;
+  top: calc(var(--s2) + var(--bar));
+  animation: fade 200ms 130ms var(--land-ease) both;
+}
+.land.narrow .land-head {
+  left: var(--s4);
+  right: var(--s4);
+}
+.land.narrow.rests .land-head {
+  right: 104px; /* the partner rests there */
+}
+.land-at {
+  min-width: 0;
+}
+.land-at p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--md);
+  font-weight: 600;
+}
+.land-head h2 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--head);
+  font-size: var(--t28);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.land-say {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  align-items: baseline;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--md);
+  font-weight: 600;
+}
+.land-say b {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: var(--t28);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.land-back {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s4) 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-btn);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--line), var(--drop);
+  font-family: var(--head);
+  font-size: var(--md);
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.land-back:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--line);
+}
+.land-edge {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  left: 50%;
+  z-index: 5;
+  min-height: 44px;
+  max-width: calc(100% - 24px);
+  padding: 0 18px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 3px 0 var(--press-accent), var(--drop);
+  font-family: var(--head);
+  font-size: var(--md);
+  font-weight: 700;
+  white-space: pre;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.land-edge b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+}
+.land-edge.up {
+  top: calc(var(--s4) + var(--bar));
+}
+.land-edge.down {
+  bottom: calc(18px + var(--safe-bottom));
+}
+.land :is(.land-back, .land-edge):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.land-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: fade var(--t-med) var(--ease) 500ms both; /* pictures already kept come before it shows */
+}
+@media (prefers-reduced-motion: reduce) {
+  .land-world,
+  .land.ready .land-world,
+  .land.ready.moving:not(.narrow) .land-world {
+    transition: none;
+  }
+  .land-world i.in,
+  .land-world i.p-thing.in,
+  .land.ready .land-world i.puffs,
+  .land.ready .land-world i.busy,
+  .land.narrow .land-card.pinned {
+    animation: none;
+  }
+}
+/* The land has no margins: on a page between a phone and two panes it takes the whole width. */
+#app:has(> .land) {
+  width: 100%;
+  margin: 0;
+}
+/* Its bar lies in the land's own sky. */
+#app:has(> .land) {
+  position: relative;
+}
+#app:has(> .land) > .top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding-left: max(var(--s4), var(--safe-left));
+  padding-right: max(var(--s4), var(--safe-right));
+}
+/* The narrowest phone has no room for the word beside the way to the list. */
+@media (max-width: 350px) {
+  .top:has(.land-switch) .btn.nav:not(.icon) .lbl {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  html[data-text-size="large"] .top:has(.land-switch) .btn.nav:not(.icon) .lbl {
+    display: none;
+  }
+}
+
+/* D1291 (7): a press that answered nothing is seen where it fell. It stands and goes; nothing moves. */
+[data-refused] {
+  outline: 2px solid var(--needs-ink);
+  outline-offset: 3px;
+}
+:is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }
+
+/* ---------- D1292 (2): a long question said short (ask-fold.tsx) ---------- */
+/* The beginning and the end of its words, the cut between them; the words that go out keep two lines; the rest opens in the same place. */
+.ask-head, .ask-more.short .goes > p, .ask-more.short .src-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ask-lines, 2); overflow: hidden; }
+.ask-tail { display: flex; flex-direction: column; justify-content: flex-end; height: 2lh; overflow: hidden; }
+.ask-cut { display: block; margin-block: var(--s1); border-top: 1px dashed currentColor; opacity: 0.35; }
+.ask-tail > span { flex: none; }
+/* Two lines of them are two lines of words, never a greeting and an empty line. */
+.ask-more.short .goes > p, .ask-more.short .src-quote { -webkit-line-clamp: 2; white-space: normal; }
+.ask-more.short .goes { gap: 2px; margin-block: 0; padding-block: var(--s2); line-height: 1.45; }
+.ask-more.short .goes dl { gap: 0; }
+.ask-more.short .goes dl + p { padding-top: 0; border-top: 0; }
+.ask-more { display: contents; }
+/* What else there is, over the answers: pictures small, one line for each thing, the way to all of it. */
+.ask-rest { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); min-width: 0; min-height: 44px; margin-block: 0 var(--s2); font-size: var(--sm); line-height: 1.4; }
+.ask-rest > .tb { flex: none; border-radius: var(--r-sm); min-height: 44px; margin-inline-start: auto; }
+.ask-rest.bare > .tb { margin-inline-start: 0; }
+/* No Go until it is opened: the way in is the one button, where the Go would stand. */
+:is(.askq, .decision):has(.dk-first) .ask-rest > .tb, :is(.askq, .decision):has(.dk-first) .ask-rest.bare { display: none; }
+.ask-rest-facts { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+/* With pictures too, the words have the card's whole width and the pictures stand beside the way to the rest. */
+.ask-rest.two { padding-top: var(--s1); }
+.ask-rest.two > .ask-rest-facts { flex-basis: 100%; }
+.ask-rest-facts > [data-kind="found"] { font-weight: 600; color: var(--needs-ink); }
+.decision .ask-rest-facts, .decision .ask-rest > .tb { color: var(--needs-ink); }
+.pics-small { display: flex; flex: none; gap: 4px; }
+.pics-small > .tile { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; background: var(--sunken); cursor: zoom-in; }
+.pics-small > .pics-more { align-self: center; padding-inline: var(--s1); font-weight: 600; color: var(--ink-soft); }
+.pics-small > .tile > :is(img, .ph) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Over a composer the card is as close as its lines allow. */
+.decision > .ask-rest { margin-block: -6px 2px; }
+.ask-dock > .decision:has(> .ask-rest) { padding-block: var(--s4); }
+/* A small phone: a letter with all it goes to has its Go in sight without a scroll. */
+@media (max-height: 639px) {
+  .ask-dock:has(> .decision > .ask-rest) { max-height: 68vh; }
+  .ask-more.short .goes > p { -webkit-line-clamp: 1; }
+}
+/* Answered: no card holds the row any more. */
+.askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
+/* What Always do this would cover, and what the service leaves unsaid (D1301). */
+.dk > .dk-scope { font-size: var(--sm); line-height: 1.45; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: pretty; }
+/* What a Go does, whole, when the button hasn't the room (D1292 (2)). Never cut; nor is another choice's own button. */
+.dk > .dk-does { font-size: var(--sm); font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.dk-acts :is(.btn.secondary, .btn.text).two > .lbl { -webkit-line-clamp: none; }
+@media (max-width: 599px) {
+  .dk > :is(.dk-does, .dk-scope) { margin-bottom: var(--s1); }
+}
+@media (max-width: 350px) {
+  /* The narrowest phone: the three quiet ways stand on one line. */
+  .dk-quiet > .btn.text { padding-inline: 8px; }
+  .dk-acts > .dk-quiet, .dk-acts:has(> .btn.sm) > .dk-quiet { margin-inline-start: -8px; }
+}
+/* In the conversation what the task showed had no width of its own, so its pictures were never seen. */
+.askq > .ask-files { align-self: stretch; }
+/* What was found and where it came from end where the card under them ends. */
+.askq > :is(.look-line, .first-meet, .untrusted-line) { max-width: calc(min(88%, var(--bubble-measure)) - 14px); }
+.askq > .ask-more.short > * { max-width: min(88%, var(--bubble-measure)); }

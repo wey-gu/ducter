@@ -111,6 +111,8 @@ function home(kind: Reader | undefined, o: { rows?: object[] } = {}) {
   registerTaskTools(core as unknown as CoreApi);
   const open = (id: string, title: string) => {
     core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_open", body: { taskId: id, title, project: "", place: { kind: "repo", device: "local", repoPath: "/r/lamp", clone: "acme/lamp", branch: `ducter/${id}` }, harness: "codex", brief: "b" } } as never);
+    // Its own pull request: a comment there is its own, and nowhere else.
+    core.log.append({ stream: `task:${id}`, origin: "task", kind: "checkpoint", body: { taskId: id, text: "opened the PR", owns: [`acme/lamp#${id.slice(1)}`] } } as never);
     core.tasks.setState(id, "working", "hot");
   };
   const rounds = ["r1", "r2"];

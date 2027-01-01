@@ -219,7 +219,7 @@ func (a *App) taskInfoBody(c *ui.Context, task *store.Task) {
 		})
 	})
 	if p.Kind == "repo" {
-		a.infoActs(c, task, base)
+		a.inPlace("info", func() { a.infoActs(c, task, base) })
 	}
 	if who := bodiesOf(task); len(who) > 1 {
 		ui.Column(c.Key("info-who")).Gap(t.S2).Padding(t.S2+2, t.S2, t.S1, t.S2).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
@@ -300,7 +300,7 @@ func (a *App) infoActs(c *ui.Context, task *store.Task, base string) {
 	}
 	can := finished(task) && task.CanIntegrate() && !merged && task.Acting == "" && !hasPR(task) // D508
 	open := openPR(task)
-	if m := mergedElsewhere(task); m != nil {
+	if m := mergedSays(task); m != nil {
 		merged = true
 		if into, _ := m.Refusal.Facts["base"].(string); into != "" {
 			base = into
@@ -327,14 +327,16 @@ func (a *App) infoActs(c *ui.Context, task *store.Task, base string) {
 				c.OpenURL(firstNonEmpty(open.URL, prLink(open.PR)))
 			}
 		default:
-			if can && a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, t.ControlSM, t.Surface) {
+			if r := stuckNow(task); can && r != nil {
+				a.stuckButton(c, task, r, btnPrimary, t.ControlSM)
+			} else if can && a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, t.ControlSM, t.Surface) {
 				act("merge")
 			}
 			if pr != "" {
 				if a.button(c, a.L.T("info.pr.open"), btnSecondary, t.ControlSM, t.Surface) {
 					c.OpenURL(pr)
 				}
-			} else if can && !noRemote(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, t.ControlSM, t.Surface) {
+			} else if can && canDraft(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, t.ControlSM, t.Surface) {
 				act("open_pr")
 			}
 		}

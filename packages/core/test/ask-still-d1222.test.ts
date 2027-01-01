@@ -225,7 +225,9 @@ test("a task that ended, or that they stopped, gets no step and no go", async ()
 
 test("a permission taken back meanwhile, and the partner's own question: the same", async () => {
   let kept: StandingView[] = [{ id: "s1", action: "branch_push", text: "pushing needs no question", createdAt: "2026-01-01T00:00:00Z" }];
-  const b = boot({ deps: { standing: () => kept, canWrite: async () => ((kept = []), true) }, read: (p) => ({ settled: { by: idOf(p, "pushing needs"), quote: "pushing needs no question", says: "yes" } }) });
+  let looked = 0;
+  const rows = { any: () => true, settled: async () => {}, covers: () => (looked++ > 1 && (kept = []), kept[0]), takenBack: () => false }; // D1282: there for both readings, then taken back
+  const b = boot({ deps: { standing: () => kept, rows }, read: (p) => ({ settled: { by: idOf(p, "pushing needs"), quote: "pushing needs no question", says: "yes" } }) });
   expect(await b.take(b.q("q", PUSH))).toBeUndefined();
   expect(b.last()?.why).toBe("moved");
   let c!: ReturnType<typeof boot>;

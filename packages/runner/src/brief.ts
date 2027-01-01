@@ -540,10 +540,10 @@ export const SAVE_BEFORE_COMPACT =
  * D1216: said once to a task whose command just took long on a computer with far more running than its
  * cores can take. What is so, and what can be weighed; nothing it may do changes by it.
  */
-export function overloadedNote(l: ComputerLoad): string {
+export function overloadedNote(l: ComputerLoad, folders: { name: string; path: string }[] = []): string {
   const one = (x: { load: number; cores: number }) => `load ${x.load} on ${x.cores} cores`;
   const free = l.free.length ? `The user's other computers with room now: ${l.free.map((x) => `${x.name} (${one(x)})`).join(", ")}.` : "None of the user's other computers is known to have room now.";
-  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.`;
+  return `From Ducter, about where you work: ${l.name}, the computer you run on, is overloaded (${one(l)} over the last five minutes), so commands here take much longer than they need. ${free} Worth weighing for heavy work still ahead (test suites, builds, browser checks): a narrower run, one at a time, or CI or a freer computer on a commit that is already pushed, where you can reach one. What you may push or reach stays as it was, and light work is fine here.${folders.length ? ` Over ssh, this task's own folder is ${folders.map((f) => `${f.path} on ${f.name}`).join(", ")}: make it there and keep the task's files in it.` : ""}`;
 }
 
 /**
@@ -572,9 +572,10 @@ export function noCopyAnswer(answer: string): string {
 }
 
 /** D214: put before the next turn after the user changed the task's files in its workbench. */
-export function userEditsNote(edits: { path: string; how: "edited" | "reverted" }[]): string {
-  const list = (how: "edited" | "reverted") => edits.filter((e) => e.how === how).map((e) => e.path).slice(0, 20).join(", ");
-  const parts = [list("edited") && `edited ${list("edited")}`, list("reverted") && `put ${list("reverted")} back as it was before this task`].filter(Boolean);
+export type UserEdit = "edited" | "reverted" | "undone";
+export function userEditsNote(edits: { path: string; how: UserEdit }[]): string {
+  const list = (how: UserEdit) => edits.filter((e) => e.how === how).map((e) => e.path).slice(0, 20).join(", ");
+  const parts = [list("edited") && `edited ${list("edited")}`, list("reverted") && `put ${list("reverted")} back as it was before this task`, list("undone") && `took back an edit of their own in ${list("undone")} that you had been told of`].filter(Boolean);
   return `(Since your last turn the user ${parts.join(", and ")} themselves, in Ducter. Read those files again before you change them; keep their changes unless they ask otherwise.)`;
 }
 

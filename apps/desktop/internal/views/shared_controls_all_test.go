@@ -24,6 +24,7 @@ var defineFiles = map[string]string{
 	"composer.go":   "defines the one composer and its send, the section head, the tag, the time column and a menu's opener (D519)",
 	"edit.go":       "defines a rule row edited in place and the number field (D533)",
 	"mentions.go":   "defines the composer's @ and / list and the reference chip (D534)",
+	"landspot.go":   "defines the press area over what stands on the map: the drawing is the control (D1288)",
 	"pointchips.go": "defines the numbered chips in a composer (D704, D706, D737)",
 }
 
@@ -38,7 +39,7 @@ var olderViews = map[string]int{
 	"ongoing.go": 4, "onhandboard.go": 3, "palette.go": 1, "partners.go": 1, "partners_list.go": 1, "past.go": 9,
 	"past_where.go": 2, "pastoutside.go": 1, "peers_d470.go": 1, "pile.go": 1, "pins.go": 2, "reply.go": 2, "rich.go": 1,
 	"settings_home.go": 1, "showall.go": 1, "subjects.go": 1, "task.go": 2, "taskinfo.go": 2, "taskpage.go": 3, "taskturns.go": 2,
-	"todos.go": 1, "todos_onhand.go": 1, "voice.go": 2, "workbench.go": 4,
+	"todos.go": 1, "todos_onhand.go": 1, "voice.go": 2, "workbench.go": 3,
 }
 
 // The ceilings only fall: a view off the list, or under its count, is lowered here.

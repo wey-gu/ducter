@@ -59,19 +59,22 @@ export interface LogStore {
    *  lines (D1242): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
   read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
   /** D1279 (core's kept.ts): said by whoever answers a view from memory instead of reading this. */
+  /** D1303: one stretch of the Log read for who names what: every word in any stream but an agent's own steps, and with `steps`, of those
+   *  the ones that name a scratch folder. `text` is the body as it is kept. Ask for short stretches: each is one read of the store. */
+  words?(fromSeq: number, beforeSeq: number, steps: boolean): { seq: number; stream: string; kind: string; step: boolean; text: string }[];
   wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;
   subscribe(fn: (e: LogEvent) => void): () => void;
   /**
-   * D327: the one exception to append-only: replaces one event's body (and its search text) with
-   * what is left after the person said to forget something Ducter read from outside the
-   * conversation. Never used for the person's words or the partner's, except content brought in
+   * D327: the one exception to append-only: what Ducter read from outside the conversation and said is
+   * forgotten: all of it, or what was read in one folder. Written down for good, so it holds for whatever
+   * comes back later too (D1212). Never the person's words or the partner's, except content brought in
    * from another app (D651, private research, 2026-11-28): said elsewhere and read from outside, it is
    * forgotten when the person removes that source.
    */
-  forgetIn?(seq: number, body: LogEvent["body"]): void;
+  forget?(o: { folder?: string; home?: string } | { /** What was forgotten before, exactly as it was written down then (forget.ts). */ again: { id: string; until: string; folder?: string; home?: string }[] }): void;
   /** D1100: which session each task has on another computer, and how far the Log got in it. */
   sessionLinks?: SessionLinks;
 }
@@ -238,6 +241,8 @@ export interface CoreApi {
   /** D1135: the person's goal a task about to open is part of, from facts its door knows (goal.ts). Absent in tests and stubs. */
   /** D1266: what started a task about to open, from what its door knows (core/src/cause.ts). */
   causeFor?(input: { own?: string; origin?: "you"; goalFrom?: import("./goal.ts").GoalFrom }): import("./cause.ts").TaskCause | undefined;
+  /** D1292: this question asks the person now: not put off, not set aside with its task (core/src/decisions.ts). Absent in stubs. */
+  asksNow?(decisionId: string): boolean;
   goalFor?(taskId: string, input: { own?: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: import("./goal.ts").GoalFrom }): string | undefined;
   /** D1135: the partner's turn began, woken by these events; its goal, for its own question. */
   goalTurn?(persona: string, seqs: number[]): void;
@@ -444,19 +449,15 @@ export interface CoreApi {
    */
   always?: { tap(decisionId: string): { ok: true; standing: import("./standing.ts").StandingView } | { ok: false; error: string } };
   /**
-   * D774 (#353): Without asking for connection writes. check: the kept go that lets this write
-   * run now (only in the person's own turn with nothing outside read, own data, not destructive,
-   * not the floor, not after a failure, not in a burst), or the card's Always do this. ran: after a
+   * D774 (#353), D1301 (#1054): Without asking for connection writes, one answer for the partner
+   * and for a task. check: the kept go that lets this write run now (only on the person's own
+   * words with nothing outside read, never the floor, not after a failure, not past a burst), or the
+   * card's Always do this. attempt: check, then the write under that go, one at a time. ran: after a
    * covered write (two errors in a row stop the go). firstUse: the go's one-time line.
    */
   writeGoes?: {
-    check(q: { connection: string; action: string; account?: string; input: unknown; own: boolean }): Promise<{
-      facts?: WriteFacts;
-      covered?: import("./standing.ts").StandingView;
-      always?: import("./standing.ts").AlwaysAsk;
-      doubt?: string;
-      held?: "read" | "failed" | "lost" | "burst";
-    }>;
+    check(q: WriteAsked): Promise<WriteChecked>;
+    attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean; unsure?: true }; stopped?: "errors" }>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };
     firstUse(id: string): boolean;
   };
@@ -597,6 +598,8 @@ export interface CoreApi {
    * tests and stubs (then only the task's state, the copy's git and the windows decide).
    */
   tidyHold?(taskId: string): import("./tidy.ts").TidyHold | undefined;
+  /** D1303: another task of the same piece of work isn't over, or waits its turn. */
+  tidyGroup?(taskId: string): boolean;
   /** D1161: the person has this task's session in their own terminal (or it is on its way there or back): nothing here opens it. */
   lent?(taskId: string): boolean;
   /** D1107: what a computer has and has free, as it last said ("local": the home); undefined when it is away or never said. */
@@ -930,7 +933,7 @@ export interface ConnectionInfo {
 }
 
 export type ConnectionOutcome =
-  | { ok: true; op: "read" | "write"; result: unknown }
+  | { ok: true; op: "read" | "write"; result: unknown; /** D1301: a look, as the next write weighs it; never the model's. */ look?: WriteLook }
   | { ok: false; error: string; op?: "read" | "write" };
 
 /** The broker as the partner and tasks see it (design/connectors.md §4). */
@@ -951,7 +954,7 @@ export interface ConnectionsApi {
   /** Runs a read. A write is refused here: it needs stage() and the user's Go. */
   read(who: ConnectionCaller, connection: string, action: string, input: unknown, account?: string): Promise<ConnectionOutcome>;
   /** Records a write that waits for Go on decisionId (the partner made the card). */
-  stage(connection: string, action: string, input: unknown, decisionId: string, account?: string, o?: { wake?: "always" | "fail" | "none" | "quietDone"; /** D1134: the task that asked: the outcome goes to it. */ taskId?: string }): { ok: true; callId: string; write: { connection: string; action: string }; /** D1134: the files that go with it, for the card. */ media?: import("./media.ts").MediaRef[] } | { ok: false; error: string };
+  stage(connection: string, action: string, input: unknown, decisionId: string, account?: string, o?: { wake?: "always" | "fail" | "none" | "quietDone"; /** D1134: the task that asked: the outcome goes to it. */ taskId?: string; /** D1301: the run it belongs to, when nothing outside was read before it. */ run?: number; /** D1301: its Go lets the run go on. */ more?: boolean }): { ok: true; callId: string; write: { connection: string; action: string }; /** D1134: the files that go with it, for the card. */ media?: import("./media.ts").MediaRef[] } | { ok: false; error: string };
   /** Runs the write staged on decisionId, once, only if the user said Go. */
   runApproved(decisionId: string): Promise<ConnectionOutcome>;
   /**
@@ -968,13 +971,20 @@ export interface ConnectionsApi {
    * it (code, never the model): whether it stays in the person's own data, is marked destructive,
    * or is the floor. Undefined: no such connection.
    */
-  facts?(connection: string, action: string): Promise<WriteFacts | undefined>;
+  facts?(connection: string, action: string, /** D1301: asked of the service now, not from what it said before. */ fresh?: boolean): Promise<WriteFacts | undefined>;
+  /**
+   * D1301: the account a write goes to now, looked up fresh: `who` changes when another account
+   * stands behind the same name, `pin` is how the write names it. Undefined: it can't be told.
+   */
+  accountNow?(connection: string, action: string, account?: string): Promise<{ who: string; pin?: string } | undefined>;
+  /** D1301: what a look said the thing with this id is called. In memory only. */
+  nameOf?(connection: string, id: string): string | undefined;
   /**
    * D774 (#353): a write a standing go covers, run now with no card, once (never retried):
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1020,6 +1030,62 @@ export type OwnWordsCheck =
   | { ok: true; text: string; recipients: { address: string; basis: "named" | "thread" | "group" | "rule"; name?: string }[] }
   | { ok: false; why: OwnWordsWhy };
 
+/**
+ * D1301 (#1054): one look in a connection as the next write sees it: where it looked, and whether
+ * all it brought back was names (titles, ids, dates; measured by code). Names from the same service and
+ * account are how the write finds its place; anything else is text from outside.
+ */
+export interface WriteLook {
+  connectionId: string;
+  /** The service inside the connection (an action id's first part: notion), when it has several. */
+  service?: string;
+  /** The account, as the opaque word a go keeps (ConnGo.who), when it is known. */
+  who?: string;
+  names?: true;
+}
+
+/** D1301: a write about to be made, and what Ducter knows of how it came about (facts, never the model's word). */
+export interface WriteAsked {
+  connection: string;
+  action: string;
+  account?: string;
+  input: unknown;
+  /** It comes from the person's own words: nothing outside was read before it, looks aside. */
+  own: boolean;
+  /** Those words came through another program (the CLI) or a small app: enough for a write its service says is theirs, never for an unsaid one. */
+  lent?: boolean;
+  /** What was looked up before it in the same turn (the partner's; a task's are read from the Log). */
+  looks?: WriteLook[];
+  /** The run it belongs to: the seq of the person's words it began with. */
+  run?: number;
+  /** This turn was woken by the run's own earlier write, so what came in since the run began counts too. */
+  chained?: boolean;
+  /** The task that writes. */
+  taskId?: string;
+}
+
+export interface WriteChecked {
+  facts?: WriteFacts;
+  covered?: import("./standing.ts").StandingView;
+  always?: import("./standing.ts").AlwaysAsk;
+  /** D1282: why it is asked although they had said something. */
+  doubt?: string;
+  /**
+   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try;
+   * burst: this run wrote many, and `more` is the one question; stopped: that question is open or
+   * they said to stop.
+   */
+  held?: "read" | "failed" | "lost" | "burst" | "stopped";
+  more?: import("./standing.ts").WriteMore;
+  /** D1301: the place the paused run writes to by its name; the connection's for a write its service vouches for. */
+  where?: string;
+  /** What was written since this run began, in the cards' words, oldest first. */
+  wrote?: string[];
+  /** The account that will be written to, pinned. */
+  account?: string;
+  run?: number;
+}
+
 /** D774 (#353): one connection write, as its service declares it and as Ducter classifies it. */
 export interface WriteFacts {
   connectionId: string;
@@ -1027,10 +1093,14 @@ export interface WriteFacts {
   action: string;
   /**
    * own: the service declares it stays in the person's own data (an MCP tool's `openWorldHint:
-   * false`) and Ducter's effect classification doesn't say it reaches people; people: anything else
-   * (a send, a post, a chat service, or a reach nobody declared).
+   * false`) and Ducter's effect classification doesn't say it reaches people. unsaid (D1301): the
+   * service says nothing, and nothing in its name or its input's schema shows that it reaches
+   * people or takes something away: the person may allow it, told so. people: anything else.
    */
-  reach: "own" | "people";
+  reach: "own" | "people" | "unsaid";
+  /** D1301, of an unsaid one: its input's schema, and a mark of the catalog's words for it (ConnGo.form). */
+  schema?: unknown;
+  form?: string;
   /** The service marks it destructive (MCP `destructiveHint`, OpenConnector `operationType: destructive`). */
   destructive: boolean;
   /** The floor (D61 GQ5): paying, passwords and sign-ins, deleting. */
@@ -1124,6 +1194,9 @@ export interface WorkerInfo {
   harnesses?: { id: string; installed: boolean; loggedIn: boolean; /** D549 */ trouble?: { kind: string } }[];
   /** D157: it said it was going to sleep before its socket went (online false). */
   asleep?: boolean;
+  /** D1306: its host name, and the folder its tasks' scratch folders are in (an older one says neither). */
+  host?: string;
+  scratch?: string;
   /** D157: how it browses for tasks (its 上网), when it is on. */
   web?: "chrome" | "ducter";
   /** D157: it doesn't sleep. */

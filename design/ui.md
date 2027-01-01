@@ -78,6 +78,14 @@ brows when something needs you. Other themes render the same states in their own
 - **The decision card's measure and rhythm (D493):** docked over a composer it shares that composer's
   edges; inside its own task it carries no title; 24 around (16 on a phone), the question 16 above the
   row, the default 12 under it, its ring hanging at the column's edge on the first line.
+- **A long question (D1292):** one that would take over 45 % of the screen says the asking sentences the home read, else its
+  last sentence that asks (`lastQuestion`, never a reason for a Go), else its first and last two lines with a dashed line between; a line for each kind of thing put away at the card's whole width; pictures at 44, clean, in one row with
+  **看全文 / Read it all** at its end, over the Go. An action too long for two lines of button stands whole over a plain Go
+  (`.dk-does`, 13/600); where that has no room either, 看全文 / Read it all is the main button and a line says why. The web's `useAskFold`, `AskSaid`, `AskRest` and `goOffered` (`ask-fold.tsx`), the Mac's `askFoldOf`,
+  `askEnds`, `askRestRow` and `goOffered` (`askfold.go`).
+  Every card's Go goes through `goOffered`, folded or not: all it does is in view, or there is no Go. A row, a menu and a
+  notification that can't show it whole open the question instead (`askGo`, `tray.go`, `goReads`).
+  A holder of its own (a tray on the map) says the height it may take: `DecisionBody most={px}`.
 
 ## Components and tokens (canonical; polish pass 2026-11-09)
 
@@ -512,6 +520,8 @@ brings it back, remembered per device; hidden, the others' faces in the bar are 
 list's width changes once at the press and then the list alone slides in 14 on `--t-across`; on the
 Mac, thin, its band joins the bar's chrome under the window's controls. No pills, no coloured edge, no
 " · " joins: each fact its own element.
+- **Two faces of one page** (D1294: Tasks as a list and as a map): what leaves is gone in 80 ms, then the other comes
+  over the plain page, `--t-across` in all, so two titles are never in one frame; the bar answers at once, the sidebar stands still; at once under reduced motion. Web `navMove("face")`, Mac `landTurn`.
 
 **The knob (D270).** One look for "chosen", everywhere: the card's white raised on a 2-pt clay
 ledge and a soft drop (`knob` on the Mac, `--knob` on the web). The place shown in the bar, the
@@ -617,9 +627,9 @@ A new control is added to the set (and to this table) before it is used.
 | A live preview stage on the paper: the page's choices drawn as the thing they change, the partner smiling a moment after a change (D150, D445) | `lookPreview`, `notifyPreview` (`settings_delight.go`), `cheer` | `LookPreview`, `NotifyPreview`, `cheer` (`settings-delight.tsx`) |
 | The partner's voice under a language choice: a small partner bubble in that language (D445) | `talkSample` | `TalkSample` |
 | One of a few to go on from, the whole row its button, a chevron at its end (a step to start a new task from; D1276) | `goRow` (`shared.go`) | `GoRow` (`controls.tsx`) |
-| Choice row (a theme, Remove's plan; D705 #284: a quiet variant for the personal places to pick from, its words on the step's text edge) | `selectRow` (`shared.go`; `quiet`) | `SelectRow` (`controls.tsx`; `quiet`) |
+| Choice row (a theme, Remove's plan; D705 #284: a quiet variant for the personal places to pick from, its words on the step's text edge) | `selectRow` (`shared.go`; `quiet`) | `SelectRow` (`controls.tsx`; `quiet`; `off`: listed, not to be chosen, the row says why, D1212) |
 | A clock mark beside a waiting line (a sign-in's wait, D955): a ring and two hands in the line's muted ink | `drawClock` (`components.go`) | `ClockMark` (`controls.tsx`) |
-| A choice mark at a row's trailing edge (D705 #284): an empty ring at rest, filled with the check once picked; the ring is the affordance a touch screen can see, never a hint of its own | `choiceMark` (`shared.go`) | `ChoiceMark` (`controls.tsx`) |
+| A choice mark at a row's trailing edge (D705 #284): an empty ring at rest, filled with the check once picked; the ring is the affordance a touch screen can see, never a hint of its own; it is muted ink at 75%, 3:1 or more on every ground in both themes | `choiceMark` (`shared.go`) | `ChoiceMark` (`controls.tsx`) |
 | A video's or a sound's player (D1179; the Mac's `playBar`, `scrubber`, D1195, with no full screen of its own): the position on the stepped control's groove (8, the accent up to the ringed thumb of 20) with a 44 hit area, then play, time, speed, sound and full screen as 44 glyph buttons; on a phone on its side all in one row; a clay play button of 64 on the picture only while it is paused | opens in the Mac's own app | `Player` (`player.tsx`) |
 | A value row's side link (检查更新 and its 正在检查…, 没能更新 ›; D167) | `sideLink` inside `valueRow` (`settings.go`) | the `Versions` line under the device list (`Btn` kind `text`) |
 | Disclosure row (素材和致谢) and link row | `disclosureRow` (`shared.go`), `linkRow` (`settings.go`) | — |
@@ -649,6 +659,10 @@ A new control is added to the set (and to this table) before it is used.
 | A property pill that opens a short list, and that list's rows (New task's where, branch, computer, who, when; D185) | `pill`, `menuRow`, `menuRowEl` (the row too, to bring the chosen one into sight; `shared.go`; the list is `listPanel`) | `Pill`, `MenuRow` |
 | Several of many in one pill (Languages I write in, D750): the list ticks and unticks and stays open, each chosen row checked | `pill` + `listPanel` + `menuTick` (`shared.go`; a check box to a screen reader; `menuRowAs` draws both its row and `menuRow`'s) | `MultiSelect` (`menu.tsx`, a listbox with `aria-multiselectable`) |
 | One short choice in a row of them, the chosen one raised (New task's model and effort under the chosen agent; D202) | `choice` (`shared.go`) | `Choice` |
+| A card folded by its own head, the chevron first (a file of a change, a group of them; D1285) | `cardFold` (`shared.go`) | `.fh-fold` with `Chev` (`changes-page.tsx`) |
+| A count that opens its list, and a row of it that goes to its place (12 个文件; D1285) | `listOpener`, `listGo` (`shared.go`), the list a `listPanel` | `.wb-all`, `FileList` (`changes-page.tsx`) |
+| Words cut to two lines that a press shows whole (你要的, over a change; D1285) | `wordsFold` (`shared.go`) | `Asked` (`changes-page.tsx`) |
+| The way to code lines left out, as wide as the code (D1285) | `restLine` (`shared.go`) | the cut's row in `CodeRows` (`line-quotes.tsx`) |
 | A group's name that folds it, with its count (By project; D244) | `foldHead` (`shared.go`) | the folding `Section` in `onhand.tsx` |
 | A find field's look that opens a find living elsewhere (the sidebar's 找什么都行 opens Find anything; D966): findBox's sunken track, drawn lens and 40 height, the words in the placeholder ink, its key drawn at the right | `findOpener` (`components.go`) | `FindOpener` |
 | The word beside a task's name (D1226): 复审 / Review, 实测 / Test, a round's time; 12 muted 500, a small gap after the name, never cut (the name gives way) | `roleText` (`taskname.go`) | `RoleWord` (`task-name.tsx`) |
@@ -661,7 +675,7 @@ A new control is added to the set (and to this table) before it is used.
 | A fixed place in the sidebar (D1154: 全部任务, Auto): the sidebar row's shape, the place's own glyph for its mark, how many it holds at the right, the knob while it is open | `sidebarPlace` (`sidebar.go`) | not yet |
 | A group's tabs (D1092, D1154): a 56 row over a column, each tab its task's state mark and short name on the ground, 36 tall (44 on a phone), the chosen one raised on the knob with its ⋯; the project after the name where the tabs' tasks are in different ones; the rest shorten to 92 before the row scrolls; ＋ after them; a carried tab shows a 3-point accent bar where it lands | `workTab` (`components.go`), its row `deskTabs` (`desk.go`) | `Tabs`, `Tab` (`focus.tsx`), `.ftab` |
 | Back to the list | the chrome's crumb | `BackRow` |
-| A system notice above the composer (the app speaking: a long outage of the link to the home, D532; see "Notices") | `notice`, `aboveComposer` (`components.go`) | `Notice` |
+| A system notice above the composer (the app speaking: a long outage of the link to the home, D532; see "Notices"); `more` opens under its words (which files, D1212) | `notice`, `aboveComposer` (`components.go`) | `Notice` |
 | A group's add row: a drawn ＋ in the tile column, title, one line (D273); under an agent's own rows, on the agent row's geometry (no side inset, the ＋ centred on the coin's 36 column, the title on the agent's name; D820, another account); in Accounts' source tiles, the ＋ fills the tile column and the words sit on the group's text edge (`addRowEdge`, D847) | `addRow`, `agentAddRow`, `addRowEdge`, all by `addRowIn` (`settings_rows.go`) | `AddRow`, `AddRow flush` |
 | A destructive action before it is confirmed (停用 OOMOL, 断开 Tuwa, 断开 Telegram; D289): quiet text, the failed ink only under the pointer; it asks in place, and the confirmation is `dangerText`; in a card's foot its words, not its tap padding, end on the switches' edge (D618; D582 keeps the padding) | `quietDanger` (`settings_rows.go`; the ask is `confirmRow`) | `DangerButton` with `quiet`; `.chat-foot`'s last action pulls its `--end-pad` |
 | A row's or a group's last line's several actions as one group (换个账号 with 断开 Telegram, 看看我读了什么 with 停用 OOMOL, 去 Tuwa 录 with 录好了; D583): they share a line when they fit, the destructive one last; on a phone the group drops under the words at the right edge as one, and wraps inside itself only when even it alone can't fit; the last action's words end on the switches' edge (D618) | the control `Row` of `chatRow` / `chatFoot` | `g-acts` (`GFoot`, or a `span.g-acts` in `GRow` / the chat apps' foot) |
@@ -672,8 +686,12 @@ A new control is added to the set (and to this table) before it is used.
 | The one switch alone at a row's right edge, its words the row's own (Memory's head row, D295; 用我的声音打, D296); a bare switch in a pushed page keeps its 44 × 26 box (the finger's 44 square under coarse), never a 56-tall padded row (D644); held off by how the home started (Memory pinned off, D348), its disabled form: shown, still, never changed (Settings P2) | `switchControl`; `switchControlDisabled` inside the row's control | `Switch` (`disabled`) |
 | Words someone may edit in place before they go out (a reply already written in a find, D403) | `ui.TextArea` in a sunken well (`findDraft`) | `TextBox` |
 | Several lines that are data, not prose (the sites an Exit lists, D840): a sunken well from `min` to `max` lines, a hairline that becomes the one accent ring while typing, its spoken label the caller's visible one above | `wordsWell` (`components.go`) | `TextBox` |
+| Lines of code to type in, and code said in a card (直接改, D1285): the code's own type, no ground or ring of its own, as what holds it has the one ring | `codeWell`, `codeLines` (`components.go`) | `TextBox` with `code`, `.line-edit-code` |
 | One line of words someone types (a partner's name, what it looks after; D536): 44 tall, a hairline that becomes the one accent ring while typing, never a second focus ring outside it | `lineField` (`components.go`) | `Field` |
 | One numbered step of a setup on the tile column: its sentence, then its link or field (Chat apps; 从 1Password 用 / Use from 1Password, D1156) | `chatStep` (`chats.go`) | `Step` (`set-grid.tsx`) in `ol.chat-steps` |
+| A row that goes on to its own page or next step (D1211, D1212): the whole row one press, its tile (or none), its title, one line or a few short facts, the chevron; the facts in the failed ink only when it says something is wrong for long | `onwardRow`, and `tileLinkRow` where it leaves the page, both by `onwardRowOpt` (`settings_rows.go`); a destructive question in its place keeps the title, with one more line for whoever needs it: `confirmRowTitled` (`more`) | `OnwardRow` (`set-grid.tsx`): 备份 / Backup and 搬到另一台电脑 / Move to another computer in Your devices, every place for a backup; the question, `GConfirm` with `title` and `more` |
+| One of several days or files to choose (D1212): its time or name over its facts, the ring at the end; one that can't be used is muted, says why in the failed ink and has no ring and no press; more than fit in five and a half lines (three and a half under a notice) scroll inside the card | `choiceLine` in `dayList`, by `selectRowOpt` (`shared.go`) | `SelectRow` (`off`) in `.mv-copies` |
+| A place for backups, as a picture (D1212): the product's own mark (Google Drive, Dropbox, iCloud, Box), else a drawn drive, disk, network share, folder, bucket or file in the line's ink; always on the white clay tile | `placeTile` (`backup_places.go`), over `brandTile` and `markTile` | `PlaceTile` (`backup-places.tsx`), over `BrandTile` and `Tile` |
 | One part of a path's breadcrumb that steps back there (the folder browser, D457) | the crumbs in `folderBrowser` (`newtaskfind.go`) | `CrumbStep` |
 | A row of a list walked with ↑↓, the keys' row tinted, hover moving it (the folder browser, D457) | `browseRow` (`newtaskfind.go`) | `OptionRow` |
 | A drawn glyph alone as a button, its name the tooltip and the label (a tray row's 停下 / Stop; D521); a tooltip that adds its key, a toggle's state (the file viewer's 铺满 / Fill the window, ⌘Return; D567) | `iconButton`, `iconButtonTip` (`components.go`), kind text | `IconBtn` (`tip`, `pressed`, `cls`) |
@@ -1126,7 +1144,7 @@ One vocabulary on every tab:
   (what a row opened, on the text column), `addRow`, `footRow` (the group's quiet note and quiet
   actions) and `confirmRow` (a destructive action asking in place; before that it is
   `quietDanger`); `confirmLine` is the same ask outside a group, with no rule and no tile column
-  (D602: 结束任务 under a task's meta line; web `GConfirm` in `.end-ask`). Art lives small in the tile column or in an empty state, never as a hero
+  (D602: 结束任务 under a task's meta line; web `GConfirm` in `.end-ask`; its `title` keeps the row's own title over the question, D1212). Art lives small in the tile column or in an empty state, never as a hero
   inside a group. **Accounts** (D289): 发现了就说 as a section; under 它能看的 one group per
   source (the connection, a row per app and account with whether Ducter reads it and its switch,
   the add row, the last line); 再连一个账号服务 as an add row; under 打电话 Tuwa, its offer and
@@ -1465,8 +1483,8 @@ it slides up once and goes with either button. Simulator shot: `.shots/d200/`.
       The work's head never spins. A queued message is a dashed
       outline, no fill, muted words, **排队中 / Queued**. Every turn is drawn (D271: the Mac
       builds only the turns near the view; the web skips settled turns off screen).
-   6. **改动 / Changes**: the changed files, each with +added −removed; a file opens its diff
-      in place, full width, under a quiet header. No diff shows by default; a task in no repo,
+   6. **改动 / Changes**: the changed files, each with +added −removed (the workbench's page of the
+      same name shows every file in one scroll, D1285, `workbench.md`); a file opens its diff in place, full width, under a quiet header. No diff shows by default; a task in no repo,
       or with nothing changed yet, has no section (D127). The phone names the changes in the proof line and shows no diff.
    7. After the transcript's end, one quiet row at most (D1138): **发出去 {n} 项 / Sent out {n}
       things**, folded, opened in place; a single thing is its own sentence. A keep-going goal and

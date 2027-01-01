@@ -160,6 +160,10 @@ func (a *App) onUI(fn func()) {
 
 // later runs work off the UI thread, then done on it (both inline in tests).
 func (a *App) later(work func(), done func()) {
+	if a.laterBy != nil {
+		a.laterBy(work, done)
+		return
+	}
 	if a.Win == nil {
 		work()
 		done()
@@ -650,6 +654,12 @@ func (a *App) colWidth() float32 {
 	if a.winW > 0 {
 		w = min(w, a.winW-2*a.T.S5)
 	}
+	if a.landOver() { // D1297: the panel over the map, not the window
+		w = min(w, panelRect(a.landWide(), a.winH).W-2*a.T.S5)
+	}
+	if a.land.card { // the map's card is narrower still: what fits in it, and what its Go has room to say, go by it
+		w = min(w, a.land.cardW+2*a.T.S5)
+	}
 	return max(w, 240)
 }
 
@@ -739,6 +749,11 @@ func (a *App) mediaGrid(c *ui.Context, key string, items []mediaItem, end bool, 
 	// reading); a click opens it big.
 	if strings.HasPrefix(scope, "task:") {
 		if f := min(240/w, 224/h, 1); f < 1 {
+			w, h = w*f, h*f
+		}
+	}
+	if a.land.card {
+		if f := min(300/w, 168/h, 1); f < 1 { // D1288: the map's card is narrow, and the answers stay in sight
 			w, h = w*f, h*f
 		}
 	}

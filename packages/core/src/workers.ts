@@ -36,8 +36,18 @@ export class WorkerInterruptedError extends Error {
   readonly interrupted = true;
 }
 
+export interface BoxHello {
+  gives: number;
+  tried: string[];
+  /** No program can run from its folder. */
+  cant?: true;
+}
+
 export interface WorkerHello {
   t: "hello";
+  /** D1306: its host name, and the folder its tasks' scratch folders are in. */
+  host?: string;
+  scratch?: string;
   /** D1100: it numbers its sessions' frames and answers a request asked again (2). */
   link?: number;
   /** D1253: it passes on that a session's background jobs live. */
@@ -54,6 +64,8 @@ export interface WorkerHello {
   how?: string;
   /** D187: how "app", and it can ask the app on its Mac to update (app-update.ts). */
   asksApp?: boolean;
+  /** D1300: in Ducter's container: what its image provides, and the versions that didn't run there. */
+  box?: BoxHello;
   update?: import("./updates.ts").WorkerUpdateFrame;
   /** D157: what it can do for tasks, as its own probes say (上网 with where: chrome | ducter). */
   abilities?: import("@ducter/protocol").DeviceAbility[];
@@ -495,6 +507,8 @@ export function createWorkers(opts: {
           name,
           online,
           ...(asleep ? { asleep: true } : {}),
+          ...(typeof hello.host === "string" ? { host: hello.host } : {}),
+          ...(typeof hello.scratch === "string" ? { scratch: hello.scratch } : {}),
           ...(hello.os ? { os: hello.os } : {}),
           ...(hello.arch ? { arch: hello.arch } : {}),
           ...(hello.harnesses ? { harnesses: hello.harnesses } : {}),

@@ -100,6 +100,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   inside?: true;
   /** Every act any reading of it named: what a kept permission has to cover (D1282). */
   all?: string[];
+  /** Only words that hand it over are missing, and all there is was read whole: a permission of its own may stand there (D1282). */
+  open?: true;
   /** The two readings name different steps, and these are what both name: only Ducter, taking them itself, does no more than that. */
   part?: true;
 }
@@ -302,23 +304,28 @@ export function askVerdict(text: string, p: AskPacket, f: AskFacts): AskVerdict 
   const ground = settled ? by : handed;
   const since = !ground ? "" : ground.id.startsWith("log:") || !f.opened || ground.at > f.opened ? ground.at : f.opened;
   // One that stands here with a part left out is about this work when it names it, or when the reading can't say it isn't.
-  const long = p.own.filter((w) => w.cut && w.at > since && (j.unread === undefined || w === word(j.unread) || refsIn(w.text, f.items, repo).some((r) => f.items.includes(r)) || githubNames(w.text).repos.some((r) => f.repos.includes(r))));
-  if (ground && ((f.unread && f.unread > since) || long.length)) return ask("unread", base);
+  const longs = p.own.filter((w) => w.cut && (j.unread === undefined || w === word(j.unread) || refsIn(w.text, f.items, repo).some((r) => f.items.includes(r)) || githubNames(w.text).repos.some((r) => f.repos.includes(r))));
+  if (ground && ((f.unread && f.unread > since) || longs.some((w) => w.at > since))) return ask("unread", base);
   // 15. A Not now on this very thing asks, unless they said more since: code looks, whatever was read.
   const card = (t: string | undefined) => norm(t ?? "").slice(0, 80);
   const no = p.own.find((w) => w.no && !(ground && !ground.no && ground.at > w.at) && ((w.tap ?? []).some((r) => refs.includes(r)) || (!!card(w.on) && (card(w.on) === card(p.question) || (!!same && card(w.on) === card(same.question))))));
   if (no) return ask("held", { ...base, held: no.id });
+  // D1282: a permission they kept is no answer and hands nothing over, whatever the reading makes of it. Code says
+  // where one counts (ask-door.ts), and only where nothing but it is missing and nothing of theirs is unread.
+  const kept = (w: AskWords | undefined) => !!w?.id.startsWith("rule:");
+  const open = f.unread || longs.length ? {} : { open: true as const };
   // 16. They answered it: only by typed words of theirs, found as they were said. Nothing less, whatever was handed over.
   if (settled) {
     const quote = str(settled.quote);
     const said = settled.says === "no" ? { no: true as const } : settled.says === "yes" ? {} : undefined;
     const found = !!by && !by.tap && !!said && !!quote && norm(quote).length > 1 && norm(by.text).includes(norm(quote));
-    return found && reach(by) ? { would: "answer", why: "settled", ...base, ...said, words: by.id, quote: quote!, ...(str(j.way) ? { answer: str(j.way)! } : {}) } : ask("unproven", base);
+    if (!found || kept(by) || !reach(by)) return ask("unproven", { ...base, ...(said && !said.no && out ? open : {}) });
+    return { would: "answer", why: "settled", ...base, ...said, words: by!.id, quote: quote!, ...(str(j.way) ? { answer: str(j.way)! } : {}) };
   }
   const over = (w: AskWords): AskVerdict => ({ would: "go", why: "handed", ...base, words: w.id, quote: clip(w.text || w.on, 90) });
   // 17. A covered step inside work they handed over. What they typed in answer to an AI's question is about that
   // question: it may settle this one by its own quoted words (above), but it hands nothing over.
-  if (out) return handed && !(handed.on && !handed.tap) && reach(handed) ? over(handed) : ask(handed ? "unproven" : "no_words", base);
+  if (out) return handed && !(handed.on && !handed.tap) && reach(handed) ? over(handed) : ask(handed ? "unproven" : "no_words", { ...base, ...open });
   // 18. A choice of method that can be undone.
   if (j.kind === "method" && str(j.way) && str(j.undo)) return { would: "own", why: "method", ...base, answer: str(j.way)!, undo: str(j.undo)! };
   // 19. Going on with work of its own that they handed over.
@@ -422,13 +429,13 @@ ${later.map(sinceLine).join("\n")}
 const SINCE = new Set(["wait", "go", "how", "other"]);
 /**
  * The line that stands in the way of older words (`ground`): one that puts the step off, or one that speaks its own
- * go, since then that newer word decides, not the older. Null when none does, undefined when one can't be read.
+ * go, since then that newer word decides, not the older (`goes`: not for a permission, which needs no word beside it). Null when none does, undefined when one can't be read.
  */
-export function sinceHolds(text: string, later: readonly AskWords[], ground: AskWords): AskWords | null | undefined {
+export function sinceHolds(text: string, later: readonly AskWords[], ground: AskWords, goes?: true): AskWords | null | undefined {
   try {
     const j = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] ?? "") as Record<string, unknown>;
     const is = later.map((_, i) => ((x) => (Array.isArray(x) ? x[1] : undefined))(j[`L${i + 1}`]) as string);
-    return later.find((x, i) => is[i] === "wait" || (is[i] === "go" && x !== ground)) ?? (is.every((x) => SINCE.has(x)) ? null : undefined);
+    return later.find((x, i) => is[i] === "wait" || (!goes && is[i] === "go" && x !== ground)) ?? (is.every((x) => SINCE.has(x)) ? null : undefined);
   } catch {
     return undefined;
   }
@@ -449,37 +456,56 @@ const BEFORE = 3;
  * stands on and ask for it by itself. So every line typed since is read, none is ever taken to cancel another, and a
  * hold stands until words typed after it let the step go.
  */
-export async function readAsk(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts): Promise<AskVerdict> {
+export async function readAsk(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, kept?: KeptFor): Promise<AskVerdict> {
   const seen: (readonly string[] | undefined)[] = [];
-  const v = await readings(ask, p, f, (x) => void seen.push(x.acts));
+  const { open: _o, ...v } = await readings(ask, p, f, (x) => void seen.push(x.acts), kept);
   // What they agree on is less than what one of them saw: silence goes by all of it (D1254).
   return { ...v, all: [...new Set(seen.flatMap((x) => x ?? []))], ...(seen.every(onlyInside) ? { inside: true as const } : {}) };
 }
+/** D1282: the permission of theirs that lets all these acts go in the asker's own place, as words to stand on (`tied`: kept for this very task). */
+export type KeptFor = (acts: readonly string[]) => Promise<AskWords | undefined>;
 /** Acts were named, and none but work in the asker's own place. */
 export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));
 
-async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void): Promise<AskVerdict> {
-  const once = async () => ((v) => (saw(v), v))(askVerdict((await ask(askPrompt(p))) ?? "", p, f));
+async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void, kept?: KeptFor): Promise<AskVerdict> {
+  const rules = new Map<string, AskWords>();
+  const by = (v: AskVerdict, k: AskWords): AskVerdict => (rules.set(k.id, k), { ...v, would: "go", why: "handed", words: k.id, quote: clip(k.text || k.on, 90) });
+  const once = async () => {
+    const v = askVerdict((await ask(askPrompt(p))) ?? "", p, f);
+    saw(v);
+    const k = v.open && (await kept?.(v.acts ?? []));
+    return k ? by(v, k) : v;
+  };
   const first = await once();
   if (first.would === "ask") return first;
   const acts = (first.would === "go" || first.would === "answer") && !first.no ? outward(first) : [];
-  const ground = p.own.find((x) => x.id === first.words);
+  const rule = rules.get(first.words ?? "");
+  const ground = rule ?? p.own.find((x) => x.id === first.words);
   const recorded = onRecord(ground, acts);
-  const alone = async (): Promise<boolean | undefined> => (!acts.length || recorded ? true : ground?.text ? wordsAsk((await ask(wordsPrompt(ground.text, acts, refsIn(`${p.question}\n${p.does}`, f.items, f.repos.length === 1 ? f.repos[0] : undefined)))) ?? "", acts) : false);
-  const since = async (): Promise<AskWords | null | undefined> => {
+  const alone = async (): Promise<boolean | undefined> => (!acts.length || recorded || rule ? true : ground?.text ? wordsAsk((await ask(wordsPrompt(ground.text, acts, refsIn(`${p.question}\n${p.does}`, f.items, f.repos.length === 1 ? f.repos[0] : undefined)))) ?? "", acts) : false);
+  const since = async (ground: AskWords | undefined, acts: readonly string[], rule?: AskWords): Promise<AskWords | null | undefined> => {
     if (!acts.length || !ground) return null;
     // Every typed line the first reading saw, but those older than the words it stands on; one nobody can date is no older.
     // An answer on a card is read here too: nothing else asks whether it was a plain yes.
-    const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= ground.at || x.weak));
+    // A permission for more than this task is older than the work, or about work at large: what they said about this very work holds against it, whenever they said it.
+    const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= ground.at || x.weak || (rule && !rule.tied && x.tied)) && !(rule && x.id.startsWith("rule:")));
+    const typed = ground.text || `Without asking me: ${stepsAre(acts)}`;
     const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
-    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(ground.text, x, acts))) ?? "", x, ground)));
+    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(typed, x, acts))) ?? "", x, ground, rule && true)));
     return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
   };
-  const [again, asked, held] = await Promise.all([once(), alone(), since()]);
+  const [again, asked, held] = await Promise.all([once(), alone(), since(ground, acts, rule)]);
   const v = agreed(first, again);
   if (v.would === "ask") return v;
   if (held) return { ...v, would: "ask", why: "held", held: held.id };
-  return held === null && asked ? v : { ...v, would: "ask", why: held === undefined || asked === undefined ? "no_answer" : "unproven" };
+  if (held !== null || !asked) return { ...v, would: "ask", why: held === undefined || asked === undefined ? "no_answer" : "unproven" };
+  // One of them saw more steps: a permission for every step either saw settles that, looked at for all of them.
+  const all = v.part && v.would === "go" ? [...new Set([...(first.acts ?? []), ...(again.acts ?? [])])] : undefined;
+  const k = all && (await kept?.(all));
+  if (!all || !k) return v;
+  const { part: _p, ...whole } = v;
+  const waits = await since(k, outward({ acts: all }), k);
+  return waits === null ? by({ ...whole, acts: all }, k) : waits ? { ...whole, would: "ask", why: "held", held: waits.id } : v;
 }
 
 /** Terms of a text, for finding words that may be about the same thing (never what they mean). */

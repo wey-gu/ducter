@@ -1,10 +1,10 @@
 // D1163: one computer as the runner uses it, asked both ways: the home's own code, and a worker's
 // through a link whose every request and answer is JSON text. The operations are read from the
 // interfaces themselves: a new one without a case here fails, and so does one that answers differently.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import ts from "typescript";
 import type { Place } from "@ducter/protocol";
 import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
@@ -18,7 +18,7 @@ import { moveDucterFolder } from "@ducter/protocol/src/folder-move.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
 import { createGitLogin } from "@ducter/protocol/src/git-login.ts";
 import { newProjectFolder } from "@ducter/protocol/src/new-folder.ts";
-import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { dequeuePr, mergedPr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { ducterRepos, listFolders } from "@ducter/protocol/src/repos.ts";
 import { bringOps } from "../src/bring-files.ts";
 import { createFolderStore } from "../src/folder.ts";
@@ -41,7 +41,7 @@ afterAll(() => {
 });
 let root: string;
 beforeEach(() => void (root = realpathSync(mkdtempSync(join(tmpdir(), "ducter-place-")))));
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => (setSystemTime(), rmSync(root, { recursive: true, force: true })));
 
 function sh(cwd: string, ...args: string[]): string {
   const p = Bun.spawnSync(["git", ...args], { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
@@ -170,6 +170,7 @@ function side(on: (typeof SIDES)[number], over: { harness?: Partial<HarnessPort>
       files_pack: (a) => bringOps.files_pack(a),
       skills_put: (a) => ({ paths: unpackSkills(data, a.items) }),
       prMerge: (a) => mergePr(a, { run: ghRun }),
+      prMerged: async (a) => (await mergedPr(a.pr, { run: ghRun })) ?? null,
       prMergeStop: async (a) => (await dequeuePr(a.pr, { run: ghRun })) ?? null,
     };
     const folders = createFolderStore({ root: join(data, "snapshots") });
@@ -447,12 +448,12 @@ const CASES: Record<string, Case> = {
     const done = await s.ops.copiesTidy({ busy: [], plan: false });
     expect(done!.gone.map((c) => c.path)).toEqual([wt]);
     expect(existsSync(wt)).toBe(false);
-    const facts = (x: typeof plan) => ({ ...x, bytes: 0, gone: x!.gone.map((c) => ({ ...c, bytes: 0, idleMs: 0 })) });
+    const facts = (x: typeof plan) => ({ ...x, bytes: 0, copyBytes: 0, savedBytes: 0, stays: x!.stays?.map((c) => ({ ...c, bytes: 0, since: "" })), gone: x!.gone.map((c) => ({ ...c, bytes: 0, idleMs: 0 })) });
     // Its task goes on: that one has its copy back, and no other.
     const other = await s.ops.copiesBack("t1");
     const back = await s.ops.copiesBack("t9");
     expect([other, back?.clean.length]).toEqual([undefined, 1]);
-    return [facts(plan), facts(busy), facts(done), back];
+    return [facts(plan), facts(busy), facts(done), back?.clean.map((c) => ({ ...c, id: "" }))]; // its id is made of its path
   },
   async copiesBack(s) {
     const r = await s.ops.copiesBack("t1");
@@ -472,19 +473,33 @@ const CASES: Record<string, Case> = {
     expect(r!.map((x) => [x.task, x.big])).toEqual([["t1", []]]); // under 50 MB: no file worth naming
     return [r!.map((x) => x.task), await s.ops.scratchSizes(1024 ** 4)];
   },
+  async taskFolders(s) {
+    return s.ops.taskFolders(["no-such-task"]); // whose folders are found: work-elsewhere.test.ts
+  },
+  async leftTidy(s) {
+    const at = join(s.data, "scratch", "t1", "a.bin");
+    put(dirname(at), "a.bin", "x".repeat(51 * 1024 ** 2));
+    setSystemTime(new Date(Date.now() + 9 * 24 * 3600_000)); // a file's own dates say it was made now
+    const files = (await s.ops.scratchSizes(0))!.flatMap((x) => x.big.map((f) => ({ task: x.task, ...f })));
+    const r = await s.ops.leftTidy({ files, ended: ["t1"] });
+    expect([r!.would.map((f) => f.path), r!.gone, existsSync(at)]).toEqual([["a.bin"], [], true]);
+    const out = (await s.ops.leftTidy({ files: [{ ...files[0]!, path: "../t2/a.bin" }] }))!.would;
+    setSystemTime();
+    return [r!.would.map((f) => f.path), out];
+  },
   async scratchTidy(s) {
     const t = join(s.data, "scratch", "t1", "app");
     put(t, "package.json", "{}");
-    put(t, "node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(t, `node_modules/${f}`, "x");
     const built = () => existsSync(join(t, "node_modules"));
     age(t, 3); // past the hour, not past the longer wait
     const long = await s.ops.scratchTidy("t1", undefined, 6 * 3600_000);
     expect([long!.removed, built()]).toEqual([[], true]);
-    put(join(s.data, "scratch"), "t2/app/node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(join(s.data, "scratch"), `t2/app/node_modules/${f}`, "x");
     const r = await s.ops.scratchTidy("t1");
     expect([r!.removed.length, built(), existsSync(join(s.data, "scratch", "t2", "app", "node_modules"))]).toEqual([1, false, true]);
     // Tidied once: looked at again only for a task that changed since.
-    put(t, "node_modules/x/index.js", "x");
+    for (const f of ["x/index.js", ".package-lock.json"]) put(t, `node_modules/${f}`, "x");
     age(t, 3);
     const same = await s.ops.scratchTidy("t1", new Date(Date.now() - 3600_000).toISOString());
     expect([same!.removed, built()]).toEqual([[], true]);
@@ -792,6 +807,16 @@ const OWN: Record<string, Case> = {
     }
     return [no, all];
   },
+  async prMerged(s) {
+    const no = await s.own("prMerged", { pr: "me/repo#7" });
+    expect(no).toMatchObject({ ok: false });
+    s.pr = {};
+    const open = await s.own("prMerged", { pr: "me/repo#7" });
+    s.pr = { state: "MERGED", mergeCommit: { oid: "c1" } };
+    const done = await s.own("prMerged", { pr: "me/repo#7" });
+    expect([open, done, s.prAsked]).toMatchObject([null, { ok: true, ref: "c1" }, []]); // only read
+    return [no, open, done];
+  },
   async prMergeStop(s) {
     const no = await s.own("prMergeStop", { pr: "me/repo#7", queued: true });
     expect(no).toMatchObject({ ok: false });
@@ -818,7 +843,7 @@ const WIRE: Record<string, string> = {
 function plain(x: unknown, s: Side): unknown {
   const seen = new Map<string, string>();
   const text = (t: string) =>
-    t.replaceAll(s.dir, "$").replaceAll(s.dir.toLowerCase(), "$").replace(/ducter-carry-\w+/g, "<tmp>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/\b[0-9a-f]{40}\b/g, (h) => (seen.has(h) || seen.set(h, `<sha ${seen.size + 1}>`), seen.get(h)!));
+    t.replaceAll(s.dir, "$").replaceAll(s.dir.toLowerCase(), "$").replace(/ducter-carry-\w+/g, "<tmp>").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<time>").replace(/\bt9-[0-9a-f]{10}\b/g, "<saved>").replace(/\b[0-9a-f]{40}\b/g, (h) => (seen.has(h) || seen.set(h, `<sha ${seen.size + 1}>`), seen.get(h)!));
   const walk = (v: unknown): unknown =>
     typeof v === "string" ? text(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k, y]) => y !== undefined && k !== "device").map(([k, y]) => [text(k), walk(y)])) : v;
   return walk(x);
@@ -955,7 +980,7 @@ test("a session a restarted home can't take up is gone only once its computer sa
 test("a look at an older or silent computer says it can't tell; a browser there says to update it", async () => {
   for (const err of [new Error("unknown op x"), new UnansweredError("no answer")]) {
     const o = failing(() => err);
-    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(10).fill(undefined));
+    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.leftTidy({ files: [] }), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(11).fill(undefined));
   }
   // Where a push goes: the task is told which computer to update, and only when that is why.
   expect((await failing(() => new Error("unknown op pushTarget")).pushTarget("t1", REPO))?.why).toContain("Ducter on vps-2 has to be updated first");

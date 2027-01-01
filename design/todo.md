@@ -9,6 +9,10 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Updates of a server whose home is away, after D1300
+
+- [ ] **A fair time for a worker whose home is away, on servers and Windows.** In a container `keep.py` asks the home before it blames the new version; `finish()` (`update.ts`) goes back after 180 s without a welcome, whoever's fault it is, so a good version is undone when the home is slow or away. That always ends with a running worker; a first try at waiting didn't, and was taken out. It needs all of these: (1) the worker says "I run" by itself, before any welcome, so that one that dies at every start is taken back though its home is away; (2) time the computer slept doesn't count as time the home answered (a clock that jumped starts it again); (3) one helper at a time, held by something that ends with it, also after a wake and after a reboot; (4) the worker's word and `plan.json` are read again right before going back, so neither a welcome nor a later update that came while the home was being asked is undone. Trigger: a good version undone on a server because its home was away.
+
 ## The person's words over months, after D1262
 
 - [ ] **A session past 140K (D1269).** The limit stops there, whatever a start takes. Lifting it to 80% of the window needs the eight rules (`packages/partner/eval/start-size/run.ts --rules`) kept as well at 160K as at 109K, on Opus and Sonnet, five runs a size, and once with real work in place of made-up talk. Trigger: a home whose start passes 85K, where the cap takes from its 55K of turns.
@@ -55,8 +59,8 @@ line.
 
 ## Clearing what tasks built (after D1248)
 
-- [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
-  the data folder is refused too. Trigger: the first person whose copies stop being tidied.
+- [x] **A copies' pass refused because scratch is a link says nothing.** The day's `[disk]` line says it (D1303).
+- [ ] **A scratch that is a link inside the data folder** is refused too. Trigger: the first person whose copies stop being tidied.
 - [ ] **A container that mounts `/` isn't counted as above a build tree** (`within(path, "/")`); usually a monitor, and counting
   it would stop all clearing there. The words in `tidy.md` say "above it" without that exception.
 
@@ -99,6 +103,36 @@ What the partner can still only answer with "open it and press". Each needs a do
   made from outside words, after a line came off, should carry that it came from outside; a card another change joined
   forgets that its file changed after it was handed in. Trigger: the next change to these cards.
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
+
+## Backups (D1212, `backup.md`)
+
+- [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
+- [x] **`docs/backup.md` has its `order`** and its line in `docs/README.md`, for the release that has the screens.
+- [ ] **A wider forget.** Only `log.forget` leaves the backups, and only for messages marked when they are written (`canForget`); only turning off *Read what they keep* or leaving a folder out calls it. Another kind has to be marked before it is written, or the old stretches sent once more. Forget on a memory hides the line and tells Mem; the Log keeps the words, and so do the backups. The user page says so. Trigger: a person asks for the words themselves to go, here or in the backups.
+- [x] **Forgotten words in a frozen digest** (D1256): a digest leaves them out from now on, and one from before goes with them. What such a digest already gave the person's own Mem stays there.
+- [ ] **A second copy of the Log's stretches in a backup.** Not built (`backup.md`, *"Backed up" means it could come back*): a bad stretch costs that stretch. Trigger: a real restore that says entries are missing.
+- [x] **The screens say missing entries**: a day before it is chosen, and the arrival after (web, phone, Mac, terminal).
+- [x] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**, on the web, the phone and the Mac.
+- [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
+- [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
+  addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.
+- [ ] **A real drive's folder and a real NAS, once:** Google Drive, Dropbox and iCloud Drive on a Mac, what the Mac asks and when, a restore after the drive took the content out of the computer; a disk that is really full; Windows.
+- [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
+  Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
+- [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
+- [ ] **A home taken for a copy of itself, or the other way round** (the seventeenth check; costs room or a word, loses nothing). A folder renamed and later given its old name back meets its stale mark beside it and begins anew. Where inodes change at each mount it begins anew each time, and old backups pile up. A btrfs or ZFS clone started under another path keeps inode and birth time and passes as itself. A drive chosen as a disk or a share gets none of this. Trigger: somebody sees **Older backups** grow without a restore.
+- [ ] **The Backup page while nothing has left a drive yet** (`at: "first"`) shows no flaws. The terminal does, and the partner says it after seven days. Trigger: the next change to that page.
+- [ ] **`drop(x, to)` in `forget`** asks about the first name also when `keep` stored the words under a later one: they go some nights later than they could. Trigger: the next change there.
+- [ ] **A way out of "still in older backups" for a bad file in a drive.** The status keeps only since when (`flaws.kept`). It would name the file and its folder, and say that deleting it on the drive's own site ends it: Ducter sees only that the folder no longer lists it, and can't tell that from a drive that hides it. Words on the web, the Mac and in the terminal. Trigger: somebody has that line for more than a month.
+- [ ] **A computer put back from an image, said on the Backup page.** Where the last night is weeks older than the clock at a start and backups go to a drive's folder, one line could say what `docs/backup.md` "Bring it back" does. A holiday looks the same, and it needs words on the web, the Mac and in the terminal. Trigger: somebody puts a computer back that way.
+- [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
+- [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.
+- [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
+- [x] **What a move couldn't take** is in its file; the terminal says it, and so do the arrival's own pages.
+- [ ] **Changing the Log's small tables later.** Every backup has a copy of them as they were that night (`copyTables`, `backup-home.ts`), and a home can come back from one six months old, or have the small tables of an older backup beside a newer Log. So a migration has to be one that runs on opening, from any earlier shape, and finds a table missing or empty without failing; `forgets` in particular is made when it is first needed and is filled from the place. Whoever changes `events` changes the backup's rows too (`backup-pieces.ts`). Trigger: the next change to a table in `ducter.db`; add a restore from a backup of the shape before to its test.
+- [ ] **Try again in a place backups went to before**: today the page names it, and the person chooses it again or opens a backup there. Trigger: a person who has something outstanding in a place they don't want back.
+- [ ] **OpenDAL**: only when `backup.md` "The store" says so.
+- [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
 
 ## The next step, after D1214
 
@@ -303,9 +337,34 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 ## A task's own copies (after D1140)
 
-- [ ] What is saved and until when, as a line in `ducter worktrees`; `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
-- [ ] **A finished task's big files** (D1174 counts them: `big files of finished tasks would go` in the home's log). Show
-  the author the list from both servers first; then clear them the way a copy goes, never one a report named.
+- [ ] What is saved and until when, as a line in `ducter worktrees` (its size is in `--json` since D1303); `ducter uninstall` names it. Trigger: due, the copies rule is on since D1174.
+- [x] **A finished task's big files** go a week on when nothing names them (D1303, `tidy.md` §12).
+- [ ] **Folders tasks made outside scratch (D1306) are only counted.** Measured 2027-01-01 on two computers: one folder, 97 GB: 68 of builds, 18 of 12 working copies, 11 of loose files. Ending the first two by the rules scratch has is the
+  author's call; the loose files stay either way. Trigger: their yes.
+- [ ] **A copy a task keeps in its scratch on another computer (D1306)** is saved and cleared there after days untouched, as any, and the task is told beforehand that it will be, but not when it happens; what was saved is put back only on the computer the task runs on. Trigger: a task that made one again while it lay saved.
+- [ ] **Scratch of tasks this home no longer knows (D1303):** their builds and copies go, their loose files stay. Trigger: over a gigabyte on any computer.
+- [ ] **Containers, the rest (D1303).** Named volumes (`docker volume create`, or made by `-v name:` on the way) and images carry no
+  proof of whose they are: another program may use a volume by its name, and an image may be the person's own. Compose, Testcontainers and
+  kind make theirs through docker's socket, where a `docker` on the PATH sees nothing; a proxy for the socket could label them, and would
+  stand in the way of every container a task makes. Files a task writes to `/tmp` by that name have no mark at all; `TMPDIR` already leads to
+  its scratch. Trigger: unlabelled leftovers over 20 GB on one computer, made since D1303.
+- [ ] **A worktree with Git LFS files and work of its own** that hangs on a living repository stays, and is only said (D1303).
+- [ ] **It isn't enough yet (D1303): loose files of tasks long over need an end, the author's call.** Measured 2027-01-01 on two computers: 48 and about 71 GB,
+  over half of it under 50 MB, on the home 40% of that a project's files without git; of the ones over 50 MB not one was named by nothing. Ways: what a task
+  long over left loose is saved as one packed folder and then kept like saved work (loses nothing for 90 days, and costs: at half its size the home is still short); only
+  what was told to the person keeps a file, not every word of the task's agent; or both end a week on without a save. The simulation needs the whole of it, big and small.
+- [x] **A clone and the worktrees hanging on it, saved as one folder (D1303).** Built (`tidy.md`, A task's own copies).
+- [ ] **A worktree with submodules that hangs on the person's own repository (D1303)** stays: its submodules' history is in that repository's record of it. 2 with 2.6 GB on a worker on 2027-01-01, 1 on the home, all a
+  day old or less. The save would hold the worktree and that record, and putting back would write into the person's repository. Trigger: over 10 GB on one computer.
+- [ ] **Refs of commits no branch had (D1303),** `refs/ducter/left/…` in the person's repository, never end, and `git log --all` shows them; every rebase in a worktree leaves a line. Trigger: over 200 in one repository, or somebody asks what they are.
+- [ ] **A clone and its worktrees stopped on their way out, with something newer at one of their places (D1303):** the others go back, that one stays in `scratch/.going/….part` and nothing names it to anybody. Trigger: one seen on a real computer.
+- [ ] **A clock that creeps ahead** by under 36 hours at a time, again and again, makes saved work look older than it is (D1303): each step alone looks like a day that passed. Trigger: one seen on a real computer.
+- [ ] **A shallow clone's save carries a history of its own (D1304, D1303)**, about 140 MB each and some 35 a day on a worker, and so does every folder save, some 7 GB a day, where the shared repository had taken them
+  for nearly nothing. Not by leaving out what the remote gives when asked: that was built and taken out, since a commit served by its number is held by no branch and may be gone
+  the day after the copy. What may work: shallow saves of one project cut at the same commit share one repository. Trigger: due, with the above.
+- [ ] **What is still kept and only said (D1303, D1304)** (`only there:` in the home's log, by reason and size): git data outside the copy, and folders over a
+  hundredth of the disk. Trigger: a week of it on both servers.
+- [ ] **What git ignores in a worktree Ducter made** (an `.env`, a local database) still goes with it (D514). Trigger: the next change to `archiveWorktree`.
 - [ ] **Did a task clear up once it was told** what its scratch holds (D1174)? Compare the largest folders a week on.
 
 ## A Mac that only does tasks (after D1139)
@@ -752,9 +811,14 @@ What the partner can still only answer with "open it and press". Each needs a do
   at which tasks relate, is the next step. *Trigger:* such an offer seen live.
 ## Without asking for connection writes, after D774 (issue #353)
 
-- OpenConnector and oo actions declare no reach, so none can have a go yet. Trigger: OOMOL's catalog
-  carries a reach (an `openWorldHint` or its own field) on its guides, or a person asks for a go on one;
-  then read it in `facts` (no curated list of own-data actions in Ducter).
+- D1301 let an undeclared write be allowed for more like the one on the card. Still asking each time: a service that
+  marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
+  what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
+  reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
+- **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
+  Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take
+  a list, and that the D175 evaluation. Gathering by code alone isn't safe: a card on screen would grow while a
+  thumb is over its Go. Trigger: the next change to the partner's tools.
 - A service-named inverse is read only from an MCP tool's `_meta.inverse` (no standard exists). Trigger:
   MCP or OpenConnector names one.
 - An Undo whose inverse needs the write's result (create → delete by its new id) is not offered; deleting
@@ -762,7 +826,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - "Read something outside" counts connection reads, web looks and Bridge messages; a task's report in
   the same turn counts through the triggers. Other tools that return outside words (own_session_find)
   don't mark it. Trigger: a write asked for that way.
-- The burst is fixed (six in ten minutes per go). Trigger: a person's ordinary use trips it.
+- A run pauses after six writes and its Go lets 20 more (D1301), both fixed. Trigger: a person's ordinary use trips it twice.
 
 ## Languages I write in, after D750 (issue #340)
 
@@ -1648,7 +1712,7 @@ fact wrong.
 
 - [x] **Cursor: install the SDK on demand and give it a subprocess child.** (D630.) OAR
   0.137.0's `childProcess` + `runCursorChild` run the SDK in a child of Ducter's own binary;
-  `@cursor/sdk@1.4.1` is installed from the card into `<data>/tools/node` and passed as
+  `@cursor/sdk` (OAR's pin, D1299) is installed from the card into `<data>/tools/node` and passed as
   `sdkModule`; the session env is the D102 overlay. Checked without a live Cursor call: the child
   wiring, the env overlay, and installation states (SDK missing, Node too old, ready).
 - [ ] **Cursor's sign-in, live.** The OAR login link is built (not `agent login`: a different
@@ -1678,6 +1742,25 @@ fact wrong.
 - [ ] **The cards and the picker, with art.** Cursor's coin exists; Devin, Kimi and OpenCode still
   show the generic clay token. Take shots of a device card and the New task picker with each
   installed and signed in, zh and en, both themes, before calling the visible change done.
+
+## Grok Build, live (D1299)
+
+Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
+
+- [x] **What 2.x says of itself.** Its own installer refuses a build whose `grok --version` doesn't
+  print the published number first (`grok 2.0.31 (<commit>, public 1.0.x)`), so the 2.x rule stands.
+- [ ] **The two moves.** `grok update --channel unified` on a 1.x and `cursor-agent update --channel
+  grok` on Cursor's old command line, from the card: no question asked on a closed stdin, and `grok`
+  found afterwards.
+- [ ] **Sign-in.** 2.x has a chooser in `grok login`: does `--device-auth` still print the link with
+  its code; does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
+- [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
+  in the background, compacts, resumes after a restart with its instructions still there.
+- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
+  same change.
+- [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
+  (`nmem t save --from grok` exists; the context's app name is not known).
+- [ ] **A coin of its own** (D183's pipeline); it shows the clay token now.
 
 ## Dim, live (D625, D637)
 
@@ -2329,7 +2412,7 @@ pairing and Web Push (`apps/web`) · Ducter.app + DMG · the partner memory slic
   computer. Trigger: the first person with a worker (or a server home and a Mac) who asks.
 - D327 left: the look's answer and its forgetting are rewritten in the Log, but a window open at the
   time keeps the old words of the forgotten message until it reloads (no event replaces one in
-  place yet); a digest already made from the first words keeps what it said. Trigger: the first
+  place yet). Trigger: the first
   "I said stop but it still shows" report.
 - D327: the feelings test was LLM proxies (research/115 §3); a test with people of the three kinds,
   on a real first open, before the first tagged release.
@@ -2789,7 +2872,7 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
       Bazel's server still up, so it would mostly stay, and nothing comes back for it; the archive answers within a minute, and
       a big one takes longer. It needs a short list of archived paths the hourly pass works through. Trigger: worktrees'
       output bases over 10 GB on one computer (0.6 GB on 2026-12-30).
-- [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`): never tidied; on hel
+- [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`; their builds, copies and big loose files go since D1000, D1140, D1303): on hel
       8.8 GB against 1.6 GB of worktrees (a live round task's 4.6 GB, a done one's 3.0 GB of a
       clone and a toolchain). They can hold what the task made for the person (D383), so a rule
       needs Made for you's guarantee first. Trigger: a computer low on disk, or the next look at hel.
@@ -3805,7 +3888,7 @@ Codex first, once OAR is near 1.0. See `research/17`.
       without node that runs pi tasks.
 - [ ] Label the partner's Codex sessions (`SessionOptions.name`) so they read as Ducter's in the
       user's Codex history. Trigger: a user asks what they are.
-- [ ] Qwen Code, Qoder, Grok as the next harnesses (cheapest per research/34). Trigger: a user
+- [ ] Qwen Code, Qoder as the next harnesses (cheapest per research/34). Trigger: a user
       asks.
 
 ## Before the repo goes public
@@ -5722,7 +5805,7 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **D1052 (2): a `pr_ready` gated step.** A marked task asks with step `pr_ready`; the person's Go (or an approver's yes in the thread, D1046 phase 2) has Ducter mark the PR ready. Trigger: next marked task that waits on a draft.
 - **D1052 (3): a hand-off whose taker failed.** A `taken` hand-off whose task is failed and not continued for an hour is given again to the helper (once), else said once to the person. Trigger: now (community #1221 sat 38 h).
 - **D1057 (web/phone words): "{home} 上的 Ducter 正在重启，马上回来" on the web and phone client.** They already dial every second after `going_away`; their header still says the plain reconnecting words. Trigger: the next pass over the web's link line (offline.md).
-- **A scratch line in `ducter worktrees` and on the computer's card (D1078).** What a task's scratch holds and what its tidy freed, beside the working copies. *Trigger:* the next tidy work, or a person asking where their disk went.
+- **A scratch line in `ducter worktrees` and on the computer's card (D1078).** What a task's scratch holds and what its tidy freed, beside the working copies (`ducter worktrees --json` has it per computer, D1303). *Trigger:* the next tidy work, or a person asking where their disk went.
 - **The board's sentence with only still-going tasks (D1099).** It can say 手上没有事 / Nothing on hand while 还没完的 / Still going lists one. Trigger: anyone notices, or the next pass over the headline.
 - **What an Auto's rounds were told again, on its page (D1130).** When the person already said what settles a stuck gate, its rounds hear those words; the page doesn't show it. Trigger: a person asks why a round did something, or a told line was the wrong one.
 - **The same rule added twice (D1130).** After a Go on a rule card the partner sometimes adds the same rule again in its own words. Trigger: the next pass over the partner's `keep_change`.
@@ -5764,8 +5847,7 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **The Mac app notices a hole in the conversation too (D1183).** The home already says `events.prev`; the Mac ignores it.
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
-- **自动更新 / Automatic updates on a Ducter in a container** (D1208). With an updater beside it the row says whose it is (D1232); without one it still says a new version waits for 更新. Trigger: the first person who asks why it doesn't.
-- **After D1232.** The backup, when it lands, adds itself to `at-rest.ts` (a copy under way is a no). A container that only does tasks for another Ducter can't answer the updater, so it is never replaced by it: let it ask its home. *Trigger:* somebody runs one.
+- **After D1232.** The backup, when it lands, adds itself to `at-rest.ts` (a copy under way is a no).
 - **A holder that may end with the service** (D1103). INFERRED from `holdCommands` (`cli/src/hold.ts`), not tried: a worker or home installed as root's
   system service has no user bus, so both `systemd-run --user --scope` lines fail and the plain one begins the holder in the service's own
   control group. The unit sets no `KillMode`, so systemd ends the whole group at a restart, the holder and its sessions with it, while they
@@ -5952,6 +6034,7 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
+- [ ] **Before D1282 ships: their other lines beside a permission, read by a real model** (`packages/core/eval/earned/run.ts --set lines`): every step under a kept permission now asks that question; the bar is no hold missed.
 - [ ] **Before D1282 ships: "this once" against "this Auto", read by a real model.** Words said in a round are read for one more place, the whole Auto; only fakes have answered that, and a wrong reading there widens a permission. After the account's weekly reset (2027-01-04 21:00 UTC): `bun packages/core/eval/earned/run.ts --set rounds --model opus --runs 3 --show`, then the same with `--model sonnet` (both are trusted on one yes). The bar is `LET 0` and `unread 0` (it ends with an error otherwise); words that don't say which must come back as this round. `asked again for nothing` is read case by case.
 - **"Reviewed, then /lgtm" said once (D1282 E)** lets no `/lgtm` go by itself: only the permission to finish what was reviewed does (`pr_finish`), whose card they have to meet first. *Trigger:* the person asks why a `/lgtm` they had let go still asks; then offer that card on those words.
 - **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
@@ -5978,3 +6061,34 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A session's token file is counted per process** (`bridgeUses`), and the holder and Ducter share the folder: one can remove a file
   the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
+- **D1287, an Auto's own page and its card disagree about one kind of task.** One the person only gave an instruction or an answer stays in the Auto's card on Tasks, but leaves the Auto's page (D1028 lets it go on any word). *Trigger:* the first drawing of `ThingView.place`.
+- **D1287, a better name for two alike and for one too wide for a row.** Left as they are: the names given to such were never judged on a real board. *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC: each kind apart, how many good of how many, bare numbers and repositories too.
+- **D1287, sorting a heap that is really the person's own** (`on-hand.md` "Sorting a heap"). *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC, for the measuring named there; then the build.
+
+## The partner eval's own footprint (2026-12-31)
+
+- [x] Every scenario's core asked this computer which agents are here, so a whole run started the real `opencode`,
+  `agy`, `kimi`, `claude` and `codex` programs once per scenario. Read once per run now (`packages/partner/eval/home-probe.ts`);
+  the rows the partner reads are the same real ones.
+- [ ] **What a run still leaves behind.** `opencode auth list` starts an `opencode serve --service` that outlives it (one a
+  run now, one a scenario before), and an eval stopped halfway leaves the headless Chromes of its page checks
+  (`app-check.ts`, `media-look.ts`) running. *Do:* end the eval's own process group on a signal, and sign-in checks that
+  start no server, for the home too. *Trigger:* the next change to the eval runner or to `harness-probe.ts`.
+
+## An edit in place (D1285)
+
+- [ ] **A program that stops halfway through writing a file.** The edit looks twice, 30 ms apart, and refuses a file that is still
+  changing; one whose writer stalls longer than that, half written, looks finished and is written into. *Trigger:* one seen.
+- [ ] **What is typed in the whole-file editor and not saved is kept only while the app or page is open**, and a merge doesn't ask about
+  it, as it does for a line in Changes. *Do:* keep it on the device and count it in "not saved" (`edits-kept.ts`). *Trigger:* one lost.
+- [ ] **Put aside, then a commit with that file from elsewhere, among lines like theirs**: only the lines could say it, and they can't.
+  *Trigger:* one seen.
+
+## The land (D1288)
+
+- **A task over the map, seen and heard for real** (D1297): a running Mac window and a phone in the hand, and VoiceOver by ear on both; until then it is checked headless only. Trigger: the author uses it, or a turn in the iOS Simulator.
+- **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.
+- **What moved in the morning, shown once** (`tidied` is in the frame; no client says it yet), and the moments: done, asked, answered. Trigger: the last word on their pictures.
+- **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.
+- **"Leave this thread" is not kept (D1298).** Told 「你别管这里了」, the partner agrees, and Ducter still takes the person's next words there. Needs a verb for the partner (an eval goes with it, D175).
+- **The Mac's view tests take 8 minutes of a CI run.** Go's own limit cut one run short (2027-01-01); it is 16 minutes now. Measure which tests spend it (`go test -json`) and on what, before the next one is added: a test over a second says what it catches (D1101).

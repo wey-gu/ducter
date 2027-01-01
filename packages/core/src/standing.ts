@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { STANDING_ACTIONS, STANDING_COVERS, fill, words, type Bodies, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { sameCall } from "./write-reach.ts";
 
 import { TYPED_TEXT } from "./log-lines.ts";
 import { personLine } from "./person-lines.ts";
@@ -35,10 +36,13 @@ const READ_WAIT_MS = 20_000;
 /** D1282: how far a reading found words to reach: all that was offered, only so far, nothing, or not known. "nobody": no line of the person's own holds them. */
 export type RowRead = "fits" | "not" | "unread" | "nobody" | Pick<StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">;
 /** Where a permission holds, or a take-back does: absent is everywhere. */
-export interface Reach { taskId?: string; orgs?: string[]; keepId?: string; conn?: { connectionId: string; action: string; account?: string } }
+export interface Reach { taskId?: string; orgs?: string[]; keepId?: string; conn?: KeptWrite }
+type KeptWrite = Pick<ConnGo, "connectionId" | "action" | "account"> & Partial<Pick<ConnGo, "unsaid" | "at" | "who" | "form" | "shapes">>;
 /** What the step is done to: a task and where it works, one owner/repo#n, or a connection's action. */
-export type StepAt = { taskId: string; owner?: string; repo?: string } | string | { connectionId: string; action: string; account?: string } | { keepRepo: string };
-interface Point { taskId?: string; owner?: string; repo?: string; keepId?: string; conn?: { connectionId: string; action: string; account?: string } }
+export type StepAt = { taskId: string; owner?: string; repo?: string } | string | WriteAt | { keepRepo: string };
+/** D1301: `unsaid` is there for a write its service says nothing about: who it goes to, the catalog's words, and the call. */
+type WriteAt = { connectionId: string; action: string; account?: string; unsaid?: { who: string; form?: string; shape?: string } };
+interface Point { taskId?: string; owner?: string; repo?: string; keepId?: string; conn?: WriteAt | KeptWrite }
 
 export const STANDING_FILE = "standing.json";
 
@@ -86,9 +90,19 @@ export type StandingSaying =
   | { kind: "grant"; action: StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; keepId?: string; keepTitle?: string; conn?: ConnGo }
   | { kind: "revoke"; action: StandingAction; quote: string; taskId?: string; orgs?: string[]; conn?: { connectionId: string; action: string; account?: string } };
 
-/** D774 (#353): the same bound: one connection, one action, the same account (or none). */
-const sameConn = (a: { connectionId: string; action: string; account?: string }, b: { connectionId: string; action: string; account?: string }) =>
-  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "");
+/** D774 (#353): the same bound: one connection, one action, the same account (or none); D1301: the same place and account behind it. */
+type ConnBound = Pick<ConnGo, "connectionId" | "action" | "account" | "unsaid" | "at" | "who">;
+/** D1301: the calls one go holds (each was on a card they tapped); the oldest make room. */
+const SHAPES_MAX = 12;
+const samePlace = (a?: { ids: string[] }, b?: { ids: string[] }) => (a?.ids ?? []).join("\n") === (b?.ids ?? []).join("\n");
+const sameConn = (a: ConnBound, b: ConnBound) =>
+  a.connectionId === b.connectionId && a.action === b.action && (a.account ?? "") === (b.account ?? "") && !!a.unsaid === !!b.unsaid && samePlace(a.at, b.at) && (a.who ?? "") === (b.who ?? "");
+
+/** D1301 (#1054): what a go for a write its service says nothing about must fit: the account now, the catalog's words now, and the call itself. */
+export interface WriteFit {
+  taskId?: string;
+  unsaid?: { who: string; form?: string; shape?: string };
+}
 
 export interface StandingStore {
   list(): StandingView[];
@@ -116,9 +130,10 @@ export interface StandingStore {
   tap(action: StandingAction, where: string[], at: string, label: string, opts?: { quiet?: boolean; at?: StepAt }): StandingView | undefined;
   /**
    * D774 (#353): the go that lets this write on this connection run without a card: one kept
-   * for this connection and action, for this account or for any account in it.
+   * for this connection and action, for this account or for any account in it. D1301: a write its
+   * service says nothing about goes only as a call they saw, with other words in it, in the same account.
    */
-  coversWrite(connectionId: string, action: string, account?: string): StandingView | undefined;
+  coversWrite(connectionId: string, action: string, account?: string, fit?: WriteFit): StandingView | undefined;
   /**
    * D1282: before a kept permission is used: one from before its words were ever read is read now, once. Until then,
    * and when they don't say it, it lets nothing go; words that reach less far make it what they say; one that couldn't be
@@ -280,8 +295,17 @@ export function openStanding(o: {
   };
   const inOrgs = (orgs: string[], w: { owner?: string; repo?: string }) => orgs.some((x) => (x.includes("/") ? x === w.repo?.toLowerCase() : x === w.owner?.toLowerCase()));
   const pointOf = (at: StepAt): Point => (typeof at === "string" ? { owner: ownerOf(at), repo: at.split("#")[0]! } : "keepRepo" in at ? { owner: ownerOf(at.keepRepo), repo: at.keepRepo } : "connectionId" in at ? { conn: at } : at);
-  const reaches = (r: Reach, at: Point): boolean => {
-    if (r.conn || at.conn) return !!r.conn && !!at.conn && r.conn.connectionId === at.conn.connectionId && r.conn.action === at.conn.action && (!r.conn.account || r.conn.account === at.conn.account);
+  /** D1301: what they let go of a write its service says nothing about is those calls in that account; a take-back that names none of it ends both kinds. */
+  const sameWrite = (r: KeptWrite, at: WriteAt | KeptWrite, back?: true): boolean => {
+    if (r.connectionId !== at.connectionId || r.action !== at.action) return false;
+    if (!r.unsaid) return (back || !at.unsaid) && (!r.account || r.account === at.account);
+    const u = at.unsaid;
+    if (!u) return false;
+    if (u === true) return sameConn(r as ConnBound, at as ConnBound);
+    return !!u.shape && !!r.who && r.who === u.who && !!r.form && r.form === u.form && !!r.shapes?.some((s) => sameCall(s, u.shape!));
+  };
+  const reaches = (r: Reach, at: Point, back?: true): boolean => {
+    if (r.conn || at.conn) return !!r.conn && !!at.conn && sameWrite(r.conn, at.conn, back);
     if ((r.taskId && r.taskId !== at.taskId) || (r.keepId && r.keepId !== (at.keepId ?? (at.taskId ? o.autoOf?.(at.taskId) : undefined)))) return false;
     return !r.orgs?.length || inOrgs(r.orgs, at);
   };
@@ -293,7 +317,7 @@ export function openStanding(o: {
   /** The places it holds in, each as wide as it is said. */
   const spots = (s: StandingView): Point[] => ((more) => (s.taskId ? [{ taskId: s.taskId, ...o.whereOf?.(s.taskId), ...more }] : s.orgs?.length ? s.orgs.map((x) => ({ owner: ownerOf(x), ...(x.includes("/") ? { repo: x } : {}), ...more })) : [more]))({ keepId: s.keepId, conn: s.conn });
   /** Taken back wherever it would hold: it lets nothing go. */
-  const over = (s: StandingView) => !!st.back?.some((b) => does(s, b) && after(b, s) && spots(s).every((at) => reaches(b, at)));
+  const over = (s: StandingView) => !!st.back?.some((b) => does(s, b) && after(b, s) && spots(s).every((at) => reaches(b, at, true)));
   /** D1282: taken back, with the time and the place of the words that did. What is left that lets nothing go is gone. The last few hundred are plenty. */
   const end = (b: Back): StandingView[] => {
     // "Ask me first" is no permission: its end is just that, and the same words may start it again.
@@ -345,7 +369,7 @@ export function openStanding(o: {
     const ready = typeof at === "object" && "keepRepo" in at;
     return st.items
       .filter((s) => effectsOf(s.action).includes(effect) && live(s) && (ready ? goodReady(s) : s.action !== "pr_ready"))
-      .filter((s) => ((p) => reaches(s, p) && !st.back?.some((b) => b.action === effect && reaches(b, p) && after(b, s)))(ready ? { ...pointOf(at), keepId: s.keepId! } : pointOf(at)))
+      .filter((s) => ((p) => reaches(s, p) && !st.back?.some((b) => b.action === effect && reaches(b, p, true) && after(b, s)))(ready ? { ...pointOf(at), keepId: s.keepId! } : pointOf(at)))
       .sort((a, b) => width(a) - width(b) || Number(a.action !== effect) - Number(b.action !== effect));
   };
   /** The one that lets this step go there: every effect of it is let go. */
@@ -407,11 +431,20 @@ export function openStanding(o: {
     asksFirst,
     allows: (action, ref) => (asksFirst() ? undefined : going(action, ref)),
     covers: (action, at) => (asksFirst(at.taskId) ? undefined : going(action, at)),
-    coversWrite: (connectionId, action, account) => (asksFirst() ? undefined : going("connection_write", { connectionId, action, ...(account ? { account } : {}) })),
+    coversWrite: (connectionId, action, account, fit) => (asksFirst(fit?.taskId) ? undefined : going("connection_write", { connectionId, action, ...(account ? { account } : {}), ...(fit?.unsaid ? { unsaid: fit.unsaid } : {}) })),
     tapWrite(conn, at, label) {
       if (!conn.connectionId || !conn.action) return undefined;
+      if (conn.unsaid && !(conn.at && conn.who && conn.form && conn.shapes?.length)) return undefined;
       const had = st.items.find((x) => x.action === "connection_write" && x.conn && sameConn(x.conn, conn));
-      if (had && usable(had)) return had;
+      const may = had && usable(had) && !over(had);
+      if (may && !conn.unsaid) return had;
+      if (may) {
+        // Another way of writing there, seen on its own card: one permission, not a second line in Settings.
+        const before = had.conn!.form === conn.form ? (had.conn!.shapes ?? []) : [];
+        had.conn = { ...conn, shapes: [...new Set([...before, ...conn.shapes!])].slice(-SHAPES_MAX) };
+        changed();
+        return had;
+      }
       // Their tap is the strongest word there is: whatever was read of older words, it keeps this.
       st.items = st.items.filter((x) => x !== had);
       const kept: StandingView = { id: `st_${randomBytes(5).toString("hex")}`, action: "connection_write", conn: { ...conn }, text: label.slice(0, 80), createdAt: at, by: "tap" };
@@ -446,6 +479,7 @@ export function openStanding(o: {
       // D774 (#353): a connection write: one go per connection, action and account; taken back by the same bound.
       if (s.action === "connection_write") {
         if (!s.conn?.connectionId || !s.conn.action) return undefined;
+        if (s.conn.unsaid) return undefined; // D1301: only their tap on its card (tapWrite)
         const conn = s.conn;
         const had = st.items.find((x) => x.action === "connection_write" && x.conn && sameConn(x.conn, conn));
         const kept: StandingView = {
@@ -530,7 +564,7 @@ export function openStanding(o: {
       changed();
       return true;
     },
-    takenBack: (action, at, saidAt) => !!st.back?.some((b) => effectsOf(action).includes(b.action) && b.at >= saidAt && reaches(b, pointOf(at))),
+    takenBack: (action, at, saidAt) => !!st.back?.some((b) => effectsOf(action).includes(b.action) && b.at >= saidAt && reaches(b, pointOf(at), true)),
     once(key) {
       if (st.told?.[key]) return false;
       st.told = { ...st.told, [key]: now().toISOString() };

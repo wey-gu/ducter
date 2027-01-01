@@ -66,6 +66,7 @@ type pendingMsg struct {
 
 // App is the window's state.
 type App struct {
+	laterBy func(work, done func()) // a test's own way of doing things behind the page (media.go later)
 	// richOpen (D1010): the task folds opened on this device, by message, block and label; nothing is sent.
 	richOpen map[string]bool
 	// aheadOwed (D1068): the likely tasks' newest windows are to be fetched ahead.
@@ -75,8 +76,14 @@ type App struct {
 	// saidHere (D866, setsaid.go): the messages this Mac sent and the device
 	// lines it changed by itself, for a device's own setting said in the chat.
 	saidHere saidHere
-	// railSeen is the Settings tab last brought into the rail's view (settings.go railTab).
-	railSeen string
+	// railSeen is the Settings tab last brought into the rail's view, where it stood and how tall the rail was
+	// (settings.go railShow); railBox is how tall it is.
+	railSeen struct {
+		tab string
+		at  int
+		box float32
+	}
+	railBox float32
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState
@@ -99,6 +106,8 @@ type App struct {
 	L      *i18n.Strings
 	// Send sends a client frame; nil drops it (tests may set it).
 	Send func(frame any) error
+	// D1285: the task whose changes are on the screen, this frame and the one before.
+	changesNow, changesWas string
 	// actBook (D715, tapnow): the taps that sent an action and await its outcome, by key
 	// (actions.go). Nil until the first tap.
 	actBook map[string]*actState
@@ -166,6 +175,7 @@ type App struct {
 	// Media is the app's hands for pictures (D206): the picker, the
 	// pasteboard, the home's address; nil hides adding pictures.
 	Media MediaHands
+	land  landState // D1288: All tasks as a map (land.go)
 	media mediaState
 	// figs is the home's figure folders as fetched (#374, customfigs.go).
 	figFolders figState
@@ -288,6 +298,9 @@ type App struct {
 	// Move is what main does for a move to another computer, or here from one (D1211, mv.go).
 	Move MoveHands
 	mv   moveState
+	// Backup is the home's backup door (D1212, backup.go).
+	Backup BackupDoor
+	bk     backupState
 	// Backend is the Ducter this app runs itself (Ducter.app); nil when
 	// the window only connects.
 	Backend Backend
@@ -360,6 +373,15 @@ type App struct {
 	tpage taskPage
 	// answering is the question the keyboard is on (D1276, askrun.go).
 	answering askRun
+	// asksAt is where questions stand in the window (D1291, askplace.go).
+	asksAt askPlaces
+	// foldNow is the question whose card is being drawn said short or opened whole (D1292, askfold.go).
+	foldNow struct {
+		id   string
+		f    askFold
+		open func()
+		go_  string // what the Go being drawn says, for a card whose own press sends it (a form)
+	}
 	// naming is the opened task whose name is being typed under its head (D1276).
 	naming, nameDraft string
 	mdLang            i18n.Lang // the language md's themes were made for
@@ -451,6 +473,7 @@ type App struct {
 	taskPoints map[string][]protocol.AppPoint
 	// lines (D1160): the lines of their files quoted into the tasks' composers.
 	lines           linesState
+	edits           editsState // D1285: 直接改, lines of a task's change typed in place
 	lineNoteFocused bool
 	// An Auto's page asked ahead while the pointer rested on its row, and when (prefetchKeep).
 	keepAhead map[string]time.Time
@@ -609,6 +632,7 @@ type App struct {
 	infoOpen bool
 	// says (D1159): the tasks whose own line for a no was in view in the last frame.
 	says       map[string]bool
+	why        whyPlaces
 	infoTask   string
 	ctune      composerTuneState // D354: the model and effort chips under the task's composer
 	infoCopied time.Time
@@ -768,6 +792,7 @@ func (a *App) flushOutbox() {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	a.changesTurn(c)
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
 	a.noteOpened()                    // D1280: the home counts that Tasks was opened
@@ -817,9 +842,15 @@ func (a *App) View(c *ui.Context) {
 	a.winW, a.winH = c.Size()
 	a.actSweep(c) // D715 (tapnow): no tap stays busy past actWait without a word
 	a.drainActionResults(c)
-	a.askFrame(c)      // D1276
+	a.askFrame(c) // D1276
+	if a.asksAt.pass(a.Now()) {
+		c.After(time.Millisecond) // D1291: what moved is followed to where it comes to rest
+	}
+	a.askLost()
+	a.askSaysRefused(c)
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
 	a.MoveTick()       // D1211: what the move's door said
+	a.BackupTick()     // D1212: and the backup's
 	a.shortcuts(c)
 	a.deskSettle(c) // D1154: a group two tasks just made is pinned and laid out
 	a.settleNav()   // D535: a Keep's page lives only while On hand is shown
@@ -827,7 +858,19 @@ func (a *App) View(c *ui.Context) {
 	a.sayInstalled(c)
 	a.toastAt = toastPlace{} // the place says again where its toasts go
 	moving := a.movePage()
-	ui.Column(c).Fill().Background(a.T.Bg).TextColor(a.T.Ink).Font(a.T.Body).Children(a.page(c, func() {
+	ui.Column(c).Fill().Background(a.T.Bg).TextColor(a.T.Ink).Font(a.T.Body).
+		ObserveInput(func(ev ui.InputEvent) {
+			a.asksAt.input(ev, a.Now())
+			if ev.Kind == ui.InputPointerDown {
+				a.asksAt.where = a.askWhere()
+			}
+		}).
+		HandleInput(func(ev ui.InputEvent) bool { // the wheel isn't observed, only handed on
+			if ev.Kind == ui.InputScroll {
+				a.asksAt.input(ev, a.Now())
+			}
+			return false
+		}).Children(a.page(c, func() {
 		switch {
 		case a.PuttingIn:
 			a.puttingInView(c)
@@ -842,7 +885,7 @@ func (a *App) View(c *ui.Context) {
 			a.setupView(c)
 		case !a.shown() && a.Failed:
 			a.firstRun(c)
-		case a.Route == RouteOnHand:
+		case a.level() == RouteOnHand:
 			a.onHand(c)
 		case a.Route == RouteTask:
 			a.task(c)
@@ -882,7 +925,9 @@ func (a *App) View(c *ui.Context) {
 	}
 	a.viewer(c)     // D206: a picture, over everything
 	a.fileViewer(c) // D239: a file a task showed
-	a.toastSlot(c)  // D527: every toast, in the one slot over the place's own content
+	a.landTell(c.WindowHidden())
+	a.landWarm(c, a.landWide(), a.winH-ChromeH) // D1294
+	a.toastSlot(c)                              // D527: every toast, in the one slot over the place's own content
 }
 
 // shortcuts: Esc goes up one level, Cmd+1 the conversation, Cmd+2 On
@@ -966,8 +1011,11 @@ func (a *App) shortcuts(c *ui.Context) {
 			break
 		}
 		if a.Route == RouteTask && a.lines.open != "" {
-			a.lines.open = "" // D1160: a quoted line's note closes; the chip stays
+			a.closeLineNote(a.TaskID) // D1160: a quoted line's note closes; the chip stays
 			break
+		}
+		if a.Route == RouteTask && a.closeOpenEdit(a.TaskID) {
+			break // D1285: the box closes; what was typed says it isn't saved
 		}
 		if a.Route == RoutePast {
 			a.pastEsc() // D285: clears, then goes back
@@ -1008,6 +1056,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		if a.Route == RouteOnHand && a.keepEsc() {
 			break // D533: a Keep's open editor closes first
 		}
+		if a.landEsc() {
+			break // D1288: from a place back to the whole map
+		}
 		if a.Route == RouteOnHand && a.tableEsc() {
 			break // D662: the list's ask, then its selection, then its filter
 		}
@@ -1022,6 +1073,14 @@ func (a *App) shortcuts(c *ui.Context) {
 func (a *App) Up() {
 	switch a.Route {
 	case RouteTask:
+		if a.landOver() { // D1297: back into its house
+			a.Route, a.back = RouteOnHand, nil
+			return
+		}
+		if a.land.task.page {
+			a.landBackTo()
+			return
+		}
 		// A task the user just opened (New task, `ducter open`): back to
 		// where they were.
 		if b := a.back; b != nil && b.task == a.TaskID {
@@ -1228,6 +1287,16 @@ func (a *App) sendLeftDraft(d *store.DecisionState, text string) {
 
 // Decide answers a decision.
 func (a *App) Decide(id, option, text string) {
+	if d := a.S.Decisions[id]; d != nil && d.Key != nil && option == "go" {
+		return
+	}
+	if a.answers(id) { // D1291: or the press was meant for another question
+		a.DecideNow(id, option, text)
+	}
+}
+
+// DecideNow is Decide for an answer that is no press of a button: one held for Undo, a voice, a notification.
+func (a *App) DecideNow(id, option, text string) {
 	if d := a.S.Decisions[id]; d != nil {
 		if d.Key != nil && option == "go" {
 			return // D233: a key card's Go carries the key (keyButtons); a plain Go is refused
@@ -1259,7 +1328,7 @@ func (a *App) decideRefused() {
 // keeps a standing permission where the card acted and says Go once.
 func (a *App) DecideAlways(id string) {
 	d := a.S.Decisions[id]
-	if d == nil || (d.Always == nil && d.HandFrom == nil) {
+	if d == nil || (d.Always == nil && d.HandFrom == nil) || !a.answers(id) {
 		return
 	}
 	d.Pending, d.AnsweredAt = "go", a.Now()
@@ -1281,6 +1350,7 @@ func (a *App) OpenTask(id string) {
 
 // showTask is the route to a task, and what it needs asked for.
 func (a *App) showTask(id string) {
+	a.landTakes() // D1297: over the map while that is what is looked at
 	a.Route, a.TaskID = RouteTask, id
 	a.pieces.look = listLook{} // a fresh look at it
 	a.dsk.pick = deskPick{}
@@ -1337,6 +1407,18 @@ func (a *App) sendToTask(id, text, mode string) {
 		return
 	}
 	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes, piece)
+}
+
+// sayToTask sends a button's own words to a task (D1285): what is begun in its
+// composer stays there.
+func (a *App) sayToTask(task *store.Task, text string) {
+	a.nextClient++
+	a.sendToTaskWith(task.ID, text, fmt.Sprintf("t%d-%d", a.Now().UnixMilli(), a.nextClient), a.steerMode(task), nil, nil, nil, "")
+	if a.lines.told == nil {
+		a.lines.told = map[string]int64{}
+	}
+	a.lines.told[task.ID] = newestSeq(task) // told this, its result isn't offered as it was
+	a.benchOf(task.ID).page.newVisit()
 }
 
 // SendHeld sends the held message after all, and empties its composer.
@@ -1401,8 +1483,28 @@ func (a *App) GoOnAllDefaults() {
 		if opt == "" {
 			opt = "hold"
 		}
-		a.Decide(d.DecisionID, opt, "")
+		a.DecideNow(d.DecisionID, opt, "")
 	}
+}
+
+// goAllButton is 都按默认 / Go on all defaults: only worth it with two or more. It is another button once one of them
+// came or went, so a press meant for two never answers three (D1291).
+func (a *App) goAllButton(c *ui.Context, button func(label string) bool) {
+	open := a.defaultable()
+	if len(open) < 2 {
+		return
+	}
+	id := "all:"
+	for _, d := range open {
+		id += "+" + d.DecisionID
+	}
+	box := ui.Row(c.Key("goall")).AlignItems(ui.Center).Shrink(0)
+	a.askSpotAt(box, id, a.T.RadiusSM)
+	box.Children(func() {
+		if button(a.L.T("decision.goall", len(open))) && a.answers(id) {
+			a.GoOnAllDefaults()
+		}
+	})
 }
 
 // defaultable are the open decisions that have a default to go with:
@@ -1873,6 +1975,8 @@ func harnessName(h string) string {
 		return "Dim"
 	case "bub":
 		return "Bub"
+	case "grok":
+		return "Grok Build"
 	}
 	if n := acpAgentNames[h]; n != "" {
 		return n
@@ -1902,6 +2006,8 @@ func harnessBadge(h string) string {
 		return "dm"
 	case "bub":
 		return "bb"
+	case "grok":
+		return "gk"
 	}
 	if len(h) >= 2 {
 		return h[:2]

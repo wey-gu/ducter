@@ -139,7 +139,7 @@ describe("web push wire format", () => {
     const got = JSON.parse(await decrypt(sent!, r));
     expect(got.decisionId).toBe("d_long");
     expect(got.body.startsWith("要不要把这个分支")).toBe(true);
-    expect(got.actions).toHaveLength(2);
+    expect(got.actions.map((a: { action: string }) => a.action)).toEqual(["hold"]); // D1292: what its Go does is too long to read there
     // A short one goes out exactly as written.
     expect(JSON.parse(new TextDecoder().decode(fitMessage(coalescedMessage(2, { persona: "Ducter", locale: "en" }))))).toEqual(coalescedMessage(2, { persona: "Ducter", locale: "en" }));
   });
@@ -198,6 +198,13 @@ describe("push copy", () => {
     expect(coalescedMessage(3, { persona: "D", locale: "en", morning: true }).body).toBe("Morning. 3 need you.");
   });
 
+  test("D1292: a notification's Go only where what it does reads whole there; else the tap opens the question", () => {
+    const acts = (more: Partial<Bodies["decision"]>) => decisionMessage({ ...d, ...more }, { persona: "D", locale: "zh", platform: "android", now }).actions!.map((a) => a.action);
+    expect(acts({ goLabel: "先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线" })).toEqual(["hold"]);
+    expect(acts({ goLabel: "好", question: "现在上线吗？" })).toEqual(["go", "hold"]);
+    expect(acts({ goLabel: "好", question: "字".repeat(200) })).toEqual(["hold"]);
+  });
+
   test("D170: another agent's question says who asks, waits on silence, and has no Hold button", () => {
     const q: Bodies["decision"] = { decisionId: "d2", question: "现在推，还是等 macOS？", goLabel: "等 macOS 跑完", defaultOption: "hold", reversible: false, asker: { messageId: "m", agent: "terminal-claude", mine: true } };
     const m = decisionMessage(q, { persona: "小鸭", locale: "zh", platform: "android", now });
@@ -224,7 +231,7 @@ describe("quiet hours", () => {
 });
 
 describe("the pusher", () => {
-  async function setup(o: { start?: string; channelUp?: (via: string) => boolean; conversationOf?: (e: import("@ducter/protocol").LogEvent) => string | undefined; partnerOf?: (e: import("@ducter/protocol").LogEvent) => string | undefined; roundOf?: (taskId: string) => boolean } = {}) {
+  async function setup(o: { start?: string; channelUp?: (via: string) => boolean; conversationOf?: (e: import("@ducter/protocol").LogEvent) => string | undefined; partnerOf?: (e: import("@ducter/protocol").LogEvent) => string | undefined; roundOf?: (taskId: string) => boolean; stands?: (id: string) => import("../src/decisions.ts").AskStands } = {}) {
     const t = tempDir();
     const clock = new FakeClock(Date.parse(o.start ?? "2026-11-09T04:00:00Z")); // 12:00 Shanghai
     const log = openLog({ path: `${t.dir}/d.db`, persona: "default", clock });
@@ -246,6 +253,7 @@ describe("the pusher", () => {
         ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}),
         ...(o.partnerOf ? { partnerOf: o.partnerOf } : {}),
         ...(o.roundOf ? { roundOf: o.roundOf } : {}),
+        ...(o.stands ? { stands: o.stands } : {}),
       });
     const pusher = make();
     const restart = () => {
@@ -279,6 +287,24 @@ describe("the pusher", () => {
     s.clock.advance(16 * 60_000);
     await s.pusher.idle();
     expect(s.sent.length).toBe(2); // the last words came from an app: push as before
+  });
+
+  test("D1292: a question put down with its task, or put off, before its push goes is told to nobody", async () => {
+    let now: import("../src/decisions.ts").AskStands = "aside";
+    const s = await setup({ stands: () => now });
+    s.store.subscribe(s.sub);
+    for (const [id, to] of [["d1", "aside"], ["d2", "later"], ["d3", "over"]] as const) {
+      now = to;
+      decision(s.log, id);
+      s.clock.advance(31_000);
+      await s.pusher.idle();
+    }
+    expect(s.sent.length).toBe(0);
+    now = "asks";
+    decision(s.log, "d4");
+    s.clock.advance(31_000);
+    await s.pusher.idle();
+    expect(s.sent.length).toBe(1);
   });
 
   test("a decision nobody read within the hold earns one push; a read or an answer cancels it", async () => {

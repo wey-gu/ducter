@@ -3,13 +3,14 @@ import { createGoOn } from "./go-on.ts";
 import { anyRefusal, offer } from "@ducter/protocol/src/offer.ts";
 import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { keepFromChrome } from "./browser/run.ts";
-import { createPrMerges } from "./pr-merges.ts";
+import { createPrMerges, type LeftOut } from "./pr-merges.ts";
 import { runtimeOf } from "../../protocol/src/keeps.ts";
 import { createPreviews, loopbackOf } from "./preview.ts";
 import { actAs, actingPersona } from "./acting.ts";
 import { createAlways, type Always } from "./always.ts";
 import { createBackgroundIndex } from "./background.ts";
 import { createWbFrames } from "./workbench.ts";
+import type { WbAnswer } from "@ducter/protocol/src/workbench.ts";
 import { createMentions } from "./mentions.ts";
 import { effectiveBrain } from "./brain.ts";
 import { createBrainHold } from "./brain-hold.ts";
@@ -42,10 +43,11 @@ import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
 import { standInSame, standInSamePrompt } from "@ducter/protocol";
 import { createLiving, type Living } from "./living.ts";
-import { openLog, type SqliteLog } from "./log.ts";
+import { openLog, refuseNewerLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
+import { bareWait } from "@ducter/protocol/src/short.ts";
 import { createRegistry, isActive, neverStarted, type CoreRegistry } from "./registry.ts";
 import { createMarks, createPast } from "./past.ts";
 import { importInto } from "./imports/service.ts";
@@ -75,6 +77,8 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
+import { createEdits, leftIn, type Edits } from "./edits.ts";
+import { createSeen } from "./seen.ts";
 import { createTasksOpened } from "./tasks-opened.ts";
 import { withSharedWaits } from "./shared-wait.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
@@ -127,6 +131,10 @@ import { createGate, openDeviceAuth, sameOriginWs, type DeviceAuth } from "./aut
 import { handleDoorbell } from "./doorbell.ts";
 import { createWorkers, deviceRoutes, splitSockets, WS_MAX_FRAME, type Workers, type WorkerSocketData } from "./workers.ts";
 import { createPusher, inQuiet, openPushStore, type Pusher, type PushStore } from "./push.ts";
+import { type BackupDoor, createBackupDoor } from "./backup-door.ts";
+import { settleAgain } from "./left-out.ts";
+import { jobStarter, type StartJob } from "./backup-job.ts";
+import type { PlacesInput } from "./backup-places.ts";
 import { offerRoom, quietGap } from "./quiet-gap.ts";
 import { createReviewCover } from "./review-cover.ts";
 import { createApnsSender, createAppPushSender, http2Transport, loadApnsConfig, type ApnsSender, type ApnsTransport } from "./apns.ts";
@@ -258,7 +266,15 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
-import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
+import { ownGroup } from "@ducter/protocol/src/task-groups.ts";
+import { canonicalProjectKey } from "@ducter/protocol/src/folder-info.ts";
+import { autoThing, createThingLinks, nameOf, thingsOf } from "./things.ts";
+import { createWaitWords } from "./wait-words.ts";
+import { createThingReader } from "./thing-ask.ts";
+import { createThingNames } from "./thing-names.ts";
+import { createThingsBack } from "./things-back.ts";
+import { createLand } from "./land.ts";
+import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -271,6 +287,7 @@ import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { agentsLast, bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
+import { boxHeard, boxOf, type Box } from "./box-program.ts";
 import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
 import { compareVersions, DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createAutofill, type Autofill } from "./saved/index.ts";
@@ -405,6 +422,8 @@ export interface CoreOptions {
   dataDir?: string;
   /** D1211: how this program is started (`[execPath, …]`), for a move asked for from the app. */
   self?: string[];
+  /** D1212: test seams for the backups: how a job is started, and what this computer has. */
+  backups?: { start?: StartJob; places?: Omit<PlacesInput, "dataDir">; giveUpMs?: number };
   port?: number; // 0 = random (tests)
   hostname?: string; // default env DUCTER_HOST or 127.0.0.1; anything else is an explicit choice
   persona?: Persona;
@@ -533,7 +552,7 @@ export interface CoreOptions {
   webLook?: import("@ducter/protocol/src/internal.ts").WebLookPort;
   /** D218: seams for the own-number phone (tests and demos: a fake phone, a loopback cable, a fake voice engine). */
   ownNumber?: Partial<import("./phone-own/index.ts").OwnPhoneDeps>;
-  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
+  update?: { fetch?: ReleaseFetch; sys?: UpdateSys; run?: UpdatesDeps["run"]; how?: import("@ducter/protocol").UpdateHow; version?: string; homeName?: string; execPath?: string; box?: Box; autoEveryMs?: number; graceMs?: number; criticalWaitMs?: number };
   /** D156 test seams: the channels' feed, the agents' updaters, this machine's copies. */
   /** D224 test seams: how often a running plan looks again, and the night's look. */
   updateAll?: { tickMs?: number; nightEveryMs?: number; tz?: string };
@@ -588,6 +607,8 @@ export interface CoreOptions {
   gists?: { ask?: import("./gists.ts").TaskGistAsk };
   /** D1226 test seam: what writes the names of the tasks that came with none (none in tests). */
   names?: { ask?: NameAsk; settleMs?: number };
+  /** D1259 test seam: what reads a doubtful join (none in tests). */
+  things?: { ask?: NameAsk; names?: NameAsk; waits?: NameAsk; settleMs?: number };
   /** D661 demo/test seam: false leaves the old board (no derived truth, no gists), for a before shot. */
   truth?: false;
   /** D522 test seam: the slug writer's model (a fake in tests; else the cheapest model of the partner's agent). */
@@ -749,8 +770,8 @@ export interface Core extends CoreApi {
   shedCaches(): void;
   /** D1242: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
   started(): void;
-  /** D1210: how this process stops when it is sent to another computer (main.ts). */
-  onStill(fn: () => void): void;
+  /** D1210: how this process stops when it is sent to another computer, and (D1300) when a newer one starts in its place (main.ts). */
+  onStill(fn: (why?: "update") => void): void;
   stop(): Promise<void>;
   /** D309: 伙伴们 / Partners. */
   partners: Partners;
@@ -873,6 +894,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "keep_stuck") return true;
   if (e.kind === "keep_words_failed") return true; // D1221
   if (e.kind === "letter_old") return true; // D1265
+  if (e.kind === "disk_kept") return true; // D1303
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225
@@ -934,6 +956,13 @@ export function startCore(opts: CoreOptions = {}): Core {
   settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
+  refuseNewerLog(join(dataDir, "ducter.db")); // D1300: an older Ducter leaves the folder as it is
+  // D1212: what Try again found goes in now, with nothing open. It never keeps Ducter from starting.
+  try {
+    settleAgain(dataDir);
+  } catch (e) {
+    console.warn("[backup] what was found:", (e as Error).message);
+  }
   ensureLocalKey(dataDir);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -958,7 +987,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D627: the work's own clock, which a move freezes without touching a running turn's timers.
   const workClock = new HeldClock(clock);
   let frozen = false;
-  let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
+  let backupsRef: BackupDoor | undefined; // D1212
+  let stillFn: ((why?: "update") => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
@@ -1116,6 +1146,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   let standingRef: StandingStore | undefined;
+  let onHandAwayRef: ReturnType<typeof createOnHandAway> | undefined;
   const decisions = createDecisions({
     log,
     tasks,
@@ -1141,6 +1172,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     takeStep: (taskId, step, target, words, still) => takeStep(taskId, step, target, words, still),
     // D939 (H): an Auto's run (a bound channel's item) hears that a card's answer never narrows its file.
     autoRun: (taskId) => !!channelDoorRef?.taskOf(taskId),
+    away: (taskId) => !!onHandAwayRef?.isTask(taskId), // D1292
     onDecision: async (taskId, text, r) => {
       if (!runner) return console.warn(`[core] no runner: decision for ${taskId} not forwarded`);
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
@@ -1359,7 +1391,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
-  const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  const holding = kept.view("their words that hold", (id) => whatHolds(keepsRef!.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(), { check: true });
+  // Kept: whose step a resting task's is goes by them (D1286), and that is asked for every row at every drawing.
+  const wordsHeld = (id: string) => (keepsRef ? holding(id) : []);
   /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -1621,7 +1655,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind, held) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind, held && { title: held.title, ...(held.device !== "local" && !workers.online().some((w) => w.deviceId === held.device) ? { away: computers.nameOf(held.device) ?? held.device } : {}) }) });
   log.subscribe((e) => taskGroups.onEvent(e));
   // D454: 移走 / Remove: finished cards and groups the person took off On hand.
-  const onHandAway = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, changed: () => onHandChanged() });
+  const onHandAway = (onHandAwayRef = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, asks: (id) => tasks.pendingDecisions(id).length > 0, changed: () => (decisions.asideMoved(), onHandChanged()) }));
   // D966: the person's sidebar (pins, drag orders, folds, to-dos), kept on the home for every device.
   // A pinned task is also Past's star: pinning writes the star (marks are made later, read lazily).
   let marksRef: import("./past.ts").Marks | undefined;
@@ -1670,12 +1704,14 @@ export function startCore(opts: CoreOptions = {}): Core {
   // own (D1028) leaves the Auto's items but still runs by its file, so its records stay its.
   const helperIndex = { tasks: new Map<string, string>(), came: new Map<string, string>(), ins: [] as { helper: string; at: number }[], questions: new Set<string>() };
   const ownedByPerson = new Set<string>();
+  const requested = new Set<string>(); // D1259: of those, the ones whose words were a request of their own
   const indexHelper = (e: LogEvent) => {
     // D1028: a task the person gave work of their own leaves the helper's items for good, and so
     // does one they typed into themselves.
     if (e.kind === "task_owner") {
       const own = (e.body as Bodies["task_owner"]).taskId;
       ownedByPerson.add(own);
+      if ((e.body as Bodies["task_owner"]).request) requested.add(own);
       helperIndex.tasks.delete(own);
       return;
     }
@@ -1697,8 +1733,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1028: words the person typed straight into a helper's task make it theirs (said once, kept).
     if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
-      if (b.role === "user" && b.from === "user" && helperIndex.tasks.has(b.taskId) && !ownedByPerson.has(b.taskId))
-        log.append({ stream: `task:${b.taskId}`, origin: "user", kind: "task_owner", body: { taskId: b.taskId, owner: "person" } } as never);
+      if (b.role === "user" && b.from === "user" && helperIndex.came.has(b.taskId)) {
+        // D1259: an answer to what it asks is no request of their own.
+        const request = !tasks.get(b.taskId)?.pendingDecisionId;
+        if (request ? !requested.has(b.taskId) : !ownedByPerson.has(b.taskId)) log.append({ stream: `task:${b.taskId}`, origin: "user", kind: "task_owner", body: { taskId: b.taskId, owner: "person", request } });
+      }
       return;
     }
     if (e.kind !== "bridge_msg" && e.kind !== "task_owner") return;
@@ -1775,6 +1814,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D661 (private research, 2026-11-27 §3.3): the one state every surface reads, derived from the decorated
   // snapshot's facts. One holder per repo#n first: a PR appears once, under the Keep item that holds
   // it, else the task that opened it, else the hand-off; the others are attributes on that row.
+  const cardOf = (id: string) => tasks.get(id);
+  /** D1259: what a task's rest waits for from the person: what they can do, short, when that is known; else the wait's own words. */
+  const owedOf = (id: string) => ((x) => x && (tasks.get(id)?.gist?.act ?? waitWords.of(x)?.act ?? bareWait(x)))(nextSteps?.theirs(id));
+  const asksOf = (id: string) => tasks.asksOf(id);
+  const givenName = (id: string) => tasks.givenName(id);
   const truthDecorate = (o: OnHand): OnHand => {
     const holder = holderIndexOf(o.tasks, o.keeps ?? []);
     const pins = sidebar.view().pins;
@@ -1807,7 +1851,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         ...decisions
           .openIds()
           .map((id) => decisions.get(id))
-          .filter((d): d is NonNullable<typeof d> => !!d && !d.taskId && !d.offer)
+          .filter((d): d is NonNullable<typeof d> => !!d && !d.taskId && decisions.stands(d.decisionId) === "asks")
           .map((d) => ({ persona: "default", decisionId: d.decisionId, question: d.question, at: d.defaultAt ?? new Date(clock.now()).toISOString(), ...(d.keep?.id ? { keepId: d.keep.id } : {}), ...(d.keep?.title ? { title: d.keep.title } : {}), ...(d.routineId ? { routineId: d.routineId } : {}) })),
       ],
       ...(o.calls?.length ? { calls: o.calls.map((c) => ({ callId: c.callId, state: c.state, ...(c.plan?.name ? { name: c.plan.name } : {}) })) } : {}),
@@ -1818,6 +1862,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepItemOf: (id) => keepItems.get(id),
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
+      nextOf: (id) => nextSteps?.turn(id),
+      owedOf,
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1829,7 +1875,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return held ? { ...t, held: { ...held, ...(round ? { round } : {}), ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
-    const tasks = withHolders.map((c) => {
+    const carded = withHolders.map((c) => {
       const it = byTask.get(c.taskId);
       if (!it) {
         // A row held under another (or a never-started task): its card still carries the derived
@@ -1843,17 +1889,48 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
           ...(runner?.runsThere?.(c.taskId) ? { away: true } : {}),
+          ...nextIn(c, (id) => nextSteps?.turn(id)),
         });
         return { ...c, truth: withHeld(c, t) };
       }
       const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.unsaid ? { unsaid: true as const } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
+    const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
+    // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: groupShown, projectOf: (repo) => projectAt(repo, o.projectList) });
+    const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
+    if (back) things.back = back;
+    thingNames.see(things.list);
+    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.wait?.says)));
     return withSharedWaits(
-      { ...o, tasks: withChecksNext(tasks, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)), truth, counts: countsOfTruth(truth) },
+      { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things },
       { waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left), stepOf: (id) => nextSteps?.first(id) },
     );
   };
+  const thingLinks = createThingLinks({ log });
+  const land = createLand({ dataDir }); // D1288
+  /** A group as the sidebar shows it: the person's own, or one their partner made while it holds two or more. */
+  const groupShown = (id: string) => ((g) => (g && (ownGroup(g) || g.members.length > 1) ? { id: g.id, name: g.name, own: ownGroup(g) } : undefined))(taskGroups.of(id));
+  /** The project a repository on GitHub is: one the person has, under the name they gave it, else by its own. */
+  const projectAt = (repo: string, list: OnHand["projectList"]) => ((key) => ({ key, name: list?.find((p) => p.key === key)?.name || repo.split("/").at(-1)! }))(projects.canonical(canonicalProjectKey(`github.com/${repo}`)));
+  const waitWords = createWaitWords({ log, ...(opts.things?.waits ? { ask: opts.things.waits } : {}), ...(opts.things?.settleMs !== undefined ? { settleMs: opts.things.settleMs } : {}) });
+  const thingsBack = createThingsBack({ log, ...(opts.clock ? { clock: opts.clock } : {}) });
+  /** What is still open: only its joins are worth a reading. */
+  const openNow = () => tasks.list().filter((c) => !c.imported && !["done", "done_claimed", "dropped", "superseded", "failed"].includes(c.attention)).map((c) => c.taskId);
+  // Their first sentence to it, and what it changes: its pull requests' titles and the last line about it.
+  const thingNames = createThingNames({
+    log,
+    ...(opts.things ? { ...opts.things, ask: opts.things.names } : {}),
+    work: (id) => {
+      const c = tasks.mayRename(id) ? tasks.get(id) : undefined;
+      if (!c) return undefined;
+      const said = ownSaid(id)[0]?.text;
+      const does = [...(workRef?.owned.standings(id) ?? []).flatMap((p) => p.standing?.title ?? []), ...(c.gist ? [c.gist.text] : []), ...(c.lastReport?.summary ? [c.lastReport.summary] : [])].join(" | ");
+      return { id, title: c.title, name: nameOf(c), ...(said ? { said } : {}), ...(does ? { does } : {}), ...(c.projectName ? { project: c.projectName } : {}) };
+    },
+  });
+  const thingReader = createThingReader({ log, links: thingLinks, open: openNow, ...(opts.things ? { ...opts.things } : {}) });
   tasks.setDecorator((o0) => moment(() => onHandNow(o0)));
   const onHandNow = (o0: OnHand): OnHand => {
     const awayIds = onHandAway.tasks();
@@ -1868,7 +1945,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     const asks: PartnerAsk[] = partners.questions();
     const groups = taskGroups.list().filter((g) => !onHandAway.isGroup(g.id));
     // D481: every question open at the home, as of now: the one source of truth every client closes its stale cards by.
-    const openAsks = { ids: decisions.openIds(), asOf: log.head() };
+    // D1292: beside them, the ones set aside with their task: held by a client, counted and shown by none.
+    const setAside = decisions.asideIds();
+    const openAsks = { ids: decisions.openIds(), asOf: log.head(), ...(setAside.length ? { aside: setAside } : {}) };
     const savedViews = boardViews.list();
     // D966: a task starred in Past shows as pinned too (one fact), after the person's own pins.
     const side = sidebar.view();
@@ -2226,6 +2305,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     decisions,
     tasks,
     connections,
+    writeGoes: () => api.writeGoes,
+    shared: (taskId) => ((k) => !!k && !!(log.read({ kinds: ["keep"], text: k.id, limit: 1 })[0]?.body as Bodies["keep"] | undefined)?.spec)(keepsRef?.ofTask(taskId)),
     calendars: () => (calendarRef?.accounts().length ?? 0) > 0,
     media: () => mediaRef.store,
     call: opts.bringCall ?? computerCall(() => workersRef),
@@ -2556,6 +2637,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   const silentGo = createSilentGo({ log, ask: () => askReadRef }); // D1254
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
+  let prMergesRef: ReturnType<typeof createPrMerges> | undefined;
+  let editsRef: Edits | undefined;
+  let editsOut: ((pr: string, its: readonly string[], head: string | undefined, since: number) => Promise<LeftOut[]>) | undefined;
   // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
   const autoTake = createAutoTake({
     log,
@@ -3073,7 +3157,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const theirs = auto && auto.keepId !== id ? runtimeOf(keepsRef?.get(auto.keepId)).push : undefined;
     return theirs?.length ? [...theirs] : undefined;
   };
-  const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
+  const api = { log, tasks, mcp, persona, dataDir, asksNow: (id: string) => decisions.stands(id) === "asks", frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
     const t0 = Date.now();
     const end = t0 + ASK_READ_MS; // one budget for the whole report
     for (const q of body.questions) delete q.askRead; // the home's to write, and nobody else's
@@ -3257,7 +3341,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     ];
   };
   // D538: the awake computers without room for heavy work now, with their free memory (no frame: none).
-  const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}) }));
+  const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}), ...(c.diskShort ? { disk: true } : {}) }));
   // D1216: the awake ones with every core taken now, with their load.
   const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
   const repoWhere = createRepoWhere({
@@ -3549,10 +3633,17 @@ export function startCore(opts: CoreOptions = {}): Core {
   const tasksOnPr = (pr: string): string[] => {
     const [repo, n] = pr.split("#") as [string, string];
     return [...new Set([
-      ...tasks.list().filter((c) => c.prs?.some((x) => x.pr.toLowerCase() === pr.toLowerCase())).map((c) => c.taskId),
+      ...tasks.onPr(pr),
       ...work.owned.on(pr),
       ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
     ])];
+  };
+  /** Those, and every task whose files the person touched that is on it or works in a copy one of them has. */
+  const copiesOf = (pr: string, more: readonly string[] = []): string[] => {
+    const at = (id: string) => ((p) => (p?.kind === "repo" && p.worktree ? `${p.device || "local"}|${p.worktree}` : undefined))(tasks.get(id)?.place);
+    const ids = new Set([...tasksOnPr(pr), ...more]), held = new Set([...ids].map(at));
+    for (const id of editsRef?.tasks() ?? []) if (tasks.get(id)?.prs?.some((p) => p.pr.toLowerCase() === pr.toLowerCase()) || (at(id) && held.has(at(id)))) ids.add(id);
+    return [...ids];
   };
   /** Everything the person is being asked right now: which of it is about this one is for the reading to say, unless it names it. */
   const openAbout = (pr: string) => {
@@ -3563,7 +3654,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const asksToFinish = (d: { askRead?: string }) => !!d.askRead && log.read({ stream: "asks", kinds: ["ask_read"], text: d.askRead, limit: 20 }).some((e) => ((b) => b.id === d.askRead && onlyFinishes(b.acts ?? []))(e.body as Bodies["ask_read"]));
   const finishLines = new Map();
   /** Every repository a task works in or has a pull request in: a number behind another one's name isn't this one's. */
-  const knownRepos = (): ReadonlySet<string> => new Set(tasks.list().flatMap((c) => [/^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1], ...(c.prs ?? []).map((p) => p.pr.split("#")[0])]).flatMap((x) => (x ? [x.toLowerCase()] : [])));
+  const knownRepos = (): ReadonlySet<string> => tasks.repos();
   finishRef = createPrFinish({
     log,
     clock: workClock,
@@ -3583,6 +3674,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     finished: (pr, aside) => openAbout(pr).filter(({ d, named }) => (named && asksToFinish(d)) || aside.includes(d.decisionId)).forEach(({ d }) => decisions.close(d.decisionId)),
     from: (id) => tasks.get(id)?.untrusted?.from ?? [],
     own: (a, its, since) => holdingWords(askWords, { ...a, others: knownRepos(), tasks: [...new Set([...tasksOnPr(a.pr), ...its])], at: new Date(clock.now()).toISOString(), ...(since ? { since } : {}) }),
+    edited: async (pr, head, its, since) => !!(await editsOut?.(pr, its, head, since))?.length,
+    touched: (pr, its) => Math.max(0, ...copiesOf(pr, its).map((id) => editsRef?.touched(id) ?? 0)),
+    onPr: (pr) => copiesOf(pr),
     judge: () => finishJudgeRef,
     approve: (pr) => approvePr(pr, finishGh),
     unapprove: (pr, again) => unapprovePr(pr, finishGh, again),
@@ -3788,6 +3882,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     waits: (id) => work.waiters.views().some((w) => w.state === "armed" && !w.limit && wakesTask(w, id)),
     bringBack: (id) => [ongoing.bringBack(id), browserMend.waits(id)].some(Boolean), // its browser wakes it by itself, once it starts
     paused: (id) => stalls.paused(id),
+    asks: (id) => tasks.pendingDecisions(id).length > 0,
   });
   api.goOn = goOn;
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
@@ -3797,6 +3892,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const keeps = (keepsRef = createKeeps({
     kept,
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
+    asksNow: (id) => decisions.stands(id) === "asks",
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
     someoneElse: elsesPartner,
     dataDir,
@@ -3877,9 +3973,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
   const steps = (nextSteps = createNextSteps({
     log,
+    kept,
     tasks,
     runner: () => runner,
     clock: workClock,
+    waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
@@ -3902,6 +4000,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    handing: (id) => handoffs.open().some((h) => h.taskId === id || h.from.task === id),
     finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.
@@ -4395,6 +4494,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!frozen) {
         frozen = true;
         holdWork("move");
+        backupsRef?.rest(); // D1212: one that is being made reads the Log that is about to be packed
         try {
           writeFileSync(join(dataDir, MOVE_FROZEN), JSON.stringify({ v: 1, at: new Date(clock.now()).toISOString() }, null, 2) + "\n", { mode: 0o600 });
         } catch {
@@ -4421,7 +4521,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!frozen) throw new Error("not frozen for a move");
       if (!stillFn) throw new Error("this Ducter can't stop itself for a move");
       hold(dataDir, process.pid);
-      setTimeout(stillFn, 50); // the answer goes out first
+      setTimeout(() => stillFn?.(), 50); // the answer goes out first
       return { frozen, running: runningTasks() };
     },
   };
@@ -4454,6 +4554,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       calls: phone.calls(),
       updating: ["downloading", "verifying", "waiting", "restarting"].includes(updatesRef?.phase("local") ?? "") || !!agentsRef?.updating("local").length || !!homeSetup?.busy() || browser?.setup().state === "installing",
       moving: frozen || !!moveDoor?.busy(),
+      backup: !!backupsRef?.busy(),
       critical: !!runner?.critical?.().length,
     });
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
@@ -4469,6 +4570,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D1099: and so is one the person is still in.
       mark: (id) => (going.is(id) || inTerminal.lent(id) || pinHolds(sidebar.view().pins, id, taskGroups.of(id)?.id) ? { starred: true } : ((c) => (c ? marks.get(c.persona, id) : undefined))(tasks.get(id))),
     });
+  // D1303: another task of its piece of work isn't over yet, or waits its turn behind it.
+  api.tidyGroup = (taskId) => !!taskGroups.of(taskId)?.members.some((m) => "key" in m || ((c) => !!c && isActive(c.attention))(tasks.get(m.taskId)));
   if (opts.gists?.ask) gists.setAsk(opts.gists.ask);
   namesLook = taskNames.look;
   if (opts.names?.ask) taskNames.setAsk(opts.names.ask); // after marks, pins and going: what is under way is known now
@@ -4692,7 +4795,21 @@ export function startCore(opts: CoreOptions = {}): Core {
   // on the interface the home listens on).
   const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
-  const workbench = createWbFrames({ log, runner: () => runner, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
+  /** Merged, put down or replaced: nothing to come back to in its change. */
+  const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
+  /** A task put down can be put back, and its copy with what they wrote is still there: only without the copy is that over. */
+  const copyGone = (id: string) => ((p) => !p || p.kind !== "repo" || !p.worktree || (p.device && p.device !== "local" ? log.read({ kinds: ["copy_tidied"], text: id, limit: 50 }).some((e) => (e.body as Bodies["copy_tidied"]).taskId === id) : !existsSync(p.worktree)))(tasks.get(id)?.place);
+  // What they edited holds a merge of its pull request as long as that is open, whatever became of the task.
+  const edits = (editsRef = createEdits({ dataDir, clock, closed: (id) => changeClosed(id) && !tasks.get(id)?.prs?.some((p) => p.state === "open") && copyGone(id), named: (id) => [...new Set((log.read({ stream: `task:${id}`, kinds: ["task_event"], has: ["effect"], limit: 50_000 }) as LogEvent<"task_event">[]).map((e) => e.body.raw as { effect?: unknown; path?: unknown } | undefined).flatMap((x) => (x?.effect === "user_edit" && typeof x.path === "string" ? [x.path] : [])))] }));
+  /** D1285: what they edited themselves, in any copy of it, that a merge of the pull request would leave behind. */
+  editsOut = (pr, its, head, since) => leftIn(edits, copiesOf(pr, its), (id, q) => runner!.workbench!(id, q, {}), head ?? "", since);
+  const workbench = createWbFrames({ log, merging: (id) => !!prMergesRef?.busy(id) || !!finishRef?.busy(id), looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits, standing: (id) => {
+    const c = tasks.get(id);
+    if (!c) return undefined;
+    // Its last report or its last step, whichever is later: a check it ran since is never denied.
+    const saidAt = () => (c.lastReport ? log.read({ stream: `task:${id}`, kinds: ["report", "task_event"], has: ["summary", "tool"], limit: 1 }).at(-1)?.ts : undefined);
+    return { pr: !!c.prs?.some((p) => p.state === "open"), repo: c.place.kind === "repo", saidAt };
+  }, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
     const dev = tasks.get(id)?.place.device;
     const l = dev && dev !== "local" ? workersRef?.link(dev) : undefined;
     return l ? { id: l.id, name: l.name } : undefined;
@@ -4779,10 +4896,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     flushUpdate();
   };
   // D1159: Merge on a task's open PR, and the merges that wait until they can.
-  const prMerges = createPrMerges({ log, tasks, clock, gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) });
+  const prMerges = (prMergesRef = createPrMerges({ log, tasks, clock, leftOut: (pr, id, head, since) => editsOut!(pr, [id], head, since), touched: (pr, id) => copiesOf(pr, [id]).some((x) => edits.touched(x) > 0), onPr: (pr) => copiesOf(pr), gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) }));
   const ws = createWsHandler({
     opened: () => readyToRead(),
     prMerges,
+    recount: (taskId) => void changes.refresh(taskId),
     standIn: { undo: (id) => api.standIn?.undo(id) ?? { ok: false as const, error: "answers for you are not available" }, kinds: () => api.standIn?.kinds() ?? [], prepared: () => api.standIn?.prepared() ?? [], move: (kind, dir) => api.standIn?.move(kind, dir) ?? { ok: false as const, error: "answers for you are not available" } },
     home: {
       fp: identity.fp,
@@ -4803,6 +4921,29 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
+    // D1288: worked out only for a window that shows it: a home where nobody does has no land at all.
+    land: {
+      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => isAuto(k) && (k.life === "on" || k.life === "paused")).map((k) => k.id), day: dayKey(clock.now(), zone()) }),
+      opened: land.opened,
+    },
+    things: {
+      look: (who: object, on: boolean) => {
+        thingsBack.look(who, on);
+        if (on) onHandChanged(); // what happened counts from their last look now
+      },
+      apart: (id: string, on: boolean) => {
+        const c = tasks.get(id);
+        if (!c || thingLinks.apart(id) === on) return false;
+        log.append({ persona: c.persona, stream: `task:${id}`, origin: "user", kind: "thing_link", body: { taskId: id, part: !on, by: "user" } });
+        return true;
+      },
+      /** They put these in a group of theirs: one that stood under an Auto is a thing of its own from then on. */
+      placed(ids: readonly string[]) {
+        for (const id of ids) if (thingLinks.of(id).startsWith(autoThing(""))) this.apart(id, true);
+      },
+      /** The person changed the group these are in: on the land they walk there at once. */
+      put: (ids: readonly string[]) => land.put(ids.map((id) => thingLinks.of(id))),
+    },
     core: api, settlePins, tasksOpened: createTasksOpened(dataDir, clock), going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), agreed: (id: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "both" ? !!o.id && agreedRef.keepBoth(id, o.id) : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again" | "rest", item?: string) => !pieceListsRef ? false : op === "rest" ? (pieceCheckRef?.rest(id) ?? false) : op === "good" && !item ? pieceCheckRef?.state(id) === "given" && pieceListsRef.allGood(id) : op === "good" || op === "again" ? ((p) => !!p && (op === "good" ? (pieceListsRef.say(id, p.id, true), true) : p.state === "open" || (pieceCheckRef?.rest(id, p.id) ?? false)))(pieceListsRef.of(id).pieces.find((p) => p.id === item)) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));
   onHandChanged = ws.onHandChanged;
@@ -4912,8 +5053,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   const testing = process.env.NODE_ENV === "test" && !u.fetch;
   const release = createReleaseWatch({ dataDir, fetch: u.fetch, timer: !testing, env: testing ? { ...process.env, DUCTER_UPDATE_CHECK: "off" } : process.env });
   const compiled = import.meta.url.includes("$bunfs") || import.meta.path.includes("$bunfs");
-  const selfHow = u.how ?? updateHow({ compiled, platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
+  const box = u.box ?? (compiled ? boxOf(dataDir) : undefined); // D1300
+  const selfHow = u.how ?? updateHow({ compiled, ...(box ? { box } : {}), platform: process.platform, execPath: u.execPath ?? process.execPath, image: inImage() });
   const version = u.version ?? DUCTER_VERSION;
+  let updater: Updater | undefined;
   const updates = createUpdates({
     dataDir,
     log,
@@ -4922,9 +5065,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     self: { execPath: u.execPath ?? process.execPath, how: selfHow, arch: process.arch, port: opts.port ?? Number(process.env.DUCTER_PORT || 7777), env: process.env },
     name: () => thisComputer(u.homeName),
     version,
+    ...(box && selfHow === "self" ? { box, again: () => stillFn?.("update"), leftToUpdater: () => ((v) => Boolean(v && !v.missed))(updater?.view()) } : {}),
     workers: () => ({
       online: () =>
-        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}) })),
+        workers.online().map((w) => ({ id: w.deviceId, name: w.name, ...(w.hello?.version ? { version: w.hello.version } : {}), how: saidHow(w.hello?.how), ...(w.hello?.asksApp ? { asksApp: true } : {}), ...((b) => (b ? { box: b } : {}))(boxHeard(w.hello?.box)) })),
       update: async (id, args) => {
         const link = workers.link(id);
         if (!link) return { ok: false, reason: "offline" };
@@ -4946,8 +5090,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   updatesRef = updates;
   // D1232: only in the image is there anything beside it that asks.
-  const updater: Updater | undefined =
-    selfHow === "image" ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
+  updater =
+    selfHow === "image" || box ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
   // research/244 rule 6: a held update note is said at the next quiet gap, not only at a hello.
   const updateTimer = setInterval(flushUpdate, 30_000);
   (updateTimer as { unref?: () => void }).unref?.();
@@ -5483,6 +5627,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const pusher = createPusher({
     log,
     decisionOf: (id) => decisions.get(id),
+    stands: (id) => decisions.stands(id),
     store: push,
     clock,
     personaName: () => persona.name,
@@ -5770,6 +5915,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (card.untrusted) return { ok: false, error: "This task started from content that isn't the user's own words, so its PR goes only on the user's own Go. Nothing was pushed. Ask with report_to_main: needs_input, a blocking question with step pr_open." };
       // D1282: it asked the person about this very step, and they haven't answered: what it was told since is no answer.
       if (openAsk(taskId, "pr_open")) return { ok: false, error: "You asked the user about opening this PR and they haven't answered. Nothing was pushed; wait for their answer." };
+      // D1305: what another AI's look left open on this work is the person's to weigh, whatever they let go.
+      const left = log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 200 }).map((e) => (e.body as Bodies["report"]).look?.left).findLast(Boolean);
+      if (left?.length) return { ok: false, error: `Another AI's look at this work left something open (${left.map((x) => `"${x}"`).join("; ").slice(0, 400)}), so its PR goes only on the user's own Go. Nothing was pushed. Put it right and report again, or ask with report_to_main: needs_input, a blocking question with step pr_open.` };
       await standing.settled("pr_open", { taskId, ...whereOf(taskId) });
       const s = prOpenGo(taskId);
       if (!s) return { ok: false, error: "The user hasn't said this may go without asking here. Nothing was pushed; offer it in your report." };
@@ -6050,7 +6198,30 @@ export function startCore(opts: CoreOptions = {}): Core {
     // Let in: this one stops, and the same process starts over as the moved Ducter (main.ts).
     changed: () => void (incomingStand(dataDir) === "arrived" && stillFn?.()),
     self: opts.self ?? [],
+    ...(opts.backups?.start ? { job: opts.backups.start } : {}),
+    ...(opts.backups?.places ? { places: opts.backups.places } : {}),
   });
+  // D1212: the nights, and where the backups go. All of it in processes of their own.
+  const backups = createBackupDoor({
+    dataDir,
+    gate: () => gate,
+    start: opts.backups?.start ?? jobStarter(opts.self ?? [], { now: () => clock.now() }),
+    frozen: () => frozen || resting,
+    quiet: () => push.settings().quiet ?? null,
+    zone: () => settings.get().quiet?.tz ?? opts.work?.defaultZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    clock,
+    ...(opts.backups?.places ? { places: opts.backups.places } : {}),
+    ...(opts.backups?.giveUpMs ? { giveUpMs: opts.backups.giveUpMs } : {}),
+    forget: (again) => log.forget?.({ again }),
+    idle: () => !runningTasks().length,
+    restart: () => void setTimeout(() => stillFn?.(), 100).unref?.(), // the answer goes out first
+    say(text) {
+      if (!quietGap({ log, decisions, now: clock.now(), quiet: push.settings().quiet ?? null })) return false;
+      log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: text(langNow()) } });
+      return true;
+    },
+  });
+  backupsRef = backups;
   const server = Bun.serve<WsData | WorkerSocketData>({
     hostname,
     port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
@@ -6126,7 +6297,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const back = await handleOAuthCallback(req, connections.finishSignIn);
       if (back) return back;
       // D1211: a move's own door asks for itself: a page's words by a device's token, the other computer's by the code.
-      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address);
+      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address) ?? backups.handle(req, srv.requestIP(req)?.address);
       if (moving) return moving;
       // Off-machine callers need a paired device token (auth.ts); /pair is answered here.
       const g = await gate.check(req, srv.requestIP(req)?.address);
@@ -6297,6 +6468,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         const asks = new Map<string, ReturnType<typeof createHarnessAsk>>();
         const askOf = (id: string) => asks.get(id) ?? asks.set(id, createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => (id !== persona.id && partners.get(id)?.brain) || brainInUse(), dataDir, cheap: true, dir: "task-names", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })).get(id)!;
         taskNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        thingReader.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        waitWords.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        thingNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        gists.again(openNow().filter((id) => ["blocked", "needs_you", "working"].includes(tasks.get(id)?.attention ?? ""))); // one-time, for what was read before D1259
       }
       // D661 (private research, 2026-11-27 §3.3 rule 4): each report in one line to the person, on the same
       // cheap model as a Keep's round. Not in tests (a fake agent would take it for a task's session).
@@ -6435,6 +6610,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     async stop() {
       moveDoor?.stop();
+      backups.stop();
       workAsk?.rest();
       clearTimeout(goingFirst);
       clearTimeout(pastSoon);
@@ -6520,6 +6696,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       memPlugins.stop();
       gists.stop();
       taskNames.stop();
+      thingNames.stop();
+      waitWords.stop();
+      thingReader.stop();
+      thingsBack.stop();
       release.stop();
       void server.stop(true); // awaiting hangs in Bun 1.3 when a WebSocket was open
       callStore.close();

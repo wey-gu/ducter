@@ -37,7 +37,7 @@ import { MAX_RULES, tidyRules, placeRuleText, type RulesStore } from "./rules.ts
 import type { Loadout } from "./loadout.ts";
 import type { ConnectionsStore } from "./connections.ts";
 import { firstScreen, partnerScreen, starters, type FirstScreenInput } from "./first-screen.ts";
-import { firstWords, forgetFirstWordsIn, lookWords } from "./first-words.ts";
+import { firstWords, lookWords } from "./first-words.ts";
 import { addKey } from "./api-key.ts";
 import { KEY_PROVIDER_INFO, keyProviderOf, keyWords, normalizeTag } from "@ducter/protocol";
 import type { FirstFolder } from "./first-words.ts";
@@ -101,6 +101,8 @@ export interface WsData {
   /** D1095: the client reads On hand as changes (hello.changes), and On hand as it was last sent it. */
   changes?: boolean;
   onHandWas?: OnHandParts;
+  /** D1288: it shows the land, so its On hand has it. */
+  land?: boolean;
   /** D1183: the last conversation event sent to this socket in order (hello's replay, then live). */
   sentTo?: number;
   /** D1105: what the small app open here read of Ducter's, and what it said then (app id + name → its stamp). */
@@ -133,7 +135,7 @@ export interface WsData {
 // D988: a checkpoint changes what an Auto's round at work says it is doing now.
 /** D1159: the way on from a task put down. */
 const PUT_BACK: RefusalWay[] = [{ do: "act", action: "undrop" }];
-const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "next_step"]);
+const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "thing_link", "next_step", "wait_said"]);
 /** D284: frames longer than this go gzipped to a client that asked (hello.gzip). */
 const GZIP_MIN = 16 * 1024;
 const REDACTED = new Set<string>(["events", "channel_history", "task_history", "task_index", "on_hand", "on_hand_change", "task_new_result", "action_result"]);
@@ -210,6 +212,8 @@ export interface WsDeps {
   loadout?: Loadout;
   /** D1159 */
   prMerges?: import("./pr-merges.ts").PrMerges;
+  /** D1285: a merge was refused: what the branch holds, and what is in its way, counted again. */
+  recount?: (taskId: string) => void;
   /** D390: each agent's live models (models.ts, D202): the partner's on the home, for Settings › Partner; absent in tests that don't need it. */
   models?: import("./models.ts").ModelCatalog;
   /** D288: each agent's account usage limits (account-usage.ts); absent in tests that don't need it. */
@@ -296,6 +300,10 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
+  /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
+  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void; put(taskIds: readonly string[]): void };
+  land?: { of(o: OnHand): import("@ducter/protocol").LandView; opened(): void };
+
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
@@ -463,10 +471,15 @@ export function createWsHandler(deps: WsDeps) {
     return p;
   };
   const send = (ws: ServerWebSocket<WsData>, f: ServerFrame) => {
-    if (f.t === "on_hand" && ws.data.changes) {
-      const was = ws.data.onHandWas;
-      const now = (ws.data.onHandWas = partsOf(f.onHand));
-      if (was) f = onHandChange(f.onHand, was, now);
+    if (f.t === "on_hand") {
+      const { onHand } = f;
+      const land = ws.data.land ? deps.land?.of(onHand) : undefined; // D1288
+      if (land) f = { t: "on_hand", onHand: { ...onHand, land } };
+      if (ws.data.changes) {
+        const was = ws.data.onHandWas, all = partsOf(onHand);
+        const now = (ws.data.onHandWas = land ? { ...all, keys: new Map(all.keys).set("land", JSON.stringify(land)) } : all);
+        if (was) f = onHandChange(f.onHand, was, now);
+      }
     }
     const s = JSON.stringify(fresh(REDACTED.has(f.t) ? redactDeep(f) : f));
     // D284: a task's history over a slow link (a VPS behind a tunnel) is mostly tool output that
@@ -1090,19 +1103,12 @@ export function createWsHandler(deps: WsDeps) {
     log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: out.text, first: out.first, ...(out.inLang ? { inLang: out.inLang } : {}) } });
   };
 
-  /** The channel's messages that hold what the records said (the first words of D298, the answers to a look). */
-  const fromRecords = () => log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }).filter((e) => (e.body as Bodies["ai_msg"]).first?.starts.some((s) => s.from !== "everyday" && s.from !== "look") || (e.body as Bodies["ai_msg"]).first?.look);
-
   /**
    * D327: forget what the records said: every message holding it is rewritten without it (the Log's
    * one exception to append-only), and every summary read is dropped. `folder`: only that folder's.
    */
   const forgetRecords = (folder?: string) => {
-    for (const e of fromRecords()) {
-      const b = e.body as Bodies["ai_msg"];
-      const next = forgetFirstWordsIn({ text: b.text, ...(b.first ? { first: b.first } : {}), ...(b.inLang ? { inLang: b.inLang } : {}) }, { ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
-      if (next) log.forgetIn?.(e.seq, { ...b, ...next });
-    }
+    log.forget?.({ ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
     if (!folder) deps.firstWords?.forget?.();
   };
 
@@ -1149,6 +1155,7 @@ export function createWsHandler(deps: WsDeps) {
       case "hello": {
         if (f.gzip === true) ws.data.gzip = true;
         ws.data.changes = f.changes === true;
+        ws.data.land = f.land === true;
         ws.data.onHandWas = undefined; // each hello starts from the whole
         if (typeof f.missed === "string" && f.missed) clientLine(`${deviceName(ws)}: asks again for what it missed (${f.missed.replace(/\s+/g, " ").slice(0, 160)})`); // D1183
         if (f.client === "handset") {
@@ -1193,7 +1200,7 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened", "land"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
         if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });
@@ -1408,6 +1415,8 @@ export function createWsHandler(deps: WsDeps) {
             if (!r.ok) throw new Error(r.error ?? "That card was answered already.");
             return;
           }
+          // D1301: a permission is kept by the person's own tap, never through the CLI (a task can run that).
+          if (ws.data.client === "cli") throw new Error("Only the user's own tap on the card keeps this. Nothing changed; the card is still open in Ducter.");
           const r = deps.core.always?.tap(f.decisionId);
           if (!r) throw new Error("This one is asked each time.");
           if (!r.ok) throw new Error(r.error);
@@ -1615,6 +1624,8 @@ export function createWsHandler(deps: WsDeps) {
           const inFlight = taskSending.get(key);
           if (inFlight) return void send(ws, { t: "sent", taskId: f.taskId, delivered: await inFlight, ...(f.clientId ? { clientId: f.clientId } : {}) });
         }
+        // D1301: another program's words (a task can run the CLI too) are no go for a write nobody vouches for.
+        if (ws.data.client === "cli") log.append({ ...(target.persona ? { persona: target.persona } : {}), stream: `task:${f.taskId}`, origin: "system", kind: "task_event", body: { taskId: f.taskId, role: "system", from: "ducter", raw: { carries: ["cli"] } } });
         // Answering the task directly answers its open question too (no later Go re-wakes it).
         decisions.answeredByMessage(f.taskId, f.text ?? "", "user");
         // D268: sent while it works, it steers by default; "queue" waits for the turn to end.
@@ -1775,6 +1786,7 @@ export function createWsHandler(deps: WsDeps) {
               if (card.attention === "dropped") return no(refuse("task_dropped", undefined, PUT_BACK));
               if (card.attention === "working") return no(refuse("still_working"));
               const m = await r.merge(f.taskId, { commit: card.title, ...(f.how === "without" ? { without: true } : {}) });
+              if (!m.ok) deps.recount?.(f.taskId);
               // D973: merged only with the merge commit git gave back.
               const merged = m.ok ? readBack(m.ref) : undefined;
               if (merged) noteUserAction(f.taskId, `the user merged this task's branch into its base branch (${merged.slice(0, 7)})`, { act: "merge", ref: merged });
@@ -3129,6 +3141,7 @@ export function createWsHandler(deps: WsDeps) {
       case "task_group": {
         const g = deps.taskGroups?.();
         if (!g) throw new Error("groups aren't available here");
+        const were = f.op === "dissolve" && f.groupId ? (g.get(f.groupId)?.members ?? []).flatMap((m) => ("taskId" in m ? [m.taskId] : [])) : [];
         const r = await g.frame(f);
         // D1036: a change that carried its id is answered with it (the client showed it at once).
         const gcid = typeof f.clientId === "string" && f.clientId ? f.clientId : "";
@@ -3136,6 +3149,8 @@ export function createWsHandler(deps: WsDeps) {
         // D966: a group taken apart lets go of its pin and its place; its to-dos go back to 最近.
         if (f.op === "dissolve" && f.groupId) deps.sidebar?.forget({ kind: "group", id: f.groupId });
         else await deps.settlePins?.();
+        if ((f.op === "make" || f.op === "add") && Array.isArray(f.taskIds)) deps.things?.placed(f.taskIds.filter((x) => typeof x === "string"));
+        deps.things?.put([...were, ...(Array.isArray(f.taskIds) ? f.taskIds : []), f.member].filter((x): x is string => typeof x === "string"));
         if (gcid) send(ws, { t: "task_group_result", ok: true, clientId: gcid, ...("group" in r && r.group ? { groupId: (r.group as { id: string }).id } : {}) });
         return;
       }
@@ -3948,6 +3963,21 @@ export function createWsHandler(deps: WsDeps) {
         sendList(ws);
         return;
       }
+      case "land_show":
+        if (typeof f.on !== "boolean" || ws.data.client === "cli") return;
+        ws.data.land = f.on;
+        if (f.on) deps.land?.opened();
+        send(ws, { t: "on_hand", onHand: tasks.onHand() });
+        return;
+      case "things_look":
+        if (typeof f.on === "boolean" && ws.data.client !== "cli") {
+          if (f.on && !f.again && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
+          deps.things?.look(ws, f.on);
+        }
+        return;
+      case "thing_apart":
+        if (typeof f.taskId === "string" && typeof f.on === "boolean") deps.things?.apart(f.taskId, f.on);
+        return;
       case "task_list_act": {
         const op = (["off", "on", "good", "again", "rest"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
@@ -4339,6 +4369,7 @@ export function createWsHandler(deps: WsDeps) {
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
         sockets.delete(ws);
+        deps.things?.look(ws, false);
         if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}`);
         if (ws.data.sink) void deps.browser?.live.drop(ws.data.sink);
         if (ws.data.phoneSink) void deps.ownPhone?.drop(ws.data.phoneSink);

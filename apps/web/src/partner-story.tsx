@@ -6,9 +6,12 @@
 import { accountKey, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, switchedOn, tasksDevice, tasksOn, tasksWhere, troubleWay, type AiTrouble, type TaskAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
 import { PARTNER_RESERVE, type RuleView } from "@ducter/protocol/src/loadout.ts";
 import { words } from "@ducter/protocol/src/lang.ts";
+import { unsaidKept } from "@ducter/protocol/src/write-told.ts";
 import { useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { landOn } from "./set-land.ts";
+import { useBackup } from "./backup-settings.tsx";
+import { forgotSaid, joined } from "./backup-words.ts";
 import { Coin } from "./coin.tsx";
 import { DecideRows, decideState } from "./quick-calls.tsx";
 import { AddRow, Btn, DangerButton, OpenRow, Seg, Switch, Toggle } from "./controls.tsx";
@@ -667,6 +670,7 @@ const agentNameOf = (a: string) => AGENT_NAMES[a] ?? a;
  *  tasks, and a look the person asked for), the agents Past tasks hides (D299), the folders left out (D327). */
 function RecordsRows() {
   const f = A.S.first;
+  const kept = useBackup()?.view; // D1212: what is forgotten here leaves the backups too
   if (!f) return null;
   const looks = f.looks !== false;
   const hidden = (f.outsideHidden ?? []) as OutsideAgent[];
@@ -675,7 +679,7 @@ function RecordsRows() {
   const setLooks = (on: boolean) => {
     A.send({ t: "local_agents", on });
     f.looks = on;
-    say("records", t(on ? "said.records.on" : "said.records.off"));
+    say("records", on ? t("said.records.on") : joined(A.L, t("said.records.off"), forgotSaid(A.L, kept)));
     A.changed();
   };
   const show = (agent: OutsideAgent) => {
@@ -876,6 +880,7 @@ export function writeName(c: { connection: string; title?: string; kind?: string
 function WriteGoRow({ x }: { x: StandingView }) {
   const c = x.conn!;
   const what = writeName(c, "go");
+  const kept = unsaidKept(A.L.lang, c); // D1301: its one place, and what the service doesn't say
   return (
     <li>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -887,8 +892,11 @@ function WriteGoRow({ x }: { x: StandingView }) {
         <small class="tapped">
           {/* The connection is in the name when the service gives the action none. */}
           {(c.title || c.account) && <span>{c.account ? t("standing.write.account", c.connection, c.account) : t("standing.write.where", c.connection)}</span>}
-          <span class={c.title || c.account ? "when" : undefined}>{t(c.inverse ? "standing.write.undo" : "standing.write.noUndo")}</span>
+          {kept && <span>{kept.where}</span>}
+          {/* What the service didn't say about undoing is its own line under this one. */}
+          {(c.inverse || !kept) && <span class={c.title || c.account || kept ? "when" : undefined}>{t(c.inverse ? "standing.write.undo" : "standing.write.noUndo")}</span>}
         </small>
+        {kept && <small>{kept.unsaid}</small>}
         {x.by === "tap" ? (
           <small class="tapped">
             <span>{t("standing.tapped", x.text)}</span>

@@ -1,16 +1,25 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
+import { causeOf, isTurnCause } from "@ducter/protocol/src/turn-door.ts";
+import { sameName } from "@ducter/protocol/src/task-name.ts";
 import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
 import { plainCopy } from "./plain-copy.ts";
 import { wakesTask } from "./waiters.ts";
 import type { Attention, Bodies, LogEvent, OnHand, PastMark, Place, Residency, TaskCard } from "@ducter/protocol";
 import { isDoneToday } from "@ducter/protocol/src/done-today.ts";
 import { untrustedJoin, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
-import { mergedElsewhere, mergeStopStands, prGoesOn, prUrl, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
+import { mergedSays, mergeStopStands, prGoesOn, prUrl, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { handoffLine, type HandoffBody, type HandoffLine } from "@ducter/protocol/src/handoff.ts";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CheckKind, TaskChecks } from "@ducter/protocol/src/task-name.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { source } from "./kept.ts";
+
+/** D1296: words to a task that answer what it asked: an answer brought to it, or the person's own to it. */
+const answers = (b: Bodies["task_event"]): boolean => {
+  const raw = b.raw as { cause?: unknown; answer?: boolean } | undefined;
+  const cause = causeOf({ from: b.from, ...(isTurnCause(raw?.cause) ? { cause: raw.cause } : {}), ...(raw?.answer ? { answer: true } : {}), ...(b.conversation ? { conversation: true } : {}) });
+  return cause === "answer" || cause === "person" || !!raw?.answer;
+};
 
 /** D120: the partner's call changed before its brief arrived, so this early open was dropped unstarted (runner.ts). */
 export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.attention === "dropped" && c.reason === "not started";
@@ -18,7 +27,7 @@ export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.att
 /** D1226: a title no name came of this many times keeps it: never asked about at every start for ever. */
 export const NAME_TRIES = 3;
 
-export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "task_gist", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
 
 const PROJECTED = new Set<string>(PROJECTED_KINDS);
 
@@ -63,6 +72,10 @@ export const taskStream = (taskId: string) => `task:${taskId}`;
 export const isActive = (a: Attention) => ACTIVE.includes(a);
 
 export interface CoreRegistry extends TaskRegistry {
+  /** The tasks that have this pull request ("owner/name#12"), ended ones too, without copying a card. */
+  onPr(pr: string): string[];
+  /** Every repository a task works in or has a pull request in ("owner/name", small letters), without copying a card. */
+  repos(): ReadonlySet<string>;
   /** D1229: where in the Log they last stopped or ended it, and have not gone on since; 0: nowhere. */
   stoppedAt(taskId: string): number;
   /** Where in the Log a Stop of theirs last ended; 0: never. */
@@ -93,6 +106,12 @@ export interface CoreRegistry extends TaskRegistry {
   /** D1226: every task of a partner's under way, as its lists have it now (`as`: a check of other work). */
   nameRows(persona: string): { taskId: string; title: string; name?: string; as?: string }[];
   titleOf(taskId: string): string | undefined;
+  /** D1259: its name is no word of the person's, and it was never replaced before. */
+  mayRename(taskId: string): boolean;
+  /** D1259: the name it was given then, if none came after it. */
+  givenName(taskId: string): string | undefined;
+  /** D1259: the sentences of its last report's long questions that are the question itself. */
+  asksOf(taskId: string): string[][] | undefined;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
   /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
@@ -135,6 +154,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const checkOf = (id: string) => saidChecks.get(id) ?? readChecks.get(id);
   const nameTries = new Map<string, { title: string; n: number }>();
   const partnerNamed = new Set<string>();
+  /** D1259: given a name in the place of one that said nothing: once. */
+  const renamed = new Set<string>();
+  const askWords = new Map<string, string[][]>();
   const readOf = new Map<string, string>(); // the title core's call last read each task by
   /** The work each check is about in the end (a review of a review is about the same work), with its checks in the order they were opened. */
   let byWork: { of: Map<string, string>; checks: Map<string, { id: string; as: CheckKind }[]> } | undefined;
@@ -206,6 +228,12 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           if (raw?.acp && c0) c0.acp = raw.acp;
         }
         const b = e.body as Bodies["task_event"];
+        // D1296: its question was answered without a card (a push on an earlier Go, a yes kept): the answer itself is
+        // what is on the Log. The report asks nothing any more, or the task says 等你 with nowhere to answer.
+        if (b.role === "user" && b.taskId) {
+          const c0 = cards.get(b.taskId);
+          if (c0?.lastReport?.state === "needs_input" && !c0.reportAnswered && !c0.pendingDecision && answers(b)) (c0.reportAnswered = true), delete c0.waitsFor;
+        }
         if (b.taskId && isStepEvent(b)) latest.set(b.taskId, slimStep(e)), lookedUp.add(b.taskId);
         // D651 (private research, 2026-11-28): an imported task's day is the source's, not when this home
         // happened to copy it in. A later grown thread moves it to its newest message's time.
@@ -284,7 +312,15 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const b = e.body as Bodies["task_named"];
         const c = cards.get(b.taskId);
         if (!c) break;
-        if (b.name) c.name = b.name;
+        if (b.name && b.name !== c.name) {
+          const old = [b.was ?? c.name, ...(c.was ?? [])].filter((x): x is string => !!x && !sameName(x, b.name!));
+          if (old.length) c.was = [...new Set(old)].slice(0, 5);
+          c.name = b.name;
+        }
+        if (b.was) {
+          renamed.add(b.taskId);
+          break; // it says nothing of what the task is
+        }
         // What the partner calls it stands over a name it would only borrow by a reading.
         if (b.by === "partner") partnerNamed.add(b.taskId);
         else if (b.name || b.as || b.none) {
@@ -357,7 +393,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           return;
         }
         // D602: a PR the task let go keeps its row (it may still be open on GitHub) and holds nothing open.
-        const pr: TaskPR = { pr: b.pr, url: prUrl(b.pr), state: state ?? "open", at: e.ts, ...(b.seen.standing ? { standing: b.seen.standing } : {}), ...(b.seen.letGo ? { letGo: b.seen.letGo } : {}), ...(was?.merge && (mergedElsewhere(was) || ((state ?? "open") === "open" && !b.seen.letGo && (was.merge.state === "waiting" || mergeStopStands(was.merge, was.standing, b.seen.standing)))) ? { merge: was.merge } : {}) };
+        const pr: TaskPR = { pr: b.pr, url: prUrl(b.pr), state: state ?? "open", at: e.ts, ...(b.seen.standing ? { standing: b.seen.standing } : {}), ...(b.seen.letGo ? { letGo: b.seen.letGo } : {}), ...(was?.merge && (mergedSays(was) || ((state ?? "open") === "open" && !b.seen.letGo && (was.merge.state === "waiting" || mergeStopStands(was.merge, was.standing, b.seen.standing)))) ? { merge: was.merge } : {}) };
         c.prs = [...rest, pr];
         if (pr.state !== "open" && was?.state !== pr.state) c.updatedAt = e.ts; // a let-go changes nothing about when its work ended (D602)
         break;
@@ -442,11 +478,13 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c) return;
         const was = c.attention;
-        c.attention = b.attention;
+        // D1296: an older Ducter wrote 等你 again for a question that was answered: it rests, and waits for what it waits for.
+        const over = b.attention === "needs_you" && !!b.waitsFor && !!c.reportAnswered && !c.pendingDecision;
+        c.attention = over ? "blocked" : b.attention;
         c.residency = b.residency;
         c.reason = b.reason;
         // D645 (private research, 2026-11-27 §3.7, B4): what it waits for when the person owes it an answer.
-        if (b.waitsFor) c.waitsFor = b.waitsFor;
+        if (b.waitsFor && !over) c.waitsFor = b.waitsFor;
         else delete c.waitsFor;
         // D395: why it couldn't start, until it is started again.
         if (b.cant) c.cant = b.cant;
@@ -498,6 +536,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         delete c.acting;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
+        if (c.gist) (({ waits: _w, act: _a, doing: _d, ...rest }) => (c.gist = rest))(c.gist); // D1259: what the last one waited for is over, or said anew
         reportSeqOf.set(b.taskId, e.seq);
         break;
       }
@@ -508,7 +547,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c || b.reportSeq < (reportSeqOf.get(b.taskId) ?? 0)) break;
         if (c.reportAnswered && c.lastReport?.state === "needs_input" && b.reportSeq === reportSeqOf.get(b.taskId)) break;
-        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq };
+        b.asks ? askWords.set(b.taskId, b.asks) : askWords.delete(b.taskId);
+        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}), ...(b.person && b.act ? { act: b.act } : {}), ...(b.doing ? { doing: b.doing } : {}) };
         break;
       }
       case "decision": {
@@ -596,7 +636,34 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     }
   };
 
-  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: [...PROJECTED_KINDS] })) apply(e);
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: PROJECTED_KINDS.filter((k) => k !== "task_gist") })) apply(e);
+  // D1296: turns aren't read above; for the few live ones whose question has no card, whether it was answered is.
+  for (const c of cards.values()) {
+    if (c.lastReport?.state !== "needs_input" || c.reportAnswered || c.pendingDecision || !isActive(c.attention)) continue;
+    const since = log.read({ stream: taskStream(c.taskId), kinds: ["task_event"], text: '"role":"user"', fromSeq: reportSeqOf.get(c.taskId) ?? 0, limit: 200 });
+    if (!since.some((e) => ((b) => b.role === "user" && answers(b))(e.body as Bodies["task_event"]))) continue;
+    c.reportAnswered = true;
+    if (c.attention === "needs_you" && c.waitsFor) c.attention = "blocked";
+    delete c.waitsFor;
+  }
+  // Each card's line (task_gist), one for every report there ever was, is read when the card is first shown:
+  // the newest in one go, the rest each by its task.
+  const lineRead = new Set<string>();
+  const readLines = (shown: readonly TaskCard[]) => {
+    const left = shown.filter((c) => c.lastReport && !lineRead.has(c.taskId));
+    if (!left.length) return;
+    const newest = new Map<string, LogEvent>();
+    if (!lineRead.size && left.length > 5) for (const e of log.read({ kinds: ["task_gist"], limit: 200 })) newest.set((e.body as Bodies["task_gist"]).taskId, e);
+    for (const c of left) {
+      lineRead.add(c.taskId);
+      const e = newest.get(c.taskId) ?? log.read({ stream: taskStream(c.taskId), kinds: ["task_gist"], limit: 1 })[0];
+      if (!e || c.gist) continue;
+      apply(e);
+      // Of an earlier report: what it says stands, what it waited for is over.
+      const b = e.body as Bodies["task_gist"];
+      if (!c.gist && !c.reportAnswered && b.reportSeq < (reportSeqOf.get(c.taskId) ?? 0)) c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq };
+    }
+  };
   // D1229: before anybody else hears of an event, so whoever asks because of it is told what is so now.
   const stands = createStands();
   readStands(stands, (r) => log.read(r));
@@ -607,7 +674,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     const b = e.body as { taskId?: string; decisionId?: string; from?: { task?: string }; raw?: { acp?: unknown } };
     switch (e.kind) {
       case "task_event":
-        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported)) cardMoved.changed(b.taskId);
+        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported || cards.get(b.taskId)?.reportAnswered)) cardMoved.changed(b.taskId);
         return;
       case "handoff":
         return void (b.from?.task && cardMoved.changed(b.from.task));
@@ -714,6 +781,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       return [...cards.values()].filter((c) => c.persona === persona && underWay(c)).map((c) => ({ taskId: c.taskId, title: c.title, ...((n) => ({ ...(n.name ? { name: n.name } : {}), ...(n.role ? { as: n.role.as } : {}) }))(nameIn(c)) }));
     },
     titleOf: (id) => cards.get(id)?.title,
+    mayRename: (id) => ((c) => !!c && !renamed.has(id) && !markOf(c.persona, id)?.name)(cards.get(id)),
+    givenName: (id) => ((c) => (c && renamed.has(id) && !markOf(c.persona, id)?.name ? c.name : undefined))(cards.get(id)),
+    asksOf: (id) => askWords.get(id),
     namesNow(persona, not) {
       return [...new Set([...cards.values()].flatMap((c) => (c.persona === persona && c.taskId !== not && underWay(c) ? (nameIn(c).name ?? []) : [])))];
     },
@@ -731,6 +801,23 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     sourced: (ref) => {
       const out: TaskCard[] = [];
       for (const c of cards.values()) if (c.source && (ref === undefined || c.source.ref === ref) && !hidden.has(c.taskId)) out.push(copy(c));
+      return out;
+    },
+    // Asked once for every task in every list Ducter draws: copying each card for it was 37% of its work (hel, 2027-01-01).
+    onPr: (pr) => {
+      const want = pr.toLowerCase();
+      const out: string[] = [];
+      for (const c of cards.values()) if (c.prs?.some((x) => x.pr.toLowerCase() === want) && !hidden.has(c.taskId)) out.push(c.taskId);
+      return out;
+    },
+    repos: () => {
+      const out = new Set<string>();
+      for (const c of cards.values()) {
+        if (hidden.has(c.taskId)) continue;
+        const own = /^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1];
+        if (own) out.add(own.toLowerCase());
+        for (const x of c.prs ?? []) if (x.pr.split("#")[0]) out.add(x.pr.split("#")[0]!.toLowerCase());
+      }
       return out;
     },
     places: () => {
@@ -756,6 +843,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       const day = zone();
       const counts = { needs_you: 0, working: 0, waiting: 0, done_today: 0 };
       const tasks: TaskCard[] = [];
+      const shown: { c: TaskCard; here: boolean; going: boolean; terminal: ReturnType<typeof terminalOf> }[] = [];
       for (const c of cards.values()) {
         // A speculative open the partner replaced before it was briefed never was a task (D120).
         if (neverStarted(c)) continue;
@@ -773,15 +861,17 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const going = goingOf(c.taskId) && c.attention !== "dropped" && c.attention !== "superseded";
         const terminal = terminalOf(c.taskId); // D1161: in the person's hands, it stays in front
         const here = isActive(c.attention) || age < DAY_MS || !!pr || going || !!terminal;
-        if (here || pinnedOf(c.taskId)) {
-          const card = copy(c);
-          if (!here) card.aside = true;
-          if (going) card.going = true;
-          if (terminal) card.terminal = terminal;
-          const l = latestOf(c.taskId);
-          if (l) card.latest = plainCopy(l);
-          tasks.push(card);
-        }
+        if (here || pinnedOf(c.taskId)) shown.push({ c, here, going, terminal });
+      }
+      readLines(shown.map((x) => x.c));
+      for (const { c, here, going, terminal } of shown) {
+        const card = copy(c);
+        if (!here) card.aside = true;
+        if (going) card.going = true;
+        if (terminal) card.terminal = terminal;
+        const l = latestOf(c.taskId);
+        if (l) card.latest = plainCopy(l);
+        tasks.push(card);
       }
       tasks.sort(
         (a, b) => ORDER.indexOf(a.attention) - ORDER.indexOf(b.attention) || b.updatedAt.localeCompare(a.updatedAt),

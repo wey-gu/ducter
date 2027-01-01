@@ -14,7 +14,7 @@ import { beyondStanding, type Bodies, type LangTag, type StandingAction, type St
 import type { AskReadBody, AskReadingBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
-import { askPacket, clip, COVERED_ACTS, readAsk, refsIn, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
+import { askPacket, clip, COVERED_ACTS, readAsk, refsIn, stepsAre, type AskFacts, type AskVerdict, type AskWords, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { cardMark, goAsk, staysIn } from "./silent-go.ts";
@@ -53,6 +53,8 @@ interface Settled {
   said?: string;
   v?: AskVerdict;
   still?: Still;
+  /** Where a permission of theirs holds for this task, in words for it. */
+  own?: string;
   /** What Ducter did itself: what the task hears of it, which acts, and what came back. */
   did?: { said: string; acts: string[]; v: AskVerdict };
   ms?: number;
@@ -120,8 +122,6 @@ export const sinceLine = (changed: string, lang: LangTag | undefined) => `${word
 /** A yes to these is a yes to finishing the pull request and to nothing else. */
 /** The step of a permission each act is (D1282). An act that is none of them no permission covers. */
 const STEP_OF: Record<string, StandingAction> = { push_own_branch: "branch_push", open_pr: "pr_open", rerun_ci: "ci_rerun", progress_comment: "pr_comment", mark_ready: "pr_ready" };
-/** Where a reading found no words for it, or not enough: a permission kept for just this is enough. Any other reason stands. */
-const LIFTS = new Set<AskVerdict["why"]>(["no_words", "unproven", "theirs"]);
 const FINISH_ACTS = ["approve_or_merge_by_hand", "own_work", "hand_to_own_agent"];
 export const onlyFinishes = (acts: readonly string[]) => acts.includes("approve_or_merge_by_hand") && acts.every((x) => FINISH_ACTS.includes(x));
 /** Said on the card when they let Ducter finish such pull requests and this one isn't one: why it asks all the same. */
@@ -129,13 +129,13 @@ const BECAUSE: Record<"zh" | "en", { line: string; who: Parameters<typeof whyWit
   zh: { line: "你让我收尾自己的 PR，这个还是问你：{why}。", who: { one: "「{x}」", join: "、", none: "另一个任务" }, why: {
     unread: "GitHub 试了几次都没读全", unanswered: "复查和评论我试了几次都没读成", renamed: "它的仓库改名了", paths: "它改了工作流、版本号或发版文件", objects: "{who}说它还有问题没解决", question: "关于它还有一个问题在等你回答", over: "它已经不在开着了", draft: "它是草稿", author: "它不是你开的", fork: "它来自别的仓库", access: "你在那个仓库没有写权限", base: "它不是合进默认分支",
     hold: "有标签要求先别合", changes: "有人要求修改", awaiting: "还有人没评审", threads: "还有没解决的讨论", review: "仓库要求先有人评审", cut: "关于它要读的（讨论、任务的汇报、仓库的规矩和合并会触发的工作流）太多，一次读不完", auto: "它已经设了自动合并", way: "看不准这个仓库是怎么合并的",
-    conflict: "它和目标分支有冲突", failing: "有检查没过", unchecked: "有检查没跑", blocked: "GitHub 不让合", not_reviewed: "当前提交还没有另一个任务独立复查通过", held: "你或别人跟我说过的话里，有一句可能是要先等等", not_now: "关于它的问题你点过「先不用」", asks_first: "你说过这类先问你", unproven: "从任务的工作副本里看不出提交是谁写的，没法确认复查是独立的", asks: "有人要求等等或修改", named: "仓库规定要由人来批准",
+    conflict: "它和目标分支有冲突", failing: "有检查没过", unchecked: "有检查没跑", blocked: "GitHub 不让合", not_reviewed: "当前提交还没有另一个任务独立复查通过", held: "你或别人跟我说过的话里，有一句可能是要先等等", not_now: "关于它的问题你点过「先不用」", asks_first: "你说过这类先问你", unproven: "从任务的工作副本里看不出提交是谁写的，没法确认复查是独立的", edited: "你自己直接改的几处还没进去", asks: "有人要求等等或修改", named: "仓库规定要由人来批准",
     ships: "合并后可能会发版或部署", refused: "仓库的机器人没收下 /lgtm", failed: "我在 GitHub 上没做成", taken_back: "我收回了刚发的 /lgtm", reviewing: "接了它的{who}还没说结果", unsaid: "接了它的{who}没说结果就结束了", checks: "检查一直没跑完", pushed: "刚有新的提交", moved: "我看的时候它变了", bot: "机器人一直没合",
   } },
   en: { line: "You let me finish your own pull requests. I still ask about this one because {why}.", who: { one: '"{x}"', join: ", ", none: "another task" }, why: {
     unread: "I tried several times and couldn't read all of it on GitHub", unanswered: "I tried several times and couldn't get its review and comments read", renamed: "its repository was renamed", paths: "it changes a workflow, a version or a release file", objects: "{who} says something on it is still open", question: "you still have a question about it to answer", over: "it isn't open any more", draft: "it's a draft", author: "you didn't open it", fork: "it comes from another repository", access: "you can't write to that repository", base: "it doesn't go into the default branch",
     hold: "a label says to hold it", changes: "someone asked for changes", awaiting: "someone hasn't reviewed it yet", threads: "a discussion on it is still open", review: "the repository wants a review first", cut: "there is more to read for it (the discussion, the tasks' reports, the repository's rules, the workflows a merge starts) than fits one reading", auto: "it's already set to merge by itself", way: "I can't tell how this repository merges",
-    conflict: "it conflicts with its base branch", failing: "a check failed", unchecked: "a check didn't run", blocked: "GitHub blocks the merge", not_reviewed: "no other task has independently reviewed and passed this commit", held: "something you or someone else told me may mean it should wait", not_now: "you tapped Not now on a question about it", asks_first: "you asked to be asked first", unproven: "the copies the tasks worked in don't show who wrote its commits, so I can't tell that the review is independent", asks: "someone asks to wait or for a change", named: "the repository wants a person to approve it",
+    conflict: "it conflicts with its base branch", failing: "a check failed", unchecked: "a check didn't run", blocked: "GitHub blocks the merge", not_reviewed: "no other task has independently reviewed and passed this commit", held: "something you or someone else told me may mean it should wait", not_now: "you tapped Not now on a question about it", asks_first: "you asked to be asked first", unproven: "the copies the tasks worked in don't show who wrote its commits, so I can't tell that the review is independent", edited: "a line you edited yourself isn't in it yet", asks: "someone asks to wait or for a change", named: "the repository wants a person to approve it",
     ships: "merging it may release or deploy something", refused: "the repository's bot didn't take /lgtm", failed: "what I tried on GitHub didn't go through", taken_back: "I took back the /lgtm I had just posted", reviewing: "{who} was given it and hasn't said how it went", unsaid: "{who} was given it and ended without saying how it went", checks: "its checks still haven't finished", pushed: "it was just pushed to", moved: "it changed while I was looking", bot: "the bot hasn't merged it",
   } },
 };
@@ -149,13 +149,13 @@ const OWED_MAX = 3;
 const STILL = "Only that is covered: a merge or an approval, a push to the main branch, a message to a person, a new or closed issue, publishing, deleting, spending, keys and anything they hold back still have to be asked.";
 
 /** What the asker hears (model-visible). */
-export function notAsked(v: AskVerdict, does: string): string {
+export function notAsked(v: AskVerdict, does: string, own = ""): string {
   const quote = v.quote ? ` ("${v.quote}")` : "";
   const what = clip(does, 300);
   const out = (v.acts ?? []).filter((a) => a !== "own_work");
   // Never more than what was read: the default's own words may hold a step nobody named.
   const only = out.length ? ` This lets you do exactly this and no more: ${stepsAre(out)}.` : "";
-  if (v.would === "go" && v.words?.startsWith("rule:")) return `Not sent to the user: they already let this step go without asking${quote}. Go ahead with it: ${what}.${only} From now on in this task do that step without asking and say it in your report. ${STILL}`;
+  if (v.would === "go" && v.words?.startsWith("rule:")) return `Not sent to the user: they already let this step go without asking${quote}. Go ahead with it: ${what}.${only} From now on in this task do that step without asking and say it in your report, but only ${own || "in your own place"}: anywhere else, ask. ${STILL}`;
   if (v.would === "go") return `Not sent to the user: this is inside work they handed over${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
   if (v.would === "answer" && v.no) return `Not sent to the user: they answered this already, and it was no${quote}. Don't do it.${v.answer ? ` For this question that means: ${v.answer}` : ""} Go on with what their words leave you; if nothing is left, report that. Don't ask it again.`;
   if (v.would === "answer") return `Not sent to the user: they answered this already${quote}.${v.answer ? ` For this question that means: ${v.answer}` : ` Go ahead: ${what}.`}${only} Keep to every condition in their words. Don't ask it again. ${STILL}`;
@@ -164,6 +164,9 @@ export function notAsked(v: AskVerdict, does: string): string {
   if (v.would === "asked") return `Not sent to the user: you asked them this very thing, and they answered: "${v.answer}". Asking it again in other words gets nothing new. That answer gives you no new permission by itself: keep every safeguard and limit that stands, take the soundest way that needs none of them loosened, and get the work done that way; if there is no such way, say plainly in your report what can't be done and why. Ask again only when something is really different, and say what.`;
   return "Not sent to the user: as far as the record shows, a yes couldn't be carried out by you or by Ducter, so asking would only cost them time. Find who or what can do it (another of the user's tasks or computers, a way you haven't tried), and ask again only when a yes would really set it going; if nobody can, say plainly in your report what can't be done and why, and go on with the rest.";
 }
+
+/** What the asker of the very card they left hears (model-visible). */
+const LEFT_SO = "Not sent to the user: you asked them exactly this, they chose Not now, and they have said nothing about it since. It stays that way: don't do it, and go on with whatever doesn't need it. If something about it is new, ask again and say in the question itself what is new.";
 
 /** What a task hears when Ducter stopped between its question and the card (model-visible). */
 export const lostWords = (questions: readonly string[], did: readonly string[] = [], unsure: readonly string[] = []): string =>
@@ -196,12 +199,13 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   const anew = (v: AskVerdict, still: Still): AskVerdict => ((why) => (v.would !== "ask" && why ? { ...v, would: "ask", why } : v))(still(v));
 
   /** The read, held to the facts code knows by itself. */
-  async function read(end: number, d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string }) {
+  async function read(end: number, d: Bodies["decision"], more: { persona: string; turn?: readonly number[]; report?: Bodies["report"]; step?: string; branch?: string }, a?: Asked) {
     const ask = o.ask();
     if (!ask) return undefined;
     const still = begin(d.taskId);
     const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
+    const rule = a && ruleOf(end, a, facts);
     const v = await readAsk(async (p) => {
       try {
         return (await inTime(ask(p), end)).text;
@@ -209,13 +213,81 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
         console.warn(`[asks] ${(err as Error).message}`);
         return undefined;
       }
-    }, packet, facts);
-    return { v, packet, facts, still, ms: Date.now() - t0 };
+    }, packet, facts, rule?.kept);
+    return { v, packet, facts, still, rule, ms: Date.now() - t0 };
   }
+
+  /**
+   * D1282: a permission of theirs that is for every step a question holds, in its task's own place and nowhere else:
+   * its repository, its own pull requests and its own branch (D1305). What the task or the reading calls the place
+   * counts for nothing; anything named that code can't tell to be its own is the person's to see.
+   */
+  function ruleOf(end: number, a: Asked, f: AskFacts) {
+    const { taskId, q } = a;
+    const text = `${q.text}\n${a.does}`;
+    const low = (s: string) => s.toLowerCase();
+    const home = taskId && o.repoOf(taskId)?.toLowerCase();
+    const prs = taskId ? o.owned(taskId).map(low) : [];
+    const repos = new Set([...(home ? [home] : []), ...prs.map((x) => x.split("#")[0]!)]);
+    const branch = taskId ? o.branchOf(taskId) : undefined;
+    const named = githubNames(text).repos;
+    const refs = refsIn(text, f.items, f.repos.length === 1 ? f.repos[0] : undefined);
+    // `owner/repo` with no number may be another repository, or another branch.
+    const bare = [...text.matchAll(/(?<![\w./-])[\w.-]+\/[\w.-]+(?![\w/-])/g)].map((m) => low(m[0].replace(/\.+$/, ""))).filter((x) => /[a-z]/.test(x));
+    const here =
+      !!taskId && !a.marked.length && !a.report?.look?.left.length && !beyondStanding(text) &&
+      !q.repoDir && !q.laterPushes && (!q.branch || q.branch === branch) && (!q.to || repos.has(low(q.to))) &&
+      named.every((r) => repos.has(r)) && bare.every((x) => repos.has(x) || (!!branch && (x === low(branch) || x === `origin/${low(branch)}`)));
+    const at: RowAt = { taskId: taskId ?? "", repos: named };
+    /** The steps of a permission these acts are; undefined: one of them is none, or isn't done to something of its own. */
+    const stepsOf = (acts: readonly string[]): StandingAction[] | undefined => {
+      const out = acts.filter((x) => x !== "own_work");
+      if (!here || !out.length) return undefined;
+      const steps = out.flatMap((x): (StandingAction | undefined)[] => {
+        if (x !== "progress_comment") return [refs.every((r) => prs.includes(r) || (x === "open_pr" && f.items.includes(r))) ? STEP_OF[x] : undefined];
+        // On its pull request, or on an issue this very work is about: each has a permission of its own.
+        if (!refs.length) return [prs.length ? "pr_comment" : undefined];
+        return refs.map((r) => (prs.includes(r) ? "pr_comment" : f.items.includes(r) ? "issue_comment" : undefined));
+      });
+      return steps.every(Boolean) ? [...new Set(steps as StandingAction[])] : undefined;
+    };
+    const row = (acts: readonly string[]) => ((s) => s && o.rows.covers(s, at))(stepsOf(acts));
+    return {
+      row,
+      async kept(acts: readonly string[]): Promise<AskWords | undefined> {
+        const steps = stepsOf(acts);
+        if (!steps) return undefined;
+        await inTime(o.rows.settled(steps, at, end), end).catch(() => {});
+        const s = row(acts);
+        return s && { id: `rule:${s.id}`, at: s.createdAt, text: s.by === "tap" ? "" : s.text, ...(s.by === "tap" ? { on: s.text } : {}), ...(s.taskId ? { tied: true as const } : {}) };
+      },
+      own: `on your own branch${branch ? ` (${branch})` : ""}${prs.length ? `, on your own pull request${prs.length > 1 ? "s" : ""} (${prs.join(", ")})` : ""}${refs.some((r) => !prs.includes(r)) ? `, on ${refs.filter((r) => !prs.includes(r)).join(", ")}` : ""}${repos.size ? ` in ${[...repos].join(", ")}` : ""}`,
+    };
+  }
+
+  /**
+   * D1292: they tapped Not now on this very card, word for word, and have said nothing to its asker since. Code sees
+   * that by itself: a second card of the same words has nothing new to read. With anything new in its words, it asks.
+   */
+  const leftSo = (q: Question, taskId: string): boolean => {
+    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
+    if (!plain || !q.text.trim()) return false;
+    const same = (s: string, t: string) => s.trim() === t.trim() || s.trim().startsWith(`${t.trim()}\n\n`); // Ducter may add its own line after them (D1004)
+    const card = log
+      .read({ stream: "channel", kinds: ["decision"], text: taskId, limit: 200 })
+      .findLast((e) => ((d) => d.taskId === taskId && same(d.question, q.text) && (!q.default?.trim() || d.goLabel.trim() === q.default.trim()))(e.body as Bodies["decision"]));
+    if (!card) return false;
+    const id = (card.body as Bodies["decision"]).decisionId;
+    const end = log.read({ stream: "channel", kinds: ["decision_resolved"], text: id, fromSeq: card.seq, limit: 20 }).findLast((e) => (e.body as Bodies["decision_resolved"]).decisionId === id);
+    const r = end?.body as Bodies["decision_resolved"] | undefined;
+    if (!end || r?.option !== "hold" || r.by !== "user") return false;
+    // Words of theirs since, straight to the task or through the partner: they may have changed their mind.
+    return !log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', fromSeq: end.seq, limit: 200 }).some((e) => ((b) => b.role === "user" && ["user", "partner"].includes(b.from ?? "user"))(e.body as Bodies["task_event"]));
+  };
 
   /** On the record, and its question knows its read: a card is matched with what was read by that, never by its words, which may have grown since. */
   const note = (said: AskVerdict, a: Asked, ms: number, more: { ref?: string; done?: true } = {}, shown = a.q.text) => {
-    const { part: _p, all: _a, ...v } = said;
+    const { part: _p, all: _a, open: _o, ...v } = said;
     const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.q.text, 600), of: cardMark(shown), ...(a.does ? { does: clip(a.does, 300) } : {}), ...v, ...more, ms };
     log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
     if (!more.done) a.q.askRead = body.id;
@@ -257,7 +329,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
     const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
     if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
-    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
+    return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) }, a);
   }
 
   /**
@@ -272,23 +344,19 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const text = `${q.text}\n${does}`;
     const names = githubNames(text).repos;
     // D1282: by what was read to happen, never by what anybody calls it: what they let go goes, what they took back since doesn't.
-    const seen = taskId ? (r.v.all ?? r.v.acts ?? []).filter((x) => x !== "own_work" && x !== "hand_to_own_agent") : [];
-    const refs = refsIn(text, r.facts.items, r.facts.repos.length === 1 ? r.facts.repos[0] : undefined);
-    const other = refs.length > 0 && !refs.some((x) => o.owned(taskId ?? "").includes(x));
-    const known = seen.flatMap((x) => (x === "progress_comment" && other ? ["issue_comment" as const] : (STEP_OF[x] ?? [])));
+    const seen = taskId ? (r.v.all ?? r.v.acts ?? []) : [];
+    const known = seen.flatMap((x) => (x === "progress_comment" ? ["pr_comment" as const, "issue_comment" as const] : (STEP_OF[x] ?? [])));
     const at: RowAt = { taskId: taskId ?? "", repos: names };
-    const row = () => (known.length && known.length === seen.length && !a.marked.length && !beyondStanding(text) ? o.rows.covers(known, at) : undefined);
-    if (known.length) await inTime(o.rows.settled(known, at, end), end).catch(() => {});
-    const by = row();
+    const rule = (x: { words?: string } | undefined) => !!x?.words?.startsWith("rule:");
     let v = tired(r.v, a);
-    if (by && (v.would === "go" || (v.would === "answer" && !v.no) || (v.would === "ask" && LIFTS.has(v.why)))) {
-      const { part: _p, ...rest } = v;
-      v = { ...rest, acts: r.v.all!, would: "go", why: "handed", words: `rule:${by.id}`, quote: clip(by.text, 90) };
-    }
-    const still: Still = (x) => r.still(x) ?? (!known.length || !x || x.would === "ask" || x.no ? undefined : x.words?.startsWith("rule:") ? (row() ? undefined : "moved") : o.rows.takenBack(known, at, r.packet.own.find((w) => w.id === x.words)?.at ?? "") ? "held" : undefined);
+    const by = rule(v) || (v.would === "go" && !!(await r.rule?.kept(seen)));
+    const still: Still = (x) => r.still(x) ?? (!x || x.would === "ask" || x.no ? undefined : rule(x) ? (r.rule?.row(seen) ? undefined : "moved") : known.length && o.rows.takenBack(known, at, r.packet.own.find((w) => w.id === x.words)?.at ?? "") ? "held" : undefined);
+    // D1305: what another AI's look left open is theirs to weigh, whatever a reading makes of it and whatever they let go.
+    const open = !!a.report?.look?.left.length;
+    if (open && (v.would === "go" || v.would === "own" || (v.would === "answer" && !v.no))) v = { ...v, would: "ask", why: "finding" };
     v = anew(v, still);
     const did: NonNullable<Settled["did"]> = { said: "", acts: [], v };
-    const out = (): Settled => ({ q, v, still, ms, ...(did.acts.length ? { did } : {}), ...(v.would === "ask" ? {} : { said: notAsked(v, does || q.text) }) });
+    const out = (): Settled => ({ q, v, still, ms, ...(r.rule ? { own: r.rule.own } : {}), ...(did.acts.length ? { did } : {}), ...(v.would === "ask" ? {} : { said: notAsked(v, does || q.text, r.rule?.own) }) });
     const asks = () => v.would === "ask";
     const stop = (why: AskVerdict["why"]) => void (asks() || (v = { ...v, would: "ask", why })); // the first reason stands
     const going = () => ((v = anew(v, still)), !asks()); // asked right before each step
@@ -303,7 +371,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     // Finishing a reviewed pull request is always the person's, but for the permission they kept: then Ducter does it
     // itself, by its own look at everything (pr-finish.ts); this reading only says the question is that and no more.
     const finish = o.finish?.();
-    if (finish && v.why === "never" && onlyFinishes(acts) && !still()) {
+    if (finish && !open && v.why === "never" && onlyFinishes(acts) && !still()) {
       const prs = prsOf(text, taskId ?? "", r.facts.repos);
       const pr = prs?.length === 1 ? prs[0]! : undefined;
       if (pr && taskId) taking(acts);
@@ -382,9 +450,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const over = v.would === "ask";
       if (leaves) put({ ...v, acts: rest });
       if (over && leaves) return { said: did.said.trim(), left: q };
-      return { said: `${did.said}${over ? "Something has changed since: go by the user's latest words for the rest." : rest.length && !v.part ? notAsked({ ...v, acts: rest }, a.does || q.text) : STILL}` };
+      return { said: `${did.said}${over ? "Something has changed since: go by the user's latest words for the rest." : rest.length && !v.part ? notAsked({ ...v, acts: rest }, a.does || q.text, s.own) : STILL}` };
     }
-    if (v.would !== "ask") return put(v), { said: s.said ?? notAsked(v, a.does || q.text) };
+    if (v.would !== "ask") return put(v), { said: s.said ?? notAsked(v, a.does || q.text, s.own) };
     const b = words(BECAUSE, o.lang());
     const more = [...(v.same && v.changed ? [sinceLine(v.changed, o.lang())] : []), ...(s.because ? [b.line.replace("{why}", () => whyWith(b.why[s.because!.why], s.because!.who, b.who))] : [])];
     const text = [q.text, ...more].join("\n\n");
@@ -443,8 +511,17 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       });
     },
     read: (d) => !!d.askRead && theirs.has(d.askRead),
-    async take(taskId, body, by) {
-      if (body.state !== "needs_input" || !(o.on() || o.rows.any(taskId))) return undefined;
+    async take(taskId, whole, by) {
+      if (whole.state !== "needs_input") return undefined;
+      const no = whole.media?.length || whole.look || whole.stop ? [] : whole.questions.filter((q) => leftSo(q, taskId));
+      const blocked = whole.questions.some((q) => q.blocking && q.text.trim());
+      const body = no.length ? { ...whole, questions: whole.questions.filter((q) => !no.includes(q)) } : whole;
+      const first = no.length ? [no.length > 1 ? `${LEFT_SO} (${no.map((q) => `"${clip(q.text, 200)}"`).join("; ")})` : LEFT_SO] : [];
+      // Of what is left, only a question that asks somebody makes a card.
+      const rest = body.questions.some((q) => q.text.trim() && (q.blocking || !blocked)) ? body.questions : [];
+      const may = o.on() || o.rows.any(taskId); // D1282: what they let go by itself counts with the switch off too
+      if (no.length && (!rest.length || !may)) return { said: first[0]!, left: rest };
+      if (!may) return undefined;
       const blocking = body.questions.filter((q) => q.blocking && q.text.trim());
       const mine = new Set(blocking.length ? blocking : body.questions.filter((q) => q.text.trim()));
       if (!mine.size) return undefined;
@@ -458,7 +535,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const all: Settled[] = [];
       for (const q of body.questions) all.push(mine.has(q) ? await settle(end, asked(q), await reads.get(q), reading).catch(failed(q)) : { q, left: q });
       // One question's checks take time too: every answer is looked at again once all of them are in.
-      const said: string[] = [];
+      const said: string[] = [...first];
       const left: Question[] = [];
       let new_ = false;
       for (const s of all) {
@@ -475,7 +552,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const taskId = d.taskId!;
       const end = until();
       const q: Question = { id: "-", text: d.question, default: d.goLabel, blocking: true, reversible: d.reversible };
-      const a: Asked & { taskId: string; report: Bodies["report"] } = { id: d.decisionId, taskId, persona, q, does: d.goLabel, marked: o.marked(taskId), report: { taskId, state: "needs_input", summary: "", evidence: [], questions: [q] } };
+      const a: Asked & { taskId: string; report: Bodies["report"] } = { id: d.decisionId, taskId, persona, q, does: d.goLabel, marked: o.marked(taskId), report: { taskId, state: "needs_input", summary: "", evidence: [], questions: [q], ...(d.look ? { look: { ...d.look, found: d.look.left } } : {}) } };
       const s = await settle(end, a, await look(end, a), () => {});
       const lets = (s.v?.would === "go" || s.v?.would === "answer") && !s.v.no;
       if (!lets || !s.v?.quote || close(a, s).left) return undefined;

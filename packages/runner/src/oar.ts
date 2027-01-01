@@ -12,6 +12,7 @@
 //   - Ducter's MCP endpoint: HTTP with headers, or the stdio bridge (DeepSeek Harness; Antigravity,
 //     which refuses an entry carrying env or headers);
 //   - tool denials only where the harness can honor them.
+import { dockerMark } from "./docker-mark.ts";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -323,8 +324,12 @@ export function codexOwnServers(servers: McpServer[], required: readonly string[
  * to initialize: ducter: …" (VERIFIED, codex-cli 0.175.0, scratch CODEX_HOME, a dead URL: about 2 s).
  */
 export const DUCTER_MCP_NAME = "ducter";
-/** How long Codex gives a required server of Ducter's to start (OAR's own for a host's server). */
-export const CODEX_OWN_STARTUP_S = 30;
+/**
+ * How long Codex gives a required server of Ducter's to start. A server that isn't there fails at once whatever this says; one that
+ * is slow is a home just started, holding its own loop for a while (hel 2027-01-01: three sessions given 30 s each failed there, were
+ * begun anew and took two minutes).
+ */
+export const CODEX_OWN_STARTUP_S = 120;
 /** Codex's own refusal of a start whose required server didn't come up (its words, 0.175). */
 export function toolsDown(message: string): boolean {
   return /required MCP servers? failed to initiali[sz]e/i.test(message);
@@ -481,7 +486,7 @@ export { readEnvFile };
  * its own keys, the git/GitHub route (task-credentials.ts, D272), then Ducter's explicit vars.
  * Every harness launch on this computer (sessions, probes, sign-ins) passes through here.
  */
-export function harnessEnv(h: HarnessId, ctx: { env?: Record<string, string | null>; dataDir: string; inherited?: Record<string, string | undefined>; login?: Record<string, string> | null }, explicit?: Record<string, string | null>): Record<string, string | null> {
+export function harnessEnv(h: HarnessId, ctx: { env?: Record<string, string | null>; dataDir: string; /** The task it is for, whose name its containers carry (D1303). */ task?: string; inherited?: Record<string, string | undefined>; login?: Record<string, string> | null }, explicit?: Record<string, string | null>): Record<string, string | null> {
   const grants = h === "codex" ? codexKeyNames(readCodexConfig(ctx.env ?? {})) : [];
   const inherited = ctx.inherited ?? process.env;
   const untrusted = !!(explicit?.[UNTRUSTED_ENV] ?? ctx.env?.[UNTRUSTED_ENV]);
@@ -497,8 +502,9 @@ export function harnessEnv(h: HarnessId, ctx: { env?: Record<string, string | nu
   for (const [k, v] of Object.entries(ctx.env ?? {})) seen[k] = v ?? undefined;
   const git = taskCredentials({ kind: "home" }, seen).env;
   // D780: a task that started from untrusted content: its own push and PR meet the gate (push-gate.ts).
-  const gate = untrusted ? gateEnv({ ...seen, ...explicit }, ensureGate(ctx.dataDir)) : {};
-  return childEnvOverlay(h, { inherited, ...(login ? { login, pathFirst } : {}), overlay: ctx.env, keys: readKeys(ctx.dataDir), grants, explicit: { ...git, OO_CONFIG_DIR: ooSignedOut(ctx.dataDir), ...explicit, ...gate } });
+  const mark = dockerMark(ctx.dataDir, ctx.task, explicit?.PATH ?? seen.PATH);
+  const gate = untrusted ? gateEnv({ ...seen, ...explicit, ...mark }, ensureGate(ctx.dataDir)) : {};
+  return childEnvOverlay(h, { inherited, ...(login ? { login, pathFirst } : {}), overlay: ctx.env, keys: readKeys(ctx.dataDir), grants, explicit: { ...git, OO_CONFIG_DIR: ooSignedOut(ctx.dataDir), ...explicit, ...mark, ...gate } });
 }
 
 /** D1111: a task's temporary files go in its own scratch, where the tidy reaches them (110 GB of its builds stood in
@@ -733,7 +739,7 @@ const defaultLoader = async (
     case "cursor": {
       if (!ducter) throw new Error("Cursor needs its SDK installed in Ducter's tools folder");
       const plan = cursorRuntimePlan(ducter);
-      if (!plan) throw new Error(`Cursor needs ${CURSOR_SDK_VERSION} in Ducter's tools folder; add Cursor from its device card private research, 2026-11-26`);
+      if (!plan) throw new Error(`Cursor needs ${CURSOR_SDK_VERSION} in Ducter's tools folder; update Cursor on that computer's card in Your devices`);
       rt = (await import("@botiverse/oar/runtimes/cursor")).createCursorRuntime(plan) as unknown as Runtime;
       break;
     }
@@ -745,6 +751,9 @@ const defaultLoader = async (
       break;
     case "opencode":
       rt = (await import("@botiverse/oar/runtimes/opencode")).opencodeRuntime as unknown as Runtime;
+      break;
+    case "grok":
+      rt = (await import("@botiverse/oar/runtimes/grok")).grokRuntime as unknown as Runtime;
       break;
     // D625: Dim is a community runtime, not one of the per-runtime entries: it comes from
     // `@botiverse/oar/community` (0.138.0 exports `createDimRuntime`). A failed or absent import
@@ -1088,6 +1097,13 @@ export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string
       // in process, which Ducter always passes for D102: start() refuses it with a plain reason.
       disallowed = [];
       break;
+    case "grok":
+      // D1299: tool denial is refused; its MCP is native HTTP with headers, given to the session and
+      // never written to disk. A resumed session keeps the instructions it was opened with, and OAR
+      // refuses them sent again alone.
+      disallowed = [];
+      if (spec.resumeSessionId && !systemPrompt) appendSystemPrompt = undefined;
+      break;
     case "dim": {
       // D625: Dim's ACP gateway refuses tool denial, a prompt replacement/append and a home
       // that excludes the person's setup (OAR's refused map moves the prompt to the first message).
@@ -1171,7 +1187,7 @@ export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string
     effort: modelAllowed && spec.effort && !refused.effort && HARNESS_FACTS[h]?.effort ? spec.effort : undefined,
     // D820: an extra account runs on its own sign-in: no key of the agent's rides along (a key
     // would sign the session in instead of the folder's account; research/219 §3).
-    env: harnessEnv(h, ctx, { ...taskTmp(ctx.dataDir, spec.tmpFor), ...env, ...(Object.keys(acct).length ? Object.fromEntries(HARNESS_KEYS[h].map((k) => [k, null])) : {}) }),
+    env: harnessEnv(h, { ...ctx, ...(spec.tmpFor ? { task: spec.tmpFor } : {}) }, { ...taskTmp(ctx.dataDir, spec.tmpFor), ...env, ...(Object.keys(acct).length ? Object.fromEntries(HARNESS_KEYS[h].map((k) => [k, null])) : {}) }),
     // claude: --setting-sources project,local --strict-mcp-config + claudeMdExcludes. Cursor's SDK
     // takes the same "exclude" (settingSources []); the other runtimes refuse it. A browser sidecar
     // may ask for it too (spec.userConfiguration, claude only).
@@ -1338,7 +1354,7 @@ function oarPort(opts: OarPortOptions): HarnessPort {
           // D630: Cursor's status never reads CURSOR_API_KEY and answers `unknown` with
           // `configured` when one is set; that key is a real sign-in, so it counts (private research, 2026-11-26).
           const loggedIn = auth
-            ? auth.kind === "logged_in" || (harness === "cursor" && auth.kind === "unknown" && !!harnessKey(dataDir, "CURSOR_API_KEY", opts.env ?? {}))
+            ? auth.kind === "logged_in" || (harness === "cursor" && auth.kind === "unknown" && !!harnessKey(dataDir, "CURSOR_API_KEY", opts.env ?? {})) || (harness === "grok" && !!harnessKey(dataDir, "XAI_API_KEY", opts.env ?? {}))
             : harness === "deepseek-harness" ? !!dshSignIn(dataDir, opts.env ?? {}) : harness === "dim" || harness === "bub" ? true : (models?.length ?? 0) > 0;
           out.push({ harness, installed: true, loggedIn, models });
         } catch {

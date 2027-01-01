@@ -12,6 +12,7 @@
 //   goes on its own, with the asks.
 // - iOS gets tap-to-open only (D52 Q11); Android also gets Go / Hold actions, answered through
 //   POST /api/decide by the service worker.
+import { onlyAgrees, shortVerb } from "@ducter/protocol/src/ask-text.ts";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies, LangTag, LogEvent } from "@ducter/protocol";
@@ -408,9 +409,13 @@ export function decisionMessage(d: Bodies["decision"], o: { persona: string; tas
   // iOS shows no action buttons on web push (D52 Q11): tap opens the decision.
   // An outside agent's question is answered on its card (its options are its own), never "Hold".
   // A call's Go card is answered on the card, after seeing who, what and the cost (D189 (4)).
-  if (o.platform !== "ios" && !d.asker && !d.call) msg.actions = [{ action: "go", title: goTitle(d, c) }, { action: "hold", title: c.hold }];
+  // D1292: a notification cuts what doesn't fit, so its Go is there only where what it does can be read whole; else the tap opens it.
+  if (o.platform !== "ios" && !d.asker && !d.call) msg.actions = [...(goReads(d, q) ? [{ action: "go" as const, title: goTitle(d, c) }] : []), { action: "hold" as const, title: c.hold }];
   return msg;
 }
+
+/** A label short enough for a button; one that only agrees leaves it to the question, when that is short. */
+const goReads = (d: Bodies["decision"], q: string) => (onlyAgrees(d.goLabel) ? q.length <= 80 : shortVerb(d.goLabel!.trim().replace(/[.。!！]+$/, "")));
 
 /** A push's Go button as it reads: 好，rebase / Go: rebase, else 好 / Go. */
 function goTitle(d: Bodies["decision"], c: (typeof COPY)["zh"]): string {
@@ -572,6 +577,8 @@ export function createPusher(opts: {
   channelUp?: (via: string) => boolean;
   /** D382: a question by its id (one back from Ask me later is pushed again). */
   decisionOf?: (id: string) => Bodies["decision"] | undefined;
+  /** D1292: where a question stands now (decisions.ts): one put down, put off or over is told to nobody. */
+  stands?: (id: string) => import("./decisions.ts").AskStands;
   /** D276: a chat app already carried this item (d:<decisionId>): it is not pushed too. */
   claimed?: (key: string) => boolean;
   /** #407: the conversation an event that is in none (a task's) is seen in: its owner partner's. */
@@ -701,7 +708,8 @@ export function createPusher(opts: {
 
   const tick = async () => {
     const now = clock.now();
-    for (const [k, it] of items) if (seen(it) || pushed.has(k) || opts.claimed?.(k)) items.delete(k);
+    const quietNow = (it: Item) => !!it.decision && ["later", "aside", "over"].includes(opts.stands?.(it.decision.decisionId) ?? "");
+    for (const [k, it] of items) if (seen(it) || pushed.has(k) || opts.claimed?.(k) || quietNow(it)) items.delete(k);
     const open = [...items.values()];
     if (!open.length) return;
     const ready = open.filter((it) => now - it.at >= hold);

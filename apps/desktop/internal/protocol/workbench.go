@@ -1,5 +1,7 @@
 package protocol
 
+import "encoding/json"
+
 // ---------- The opened task's workbench (D214) ----------
 // One request/answer frame pair, `wb` (packages/protocol/src/workbench.ts):
 // the task's changes, files, a file, and the pages it serves, read and
@@ -11,7 +13,18 @@ type WbRequest struct {
 	Path string `json:"path,omitempty"`
 	Text string `json:"text,omitempty"`
 	Base string `json:"base,omitempty"`
-	Port int    `json:"port,omitempty"`
+	// D1293: write, against the file as it was opened, once under its own word.
+	Was *string `json:"was,omitempty"`
+	ID  string  `json:"id,omitempty"`
+	// Back: the file is gone, and goes back in its place with this text.
+	Back bool `json:"back,omitempty"`
+	Port int  `json:"port,omitempty"`
+	// D1285: one stay at the changes (changes, seen); Since: a file's change against the look before that stay.
+	Visit string   `json:"visit,omitempty"`
+	Since string   `json:"since,omitempty"`
+	Files []WbSeen `json:"files,omitempty"`
+	// D1285: an edit in place; it goes in fields of its own (MarshalJSON).
+	Edit *WbEditReq `json:"-"`
 	// D220: a simulator's op (sims, sim_frame, sim_act).
 	Udid  string `json:"udid,omitempty"`
 	Edge  int    `json:"edge,omitempty"`
@@ -23,6 +36,75 @@ type WbRequest struct {
 	Job     string `json:"job,omitempty"`
 	Size    *int64 `json:"size,omitempty"`
 	Running *bool  `json:"running,omitempty"`
+}
+
+// WbEditReq is an edit in place (D1285), op edit, edit_look or edit_done: the
+// lines From..To of Was, the whole file as the person had it, become Text; nil
+// takes them out. As the "edit" ops of packages/protocol/src/workbench.ts.
+type WbEditReq struct {
+	Was      string
+	From, To int
+	Text     *string
+	ID       string
+	Undo     bool
+}
+
+// MarshalJSON writes an edit's own fields, an empty text and a null one apart.
+func (r WbRequest) MarshalJSON() ([]byte, error) {
+	type plain WbRequest
+	if r.Edit == nil {
+		if r.Op == "write" { // an emptied file is a text, too
+			return json.Marshal(struct {
+				plain
+				Text string `json:"text"`
+			}{plain(r), r.Text})
+		}
+		return json.Marshal(plain(r))
+	}
+	if r.Op == "edit_done" {
+		return json.Marshal(map[string]any{"op": r.Op, "id": r.Edit.ID})
+	}
+	m := map[string]any{"op": r.Op, "path": r.Path, "was": r.Edit.Was, "from": r.Edit.From, "to": r.Edit.To, "text": r.Edit.Text}
+	if r.Edit.ID != "" {
+		m["id"] = r.Edit.ID
+	}
+	if r.Edit.Undo {
+		m["undo"] = true
+	}
+	return json.Marshal(m)
+}
+
+// Lines are lines of a file, nil when there are none, and Set when they were
+// said at all.
+type Lines struct {
+	Set  bool
+	Text *string
+}
+
+func (l *Lines) UnmarshalJSON(b []byte) error {
+	l.Set = true
+	return json.Unmarshal(b, &l.Text)
+}
+
+// WbEdit is a line the person wrote in the task's change themselves (D1285).
+// Now: the task wrote over it since; Out: a pull request is open without it.
+type WbEdit struct {
+	ID     string  `json:"id"`
+	Path   string  `json:"path"`
+	From   int     `json:"from"`
+	To     int     `json:"to"`
+	Text   *string `json:"text"`
+	Before *string `json:"before"`
+	Now    Lines   `json:"now"`
+	Out    bool    `json:"out,omitempty"`
+}
+
+// WbClash are lines both changed: From..To in Merged, as the task has them and as the person does; nil: none.
+type WbClash struct {
+	From  int     `json:"from"`
+	To    int     `json:"to"`
+	Now   *string `json:"now"`
+	Yours *string `json:"yours"`
 }
 
 // WbSim is a booted iOS Simulator on the task's computer (D220).
@@ -57,6 +139,43 @@ type WbChange struct {
 	Adds   int    `json:"adds,omitempty"`
 	Dels   int    `json:"dels,omitempty"`
 	Binary bool   `json:"binary,omitempty"`
+	// D1285, the home's reading (read-order.ts): Made is how a tool wrote it
+	// (generated | packed | lock | snapshot), Alike its place in the answer's
+	// groups of one and the same change, Test a test, Clash a conflict still open.
+	Made  string `json:"made,omitempty"`
+	Alike *int   `json:"alike,omitempty"`
+	Test  bool   `json:"test,omitempty"`
+	Clash bool   `json:"clash,omitempty"`
+	// Version is what the file is now: what a look at it is kept by.
+	Version string `json:"version,omitempty"`
+}
+
+// WbLook is what the change is against the look before this visit (D1285):
+// not the same as then, not in the change then, there then and never read to
+// its end, and as the base has it again.
+type WbLook struct {
+	At      string   `json:"at"`
+	Changed []string `json:"changed"`
+	Fresh   []string `json:"fresh"`
+	Unseen  []string `json:"unseen"`
+	Gone    []string `json:"gone"`
+}
+
+// WbSeen is a file whose end stood still on the screen, at the version shown.
+type WbSeen struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
+// WbAlike is the change several files share, line for line (D1285). Besides:
+// how many more files have it, with something else besides.
+type WbAlike struct {
+	Lines []struct {
+		K    string `json:"k"`
+		Text string `json:"text"`
+	} `json:"lines"`
+	Files   int `json:"files"`
+	Besides int `json:"besides,omitempty"`
 }
 
 // WbPort is a page the task serves (via said | listening).
@@ -85,7 +204,28 @@ type WbAnswer struct {
 	Kind  string     `json:"kind,omitempty"`
 	Base  string     `json:"base,omitempty"`
 	Files []WbChange `json:"files,omitempty"`
-	// diff
+	Alike []WbAlike  `json:"alike,omitempty"`
+	Look  *WbLook    `json:"look,omitempty"`
+	// D1285: its computer takes an edit in place; what the person wrote in it
+	// themselves; and code of it after the task last said how it stands.
+	Editable  bool     `json:"editable,omitempty"`
+	Edits     []WbEdit `json:"edits,omitempty"`
+	Unchecked bool     `json:"unchecked,omitempty"`
+	Out       []string `json:"out,omitempty"` // files they edited that differ from the open pull request
+	// edit, edit_look: where the lines are now; Saved, else Now is what the
+	// task wrote on them and Yours the person's for the same place.
+	From  int   `json:"from,omitempty"`
+	To    int   `json:"to,omitempty"`
+	Saved bool  `json:"saved,omitempty"`
+	Now   Lines `json:"now"`
+	Yours Lines `json:"yours"`
+	// write, both on the same lines: Merged is the file with the task's lines at each.
+	Merged  string    `json:"merged,omitempty"`
+	Clashes []WbClash `json:"clashes,omitempty"`
+	// seen
+	Kept []string `json:"kept,omitempty"`
+	// diff; Since: against what they saw, not the base
+	Since     bool   `json:"since,omitempty"`
 	Patch     string `json:"patch,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	// revert

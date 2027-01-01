@@ -27,7 +27,7 @@
 - **The Ducter tool server** goes into every harness. It is small (well under 20 tools) and
   fixed at session start.
   **A task's session never runs without it (D985).** A task asks for it as required
-  (`SessionSpec.requireOwnTools`). On Codex, Ducter's server is `required = true` with a 30 s
+  (`SessionSpec.requireOwnTools`). On Codex, Ducter's server is `required = true` with a 120 s
   start, so a server that didn't come up fails `thread/start` instead of leaving a session blind
   (Codex otherwise starts the thread and only reports the server's startup "failed"; VERIFIED on
   0.175). The runner starts it once more after 5 s; a second refusal is the start's failure
@@ -1166,7 +1166,7 @@ the worker only holds the place (disk, checkouts, worktrees) and runs the harnes
   moves. 我要合电脑了 is one decision (`core/src/closing.ts`).
 - **Revocation.** `ducter devices disconnect` (another process) closes live device sockets
   within 10 s (close 4401); a refused worker exits 3 and its unit has
-  `RestartPreventExitStatus=3`.
+  `RestartPreventExitStatus=3 78` (78: a Ducter older than its conversation, D1300).
 - **Not yet:** the A2-W confirm card ("vps-1 想加入 … 好，加上 / 不是我的"); a task waiting for
   its computer across a restart of the home (it is recovered as a parked task, todo).
 

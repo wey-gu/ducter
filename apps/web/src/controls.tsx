@@ -1,6 +1,8 @@
 // The shared controls (design/ui.md "Shared controls"): every button, switch, chip, coin and
 // row a card or a settings page shows is one of these. test/controls.test.ts fails when the
 // device card draws a control any other way. A new control is added here, never inline.
+import { askMark } from "./ask-guard.ts";
+import type { DecisionState } from "./store.ts";
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A, routeHash } from "./app.ts";
@@ -21,7 +23,7 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
  *  that goes somewhere ends in a right chevron, turned down while open; menu: a menu opener points down at every
  *  width (it opens in place, D421), never a font's
  *  arrow: iOS draws some of those as an emoji or a missing glyph; D211). */
-export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size?: "sm" | "lg"; onClick: () => void; label: string; about?: string; disabled?: boolean; grow?: boolean; class?: string; expanded?: boolean; /** A toggle that is on: the shared pressed state (sunken, no ledge), as a quiet text button that stays open reads. */ pressed?: boolean; chev?: boolean; menu?: boolean; busy?: boolean; fill?: boolean; /** D710: a quiet text button that starts a line in a card (a fact that opens more): no side padding, so its words keep the card's one left edge (design/ui.md Buttons). */ flush?: boolean; /** #327: words that are not ours (a choice, an agent's own Go) may take two lines rather than run past the column. */ two?: boolean }) {
+export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size?: "sm" | "lg"; onClick: () => void; label: string; about?: string; disabled?: boolean; grow?: boolean; class?: string; expanded?: boolean; /** A toggle that is on: the shared pressed state (sunken, no ledge), as a quiet text button that stays open reads. */ pressed?: boolean; chev?: boolean; menu?: boolean; busy?: boolean; fill?: boolean; /** D710: a quiet text button that starts a line in a card (a fact that opens more): no side padding, so its words keep the card's one left edge (design/ui.md Buttons). */ flush?: boolean; /** #327: words that are not ours (a choice, an agent's own Go) may take two lines rather than run past the column. */ two?: boolean; /** It answers a question on its row (ask-guard.ts). */ answers?: Pick<DecisionState, "decisionId" | "goLabel"> }) {
   // D552: busy, the button's own working state (更新中…): its clay stays, the shared spinner before
   // its words, and it takes no tap until what it started answers. D678 (D677 part 4): fill,
   // an install's short clay fill instead of the spinner: the accent rises across the button
@@ -36,6 +38,7 @@ export function Btn(p: { kind: "primary" | "secondary" | "text" | "accent"; size
       aria-busy={p.busy || undefined}
       aria-expanded={p.expanded}
       aria-pressed={p.pressed}
+      {...askMark(p.answers)}
     >
       {p.busy && !p.fill && <span class="spin sm" aria-hidden="true" />}
       {p.busy && p.fill && <span class="btn-fill" aria-hidden="true" />}
@@ -882,11 +885,12 @@ export function ChoiceMark(p: { on: boolean }) {
 /** D705 (issue 284): a choice row — one of several, a quiet row whose trailing mark is an empty
  *  ring at rest and a filled check once picked (the Mac's `selectRow` quiet). quiet keeps its words
  *  on the surrounding text's edge. */
-export function SelectRow(p: { label: string; on: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
+/** `off`: listed, but not to be chosen; the row itself says why. */
+export function SelectRow(p: { label: string; on: boolean; off?: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
   return (
-    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} onClick={() => !p.on && p.onClick()}>
+    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} disabled={p.off} onClick={() => !p.on && p.onClick()}>
       <span class="select-row-words">{p.children}</span>
-      <ChoiceMark on={p.on} />
+      {!p.off && <ChoiceMark on={p.on} />}
     </button>
   );
 }
@@ -1052,14 +1056,14 @@ export function Switch(p: { label: string; on: boolean; onChange: (v: boolean) =
 }
 
 /** D403: words someone may edit in place before they go out (a reply in a find): a sunken well that grows with its text up to 40vh, no grip (as D385's notes); CSS field-sizing does it where the browser can. */
-export function TextBox(p: { value: string; label: string; lang?: string; class?: string; onInput: (v: string) => void }) {
+export function TextBox(p: { value: string; label: string; lang?: string; class?: string; placeholder?: string; rows?: number; /** D1285: code: nothing corrects it as they type. */ code?: boolean; onKeyDown?: (e: KeyboardEvent) => void; onInput: (v: string) => void }) {
   const fit = (el: HTMLTextAreaElement | null) => {
     if (!el || CSS.supports?.("field-sizing", "content")) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight + 2, window.innerHeight * 0.4)}px`;
   };
   return (
-    <textarea class={`textbox${p.class ? ` ${p.class}` : ""}`} value={p.value} rows={2} lang={p.lang} aria-label={p.label} ref={fit} onInput={(e) => (fit(e.target as HTMLTextAreaElement), p.onInput((e.target as HTMLTextAreaElement).value))} />
+    <textarea class={`textbox${p.class ? ` ${p.class}` : ""}`} value={p.value} rows={p.rows ?? 2} lang={p.lang} aria-label={p.label} placeholder={p.placeholder} {...(p.code ? { spellcheck: false, autoCapitalize: "off", autoCorrect: "off", autoComplete: "off" } : {})} onKeyDown={p.onKeyDown} ref={fit} onInput={(e) => (fit(e.target as HTMLTextAreaElement), p.onInput((e.target as HTMLTextAreaElement).value))} />
   );
 }
 
@@ -1514,7 +1518,7 @@ export function TrayRow(p: { mark?: ComponentChildren; markAbout?: string; words
  * just above the composer, a sunken tint (done, alert: their own surfaces), a drawn glyph at its
  * start, 13/12px words, small buttons at its end.
  */
-export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; actions?: ComponentChildren; class?: string }) {
+export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; /** D1212: what opens under its words (which ones). */ more?: ComponentChildren; actions?: ComponentChildren; class?: string }) {
   return (
     <div class={`notice ${p.tone ?? "info"}${p.class ? ` ${p.class}` : ""}`} role={p.tone === "alert" ? "alert" : "status"}>
       {p.glyph === "pebble" && (
@@ -1528,6 +1532,7 @@ export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; 
         {p.title && <b>{p.title}</b>}
         {p.body && <span>{p.body}</span>}
         {p.sub && <small>{p.sub}</small>}
+        {p.more}
       </div>
       {p.actions && <div class="notice-a">{p.actions}</div>}
     </div>

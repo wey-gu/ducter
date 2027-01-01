@@ -13,8 +13,10 @@ import { deviceFromApp, inApp, tellApp, tellPaper } from "./native.ts";
 import { startAutospace } from "./autospace.ts";
 import { startPhrases } from "./phrases.ts";
 import { listenForCodeCopy } from "./conv-copy.ts";
+import { landShown, warmLand } from "./land/land.tsx";
 import { Avatar, Conversation, OnHand, Places, Sheets, TaskView, Toasts } from "./views.tsx";
 import { LiveView } from "./live.tsx";
+import { startBackup } from "./backup-settings.tsx";
 import { makeMove, MovePage, moveSheets, moveShown, startMove } from "./move.tsx";
 import { TasksFull } from "./board.tsx";
 import { sidebarKey } from "./sidebar.tsx";
@@ -27,10 +29,11 @@ import { convFindKey } from "./conv-find.tsx";
 import { benchKey, benchOpen, benchShown, listBeside, tabOf, Workbench } from "./workbench.tsx";
 import { liveInBench } from "./live.tsx";
 import { nthKey, walkKey } from "./onhand.tsx";
+import { askPlacesSoon, watchAnswers } from "./ask-guard.ts";
 import { watchAskKeys } from "./ask-keys.ts";
 import { colsKey, composeKey, keysKey, pauseKey } from "./keymap.tsx";
 import { markSeen } from "./seen.ts";
-import { edgeSwipe, navBusy, popMove, pressThrough } from "./nav.ts";
+import { edgeSwipe, navBusy, overLand, popMove, pressThrough } from "./nav.ts";
 import { layerHistory } from "./layer-history.ts";
 import { installFocusTrap } from "./focus-trap.ts";
 import { scrollToTop } from "./scroll-top.ts";
@@ -79,6 +82,7 @@ function App() {
     bump();
     return () => void off();
   }, []);
+  useEffect(askPlacesSoon);
   useEffect(() => {
     document.documentElement.lang = A.L.style.intl;
   });
@@ -117,12 +121,14 @@ function App() {
   const fill = useFill();
   const winW = useColumnWidth();
   // D1154: the opened task stands in its group's layout at the whole screen.
-  const several = r.name === "task" && fill && isLayout(deskNow()!);
+  // D1297: a task over the land: the page is the land's, the task in a panel of it (land-task.tsx).
+  const over = overLand(r) && landShown();
+  const several = r.name === "task" && !over && fill && isLayout(deskNow()!);
   // D214: the opened task's workbench: wide, a column at the whole screen's right; else a sheet;
   // in a group's layout it opens as a sheet over the focused column.
   const benchTask = r.name === "task" ? A.S.tasks.get(r.id) : undefined;
   const roomyList = useRoomy(ROOMY_LIST);
-  const benched = (benchOpen(benchTask) || (listBeside(benchTask, fill && roomyList) && !several)) && (fill || !wide);
+  const benched = !over && (benchOpen(benchTask) || (listBeside(benchTask, fill && roomyList) && !several)) && (fill || !wide);
   A.liveInBenchId = liveInBench.taskId = benchShown.taskId = benched && benchTask ? benchTask.id : "";
   // D244: the sidebar, a task and its workbench all stand from 1560; under it an open workbench takes
   // the sidebar's place. On a book fold a task opened at the whole screen stands in the second half
@@ -151,7 +157,7 @@ function App() {
     <>
       {fill ? (
         <div class={`${book ? `full ${split!.kind}` : "full"}${benched && !bookFold && !several ? " benched" : ""}`}>
-          <TasksFull task={r.name === "task" ? { id: r.id, it: benchTask } : undefined} width={winW} bench={benched} tight={benched && !(tabOf(benchTask!) === "list" ? roomyList : roomyBench)} book={book} />
+          <TasksFull task={r.name === "task" && !over ? { id: r.id, it: benchTask } : undefined} width={winW} bench={benched} tight={benched && !(tabOf(benchTask!) === "list" ? roomyList : roomyBench)} book={book} />
           {benched && benchTask && !several && <Workbench key={benchTask.id} task={benchTask} sheet={bookFold} />}
         </div>
       ) : wide ? (
@@ -164,8 +170,8 @@ function App() {
           <section class="pane conv" aria-label={t("nav.conversation")}>
             {split && A.partnersOpen && A.manyPartners() ? <PartnerList at="home" /> : <Conversation />}
           </section>
-          <section class="pane side" aria-label={r.name === "task" ? undefined : t("nav.onhand")}>
-            {r.name === "task" ? <TaskView key={r.id} id={r.id} /> : <OnHand />}
+          <section class="pane side" aria-label={r.name === "task" && !over ? undefined : t("nav.onhand")}>
+            {r.name === "task" && !over ? <TaskView key={r.id} id={r.id} /> : <OnHand />}
           </section>
         </div>
       ) : (
@@ -186,8 +192,8 @@ function App() {
             ) : (
               <Conversation />
             ))}
-          {r.name === "onhand" && <OnHand />}
-          {r.name === "task" && <TaskView key={r.id} id={r.id} />}
+          {(r.name === "onhand" || over) && <OnHand />}
+          {r.name === "task" && !over && <TaskView key={r.id} id={r.id} />}
           {benched && benchTask && <Workbench key={benchTask.id} task={benchTask} sheet />}
         </>
       )}
@@ -444,6 +450,7 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   if (glance) A.restore(glance);
   A.restoreOutbox(); // D543
   startMove(move, newHome);
+  startBackup(() => base, token);
   A.start(base, api, me, token);
   A.fromHash();
   // D685: the columns of the last window come back; the URL (a link, Back) still wins.
@@ -463,10 +470,18 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
     if (document.title !== t) document.title = t;
   };
   A.onChange(title);
+  A.onChange(warmLand); // D1294: the map, whole at the first look
   title();
   // D344: the Android app's own update card opened a version's notes (its 看看都改了什么).
   (globalThis as { ducterNotesSeen?: (v: string) => void }).ducterNotesSeen = (v) => A.notesSeen(String(v));
   addEventListener("keydown", (e) => void benchKey(e));
+  // D1291 (7): before any button. One line at a time, however often it is pressed.
+  let said = -Infinity;
+  watchAnswers(window, (gone) => {
+    if (performance.now() - said < 2500) return;
+    said = performance.now();
+    A.toast(A.L.t(gone ? "ask.press.gone" : "ask.press.other"));
+  });
   watchAskKeys(window); // D1276: which Enter is still held
   addEventListener("keydown", escUp);
   addEventListener("keydown", pauseKey); // D1276: ⌘.

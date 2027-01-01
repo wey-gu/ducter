@@ -133,6 +133,20 @@ test("a merge never becomes standing, and the floor stays out", () => {
   expect(core.standing.list()).toEqual([]);
 });
 
+test("another AI's look left a point open: open_pr opens nothing and sends it to the person; put right, it goes (D1282)", async () => {
+  const { core, opened, call } = boot();
+  grant(core);
+  const look = (left: string[]) => core.log.append({ stream: `task:${TASK}`, origin: "task", kind: "report", body: { taskId: TASK, state: "blocked", summary: "好了", evidence: [], questions: [], look: { by: "codex", found: ["x"], left } } } as never);
+  const args = { title: "fix: 搜索结果分页", checks: ["bun test: 42 passed"] };
+  look(["the last page is skipped"]);
+  const r = await call(args);
+  expect(r.ok).toBe(false);
+  expect(r.error).toContain("the last page is skipped");
+  expect(opened).toEqual([]);
+  look([]);
+  expect((await call(args)).ok).toBe(true);
+});
+
 test("taken back: open_pr is gone and a call opens nothing (the task asks again)", async () => {
   const { core, opened, call, listed } = boot();
   const kept = grant(core);

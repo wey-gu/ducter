@@ -22,6 +22,64 @@ export interface WbChange {
   adds?: number;
   dels?: number;
   binary?: boolean;
+  /** D1285: a tool wrote it. */
+  made?: import("./read-order.ts").Made;
+  /** Its change is one and the same as others': its place in the answer's `alike`. */
+  alike?: number;
+  test?: true;
+  /** Two sides changed the same lines and nobody has settled it yet: the marks are still in the file. */
+  clash?: true;
+  /** What the file is now (a hash of it; "gone" when it was deleted): what a look at it is kept by. */
+  version?: string;
+}
+
+/** D1285: what the change is against the look before this one. Paths of files; a file in none of the lists is as it
+ *  was then, and was seen. */
+export interface WbLook {
+  /** When they last looked. */
+  at: string;
+  /** Not the same as when they looked. */
+  changed: string[];
+  /** Not in the change when they looked. */
+  fresh: string[];
+  /** There when they looked, as it is now, and never read to its end. */
+  unseen: string[];
+  /** In the change when they looked, and as the base has it again. */
+  gone: string[];
+}
+
+/** D1285: a line the person wrote in the task's change themselves, kept until the task is closed or they let it go. */
+export interface WbEdit {
+  id: string;
+  path: string;
+  /** Where its lines stand in the file now. */
+  from: number;
+  to: number;
+  /** What they wrote, and what stood there before it. null: no line at all, taken out or not there yet. */
+  text: string | null;
+  before: string | null;
+  at: string;
+  /** The task wrote over it since: what stands there now (from..to). */
+  now?: string | null;
+  /** Its file isn't in the open pull request as it is here. */
+  out?: true;
+}
+
+/** Lines both changed: from..to in `merged` (to is from - 1 where the task left none), as the task has them and as they do. */
+export interface WbClash {
+  from: number;
+  to: number;
+  now: string | null;
+  yours: string | null;
+}
+/** The file as they chose it, clash by clash; one that isn't chosen stays the task's. */
+export function composed(merged: string, clashes: readonly WbClash[], picks: readonly ("mine" | "its" | undefined)[]): string {
+  const l = merged.split("\n");
+  for (let i = clashes.length - 1; i >= 0; i--) {
+    const c = clashes[i]!;
+    if (picks[i] === "mine") l.splice(c.from - 1, c.to - c.from + 1, ...(c.yours === null ? [] : c.yours.split("\n")));
+  }
+  return l.join("\n");
 }
 
 /** A web page the task runs: a port listening on the task's computer. */
@@ -38,10 +96,29 @@ export interface WbPort {
 export type WbRequest =
   | { op: "files"; path: string }
   | { op: "read"; path: string }
-  // base: the version the editor opened (read's `version`); a file changed since is refused with `conflict`.
-  | { op: "write"; path: string; text: string; base: string }
-  | { op: "changes" }
-  | { op: "diff"; path: string }
+  // was: the file as the editor opened it; what the task wrote since is kept beside theirs. id: the client's own word for
+  // this save, written once under it. base: that file's version, for a computer from before `was`: it refuses with `conflict`.
+  // back: it is gone, and they want it there again with these words; never over one that is there.
+  | { op: "write"; path: string; text: string; base: string; was?: string; id?: string; back?: true }
+  // visit: one stay at the page, the client's own word for it. What changed is told against the look before it.
+  | { op: "changes"; visit?: string }
+  // since: against what they saw before this visit, not against the base; was: that text, from the home to the
+  // computer the file is on.
+  | { op: "diff"; path: string; since?: string; was?: string }
+  // Files whose end stood still on their screen, by the version that was shown.
+  | { op: "seen"; visit: string; files: { path: string; version: string }[] }
+  // D1285: some lines rewritten in the file as it is now. was: the whole file as they had it, from and to its lines:
+  // what the task changed elsewhere meanwhile stays, and where it changed the same lines nothing is written.
+  // text null: those lines are taken out; to is from - 1 where there is no line and one is put in.
+  // id: the client's own word for this edit; undo: it puts back what that edit replaced.
+  | { op: "edit"; path: string; was: string; from: number; to: number; text: string | null; id?: string; undo?: true }
+  // The same, only looked at.
+  | { op: "edit_look"; path: string; was: string; from: number; to: number; text: string | null }
+  // Files the person edited (head: where the copy stood then; version: as they left it, "" for taken away; lost: whether
+  // it was written was never heard): which of them aren't in the pull request as they are in this copy. head: the commit GitHub has. Without it, for the page: its branch as this copy last heard of it.
+  | { op: "edits_in"; files: { path: string; head?: string; version?: string; lost?: true }[]; head?: string }
+  // The task wrote over it, and that is fine with them.
+  | { op: "edit_done"; id: string }
   // Puts one file back as its base has it (repo: the merge base; a folder: D142's per-file undo).
   | { op: "revert"; path: string }
   | { op: "ports" }
@@ -83,10 +160,20 @@ export type WbAnswer =
       /** Over the cap: shown only as its size. */
       tooBig?: boolean;
     }
-  | { op: "write"; path: string; version: string }
-  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; files: WbChange[]; more: number }
-  | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean }
-  | { op: "revert"; path: string; message: string }
+  // saved: theirs is in the file, and text is all of it as it is now. Else the task wrote on the same lines and nothing was
+  // written: merged is what both can keep, with the task's own lines at each clash (`composed`). An older computer says neither.
+  | { op: "write"; path: string; version: string; saved?: true; text?: string; merged?: string; clashes?: WbClash[]; /** The commit the copy stands on. */ head?: string }
+  // saved: it is in the file. Else, of an edit, `now` is what the task wrote on the same lines (from..to), and nothing was
+  // written; `yours` is theirs for just those lines. text: the whole file as it is.
+  | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** The commit the copy stands on. */ head?: string }
+  // unsure: that couldn't be told. aside: it isn't in the copy any more either, though nothing with that file was
+  // committed since: put aside, or changed back. Every other file is in. gone: so is the whole copy.
+  | { op: "edits_in"; out: string[]; unsure: string[]; aside?: string[]; gone?: true }
+  | { op: "edit_done"; id: string }
+  | { op: "changes"; /** Its computer can take an edit in place. */ editable?: true; /** What they wrote in it themselves. */ edits?: WbEdit[]; /** Files they edited that aren't in the open pull request as they are here. */ out?: string[]; /** They edited code after the task last said how it stands. */ unchecked?: true; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
+  | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean; /** The version it leads to. */ version?: string; /** It is against what they saw (`since`), not the base. */ since?: true }
+  | { op: "seen"; kept: string[] }
+  | { op: "revert"; path: string; message: string; /** The file as it left it; "" when it took it away. */ version?: string; head?: string }
   | { op: "ports"; ports: WbPort[] }
   | { op: "preview"; port: number; /** Where the page is, from the client's own address: a port of its own. */ previewPort: number; token: string }
   // D706 (#294, Phase 2): the preview's Point mode as it stands now.
@@ -143,7 +230,7 @@ export function simsSaid(text: string): boolean {
 export const appProject = (names: string[]): boolean => names.some((n) => /\.(xcodeproj|xcworkspace)$/i.test(n) || n === "ios");
 
 /** Why a workbench op was refused (the client says it in words). */
-export type WbError = "outside" | "missing" | "conflict" | "too_big" | "binary" | "not_text" | "offline" | "busy" | "unsupported" | "failed";
+export type WbError = "outside" | "missing" | "conflict" | "too_big" | "binary" | "not_text" | "offline" | "busy" | /** Its work is being merged at this moment. */ "merging" | "unsupported" | "failed";
 
 /** Caps: what a read shows, what a write takes, how many entries a folder lists. */
 export const WB_READ_CAP = 1024 * 1024;

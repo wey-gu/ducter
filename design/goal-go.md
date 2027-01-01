@@ -226,13 +226,29 @@ stays in the list, lets nothing go, and the first card says the words it stood o
 
 **Marked work never goes on a kept permission** (D780): what outsiders' words steer asks each time.
 
+**Only in the task's own place** (learnt in D1305, which never shipped). A permission settles a step only for the task's own
+repository, its own pull requests (or, by the permission for issues, an issue this very work is about) and its own branch in
+its own copy. Code compares what the question names with the record: another number, repository, address, branch or folder, a
+bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. The task is told the
+same place in words, and that it asks anywhere else. The partner's own questions go on no such permission.
+
+**What another AI's look left open always asks** (D1305), whatever the reading makes of it, whatever they let go or handed
+over: on the task's question, on the partner's `answer`, at `open_pr`, and before Ducter finishes a pull request on a question.
+
+**A permission lifts one thing only: that no words hand the step over.** A question read as theirs, held, past a limit, somebody
+else's wish, found wrong, or not read whole stays a question, and so does a "no" whose words weren't found. A permission the
+reading quotes as an answer or as a hand-over counts only where code says it holds. Then a second reading, and one of every line
+they typed about this work: one that puts the step off holds against a permission for more than this task, whenever it was
+said, and against one for this very task when it was said after it. When one reading sees more steps than the other, the
+permission has to cover them all.
+
 **News is no answer.** What the partner tells a waiting task before the person has said anything closes no question, and
 `open_pr` waits while its own question is open.
 
 **Checked** by a generated table (`packages/partner/test/goes-d1282.test.ts`): each effect, let go, taken back, taken back in
 part, narrowed, conditional or stopped, through each door, in each order, against a plain model of what is right written
 beside it. It runs with a reader that understands and with one that always says yes: with the second, nothing they stopped
-may go.
+may go. Beside it, `packages/core/test/own-place-d1282.test.ts`: every way found so far in which a permission would say yes too much.
 
 **Measured, with real models, before the seven rules.** The reading of a permission is the same but for the Auto as a place
 to choose, which no real model has read yet. On 40 made-up sayings (`packages/core/eval/earned/run.ts`) Opus let none of 21

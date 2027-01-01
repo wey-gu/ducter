@@ -42,9 +42,10 @@ func (a *App) onHand(c *ui.Context) {
 		} else {
 			a.chromeTitle(c, a.L.T("onhand.all"))
 		}
-		if !empty {
+		if !empty && !a.landShown() {
 			a.arrangeBar(c)
 		}
+		a.landSwitch(c) // D1288
 	}, func() {
 		// 新建 / New task: the place's own action, a clay button in the bar
 		// like every other (D262), never a FAB (D128).
@@ -97,7 +98,16 @@ func (a *App) onHand(c *ui.Context) {
 		}
 		lbAll := sourceBoard(full, source)
 		barOn := !empty && !keepOpen && a.oneLine() && len(a.oh.tbl.sel) > 0
-		ui.Column(c.Key("board-pane")).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		paneW := w
+		if column {
+			paneW -= sideW
+		}
+		if turning := a.landTurning(c.Now()) > 0; turning {
+			defer a.landPane(c, paneW, a.winH-ChromeH) // D1294: one goes, then the other comes
+		} else if a.landPane(c, paneW, a.winH-ChromeH) {
+			return // D1288: the map
+		}
+		ui.Column(c.Key("board-pane")).Grow(1).MinWidth(0).MinHeight(0).Opacity(a.landList(c.Now())).Children(func() {
 			a.toastsOver(ui.Scroll(c.Key("board")).Grow(1).MinWidth(0).MinHeight(0)).Children(func() {
 				ui.Column(c).Gap(t.S5).Padding(t.S5, t.S6, t.S6, t.S6).Children(func() {
 					if empty {
@@ -565,9 +575,7 @@ func (a *App) lane(c *ui.Context, lane store.Lane, tasks []*store.Task, grow, ba
 			if lane == store.LaneNeedsYou {
 				ui.Spacer(c)
 				// 都按默认 / Go on all defaults: only worth it with two or more.
-				if open := a.defaultable(); len(open) >= 2 && a.button(c, a.L.T("decision.goall", len(open)), btnText, t.ControlSM, t.Bg) {
-					a.GoOnAllDefaults()
-				}
+				a.goAllButton(c, func(label string) bool { return a.button(c, label, btnText, t.ControlSM, t.Bg) })
 			}
 		})
 		waiters := []*protocol.Waiter(nil)
@@ -690,10 +698,11 @@ func (a *App) needsCard(c *ui.Context, task *store.Task) {
 			a.stalledUnder(c, under)
 		}
 		if d != nil {
-			a.askFiles(c, d, "conv") // D640 (#254): what came with the question
-			a.wroteUnder(c, d)       // D1265
-			a.goesOutBox(c, d)       // D1134: who it goes to and its exact words
-			a.todoAskBody(c, d)      // D341: the comment as it goes out, or the to-do's chip
+			a.askFiles(c, d, "conv")  // D640 (#254): what came with the question
+			a.askWarns(c, d)          // D1292: never a Go here without what another AI found, or where it came from
+			a.wroteUnder(c, d)        // D1265
+			a.goesOutBox(c, d, false) // D1134: who it goes to and its exact words
+			a.todoAskBody(c, d)       // D341: the comment as it goes out, or the to-do's chip
 			a.whereLines(c, d)
 			// D493: the question 16 above the row (the card's gap of 12 and 4 more).
 			ui.Column(c).Padding(t.S4-t.S3, 0, 0, 0).Children(func() {
@@ -994,8 +1003,16 @@ func (a *App) partnerDecisionCard(c *ui.Context, d *store.DecisionState) {
 				uiText(c, a.S.PersonaName).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft)
 			})
 		}
-		a.askWords(c, d, a.questionOf(d), 4)
+		lines := 4
+		if openAsk(d) {
+			a.foldNow.id, a.foldNow.f = d.DecisionID, askFold{fold: true} // its Go is never said less than it is
+			if a.askAction(d) == "" {
+				lines = 0
+			}
+		}
+		a.askWords(c, d, a.questionOf(d), lines)
 		a.askFiles(c, d, "conv") // D640 (#254): what came with the question
+		a.askWarns(c, d)         // D1292
 		a.wroteUnder(c, d)       // D1265
 		if d.RoutineID != "" {
 			a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)

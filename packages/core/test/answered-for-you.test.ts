@@ -56,6 +56,9 @@ test("nothing kept: the ask stays on its card; kept for this task: Go for them, 
   // 「你自己推进到能合并就好，这些都别问我」, kept by the partner for this task.
   core.standing.hear("tool:1", { kind: "grant", action: "ci_rerun", quote: "你自己推进到能合并就好，这些都别问我", taskId: "b7gw6r2e", taskTitle: "审改 Mem 长文案并开 PR" }, new Date().toISOString());
   expect(core.goesFor!("b7gw6r2e").map((s) => s.action)).toEqual(["ci_rerun"]);
+  // Nothing on record says that this pull request is the task's own: the permission doesn't reach it (D1282).
+  expect((await core.answerFor!(d.decisionId)).ok).toBe(false);
+  core.log.append({ stream: "task:b7gw6r2e", origin: "task", kind: "checkpoint", body: { taskId: "b7gw6r2e", text: "opened the PR", owns: ["nowledge-co/mem#10932"] } } as never);
   // What the partner calls the step says nothing: what the question's yes does is read, and that is let go (D1282).
   const ok = await core.answerFor!(d.decisionId);
   expect(ok.ok).toBe(true);

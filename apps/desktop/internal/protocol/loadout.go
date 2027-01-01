@@ -254,6 +254,9 @@ type StandingView struct {
 	UsedAt    string   `json:"usedAt,omitempty"`
 	// By (D601): "tap" when kept by 以后这类直接做 / Always do this (Text is then that label).
 	By string `json:"by,omitempty"`
+	// Card (D1302): with TaskID, kept by that task's own card: its branch
+	// and its own PR, nothing wider.
+	Card string `json:"card,omitempty"`
 	// Conn (D774, #353): a connection_write go: which connection,
 	// action and account, and its Undo when one exists.
 	Conn *ConnGo `json:"conn,omitempty"`

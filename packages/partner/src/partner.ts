@@ -2341,7 +2341,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const g of wholeOf(t).given ?? []) {
       if (g.taskId === id || g.asks.length || !g.open.some((n) => heard.said.includes(n))) continue; // it knows which part is its own
       const text = markWords({ words: [], came: [], note: othersPart([now]), who: partnerName() });
-      if (core.tasks.get(g.taskId)) void runner.send(g.taskId, text, undefined, undefined, undefined, undefined, { cause: "partner", keep: true }).catch(onError);
+      if (core.tasks.get(g.taskId)) void runner.send(g.taskId, text, undefined, undefined, undefined, undefined, { cause: "partner", keep: true, outside: false }).catch(onError);
       else groupsNow()?.addToHeld(core.persona.id, g.taskId, text);
     }
     (wholeOf(t).given ??= []).push(now);
@@ -3824,7 +3824,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     status.push(["helpers", helpersLine]);
     // D596: said before Ducter could keep it: once per home, the first turn after the upgrade, the
     // partner hears that the dev flow can now be kept, and judges whether the person already said it.
-    if (core.standing && !core.standing.list().some((s) => s.action === "pr_open") && core.standing.once?.("d596:pr_open")) deltas.push(PR_OPEN_NEW);
+    if (core.standing && !core.standing.list().some((s) => s.action === "pr_open" && !s.card) && core.standing.once?.("d596:pr_open")) deltas.push(PR_OPEN_NEW);
     // D480: what isn't whole about the person's own agents' mail (closed mailboxes, another Mem server), every turn while so.
     status.push(["mail", renderAgentMail(core.agentMail?.() ?? [], userLang() ?? NO_WORDS_YET)]);
     // A fresh session, or another session than the one given them (resumed, switched), gets them all.
@@ -5694,9 +5694,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
         const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
+        // D1302: the same reading as a new task's mark (D780): what this turn holds beside the person's words, but for what
+        // this very task carries already.
+        const brings = !t || told.came.length > 0 || !!wholeOf(t)?.readOutside || !!untrustedOfTurn(t, { opening: true, markOf: (id) => (id === args.taskId ? { known: true } : taskMark(id)) });
         const r = await offer(
           runner,
-          { taskId: args.taskId, text: marked + noMarks(partOf(t, sendWords, args.taskId)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
+          { taskId: args.taskId, text: marked + noMarks(partOf(t, sendWords, args.taskId)), ...(args.mode && args.mode !== "start" ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, outside: brings, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
           { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
         );
         if (!("delivered" in r)) return r;

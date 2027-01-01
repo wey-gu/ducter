@@ -55,11 +55,12 @@ export function createGoStands(o: GoStandsDeps) {
     // It went on in another place, where the same names are another folder and branch: also when it came back.
     const opens = o.log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: ALL }) as LogEvent<"task_open">[];
     const then = opens.findLast((e) => e.seq < seq);
-    return !!then && opens.every((e) => e.seq < seq || where(e) === where(then));
+    return !!then && opens.every((e) => e.seq < seq || whereIt(e) === whereIt(then));
   };
 }
 
-function where(e: LogEvent<"task_open">): string {
+/** The place a task was opened in, to tell another one by. */
+export function whereIt(e: LogEvent<"task_open">): string {
   const p = e.body.place;
   return JSON.stringify([p.kind, ("device" in p && p.device) || "local", ...(p.kind === "repo" ? [p.repoPath, p.clone ?? "", p.branch ?? ""] : p.kind === "folder" ? [p.path] : [])]);
 }

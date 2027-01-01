@@ -790,6 +790,8 @@ type AlwaysAsk struct {
 	Action string   `json:"action"`
 	Where  []string `json:"where"`
 	Often  bool     `json:"often,omitempty"`
+	// Task (D1302): kept for this one task alone: its branch and its own PR.
+	Task bool `json:"task,omitempty"`
 }
 
 // DeviceSignInAsk (D599, packages/protocol/src/device-signin.ts): a

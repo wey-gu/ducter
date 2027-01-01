@@ -286,6 +286,27 @@ describe("D837: a teammate's ask and the rule it keeps", () => {
     render(null, conv as never);
   });
 
+  test("D1302: a push card that one task may go on from says exactly what that lets go, before the choice, and after it", async () => {
+    const { A } = await import("../src/app.ts");
+    const { strings } = await import("../src/i18n.ts");
+    const { Ask, answeredWords } = await import("../src/views.tsx");
+    const { render, h } = await import("preact");
+    for (const lang of ["zh", "en"] as const) {
+      A.L = strings(lang);
+      const d = { decisionId: "d_push", taskId: "t1", question: "Push the fix?", goLabel: "Push it", defaultOption: "hold", reversible: false, untrusted: { from: ["account"], step: "branch_push", to: "acme/widget", branch: "fix/one" }, always: { action: "branch_push", where: ["acme/widget"], task: true } };
+      const conv = new El("div");
+      render(h(Ask, { d: d as never }), conv as never);
+      await new Promise((r) => setTimeout(r, 10));
+      const text = conv.textContent;
+      expect(text).toContain(lang === "zh" ? "它推自己的分支、开和更新自己的 PR 就不再问你" : "it pushes its branch and opens and updates its own PR without asking");
+      const labels = conv.all().filter((e) => e.localName === "button").map((e) => e.textContent ?? "");
+      expect(labels.some((x) => x.includes(lang === "zh" ? "这个任务以后都直接做" : "Always for this task"))).toBe(true);
+      expect(labels.some((x) => x.includes(lang === "zh" ? "以后这类直接做" : "Always do this"))).toBe(false); // never the general one
+      expect(answeredWords({ ...d, resolved: { decisionId: "d_push", option: "go", by: "user", always: true } } as never)).toContain(lang === "zh" ? "这个任务推自己的分支" : "this task pushes its branch");
+      render(null, conv as never);
+    }
+  });
+
   test("the Auto's page: the rule is one quiet line, opened to remove it", async () => {
     const k = page();
     const { root, K, redraw, done } = await draw(k);

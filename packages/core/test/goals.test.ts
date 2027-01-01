@@ -100,7 +100,7 @@ test("a hand-off carries the goal on, held to its item; another repository, or o
   const id = b.open("t1", { turn: [b.user({ text: "Fix #12 and what it breaks" })] })!;
   expect(b.give({ task: "t1" }, "o/app#12", "r1")).toBe(id);
   // Where the work began is what a goal with no repository of its own reaches, however far it is handed on.
-  expect(b.goals.scopes("r1")).toEqual([{ goal: b.goals.get(id)!, repos: ["o/app"], items: ["o/app#12"] }]);
+  expect(b.goals.scopes("r1")).toEqual([{ goal: b.goals.get(id)!, repos: ["o/app"], items: ["o/app#12"], item: "o/app#12" }]);
   expect(b.give({ task: "r1" }, "o/app#12", "r2")).toBe(id);
   expect(b.goals.scopes("r2")[0]!.repos).toEqual(["o/app"]);
   expect(b.give({ task: "t1" }, "o/lib#3", "r3")).toBeUndefined();

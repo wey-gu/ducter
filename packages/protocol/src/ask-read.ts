@@ -33,6 +33,8 @@ export interface AskReadBody {
   /** The person's words it stands on (`log:<seq>`, `rule:<id>`, `auto:<id>`, `task:<id>`), and the part quoted. */
   words?: string;
   quote?: string;
+  /** D1302: `quote` is the button they tapped, never words of theirs. */
+  tapped?: true;
   /** Their words that hold it. */
   held?: string;
   /** The way taken, or their earlier answer put to this question; and how a way taken is undone. */

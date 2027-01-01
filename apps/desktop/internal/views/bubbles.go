@@ -242,6 +242,9 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 	}
 	switch {
 	case opt == "go" && d.Resolved != nil && d.Resolved.Always: // D601: Go, and Always do this
+		if d.Always != nil && d.Always.Task {
+			return a.L.T("always.task.after") // D1302: this task alone
+		}
 		return a.L.T("always.resolved", a.goLabel(d))
 	case opt == "reply":
 		return a.L.T("decision.resolved.reply", text)

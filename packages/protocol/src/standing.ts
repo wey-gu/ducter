@@ -141,7 +141,11 @@ export interface StandingView {
   by?: "tap";
   /** D774 (#353): a connection_write go: which connection, action and account, and its Undo. */
   conn?: ConnGo;
-  /** D1227: pr_finish only, and always with it: the card whose Go kept it. `text` is the words that brought the card up. */
+  /**
+   * The card whose own tap kept it. D1227: pr_finish, always with it; `text` is the words that brought the card up.
+   * D1302: with `taskId` (forOneTask): what a tap on the push or pull request card of work with outside words in it let go, in
+   * that task alone: pushing its own branch, opening and updating its own pull request, in `orgs`' one repository.
+   */
   card?: string;
 }
 
@@ -158,7 +162,12 @@ export interface AlwaysAsk {
   often?: true;
   /** D774 (#353): a connection write's card: the go its tap keeps (where: ["<connectionId> <action>"]). */
   conn?: ConnGo;
+  /** D1302: kept for this one task alone: its branch and its own pull request, in `where`'s one repository. Only a tap on the card itself. */
+  task?: true;
 }
+
+/** D1302: what one task may do by a tap on its own card (StandingView.card): no general permission, and read as none. */
+export const forOneTask = (s: Pick<StandingView, "card" | "taskId">): boolean => !!s.card && !!s.taskId;
 
 /** D601 (D61 GQ4): Go's on one kind in one owner within GQ4_DAYS before the card offers to stop asking. */
 export const GQ4_GOES = 2;
@@ -176,4 +185,22 @@ const NOT_STANDING = [/\bmerg(e|es|ed|ing)\b|\bforce[- ]?push|--force\b/i, /合�
 export function beyondStanding(...texts: (string | undefined)[]): boolean {
   const all = texts.filter(Boolean).join("\n");
   return NOT_STANDING.some((re) => re.test(all));
+}
+
+/**
+ * D1302: the same for a step asked beside another act: commands and refs as they are written, and the few plain names of
+ * those acts. No judge of meaning: it is asked only where a card stands otherwise, so a word too many costs one card.
+ */
+const ANOTHER_ACT = [
+  /(^|\s)\/(lgtm|approve|hold|merge|close|reopen|ok-to-test|override|cherry-?pick)\b/i,
+  /\b(lands?|landing|squash(es|ed|ing)?|rebase and|auto-?merge|approv(e|es|ing)|publish(es|ing)?|deploy(s|ing)?|releas(e|es|ing) (it|this|the|v?\d)|tag(s|ging)? (it|v?\d)|rewrit(e|es|ing) (the )?history)\b/i,
+  /\b(clos(e|es|ing)|reopen(s|ing)?|delet(e|es|ing)|remov(e|es|ing)) (#\d+|(the |an? |its |that |this )?([\w-]+ )?(issue|pr|pull request|branch|tag|release|repo(sitory)?))\b/i,
+  /(^|\s)(-f|-d|-D|--delete|--mirror|--force-with-lease|--admin|--tags)(?=$|[\s,.;:?!，。；？！）)])/,
+  /(^|\s)[+:][A-Za-z][\w./-]*/,
+  /\b(git push \S+ :|npm publish|gh (pr (merge|review|close)|release|issue (close|create)))/i,
+  /批准|审批通过|压缩提交|发布|发版|上线|部署|改写历史|关掉?\s*(#\d+|这个|那个|issue|PR)|关闭|重新打开|删(掉|除)|打\s*(tag|标签)/i,
+];
+export function namesAnotherAct(...texts: (string | undefined)[]): boolean {
+  const all = texts.filter(Boolean).join("\n");
+  return beyondStanding(all) || ANOTHER_ACT.some((re) => re.test(all));
 }

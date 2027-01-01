@@ -122,6 +122,26 @@ describe("the rules, alone", () => {
   });
 });
 
+test("D1302: what a sender says of whose words it brings is on the Log with them, in every state of the task; what it doesn't say, isn't", async () => {
+  const a = new Agent();
+  const r = await open(a);
+  const all = () => core.events.filter((e) => e.kind === "task_event" && (e.body as Bodies["task_event"]).role === "user").map((e) => (e.body as Bodies["task_event"]).raw as { outside?: boolean });
+  const n = all().length;
+  await r.send(ID, "W1", undefined, "ducter", undefined, undefined, { cause: "news", outside: true }); // into its turn
+  a.last.end();
+  await settle();
+  await r.send(ID, "W2", undefined, "user", undefined, undefined, { cause: "person", outside: true });
+  a.last.end();
+  await settle();
+  await r.send(ID, "W3", undefined, "ducter", undefined, undefined, { cause: "answer", outside: false });
+  a.last.end();
+  await settle();
+  await r.send(ID, "W4", undefined, "partner", undefined, undefined, { cause: "handover", keep: true });
+  const said = core.events.filter((e) => e.kind === "task_event" && /^W\d$/.test((e.body as Bodies["task_event"]).text ?? "")).map((e) => ((b) => [b.text, (b.raw as { outside?: boolean }).outside])(e.body as Bodies["task_event"]));
+  expect(all().length).toBeGreaterThan(n);
+  expect(said).toEqual([["W1", true], ["W2", true], ["W3", false], ["W4", undefined]]);
+});
+
 describe("the person's Stop", () => {
   test("a home that restarts, a computer or a process that comes back: nothing starts; their next word does, and it hears it was cut off", async () => {
     const a = new Agent();

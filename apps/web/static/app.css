@@ -33040,6 +33040,7 @@ button.lc-name span {
 .askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
 /* What a Go does, whole, when the button hasn't the room (D1292 (2)). Never cut; nor is another choice's own button. */
 .dk > .dk-does { font-size: var(--sm); font-weight: 600; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.dk > .dk-does.dk-task { font-weight: 400; color: var(--ink-muted); }
 .dk-acts :is(.btn.secondary, .btn.text).two > .lbl { -webkit-line-clamp: none; }
 @media (max-width: 599px) {
   .dk > .dk-does { margin-bottom: var(--s1); }

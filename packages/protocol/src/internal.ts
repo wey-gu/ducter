@@ -148,8 +148,6 @@ export interface TaskRegistry {
   namesNow?(persona: string, not?: string): string[];
   /** D1229: the person's Stop that stands on it, and what came in under it (stands.ts); undefined: none. The one place it is asked. */
   stopOf(taskId: string): import("./stands.ts").TaskStop | undefined;
-  /** D1302: its `agent` mark was shown to be wrong and is dropped, whatever its opening says. */
-  unmarked?(taskId: string): boolean;
   onHand(): OnHand;
   setState(taskId: string, attention: Attention, residency: Residency, reason?: string, cant?: import("./index.ts").CantStart, waitsFor?: string): void; // appends task_state
 }
@@ -437,7 +435,7 @@ export interface CoreApi {
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.
    */
-  always?: { tap(decisionId: string): { ok: true; standing: import("./standing.ts").StandingView } | { ok: false; error: string } };
+  always?: { tap(decisionId: string, /** D1302: not on the card in Ducter itself: a chat app, a program. */ how?: { elsewhere?: boolean }): { ok: true; standing: import("./standing.ts").StandingView } | { ok: false; error: string } };
   /**
    * D774 (#353): Without asking for connection writes. check: the kept go that lets this write
    * run now (only in the person's own turn with nothing outside read, own data, not destructive,
@@ -468,8 +466,6 @@ export interface CoreApi {
    */
   keyCopy?: { refsFor(taskId: string): string[]; withKeys(spec: SessionSpec): SessionSpec };
   /** D499: the kept permissions covering a task's own steps (for its brief and the partner's report line). */
-  /** D1302: the record shows this task's mark to be wrong: writes that down. Undefined: the mark stays. */
-  clearMark?(taskId: string): (() => void) | undefined;
   goesFor?(taskId: string): import("./standing.ts").StandingView[];
   /** D499: the task an open ask is from, its title and its repo's owner (for keeping a go for one task). */
   askOf?(decisionId: string): { taskId: string; title: string; owner?: string; open: boolean } | undefined;
@@ -1543,6 +1539,12 @@ export interface SendOpts {
   keep?: true;
   /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */
   thing?: string;
+  /**
+   * D1302: whether somebody else's words come with these (a letter, a chat, a mail, what another task found, a page's text).
+   * false only from a sender that knows there are none: Ducter's own sentence, the person's answer. Not said: what the person
+   * typed has none, and anything else may have some (broughtIn, core's task-go.ts).
+   */
+  outside?: boolean;
 }
 
 /** D1266: a folder read from the person's words, with the project it belongs to. */

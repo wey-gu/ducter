@@ -6,7 +6,7 @@
 // fact and holds the never-list; any doubt, a slow answer or an error is the card, as before.
 //
 // It takes the place of D1135's silent check, and of the stand-in's own session for every question it read.
-import type { Bodies, HandoffBody, LogEvent, StandingView } from "@ducter/protocol";
+import { forOneTask, type Bodies, type HandoffBody, type LogEvent, type StandingView } from "@ducter/protocol";
 import type { AskReadBody, AskWhy, AskWould } from "@ducter/protocol/src/ask-read.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
@@ -88,6 +88,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   /** The words it stands on, by pointer, and the part of them it quotes. */
   words?: string;
   quote?: string;
+  /** D1302: a tap of theirs on this task's own card: `quote` is that button. */
+  tapped?: true;
   /** What to do, in the person's language: their earlier answer put to this question, or the way to take. */
   answer?: string;
   /** How a chosen way is undone. */
@@ -199,6 +201,8 @@ A yes does: ${data(p.does)}</question>`;
 export interface KeptGo {
   /** The id of its words in the packet (`rule:…`). */
   id: string;
+  /** Code lets this step go by its name alone when nobody reads it in time: the reading is only for what is asked beside it. */
+  plain?: boolean;
   /** What it lets go, and nothing beside it but work of the asker's own. */
   acts: readonly string[];
   /** Where it was found to hold: the task is told, and goes nowhere else on it. */
@@ -481,6 +485,13 @@ export async function readAsk(ask: (prompt: string) => Promise<string | undefine
 /** Acts were named, and none but work in the asker's own place. */
 export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));
 
+/** Whether one of these later lines of theirs holds what older words let go: that line, null when none does, undefined when nobody could say. */
+export async function heldLater(ask: (prompt: string) => Promise<string | undefined>, ground: AskWords, later: readonly AskWords[], acts: readonly string[]): Promise<AskWords | null | undefined> {
+  const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
+  const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(ground.text || ground.on || "", x, acts))) ?? "", x, ground)));
+  return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
+}
+
 async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void): Promise<AskVerdict> {
   const once = async () => ((v) => (saw(v), v))(askVerdict((await ask(askPrompt(p))) ?? "", p, f));
   const first = await once();
@@ -498,9 +509,7 @@ async function readings(ask: (prompt: string) => Promise<string | undefined>, p:
     // A permission is older than most of what they typed: there, it is every line since this work goes back to.
     const from = kept ? [ground.at, [...p.own.filter((x) => x.tied && x !== ground).map((x) => x.at), f.opened ?? p.at].sort()[0]!].sort()[1]! : ground.at;
     const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= from || x.weak));
-    const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
-    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(ground.text || ground.on || "", x, acts))) ?? "", x, ground)));
-    return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
+    return heldLater(ask, ground, later, acts);
   };
   const [again, asked, held] = await Promise.all([once(), alone(), since()]);
   const v = agreed(first, again);
@@ -565,8 +574,6 @@ export interface AskWordsDeps {
   someoneElse?: SomeoneElse;
   /** The Auto whose round or work this task is, by its Keep. */
   autoOf?: (taskId: string) => string | undefined;
-  /** The mark a task carries now (D1302: its opening's may have been shown to be wrong). */
-  marked?: (taskId: string) => readonly string[];
 }
 
 /** One question on its way to the person. */
@@ -717,8 +724,7 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
     // A Go was for that once: it is no word for a later question (what opened the work is its goal, above).
     else if (a.option !== "go" && (mine || named.some((n) => refs.includes(n)))) add({ id: `log:${e.seq}`, at: e.ts, text: "", on: clip(b.question, 260), tap: named, no: true as const, ...(mine ? { tied: true as const } : {}) }, LINE_MAX);
   }
-  const markOf = (id: string): readonly string[] | undefined => o.marked?.(id) ?? (openOf(id)?.body as Bodies["task_open"] | undefined)?.untrusted?.from;
-  const marked = d.untrusted?.from ?? (taskId ? markOf(taskId) : undefined);
+  const marked = d.untrusted?.from ?? (taskId ? (openOf(taskId)?.body as Bodies["task_open"] | undefined)?.untrusted?.from : undefined);
   const mineItems = taskId ? o.owned(taskId) : [];
   const repo = taskId ? o.repoOf(taskId) : undefined;
   const repos = [...new Set([...(repo ? [repo] : []), ...mineItems.map((x) => x.split("#")[0]!), ...scopes.flatMap((s) => s.repos)].map((x) => x.toLowerCase()))];
@@ -732,7 +738,8 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
     if (s.seq !== undefined && ((e) => !!e && e.seq === s.seq && theirs.other(e))(log.read({ fromSeq: s.seq, limit: 1 })[0])) return false;
     return !s.orgs?.length || (at.length > 0 && at.every((r) => s.orgs!.some((x) => x.toLowerCase() === r || x.toLowerCase() === r.split("/")[0])));
   };
-  for (const s of o.standing()) if (s.createdAt < q.at && reaches(s)) add({ id: `rule:${s.id}`, at: s.createdAt, text: s.by === "tap" ? "" : s.text, on: `kept as a standing go for ${s.action}${s.orgs?.length ? ` in ${s.orgs.join(", ")}` : ""}${s.taskId ? ", this task" : ""}`, ...(s.taskId ? { tied: true as const } : {}) }, TIED_MAX);
+  // One task's own (D1302) is no lasting word of theirs: it is here only for the step code found it to hold for.
+  for (const s of o.standing()) if (s.createdAt < q.at && reaches(s) && (!forOneTask(s) || q.kept?.some((k) => k.id === `rule:${s.id}`))) add({ id: `rule:${s.id}`, at: s.createdAt, text: s.by === "tap" ? "" : s.text, on: `kept as a standing go for ${s.action}${s.orgs?.length ? ` in ${s.orgs.join(", ")}` : ""}${s.taskId ? ", this task" : ""}`, ...(s.taskId ? { tied: true as const } : {}) }, TIED_MAX);
 
   const asked: AskedBefore[] = [...cards.values()]
     .filter((e) => {
@@ -762,7 +769,7 @@ export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet:
       const typed = theirs.line(e)?.text;
       const brief = whole(b.brief, depth ? 1500 : BRIEF_MAX);
       if (!depth && brief.cut) cut = true;
-      chain.push(`- task "${b.title}"${((m) => (m?.length ? ` (its brief carries words from: ${m.join(", ")})` : ""))(markOf(id))}, opened ${e.ts.slice(0, 16)}, brief written by ${!typed ? "Ducter" : typed === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${brief.text}`);
+      chain.push(`- task "${b.title}"${b.untrusted ? ` (its brief carries words from: ${b.untrusted.from.join(", ")})` : ""}, opened ${e.ts.slice(0, 16)}, brief written by ${!typed ? "Ducter" : typed === b.brief.trim() ? "the user" : "Ducter, around what the user typed"}: ${brief.text}`);
     }
     for (const h of o.handoffs().filter((x) => x.taskId === id && x.givenAt <= q.at).slice(-2)) {
       const given = whole(h.said, depth ? 1500 : BRIEF_MAX);

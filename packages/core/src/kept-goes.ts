@@ -1,8 +1,8 @@
 // D1302: which of the person's kept permissions (D413, D499, D596) holds for the step a task's question names, and the
 // acts it lets go there. Code's half only: what the question really asks for is read (ask-gate.ts) and held against it.
 // A task that carries outside words (D780) has one only for its own branch, its pull request and that one's comments and
-// checks, and only where its goal is the person's own typed words or their Go, in a repository that goal reaches.
-import { STANDING_COVERS, beyondStanding, type Bodies, type StandingAction } from "@ducter/protocol";
+// checks, and only where its goal is the person's own typed words, in a repository those words name.
+import { STANDING_COVERS, beyondStanding, namesAnotherAct, type Bodies, type StandingAction } from "@ducter/protocol";
 import type { KeptGo } from "./ask-gate.ts";
 import { githubNames, type Goals } from "./goals.ts";
 import type { StandingStore } from "./standing.ts";
@@ -18,6 +18,8 @@ export function createKeptGoes(o: {
   /** The outside words a task carries now. */
   from: (taskId: string) => readonly string[];
   whereOf: (taskId: string) => { owner?: string; repo?: string };
+  /** The same as a step's name alone goes by: only from its clone, or a pull request of its own. */
+  plainAt?: (taskId: string) => { owner?: string; repo?: string };
   /** Its own pull requests, `owner/repo#n`. */
   owned: (taskId: string) => readonly string[];
 }) {
@@ -28,10 +30,14 @@ export function createKeptGoes(o: {
     // Where a push goes is read by Ducter, never taken from the question; a first push may make a main branch.
     const repo = (push ? (q.first ? undefined : q.to) : (named[0] ?? o.whereOf(taskId).repo))?.toLowerCase();
     if (!repo || named.some((r) => r !== repo)) return undefined;
-    const theirs = o.goals.scopes(taskId).some(({ goal, repos }) => {
-      if ("auto" in goal.root || !repos.includes(repo)) return false;
+    const items = githubNames(`${q.text}\n${q.default ?? ""}`).items;
+    const theirs = o.goals.scopes(taskId).some(({ goal, item }) => {
+      // Typed by them, naming this repository: a Go to take somebody's work, or where that work happened to open, is no such word.
+      if ("auto" in goal.root || !goal.repos.includes(repo)) return false;
+      // One that came with a hand-over of one thing is for that thing.
+      if (item && (!items.length || items.some((x) => x !== item))) return false;
       const words = o.goals.words(goal);
-      return words.length > 0 && words.length === ("said" in goal.root ? goal.root.said.length : 1);
+      return words.length === ("said" in goal.root ? goal.root.said.length : 1) && words.every((w) => !!w.text.trim());
     });
     return theirs ? repo : undefined;
   };
@@ -48,9 +54,12 @@ export function createKeptGoes(o: {
     }
     const s = o.standing.covers(step, { taskId, ...at });
     if (!s) return [];
+    // What code lets go by the step's name alone, as it did before any reading: a card where nobody reads in time.
+    const plain = !from.length && !!o.standing.covers(step, { taskId, ...(o.plainAt ?? o.whereOf)(taskId) });
+    if (!plain && namesAnotherAct(q.text, q.default)) return [];
     // A comment on a pull request: on the task's own, never on somebody else's.
     const only = step === "pr_comment" ? o.owned(taskId).map((x) => x.toLowerCase()) : undefined;
-    if (only && !only.length) return [];
-    return [{ id: `rule:${s.id}`, acts: [s.action, ...(STANDING_COVERS[s.action] ?? [])].flatMap((a) => ACTS[a] ?? []), ...(only ? { only } : {}), ...(at.repo ? { repo: at.repo } : {}) }];
+    if (only && !only.length) return plain ? [{ id: `rule:${s.id}`, acts: [], plain }] : [];
+    return [{ ...(plain ? { plain } : {}), id: `rule:${s.id}`, acts: [s.action, ...(STANDING_COVERS[s.action] ?? [])].flatMap((a) => ACTS[a] ?? []), ...(only ? { only } : {}), ...(at.repo ? { repo: at.repo } : {}) }];
   };
 }

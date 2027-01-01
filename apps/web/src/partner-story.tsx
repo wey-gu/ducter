@@ -3,7 +3,7 @@
 // only where there is a choice, the reassurance only then), who does the tasks (one row per signed-in
 // AI agent, how Ducter picks, the override in a task), and one place to add another AI (an agent to
 // sign in, or a pasted key) with what it would give. Coins at the tile size; the tray is on Devices.
-import { accountKey, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, switchedOn, tasksDevice, tasksOn, tasksWhere, troubleWay, type AiTrouble, type TaskAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
+import { accountKey, forOneTask, FREE_TIERS, HARNESSES, isHarnessId, moreAccounts, switchedOn, tasksDevice, tasksOn, tasksWhere, troubleWay, type AiTrouble, type TaskAccounts, type DeviceHarness, type DeviceView, type FreeBudget, type OutsideAgent, type PeersSettings, type StandingView } from "@ducter/protocol";
 import { PARTNER_RESERVE, type RuleView } from "@ducter/protocol/src/loadout.ts";
 import { words } from "@ducter/protocol/src/lang.ts";
 import { useState } from "preact/hooks";
@@ -787,6 +787,9 @@ function StandInKinds() {
 
 const ASK_MARK = "M7 4.5h6q3 0 3 3V10q0 3-3 3H9l-3 3.5.2-3.5H7q-3 0-3-3V7.5q0-3 3-3z";
 
+/** D1302: one task's own branch and pull request, kept by its card, is no kind of step of its own. */
+const standingKey = (x: (typeof A.standing)[number]): string => (forOneTask(x) ? "standing.own_work" : `standing.${x.action}`);
+
 /** One thing the person said, kept, with 收回. "Ask me first" (D1222) carries the ask mark and stands under 先问你. */
 function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
   const sep = t("standing.sep");
@@ -796,7 +799,7 @@ function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
         <path d={x.action === "ask_first" ? ASK_MARK : "M5 10.5l3.5 3.5L15 6.5"} />
       </svg>
       <span class="grow">
-        <span>{t(`standing.${x.action}`)}</span>
+        <span>{t(standingKey(x))}</span>
         {/* D424: "PRs that ask for your review" is what the title already means; the owners only when bounded. D499: one task's, by its name. */}
         {x.keepId ? <small>{t("standing.where.auto", x.keepTitle ?? x.keepId, (x.orgs ?? []).join(sep))}</small> : x.taskId ? <small>{t("standing.where.task", x.taskTitle ?? x.taskId)}</small> : x.orgs?.length ? <small>{t(x.action === "pr_review" ? "standing.where.orgs" : "standing.where.owners", x.orgs.join(sep))}</small> : null}
         {/* D601: kept by a tap, said as a tap with its day; never as words they didn't say. */}
@@ -809,7 +812,7 @@ function StandingRow({ x }: { x: (typeof A.standing)[number] }) {
           <small>{t("standing.said", x.text)}</small>
         )}
       </span>
-      <DangerButton quiet label={t("standing.revoke")} about={t(`standing.${x.action}`)} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t(x.action === "ask_first" ? "standing.revoked.ask_first" : "standing.revoked")))} />
+      <DangerButton quiet label={t("standing.revoke")} about={t(standingKey(x))} onClick={() => (A.send({ t: "standing_revoke", id: x.id }), say("trust", t(x.action === "ask_first" ? "standing.revoked.ask_first" : "standing.revoked")))} />
     </li>
   );
 }

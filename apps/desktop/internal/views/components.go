@@ -1116,6 +1116,9 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 		if does != "" && named { // D1292 (2): more than the button holds, whole
 			uiText(c.Key("ask-does"), autospace(a.L.T("ask.rest.does", does))).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).MinWidth(0)
 		}
+		if d.Always != nil && d.Always.Task && offered && lead == nil { // D1302: exactly what the second choice keeps
+			uiText(c.Key("ask-task"), autospace(a.L.T("always.task.does"))).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0)
+		}
 		ui.Row(c.Key("decide:" + id)).Gap(t.S1).Wrap().AlignItems(ui.Center).Children(func() {
 			if first {
 				if a.buttonFor(c, a.L.T("ask.rest.open"), about, btnPrimary, height, bg) {
@@ -1202,6 +1205,9 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 func (a *App) alwaysLabel(d *store.DecisionState) string {
 	if d.HandFrom != nil {
 		return a.L.T("hand.takeAlways", d.HandFrom.Name) // D837: 以后 {name} 交来的都接
+	}
+	if d.Always != nil && d.Always.Task { // D1302: this task alone
+		return a.L.T("always.task")
 	}
 	if d.Always != nil && d.Always.Action == "pr_review" {
 		return a.L.T("always.post")

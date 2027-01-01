@@ -554,6 +554,9 @@ export function createWork(o: WorkOptions): Work {
     return more ? `${text}\n\n${more}` : text;
   };
 
+  /** D1302: with that note comes what somebody wrote: a request for changes, or how another of theirs ended. */
+  const quotesPRs = (taskId: string): boolean => !!tasks.get(taskId)?.prs?.some((p) => p.standing?.changes?.length) || !!settledNote?.(taskId, "en");
+
   /**
    * D633: a wait ended and no turn runs. The card says what is true: its work finished (done),
    * else where it stood before its rounds (never "working": 78620's parked 在做 came from here).
@@ -622,7 +625,8 @@ export function createWork(o: WorkOptions): Work {
         console.warn(`[work] could not wake ${w.taskId}: ${err.message}`);
         loops.wakeFailed(w.taskId, err.message);
       };
-      const more = theirs ? { wanted: true } : {};
+      // Its own reason, the time and the checks: nobody else's words, unless one of these brought some.
+      const more = { ...(theirs ? { wanted: true } : {}), outside: !w.limit && !!(seen || found || standing || note || rulesNow || app || stuck || quotesPRs(w.taskId)) };
       const said =
         paused || !round
           ? r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause, ...more, keep: true })

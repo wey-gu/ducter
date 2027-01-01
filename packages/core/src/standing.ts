@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { STANDING_ACTIONS, STANDING_COVERS, fill, words, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
+import { STANDING_ACTIONS, STANDING_COVERS, fill, forOneTask, words, type ConnGo, type LangTag, type StandingAction, type StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 
 export const STANDING_FILE = "standing.json";
@@ -61,6 +61,11 @@ export interface StandingStore {
    * no onGrant (the card's own Go does what waits on it now). Undefined for an action that can't stand.
    */
   tap(action: StandingAction, where: string[], at: string, label: string, opts?: { quiet?: boolean }): StandingView | undefined;
+  /**
+   * D1302: kept by a tap on one task's own push or pull request card, for that task and that repository alone (task-go.ts).
+   * `covers` and `allows` never answer with it, and nothing else said widens it.
+   */
+  keepTask(a: { card: string; taskId: string; taskTitle: string; repo: string; text: string; at: string }): StandingView | undefined;
   /**
    * D774 (#353): the go that lets this write on this connection run without a card: one kept
    * for this connection and action, for this account or for any account in it.
@@ -157,6 +162,8 @@ export function openStanding(o: {
     chmodSync(tmp, 0o600);
     renameSync(tmp, path);
   };
+  /** D1302: one task's own, kept by its card: a word about these steps for that task, or for everything, takes it back too. */
+  const TASK_STEPS: readonly StandingAction[] = ["branch_push", "pr_open", "pr_comment", "ci_rerun"];
   const finishes = (repo: string) => st.items.some((s) => s.action === "pr_finish" && (s.orgs!.includes(repo) || s.orgs!.includes(ownerOf(repo))));
   const changed = () => {
     if (st.deploys) st.deploys = Object.fromEntries(Object.entries(st.deploys).filter(([repo]) => finishes(repo)));
@@ -191,7 +198,7 @@ export function openStanding(o: {
       const owner = at.owner?.toLowerCase();
       const repo = at.repo?.toLowerCase();
       // D596: a go for opening the PR covers pushing its branch.
-      const fits = (s: StandingView) => !s.keepId && (s.action === action || !!STANDING_COVERS[s.action]?.includes(action));
+      const fits = (s: StandingView) => !s.keepId && !forOneTask(s) && (s.action === action || !!STANDING_COVERS[s.action]?.includes(action));
       const holds = (s: StandingView) => !s.orgs?.length || s.orgs.some((x) => (x.includes("/") ? !!repo && x === repo : !!owner && x === owner));
       const mine = st.items.find((s) => fits(s) && s.taskId === at.taskId && live(s));
       return mine ?? st.items.find((s) => s.action === action && !s.taskId && !s.keepId && holds(s)) ?? st.items.find((s) => fits(s) && !s.taskId && holds(s));
@@ -269,7 +276,7 @@ export function openStanding(o: {
       }
       if (s.kind === "revoke") {
         // Taken back for the action (D499: only that task's, when one is named).
-        const hit = (x: StandingView) => x.action === s.action && (!s.taskId || x.taskId === s.taskId);
+        const hit = (x: StandingView) => (x.action === s.action || (forOneTask(x) && TASK_STEPS.includes(s.action))) && (!s.taskId || x.taskId === s.taskId);
         const gone = st.items.filter(hit);
         st.items = st.items.filter((x) => !hit(x));
         st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
@@ -283,7 +290,7 @@ export function openStanding(o: {
       // D596: a pr_open go names owners or repos, else holds where the person's tasks work now.
       const fallback = s.action === "pr_review" ? (o.reviewOrgs?.() ?? []) : s.action === "pr_open" ? (o.taskOwners?.() ?? []) : [];
       const orgs = s.taskId ? [] : (s.orgs ?? fallback.map((x) => x.toLowerCase()));
-      const had = st.items.find((x) => x.action === s.action && x.taskId === s.taskId);
+      const had = st.items.find((x) => x.action === s.action && x.taskId === s.taskId && !forOneTask(x));
       const bound = had ? (had.orgs?.length && orgs.length ? [...new Set([...had.orgs, ...orgs])] : []) : [...new Set(orgs)];
       const kept: StandingView = {
         id: had?.id ?? `st_${randomBytes(5).toString("hex")}`,
@@ -305,7 +312,7 @@ export function openStanding(o: {
       if (!o.roundOf) return 0;
       let n = 0;
       for (const x of [...st.items]) {
-        if (!x.taskId || x.action === "connection_write" || x.action === "ask_first") continue;
+        if (!x.taskId || forOneTask(x) || x.action === "connection_write" || x.action === "ask_first") continue;
         const routine = o.roundOf(x.taskId);
         if (!routine) continue;
         n++;
@@ -344,6 +351,14 @@ export function openStanding(o: {
       st.heard[key] = { kind: "kept", standing: kept };
       changed();
       for (const fn of grants) fn(kept);
+      return kept;
+    },
+    keepTask(a) {
+      const repo = a.repo.toLowerCase();
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !a.card || !a.taskId) return undefined;
+      const kept: StandingView = { id: `st_${randomBytes(5).toString("hex")}`, action: "pr_open", orgs: [repo], taskId: a.taskId, ...(a.taskTitle ? { taskTitle: a.taskTitle.slice(0, 80) } : {}), text: a.text.slice(0, 80), createdAt: a.at, by: "tap", card: a.card };
+      st.items = [...st.items.filter((x) => !(forOneTask(x) && x.taskId === a.taskId)), kept];
+      changed();
       return kept;
     },
     deploys: (repo) => st.deploys?.[repo.toLowerCase()],

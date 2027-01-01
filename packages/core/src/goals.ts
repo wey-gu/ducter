@@ -29,6 +29,8 @@ export interface GoalScope {
   goal: GoalBody;
   repos: string[];
   items: string[];
+  /** It came with a hand-over of this one thing (D1302). */
+  item?: string;
 }
 
 export interface GoalAuto {
@@ -167,7 +169,7 @@ export function createGoals(o: {
   const scopes = (taskId: string): GoalScope[] => {
     const handed = o.handoffs().flatMap((h) => {
       const goal = h.taskId === taskId && h.goal ? byId.get(h.goal) : undefined;
-      return goal ? [{ goal, repos: reposOf(goal, taskId), items: repoOfRef(h.item.ref) ? [h.item.ref.toLowerCase()] : goal.items }] : [];
+      return goal ? [{ goal, repos: reposOf(goal, taskId), items: repoOfRef(h.item.ref) ? [h.item.ref.toLowerCase()] : goal.items, item: h.item.ref.toLowerCase() }] : [];
     });
     const opened = byId.get(openOf(taskId)?.goal ?? "");
     return opened && !handed.some((x) => x.goal === opened) ? [...handed, { goal: opened, repos: reposOf(opened, taskId), items: opened.items }] : handed;

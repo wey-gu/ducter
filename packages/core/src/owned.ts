@@ -469,10 +469,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       lines = [...lines, ...others.map((x) => x.text)];
       facts = [...facts, ...others.map((): OwnedFact => ({ kind: "other" }))];
       const text = [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n");
+      // D1302: what somebody wrote on it is quoted here; its checks, its commits and where it stands are Ducter's own words.
+      const quoted = others.length > 0 || !!(stands && seen.standing?.changes?.length) || facts.some((f) => !["ci", "ci_failed", "merged", "closed"].includes(f.kind));
       const asksNothing = !!facts.length && facts.every((f) => f.kind === "merged") && !stands;
       // Not taken: it stays untold, and is gathered anew at the next look (a Stop just now is that too).
       const later = (err: Error): never => { throw err; };
-      await offer(r, { taskId, text, from: "partner", cause: "news", asksNothing }, { stopped: later, gone: later, away: later, failed: later });
+      await offer(r, { taskId, text, from: "partner", cause: "news", asksNothing, outside: quoted }, { stopped: later, gone: later, away: later, failed: later });
       for (const from of new Set(others.map((x) => x.from))) o.talk.out(from, taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);

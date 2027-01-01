@@ -460,7 +460,7 @@ function DefaultRow({ d, id, children }: { d: DecisionState; id?: string; childr
 /** D601: the second choice's words: 以后直接发 / Always post on a review round's card, else 以后这类直接做 / Always do this. */
 export function alwaysLabel(d: Pick<DecisionState, "always" | "handFrom">): string {
   if (d.handFrom) return t("hand.takeAlways", d.handFrom.name); // D837: 以后 {name} 交来的都接
-  return t(d.always?.action === "pr_review" ? "always.post" : "always.do");
+  return t(d.always?.task ? "always.task" : d.always?.action === "pr_review" ? "always.post" : "always.do"); // D1302: this task alone
 }
 
 /** The hold's words: what declining means for this kind of ask (D157, D222, D334…), else 先不用 / Not now. */
@@ -516,6 +516,8 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
     <div class="dk" ref={el} {...askMark(d, askOpened(id))}>
       {/* D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line. */}
       {d.always?.often && !replying && <div class="dl dk-often">{t("always.often")}</div>}
+      {/* D1302: for this one task, and exactly what: its own line, before the choice. */}
+      {d.always?.task && go.go && !lead && !sr && !replying && <div class="dk-does dk-task">{t("always.task.does")}</div>}
       {replying ? (
         <AnswerBox value={draft} autoFocus sm={sm} label={t("decision.reply.placeholder")} about={about} onInput={(v) => (A.replyDraft.set(id, v), A.changed())} onSend={send} onCancel={close} />
       ) : (
@@ -603,7 +605,7 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.resolved?.form) return t("form.sent");
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
-  if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
+  if (opt === "go" && d.resolved?.always) return d.always?.task ? t("always.task.after") : t("always.resolved", goLabel(d));
   const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
@@ -697,7 +699,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
   if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
-  return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
+  return { words: goLabel(d), typed: false, line: r?.always ? t(d.always?.task ? "always.task.after" : "always.after") : (d.afterGo ?? "") };
 }
 
 /** Whether nothing in the conversation came after this ask's answer. */

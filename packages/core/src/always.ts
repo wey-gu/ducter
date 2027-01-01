@@ -14,18 +14,19 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { plainAsk, type Decisions } from "./decisions.ts";
 import type { StandingStore } from "./standing.ts";
+import type { TaskGo } from "./task-go.ts";
 
 const DAY_MS = 86_400_000;
 
 /** The button's label, kept as a tapped permission's text (Settings reads it as a tap, never as their words). */
 export const ALWAYS_LABEL = {
-  zh: { any: "以后这类直接做", pr_review: "以后直接发" },
-  en: { any: "Always do this", pr_review: "Always post" },
+  zh: { any: "以后这类直接做", pr_review: "以后直接发", task: "这个任务以后都直接做" },
+  en: { any: "Always do this", pr_review: "Always post", task: "Always for this task" },
 };
 
-export function alwaysLabel(action: StandingAction, lang: LangTag | undefined): string {
+export function alwaysLabel(action: StandingAction, lang: LangTag | undefined, task?: boolean): string {
   const w = words(ALWAYS_LABEL, lang);
-  return action === "pr_review" ? w.pr_review : w.any;
+  return task ? w.task : action === "pr_review" ? w.pr_review : w.any;
 }
 
 /** The owner part of a ref or a repo (owner/repo#n, owner/repo, owner), lower case. */
@@ -40,8 +41,8 @@ export interface Always {
   dress(d: Bodies["decision"], step?: StandingAction): { always?: AlwaysAsk; covered?: StandingView };
   /** D774 (#353): a connection write's second choice, with GQ4's `often` when it is due. */
   offer(a: { action: StandingAction; where: string[]; conn?: AlwaysAsk["conn"] }): AlwaysAsk;
-  /** The tap: keep the permission and say Go to this card, once. */
-  tap(decisionId: string): { ok: true; standing: StandingView } | { ok: false; error: string };
+  /** The tap: keep the permission and say Go to this card, once. elsewhere: not tapped on the card in Ducter itself (a chat app, a program). */
+  tap(decisionId: string, how?: { elsewhere?: boolean }): { ok: true; standing: StandingView } | { ok: false; error: string };
   stop(): void;
 }
 
@@ -53,6 +54,8 @@ export function createAlways(o: {
   ownerOfTask: (taskId: string) => string | undefined;
   /** And its repository (owner/repo), for a permission kept for that one alone (D1302). */
   repoOfTask?: (taskId: string) => string | undefined;
+  /** D1302: what a tap on a marked task's own card keeps, for that task alone. */
+  task?: () => Pick<TaskGo, "offer" | "keep"> | undefined;
   lang: () => LangTag | undefined;
   now: () => number;
 }): Always {
@@ -64,7 +67,7 @@ export function createAlways(o: {
     const at = Date.parse(ts);
     if (kind === "decision") {
       const d = body as Bodies["decision"];
-      if (!d.always) return;
+      if (!d.always || d.always.task) return; // for one task: no kind of step they said go to
       asked.set(d.decisionId, { a: d.always, at });
       if (d.always.often) offers.push({ action: d.always.action, where: d.always.where, at });
       return;
@@ -108,6 +111,7 @@ export function createAlways(o: {
 
   return {
     dress(d, step) {
+      if (d.untrusted) return ((a) => (a ? { always: a } : {}))(o.task?.()?.offer(d));
       const k = kindOf(d, step);
       if (!k) return {};
       if (d.taskId && d.src?.kind !== "reviews") {
@@ -120,12 +124,26 @@ export function createAlways(o: {
     offer(a) {
       return { action: a.action, where: a.where, ...(often(a.action, a.where) ? { often: true as const } : {}), ...(a.conn ? { conn: a.conn } : {}) };
     },
-    tap(decisionId) {
+    tap(decisionId, how) {
       const decisions = o.decisions();
       const d = decisions?.get(decisionId);
       if (!decisions || !d) return { ok: false, error: "That card isn't here any more." };
       if (!decisions.isPending(decisionId)) return { ok: false, error: "That was answered already." };
       if (!d.always) return { ok: false, error: "This one is asked each time." };
+      // D1302: kept for this one task, and only by the person's own tap on the card in front of them.
+      if (d.always.task) {
+        if (how?.elsewhere) return { ok: false, error: "This lets one task go on without asking, so it is tapped on its card in Ducter. Nothing changed." };
+        if (d.taskId && o.standing.asksFirst(d.taskId)) return { ok: false, error: "You said to ask first. Take that back before you let this go." };
+        const s = o.task?.()?.keep(d, new Date(o.now()).toISOString(), alwaysLabel(d.always.action, o.lang(), true));
+        if (!s) return { ok: false, error: "This one is asked each time." };
+        try {
+          decisions.decide(decisionId, "go", undefined, { always: true, standing: s.id });
+        } catch (err) {
+          o.standing.revoke(s.id);
+          throw err;
+        }
+        return { ok: true, standing: s };
+      }
       // D774 (#353): a connection write's card: keep the go for that connection and action, then Go.
       if (d.always.action === "connection_write") {
         if (!d.always.conn || !plainWrite(d)) return { ok: false, error: "This one is asked each time." };

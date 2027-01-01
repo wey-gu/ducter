@@ -293,7 +293,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
         try {
           const r = o.runner();
           if (!r) throw new Error("no runner");
-          await r.send(taskId, said(taskId, "rest", id), "queue", "ducter", undefined, undefined, { cause: "person" });
+          await r.send(taskId, said(taskId, "rest", id), "queue", "ducter", undefined, undefined, { cause: "person", outside: false });
           if (id) pieces.says(taskId, all(taskId).find((p) => p.id === id)?.name ?? "");
           return true;
         } catch (err) {

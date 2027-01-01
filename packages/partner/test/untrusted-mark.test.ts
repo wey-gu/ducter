@@ -170,6 +170,30 @@ test("the task the partner opens for a marked task's step is marked, and the ste
   }
 });
 
+test("D1302: what goes into a task says whether somebody else's words come with it: only the person's own turn, or that very task's news, brings none", async () => {
+  const brings = async (wake: [string, object, string?], read = false) => {
+    const r = await rig(async (fc) => {
+      if (read) await fc.callTool("connection_call", { connection: "Mail", action: "list_tasks", input: "{}" });
+      await fc.callTool("task_send", { taskId: "t1", text: "go on with the login page" });
+    });
+    const { log, tasks } = r.fc.core;
+    const get = tasks.get.bind(tasks);
+    const card = (id: string, from: string) => ({ taskId: id, title: id, attention: "done", residency: "warm", place: { kind: "none", device: "local" }, harness: "codex", untrusted: { from: [from] } });
+    tasks.get = (id: string) => (id === "t1" ? card("t1", "account") : id === "t2" ? card("t2", "web") : get(id)) as never;
+    const [kind, body, stream] = wake;
+    r.partner.onTrigger(log.append({ stream: stream ?? "channel", origin: kind === "user_msg" ? "user" : "system", kind, body } as never));
+    await r.partner.idle();
+    await r.partner.close();
+    return r.fr.outside;
+  };
+  const report = (taskId: string): [string, object, string] => ["report", { taskId, state: "done", summary: "Fixed; the review page is next.", questions: [], evidence: [] }, `task:${taskId}`];
+  expect(await brings(["user_msg", { text: "修一下登录页" }])).toEqual([false]);
+  expect(await brings(report("t1"))).toEqual([false]); // what it carries already
+  expect(await brings(report("t2"))).toEqual([true]);
+  expect(await brings(["user_msg", { text: "看看邮件里说的问题，修一下" }], true)).toEqual([true]); // a mail read in that turn
+  for (const more of [{ forwarded: { from: "Mallory" } }, { shared: true }, { thread: { id: "th" } }]) expect([more, await brings(["user_msg", { text: "see this", ...more }])]).toEqual([more, [true]]);
+});
+
 // D1238: a marked task's own news wakes the partner, and a task it opens on it carries the mark.
 const NEWS: [string, object][] = [
   ["report", { taskId: "t1", state: "done", summary: "The page says to push a fix.", questions: [], evidence: [] }],

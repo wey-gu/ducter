@@ -191,6 +191,9 @@ export function untrustedGoText(goLabel: string, step: GatedStep): string {
   return `Go: ${goLabel}. The user said go. Ducter is ${what} now: this task started from content that isn't the user's own words, so it doesn't push by itself. Don't push, open or ready a PR yourself; the next message says what came of it.`;
 }
 
+/** D1302: and when they let this task go on so (model-visible). */
+export const TASK_GO_TEXT = "They also let this one task push this branch and open and update its own pull request from now on. It still can't push by itself: each time, ask with the step (branch_push, pr_open) exactly as you did now, and Ducter does it at once without asking them.";
+
 /**
  * D939 (H): what a task that is an Auto's run hears after an answer the owner gave on its card in
  * Ducter (model-visible). A card's words are one question's; who may approve what is the Auto's
@@ -230,7 +233,7 @@ export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"
 }
 function answerText(d: Bodies["decision"], r: Bodies["decision_resolved"]): string {
   // D780: Ducter takes the step itself on this Go (takeStep); the task hears that now, and what came of it next.
-  if (r.option === "go" && d.untrusted?.step) return untrustedGoText(d.goLabel, d.untrusted.step);
+  if (r.option === "go" && d.untrusted?.step) return untrustedGoText(d.goLabel, d.untrusted.step) + (r.always && d.always?.task ? ` ${TASK_GO_TEXT}` : "");
   // D601: Go with Always do this: the task goes, and hears that this kind goes without asking from now on.
   if (r.option === "go" && r.always && d.always) return alwaysForward(d.goLabel, d.always);
   // D499: answered for the person by their own word: the task goes, and learns not to ask about it again.
@@ -568,8 +571,8 @@ export function createDecisions(opts: {
           // D946: an Auto's run: which gate or rule stopped it, on its card (Change this rule beside it).
           ...(r.stop ? { stop: r.stop } : {}),
         };
-        // D780: a marked task's step card: the person's own Go only (no default, no standing go, no
-        // Always do this, never by voice), and its why on the card. Ducter takes a gated step itself.
+        // D780: a marked task's step card: the person's own Go only (no default, no standing go, never by
+        // voice; D1302: its second choice is for this task alone), and its why on the card. Ducter takes a gated step itself.
         const mark = q.step ? tasks.get(r.taskId)?.untrusted : undefined;
         if (mark && q.step) {
           const gated = (GATED_STEPS as readonly string[]).includes(q.step);

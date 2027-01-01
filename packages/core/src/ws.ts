@@ -1415,7 +1415,7 @@ export function createWsHandler(deps: WsDeps) {
             if (!r.ok) throw new Error(r.error ?? "That card was answered already.");
             return;
           }
-          const r = deps.core.always?.tap(f.decisionId);
+          const r = deps.core.always?.tap(f.decisionId, ws.data.client === "cli" ? { elsewhere: true } : {});
           if (!r) throw new Error("This one is asked each time.");
           if (!r.ok) throw new Error(r.error);
           return;
@@ -1634,7 +1634,7 @@ export function createWsHandler(deps: WsDeps) {
         };
         // Work with a list: what is said on one thing's page goes to its maker with the thing's name above it.
         const thing = typeof f.piece === "string" ? deps.taskList?.of(f.taskId)?.items.find((i) => i.id === f.piece)?.name : undefined;
-        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(thing ? { thing } : {}) });
+        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(thing ? { thing } : {}), ...(ws.data.client === "cli" || wanted.length || points.length ? { outside: true } : {}) });
         const before = taskQueue.get(f.taskId);
         let delivering: Promise<Delivery>;
         if (!before && !wanted.length && !lineQuotes.length) delivering = say(words([])).then((x) => x.delivered);

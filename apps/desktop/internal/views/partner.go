@@ -913,6 +913,9 @@ func (a *App) standingRow(c *ui.Context, x protocol.StandingView) {
 		where = a.L.T("standing.where.owners", strings.Join(x.Orgs, sep))
 	}
 	title := a.L.T("standing." + x.Action)
+	if x.Card != "" && x.TaskID != "" { // D1302: one task's own branch and PR
+		title = a.L.T("standing.own_work")
+	}
 	undo := ""
 	// D774 (#353): one write on one connection: the action, where
 	// (the connection, one account when bound) and whether Done for you

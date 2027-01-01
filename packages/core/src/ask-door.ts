@@ -14,7 +14,7 @@ import type { Bodies, LangTag } from "@ducter/protocol";
 import type { AskReadBody, AskReadingBody } from "@ducter/protocol/src/ask-read.ts";
 import { words } from "@ducter/protocol";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
-import { askPacket, clip, COVERED_ACTS, outward, readAsk, stepsAre, type AskVerdict, type AskWordsDeps, type KeptGo } from "./ask-gate.ts";
+import { askPacket, clip, COVERED_ACTS, heldLater, outward, readAsk, stepsAre, type AskVerdict, type AskWords, type AskWordsDeps, type KeptGo } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { cardMark, goAsk, staysIn } from "./silent-go.ts";
@@ -23,6 +23,7 @@ import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
 import type { FinishWhy } from "@ducter/protocol/src/pr-finish.ts";
 import type { PrNow, ReadyJudge } from "./ready-go.ts";
 import { createStill, type Still } from "./still-true.ts";
+import type { TaskGoes } from "./task-go.ts";
 
 /** For a whole report, its reads and its checks together: under what the most impatient agent gives one tool call. */
 export const ASK_READ_MS = Math.min(...Object.values(MCP_CALL_WAIT).map((f) => f.value)) - 5_000;
@@ -87,6 +88,8 @@ export interface AskDoorDeps extends AskWordsDeps {
    * merge is named beside it.
    */
   kept: (taskId: string, q: Question) => readonly KeptGo[];
+  /** D1302: what they let this one task do by a tap on its own card, when it covers this step now. */
+  tapped?: (taskId: string, q: Question) => TaskGoes | undefined;
   marked: (taskId: string) => readonly string[];
   branchOf: (taskId: string) => string | undefined;
   /** Whether the person can write to this repository; undefined: not known. */
@@ -103,7 +106,11 @@ export interface AskDoorDeps extends AskWordsDeps {
   lang: () => LangTag | undefined;
   now?: () => number;
   waitMs?: number;
+  /** How long a step that goes by its name alone waits for its reading (SOON_MS). */
+  soonMs?: number;
 }
+/** A step they let go that needs no reading to go: longer than this, and the task would wait for nothing it can see. */
+const SOON_MS = 5_000;
 
 const SINCE = {
   zh: { new: "和上次问你的不同：" },
@@ -138,6 +145,9 @@ const OWED_MAX = 3;
 
 const STILL = "Only that is covered: a merge or an approval, a push to the main branch, a message to a person, a new or closed issue, publishing, deleting, spending, keys and anything they hold back still have to be asked.";
 
+/** What a tap on one task's card said, as the reading hears it. */
+const TAP_WAS = "On its card they let this one task push its own branch and open and update its own pull request from then on, without being asked again";
+
 /** Reads that found a reason of its own to ask: no kept permission answers that card (D1302). */
 const HOLDS = new Set<AskVerdict["why"]>(["never", "held", "outside", "finding"]);
 /** D946: what Ducter stamps on every push and pull request an Auto asks for. Any other stop is a rule or a check that run met, or a push that waits for its owner's Go. */
@@ -150,7 +160,7 @@ export function notAsked(v: AskVerdict, does: string): string {
   const out = (v.acts ?? []).filter((a) => a !== "own_work");
   // Never more than what was read: the default's own words may hold a step nobody named.
   const only = out.length ? ` This lets you do exactly this and no more${v.where ? `, in ${v.where} only` : ""}: ${stepsAre(out)}.` : "";
-  if (v.would === "go") return `Not sent to the user: ${v.words?.startsWith("rule:") ? "they let this kind of step go without asking" : "this is inside work they handed over"}${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
+  if (v.would === "go") return `Not sent to the user: ${v.tapped ? "they let this task do this by itself from now on" : v.words?.startsWith("rule:") ? "they let this kind of step go without asking" : "this is inside work they handed over"}${quote}. Go ahead with it: ${what}.${only} ${STILL} Say what you did in your next report.`;
   if (v.would === "answer" && v.no) return `Not sent to the user: they answered this already, and it was no${quote}. Don't do it.${v.answer ? ` For this question that means: ${v.answer}` : ""} Go on with what their words leave you; if nothing is left, report that. Don't ask it again.`;
   if (v.would === "answer") return `Not sent to the user: they answered this already${quote}.${v.answer ? ` For this question that means: ${v.answer}` : ` Go ahead: ${what}.`}${only} Keep to every condition in their words. Don't ask it again. ${STILL}`;
   if (v.would === "own") return `Not sent to the user: this is your own choice of method, and it can be undone. Take the way a careful expert takes: ${v.answer} (undone by: ${v.undo}). Say in your report which way you took and why, in one line.`;
@@ -278,14 +288,35 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
     const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
     // What another AI found stays the person's to weigh, whatever they let go before.
-    const kept = o.kept(taskId, q);
+    const own = o.tapped?.(taskId, q);
+    const kept = own ? [{ id: `rule:${own.id}`, acts: own.acts, repo: own.repo, ...(own.only ? { only: own.only } : {}) }] : o.kept(taskId, q);
     if (kept.length && body.look?.left?.length) return undefined;
-    if (!plain || (body.stop && !(STAMPED.has(body.stop.kind) && kept.length)) || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
-    const r = await read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}), ...(kept.length ? { kept } : {}) });
-    // An Auto's push is let go by their permission for pushes, never by a reading of other words.
-    if (body.stop && r && r.v.would !== "ask" && !kept.some((k) => k.id === r.v.words)) return undefined;
-    // What a picture shows is theirs to look at, and the reading never saw it: only a step that goes out, asked for as such, needs no look.
-    return body.media?.length && r && r.v.would !== "ask" && !outward(r.v).length ? { ...r, v: { ...r.v, would: "ask" as const, why: "theirs" as const } } : r;
+    if (!plain || (body.stop && !(STAMPED.has(body.stop.kind) && kept.length)) || (body.media?.length && !kept.length) || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
+    if (own && !own.only) return onTap(end, a, d, own, kept[0]!);
+    // A step that goes by its name alone is read for what is asked beside it, and never waits long for that.
+    const r = await read(kept.some((k) => k.plain) ? Math.min(end, Date.now() + (o.soonMs ?? SOON_MS)) : end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}), ...(kept.length ? { kept } : {}) });
+    // An Auto's push, or a report with pictures the reading never saw, is let go by their permission for the step alone.
+    if ((body.stop || body.media?.length) && r && r.v.would !== "ask" && !kept.some((k) => k.id === r.v.words)) return undefined;
+    return own && r ? { ...r, v: { ...r.v, ...(r.v.words === kept[0]!.id ? { tapped: true as const } : {}) } } : r;
+  }
+
+  /**
+   * D1302: a push or a pull request of a task they let go on by a tap. Ducter takes exactly that step, to the target it read
+   * itself, so nothing of the question is judged: only what they have said since may hold it, and that is read.
+   */
+  async function onTap(end: number, a: Asked & { taskId: string; report: Bodies["report"] }, d: Bodies["decision"], own: TaskGoes, kept: KeptGo) {
+    const ask = o.ask();
+    if (!ask) return undefined;
+    const still = begin(a.taskId);
+    const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), persona: a.persona, report: a.report, kept: [kept] });
+    const t0 = Date.now();
+    const said = packet.own.filter((w) => w.text && !w.id.startsWith("rule:") && w.at >= own.at);
+    const ground: AskWords = { id: kept.id, at: own.at, text: "", on: TAP_WAS };
+    const unread = said.some((w) => w.cut) || (!!facts.unread && facts.unread > own.at);
+    const held = unread || !said.length ? null : await heldLater(async (p) => (await inTime(ask(p), end).catch((err: Error) => void console.warn(`[asks] ${err.message}`)))?.text, ground, said, own.acts);
+    const why: AskVerdict["why"] | undefined = unread ? "unread" : held ? "held" : held === undefined ? "no_answer" : undefined;
+    const v: AskVerdict = { would: why ? "ask" : "go", why: why ?? "handed", acts: [...own.acts], ...(held ? { held: held.id } : {}), ...(why ? {} : { words: kept.id, quote: clip(own.text, 90), tapped: true as const, where: own.repo }) };
+    return { v, packet, facts: { ...facts, repos: [own.repo] }, still, ms: Date.now() - t0 };
   }
 
   /**
@@ -353,7 +384,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     if (v.part && !(taskId && leaves.length && leaves.every((x) => x === "mark_ready" || steps.includes(x)))) stop("unproven");
     // Taking a draft out of draft is Ducter's own step, for the task whose work it is.
     if (leaves.includes("mark_ready") && !taskId) stop("write_access");
-    if (leaves.some((x) => x !== "hand_to_own_agent") && !(await inTime(writes(repos), end).catch(() => false))) stop("write_access");
+    // A tap named the very repository, and Ducter reads back what came of it there.
+    if (!v.tapped && leaves.some((x) => x !== "hand_to_own_agent") && !(await inTime(writes(repos), end).catch(() => false))) stop("write_access");
     if (going() && leaves.length && burst(v)) stop("burst");
     if (taskId && going() && acts.includes("mark_ready")) {
       const got = await makeReady(end, taskId, a.report, prsOf(text, taskId, repos), () => going() && (taking(["mark_ready"]), true));

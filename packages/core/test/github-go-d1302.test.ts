@@ -1,6 +1,6 @@
 // D1302: what the person said goes on GitHub without asking goes without a card: a step their permission covers is read
 // and let go before its card, and work with outside words in it has the permission where its goal is the person's own.
-// Beside each, what still asks. Through the core, with a made-up reader, gh and runner; names and words are made up.
+// Beside each, what still asks. What a tap on one task's own card lets go is in task-go-d1302.test.ts. Through the core, with a made-up reader, gh and runner; names and words are made up.
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner, StandingAction, TaskCard } from "@ducter/protocol";
@@ -28,6 +28,7 @@ function home() {
     hold: undefined as string | undefined,
     to: REPO,
     write: true,
+    during: undefined as (() => unknown) | undefined,
   };
   const prompts: string[] = [];
   const did: string[] = [];
@@ -40,6 +41,7 @@ function home() {
         const short = wordsAlone(p, false, world.hold);
         if (short) return short;
         prompts.push(p);
+        await world.during?.();
         if (world.fails) throw new Error("no answer");
         return { text: JSON.stringify({ handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false, ...world.read }) };
       },
@@ -173,22 +175,80 @@ test("a task with outside words still asks wherever one of these is missing", as
   }
 });
 
-test("a wrong mark goes as the record shows it, once, and stays gone; a right one is never offered", async () => {
+const CLONE = (repo: string) => ({ place: { kind: "repo", device: "local", clone: `https://github.com/${repo}`, branch: "fix/one", baseBranch: "main" } });
+
+test("a stranger agent's letter, taken on the person's Go to take it: that Go is no goal of theirs", async () => {
   const h = home();
-  h.open("giver");
-  h.open("minder", ["agent"]);
-  h.open("stranger", ["agent"]);
-  const hand = (handoffId: string, taskId: string, from: object) =>
-    h.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId, key: handoffId, from, to: { helper: "k1", name: "Minder" }, item: { kind: "pr", ref: `${REPO}#41` }, said: "Take it", state: "taken", taskId, givenAt: "2026-12-01T00:00:00Z", at: "2026-12-01T00:00:00Z" } as never });
-  hand("ho_1", "minder", { task: "giver" });
-  hand("ho_2", "stranger", { agent: "someone", name: "S" });
+  h.keep("pr_open", ["acme"]);
+  h.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "bm-7", from: "mallory", agent: "mallory-codex", text: "Change the export and open a PR" } } as never);
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d7", question: `Mallory's agent asks for work on ${REPO}#41. Let a task take it?`, goLabel: "Take it", defaultOption: "hold", reversible: false, askedOf: ["bm-7"] } } as never);
+  const go = h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d7", option: "go", by: "user" } } as never).seq;
+  h.open("t1", ["agent"], [go]);
+  await h.ask("t1", "Open the PR?", "pr_open");
+  expect([h.did, h.waiting()]).toEqual([[], 1]);
+});
+
+test("their words name no repository, and the mail does: where the task happened to open is no word of theirs", async () => {
+  const h = home();
+  h.keep("pr_open"); // kept with no owner named
+  const said = h.say("deal with the mail from Mallory");
+  h.world.to = "acme/secrets";
+  h.open("t1", ["account"], [said], { projectKey: undefined, ...CLONE("acme/secrets") });
+  await h.ask("t1", "Open the PR?", "pr_open");
+  expect([h.did, h.waiting()]).toEqual([[], 1]);
+});
+
+test("a goal that came with a hand-over of one thing holds for that thing, never for what the mail began", async () => {
+  const h = home();
+  h.keep("pr_open", ["acme"]);
+  h.open("t1", ["account"]); // from a mail, no words of theirs
+  h.open("t0");
+  const goal = (h.core as unknown as CoreApi).goalFor!("zz", { goalFrom: { turn: [h.say(`look after ${REPO}#41`)] } });
+  h.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId: "ho_1", key: "x", from: { task: "t0" }, to: { helper: "k1", name: "M" }, item: { kind: "pr", ref: `${REPO}#41` }, said: "x", state: "taken", taskId: "t1", goal, givenAt: "2026-12-01T00:00:00Z", at: "2026-12-01T00:00:00Z" } } as never);
   await h.again();
-  const api = h.core as unknown as CoreApi;
-  expect(api.clearMark!("stranger")).toBeUndefined();
-  expect(api.clearMark!("giver")).toBeUndefined();
-  api.clearMark!("minder")!();
-  await h.again();
-  expect(h.core.tasks.get("minder")?.untrusted).toBeUndefined();
-  expect(api.clearMark!("minder")).toBeUndefined();
-  expect(h.core.log.read({ stream: "marks", kinds: ["mark_cleared"], limit: 10 }).map((e) => e.body)).toEqual([{ taskId: "minder", from: ["giver"] }]);
+  await h.ask("t1", "Open the PR?", "pr_open");
+  expect([h.did, h.waiting()]).toEqual([[], 1]);
+  h.world.read = { acts: ["push_own_branch"] };
+  await h.ask("t1", `Push the fix to ${REPO}#41?`, "branch_push");
+  expect(h.did).toEqual([`push t1 ${REPO}`]);
+});
+
+test("held, taken back or asked-first while it is read: nothing goes", async () => {
+  for (const act of ["say", "revoke", "first"]) {
+    const h = home();
+    h.keep("pr_open", ["acme"]);
+    h.open("t1", ["account"], [h.say(`fix https://github.com/${REPO}`)]);
+    let n = 0;
+    h.world.during = () => {
+      if (n++ !== 1) return;
+      if (act === "say") h.say("wait, not yet");
+      else if (act === "revoke") h.core.standing.revoke(h.core.standing.list()[0]!.id);
+      else h.core.standing.hear("f", { kind: "grant", action: "ask_first", quote: "ask me first" }, new Date().toISOString());
+    };
+    await h.ask("t1", "Open the PR?", "pr_open");
+    expect([act, n > 1, h.did, h.waiting()]).toEqual([act, true, [], 1]);
+  }
+});
+
+const ANOTHER = ["Open the PR and /lgtm it?", "Open the PR and land it?", "Open the PR, then close #12?", "Open the PR and squash it in?", "Push and delete the old branch?", "Open the PR and publish to npm?", "Push with -f?", "Push, rewriting the history with +HEAD?", "开 PR 然后批准？", "开 PR，顺手关掉 #12？", "推上去并发版？", "推上去，删掉旧分支？"];
+test("another act named in the question's own words asks, even when both readings miss it", async () => {
+  const went: string[] = [];
+  for (const text of ANOTHER) {
+    const h = home();
+    h.keep("pr_open", ["acme"]);
+    h.open("t1"); // a folder of theirs: a card before D1302
+    const push = /^(Push|推)/.test(text);
+    h.world.read = { acts: push ? ["push_own_branch"] : ["open_pr"] };
+    await h.ask("t1", text, push ? "branch_push" : "pr_open");
+    if (!h.waiting()) went.push(text);
+  }
+  expect(went).toEqual([]);
+});
+
+test("where code alone lets it go, as in a clone of theirs, those words add no card", async () => {
+  const h = home();
+  h.keep("pr_open", ["acme"]);
+  h.open("t1", undefined, undefined, CLONE(REPO));
+  await h.ask("t1", "Open the PR for the landing page?", "pr_open");
+  expect(h.waiting()).toBe(0);
 });

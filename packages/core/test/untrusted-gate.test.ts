@@ -68,10 +68,10 @@ test("an untrusted-sourced task's push asks: the person's own Go only, the why o
   expect(core.tasks.get("t1")?.untrusted).toEqual(MARK);
   const d = ask(core, "t1", "branch_push");
   expect(d.untrusted).toEqual({ ...MARK, step: "branch_push", branch: "ducter/fix", to: "nowledge-co/mem" });
-  // The floor: no default, no countdown, no Always do this, no answer for the person, never by voice.
+  // The floor: no default, no countdown, no answer for the person, never by voice. Always is for this one task alone (D1302).
   expect(d.defaultOption).toBe("hold");
   expect(d.defaultAt).toBeUndefined();
-  expect(d.always).toBeUndefined();
+  expect(d.always).toEqual({ action: "branch_push", where: ["nowledge-co/mem"], task: true });
   expect(plainAsk(d)).toBe(false);
   expect(talkFloor(d)).toBe("untrusted");
   expect(untrustedLine(d.untrusted!, "zh")).toBe("这事是从一个网页和一封邮件或文档来的，内容不是你写的，所以推送之前先问你一声。");
@@ -114,7 +114,7 @@ test("a standing go doesn't waive it: the person's kept go for pushes covers the
   await new Promise((r) => setTimeout(r, 80));
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
   expect(core.answerFor?.(d.decisionId, "branch_push").ok).toBe(false);
-  expect(core.always!.tap(d.decisionId).ok).toBe(false);
+  expect(core.always!.tap(d.decisionId, { elsewhere: true }).ok).toBe(false);
   expect(pushed).toEqual([]);
 });
 

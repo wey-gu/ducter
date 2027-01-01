@@ -40,6 +40,9 @@ func (a *App) saidTurn(d *store.DecisionState) (words string, typed bool, line s
 	}
 	if always {
 		line = a.L.T("always.after") // D601: this kind goes without asking now
+		if d.Always != nil && d.Always.Task {
+			line = a.L.T("always.task.after") // D1302
+		}
 	} else if d.AfterGo != "" {
 		line = d.AfterGo // D950: what the Go also did
 	}

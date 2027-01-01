@@ -175,6 +175,7 @@ export function fakeRunner(script: Script) {
   const sessions: FakeSession[] = [];
   const opened: Parameters<Runner["openTask"]>[0][] = [];
   const sent: { taskId: string; text: string; mode?: string; media?: import("../../protocol/src/index.ts").MediaRef[] }[] = [];
+  const outside: (boolean | undefined)[] = [];
   const counter = { n: 0 };
   let cardsRef: Map<string, TaskCard> | null = null;
   const harness: HarnessPort = {
@@ -204,8 +205,9 @@ export function fakeRunner(script: Script) {
       cardsRef?.set(card.taskId, card);
       return card;
     },
-    async send(taskId, text, mode, _from, _clientId, media) {
+    async send(taskId, text, mode, _from, _clientId, media, opts) {
       sent.push({ taskId, text, mode, ...(media ? { media } : {}) });
+      outside.push((opts as { outside?: boolean } | undefined)?.outside);
       return { delivered: "steered" };
     },
     async interrupt() {},
@@ -216,6 +218,8 @@ export function fakeRunner(script: Script) {
     sessions,
     opened,
     sent,
+    /** D1302: of each of `sent`, whether its sender says somebody else's words come with it. */
+    outside,
     bindCards(m: Map<string, TaskCard>) {
       cardsRef = m;
     },

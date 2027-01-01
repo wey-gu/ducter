@@ -263,7 +263,10 @@ own behind **More** — shown only once an AI agent is signed in.
   your accounts that stays in your own data (adding a to-do to your own list, say) works the same way, one
   action in one account at a time: it is then done, and one line afterwards tells you what was done. The row
   says whether **Done for you** can undo it. Anything that reaches other people (a mail, a message, a post)
-  keeps asking, and so does anything your partner was asked to do by something it read. You can also let
+  keeps asking, and so does anything your partner was asked to do by something it read. A task that
+  started from an email, a page or someone else's message asks before it pushes code; its question has
+  **Always for this task**, which lets that one task push its own branch and open and update its own pull
+  request from then on. It asks again once someone else's words reach the task (a comment on that pull request, say). You can also let
   your partner finish your own pull requests. Say it with the GitHub owner or repository, such as "my own pull
   requests in acme: once another task has reviewed them and the checks are green, merge them without asking me". A card
   shows exactly what that covers, and your tap turns it on. Drafts, other people's pull requests, releases,

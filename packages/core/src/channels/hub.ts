@@ -1108,7 +1108,7 @@ export function createChannels(deps: ChannelDeps): Channels {
       if (!buttoned) text += `\n\n${W.reply(d.goLabel)}`;
       // D837: a teammate's ask also offers 以后 {name} 交来的都接 / Always take from {name}
       // (the tap keeps the rule and takes this one; core's always dep carries it out).
-      const second = d.always && deps.always ? { label: W.always(d), data: tapData("always", d.decisionId) } : d.handFrom && deps.always ? { label: W.takeFrom(d.handFrom.name), data: tapData("always", d.decisionId) } : undefined;
+      const second = d.always && !d.always.task && deps.always ? { label: W.always(d), data: tapData("always", d.decisionId) } : d.handFrom && deps.always ? { label: W.takeFrom(d.handFrom.name), data: tapData("always", d.decisionId) } : undefined;
       buttons = [{ label: W.go(d.goLabel), data: tapData("go", d.decisionId), style: "primary" }, ...(second ? [second] : []), { label: W.hold(), data: tapData("hold", d.decisionId) }];
     }
     text += hintOf(kind);

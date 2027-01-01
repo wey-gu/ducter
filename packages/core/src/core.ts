@@ -26,7 +26,7 @@ import { inImage } from "@ducter/protocol/src/image.ts";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
-import { isAuto, lookKind, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
+import { forOneTask, isAuto, lookKind, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
 import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, tasksOn, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, isMade, taskListLine, taskListView, type TaskListView, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
 import { intlLocale, talkLang } from "./lang.ts";
 import { askComputer } from "./ask-computer.ts";
@@ -205,7 +205,7 @@ import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { causeOf, recordCause, saidOf as startedOn } from "./cause.ts";
 import { createGoals } from "./goals.ts";
 import { createKeptGoes } from "./kept-goes.ts";
-import { createMarkRead } from "./mark-read.ts";
+import { createTaskGo, type TaskGo } from "./task-go.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
 import { takeBackAtOnce } from "./mem-takeback.ts";
@@ -1074,6 +1074,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   let stallsRef: Stalls | undefined; // D1164: set below, once its deciders are
   let workRef: Work | undefined; // set below: until loops hold their tries' done reports (D113)
   let channelDoorRef: ChannelDoor | undefined; // D883: set once the door is made (below); decisions asks it (D939 H)
+  let taskGoRef: TaskGo | undefined; // D1302
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
   // D780, D939, D1065: a step Ducter takes for a task through its own git and gh, read back.
   // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
@@ -1168,7 +1169,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, r.by === "default" || r.by === "standin" ? { cause: "result", answer: true } : { cause: "answer" }); // D1254: nobody answered: its turn is not the person's
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, r.by === "default" || r.by === "standin" ? { cause: "result", answer: true, outside: false } : { cause: "answer", outside: false }); // D1254: nobody answered: its turn is not the person's
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -2031,7 +2032,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D601: 以后这类直接做 / Always do this tapped in a chat app (core's always.tap); D837: a
     // teammate's ask offers 以后 {name} 交来的都接 / Always take from {name} in the same slot,
     // carried out by team-hands (the rule kept, then this one taken).
-    always: (id) => (teamHandsRef?.isAsk(id) ? teamHandsRef.always(id) : (alwaysRef?.tap(id) ?? { ok: false, error: "Open it in Ducter" })),
+    always: (id) => (teamHandsRef?.isAsk(id) ? teamHandsRef.always(id) : (alwaysRef?.tap(id, { elsewhere: true }) ?? { ok: false, error: "Open it in Ducter" })),
     media: { put: (b, o) => media.put(b, o), path: (id) => media.path(id) },
     clock,
     quiet: () => push.settings().quiet,
@@ -2619,6 +2620,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1222: the one door a question goes through before it reaches the person, and finishing reviewed pull requests.
   let askReadRef = opts.askRead;
   let askDoorRef: AskDoor | undefined;
+  let over = false;
   const silentGo = createSilentGo({ log, ask: () => askReadRef }); // D1254
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
@@ -3149,7 +3151,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1254: beside it, what silence would let go, for each question whose default would go by itself.
     const alone = standing.asksFirst(id) ? [] : body.questions.filter((q) => wouldGo(q, body.look)).map((q) => ({ q, read: silentGo.begin({ taskId: id, question: q.text, does: q.default!, report: body.summary }) }));
     const ready = await readyGo.take(id, body, end); // D1120: one Auto's reviewed pull requests
-    const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end); // D1222
+    const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end).catch((err: Error) => { if (over) return undefined; throw err; }); // D1222. A read that ends after Ducter stopped has no record to write on
     const r = rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
     await Promise.all((r ? r.left : body.questions).map(async (q) => {
       // Its own reading and no other's. One that grew by what is new since it was last asked is another object, and
@@ -3160,7 +3162,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }));
     // Its agent may have given up on the call by now (a push of Ducter's that took long): it hears the answer as a message too.
     const h = tasks.get(id)?.harness;
-    if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
+    if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result", outside: false }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
     return r;
   }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => {
     const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel, ms: keyWait(brainInUse().harness) - 5_000, said: a.turn.flatMap((seq) => log.read({ fromSeq: seq, limit: 1 }).flatMap((e) => ((w) => (e.seq === seq && w?.text.trim() ? [{ id: `log:${seq}`, text: w.text }] : []))(personLine(e)))) }) : undefined;
@@ -3417,13 +3419,6 @@ export function startCore(opts: CoreOptions = {}): Core {
       return undefined;
     },
   });
-  // D1302: a mark (D780) that the record shows to be wrong: asked as a task's session starts or takes its next words.
-  const markRead = createMarkRead({ log, handoffs: () => handoffs?.all() ?? [] });
-  api.clearMark = (id) => {
-    if (tasks.get(id)?.untrusted?.from.join() !== "agent") return undefined;
-    const from = markRead.wrong(id);
-    return from && (() => void log.append({ stream: "marks", origin: "system", kind: "mark_cleared", body: { taskId: id, from } }));
-  };
   // D477: the code Ducter knows is on each computer, for the partner's [devices] line: the person's
   // projects (with their origin when kept) and the repositories tasks worked in (a clone's address),
   // never a place that turned out not to be there. A fact to place work by; nothing here decides.
@@ -3445,7 +3440,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   const whereOf = (taskId: string) => ((r) => (r ? { owner: r.owner, ...(r.repo ? { repo: r.repo } : {}) } : {}))(repoOfTask(taskId));
   // D601: 以后这类直接做 / Always do this on a Go card whose step a standing permission can cover.
-  const always = (alwaysRef = createAlways({ log, standing, decisions: () => decisions, ownerOfTask, repoOfTask: (id) => repoOfTask(id)?.repo, lang: () => langNow(), now: () => clock.now() }));
+  const always = (alwaysRef = createAlways({ log, standing, decisions: () => decisions, ownerOfTask, repoOfTask: (id) => repoOfTask(id)?.repo, task: () => taskGoRef, lang: () => langNow(), now: () => clock.now() }));
   api.always = always;
   // D774 (#353): Without asking for connection writes: a kept go runs a covered write now, under code's guards.
   api.writeGoes = createWriteGoes({ log, standing, connections: () => connections, always: () => always, now: () => clock.now() });
@@ -3453,7 +3448,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D832 (research/271 §4.1): your own words are the Go for one send; code checks the partner's claim from facts.
   api.ownWords = createOwnWords({
     connections: () => connections,
-    rules: () => [...rules.list().map((r) => r.text), ...standing.list().map((g) => g.text)],
+    rules: () => [...rules.list().map((r) => r.text), ...standing.list().filter((g) => !forOneTask(g)).map((g) => g.text)],
     people: () => peopleOfLedger(proactiveRef?.ledger),
     // D835: a name a send traces resolves through the person's contacts too (contacts.ts).
     contacts: () => contactsRef?.people() ?? [],
@@ -3544,7 +3539,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     name: () => "the user",
     lang: () => langNow(),
     task: (taskId) => ((c) => (c ? { title: c.title, open: !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention) } : undefined))(tasks.get(taskId)),
-    standing: (taskId) => standing.list().filter((v) => !v.taskId || v.taskId === taskId),
+    standing: (taskId) => standing.list().filter((v) => !forOneTask(v) && (!v.taskId || v.taskId === taskId)),
     mem: () => (memLookRef && settings.get().memory ? memLookRef : undefined),
     workingMemory: () => (settings.get().memory ? workingMemory.get() : undefined), // D1003
     tell: async (taskId, text) => void (await runner?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" })),
@@ -3565,7 +3560,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
-  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id), marked: (id: string) => tasks.get(id)?.untrusted?.from ?? [] };
+  const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
   // D1227: the person's kept permission to finish their own reviewed pull requests: Ducter does it, never a task.
   const finishGh = opts.prFinish?.gh ?? askGh;
@@ -3632,7 +3627,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     const key = at.repo ? undefined : /^github\.com\/([\w.-]+\/[\w.-]+)$/.exec(tasks.get(taskId)?.projectKey ?? "")?.[1]?.toLowerCase();
     return key ? { owner: key.split("/")[0]!, repo: key } : at;
   };
-  const keptGoes = createKeptGoes({ standing, goals, from: (id) => tasks.get(id)?.untrusted?.from ?? [], whereOf: keptAt, owned: (id) => work.owned.of(id) });
+  // What they let one task do by a tap on its own card.
+  const taskGo = (taskGoRef = createTaskGo({ log, standing, tasks, decisions, owned: (id) => work.owned.of(id), on: () => settings.get().handedGo === true }));
+  const keptGoes = createKeptGoes({ standing, goals, from: (id) => tasks.get(id)?.untrusted?.from ?? [], whereOf: keptAt, plainAt: whereOf, owned: (id) => work.owned.of(id) });
   askDoorRef = createAskDoor({
     ...askWords,
     on: () => settings.get().handedGo === true,
@@ -3640,6 +3637,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     live: stillDeps.live,
     ask: () => askReadRef,
     kept: keptGoes,
+    tapped: taskGo.of,
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
     canWrite,
@@ -6380,7 +6378,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       inTerminal.start();
       // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
       // Whatever it was doing then: one with an older card open, or blocked, asked something new all the same. Marked as told once it is.
-      for (const x of askDoorRef?.lost() ?? []) if (tasks.get(x.taskId) && stillDeps.live(x.taskId)) void r.send(x.taskId, x.text, "queue", "ducter", undefined, undefined, { cause: "result" }).then(x.heard, (err: Error) => console.warn(`[asks] ${x.taskId}: ${err.message}`));
+      for (const x of askDoorRef?.lost() ?? []) if (tasks.get(x.taskId) && stillDeps.live(x.taskId)) void r.send(x.taskId, x.text, "queue", "ducter", undefined, undefined, { cause: "result", outside: false }).then(x.heard, (err: Error) => console.warn(`[asks] ${x.taskId}: ${err.message}`));
       void settlePins().catch((err) => console.warn("[core] the pins couldn't be settled:", (err as Error).message));
       // D360: what was held in line before a restart opens now if its turn came meanwhile.
       void taskGroups.pump().catch((err) => console.warn("[core] the groups' line couldn't move:", (err as Error).message));
@@ -6537,6 +6535,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       for (const p of sessions.values()) p.stop?.();
     },
     async stop() {
+      over = true;
       moveDoor?.stop();
       backups.stop();
       workAsk?.rest();

@@ -26,6 +26,8 @@ export interface Owed {
   from: NonNullable<Bodies["task_event"]["from"]>;
   /** Why it is said (D1229); absent on words from a Ducter before that. */
   cause?: TurnCause;
+  /** D1302: whether somebody else's words come with it (SendOpts). */
+  outside?: boolean;
   media?: MediaRef[];
   /** "once" (D1192): for one time only. */
   conversation?: boolean | "once";

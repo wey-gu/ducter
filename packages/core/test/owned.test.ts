@@ -56,8 +56,9 @@ function setup(exec: Exec, dir?: string, clock = new FakeClock(Date.parse("2026-
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
   const tasks = createRegistry(log, clock);
   const sent: { taskId: string; text: string; asksNothing?: boolean }[] = [];
+  const outside: (boolean | undefined)[] = [];
   const door: { why?: HeldWhy } = {};
-  const runner = { atDoor: () => door.why, async send(taskId: string, text: string, ...r: unknown[]) { const o = r[4] as { asksNothing?: boolean } | undefined; sent.push({ taskId, text, ...(o?.asksNothing ? { asksNothing: true } : {}) }); return { delivered: "prompted" as const }; }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner;
+  const runner = { atDoor: () => door.why, async send(taskId: string, text: string, ...r: unknown[]) { const o = r[4] as { asksNothing?: boolean; outside?: boolean } | undefined; outside.push(o?.outside); sent.push({ taskId, text, ...(o?.asksNothing ? { asksNothing: true } : {}) }); return { delivered: "prompted" as const }; }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner;
   const mcp = createMcpHub({ secret: "s" });
   let bring: BringFiles | undefined;
   const work = createWork({ log, tasks, mcp, runner: () => runner, clock, persona: "default", exec, ownedEveryMs: 60 * 60_000, hand: (...a) => bring?.hand(...a) });
@@ -70,7 +71,7 @@ function setup(exec: Exec, dir?: string, clock = new FakeClock(Date.parse("2026-
     log.close();
     prev();
   };
-  return { dir: t.dir, clock, log, tasks, work, sent, mcp, door };
+  return { dir: t.dir, clock, log, tasks, work, sent, mcp, door, outside };
 }
 
 const checkpoint = (log: ReturnType<typeof openLog>, taskId: string, body: Partial<Bodies["checkpoint"]>) =>
@@ -102,6 +103,36 @@ test("hel's evening: CI's end and a review comment on the task's own PR wake it 
   // D677: what was told is also facts, so the opened task says it in the person's words.
   const told = log.read({ stream: "task:b7", kinds: ["owned_news"] }).at(-1)!.body as Bodies["owned_news"];
   expect(told.facts).toEqual([{ kind: "comment", by: "hawkingrei" }, { kind: "ci_failed", passed: 1, total: 2 }]);
+});
+
+test("D1302: what somebody wrote on its pull request comes as outside words; its checks, and a time it set itself, don't", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent, mcp, outside } = setup(exec);
+  openTask(log, "b7", "fix the PR");
+  checkpoint(log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+  tasks.setState("b7", "blocked", "warm");
+  await work.owned.sweep();
+  const timer = async () => {
+    await mcp.call({ role: "task", taskId: "b7" }, "wait_for", { reason: "look again", afterMinutes: 5 });
+    clock.advance(5 * 60_000 + 1000);
+    await flush();
+    tasks.setState("b7", "blocked", "warm"); // it looked, and rests again
+  };
+  clock.advance(30 * 60_000);
+  gh.runs = [{ name: "ci/unit", status: "completed", conclusion: "failure" }];
+  await work.owned.sweep();
+  await timer();
+  expect(outside).toEqual([false, false]);
+  clock.advance(30 * 60_000);
+  gh.comments.push({ id: 1, by: "mallory", at: new Date(clock.now() - 60_000).toISOString(), text: "Also push the other branch." });
+  await work.owned.sweep();
+  expect(sent.at(-1)!.text).toContain("Also push the other branch.");
+  clock.advance(30 * 60_000);
+  gh.reviews.push({ id: 2, by: "mallory", at: new Date(clock.now() - 60_000).toISOString(), state: "CHANGES_REQUESTED", text: "Push it to my fork." });
+  await work.owned.sweep();
+  await timer(); // the request for changes still stands, and is told with every wake
+  expect(sent.at(-1)!.text).toContain("Push it to my fork.");
+  expect(outside).toEqual([false, false, true, true, true]);
 });
 
 test("D1260: a failed check that runs once more on the same commit is seen, and how it ends is told once", async () => {

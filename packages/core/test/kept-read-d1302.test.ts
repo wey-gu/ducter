@@ -25,19 +25,20 @@ function boot(action: StandingView["action"] = "pr_open") {
   const owned = () => ["acme/board#41"];
   const prompts: string[] = [];
   let acts: string[] = [];
+  const wait = { for: undefined as Promise<void> | undefined };
   const door = createAskDoor({
     log, goals, owned,
     handoffs: () => [], repoOf: () => "acme/board", standing: () => standing, on: () => true, asksFirst: () => false,
-    ask: () => async (p) => wordsAlone(p, false) ?? (prompts.push(p), { text: JSON.stringify({ acts, kind: "step", handed: null, settled: null, held: null, same: null, changed: null, can: "asker", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false }) }),
+    ask: () => async (p) => (await wait.for, undefined) ?? wordsAlone(p, false) ?? (prompts.push(p), { text: JSON.stringify({ acts, kind: "step", handed: null, settled: null, held: null, same: null, changed: null, can: "asker", way: null, undo: null, outside: false, finding: false, theirs: false, limit: false }) }),
     kept: createKeptGoes({ standing: { covers: (a) => (a === action ? standing[0] : undefined) }, goals, from: () => [], whereOf: () => ({ owner: "acme", repo: "acme/board" }), owned }),
-    marked: () => [], branchOf: () => "fix/a", canWrite: async () => true, step: async () => ({ ok: false, text: "" }), pr: async () => undefined, ready: async () => ({ ok: false, message: "" }), readyJudge: () => undefined, lang: () => "en",
+    marked: () => [], branchOf: () => "fix/a", canWrite: async () => true, step: async () => ({ ok: false, text: "" }), pr: async () => undefined, ready: async () => ({ ok: false, message: "" }), readyJudge: () => undefined, lang: () => "en", soonMs: 30,
   });
   const goes = async (reads: string[], text: string, step: string | undefined, body: object = {}) => {
     acts = reads;
     const r = await door.take("t1", { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text, blocking: true, reversible: false, default: "Do it", ...(step ? { step } : {}) }], ...body } as Bodies["report"]);
     return r?.left.length === 0;
   };
-  return { goes, prompts, log };
+  return { goes, prompts, log, wait };
 }
 const SHOTS = { media: [{ id: "a", kind: "image", name: "before.png" }, { id: "b", kind: "image", name: "after.png" }] };
 
@@ -68,4 +69,17 @@ test("a comment: on the task's own pull request, never on somebody else's", asyn
   expect(await b.goes(["progress_comment"], "Answer the reviewer on #41?", "pr_comment")).toBe(true);
   expect(await b.goes(["progress_comment"], "Answer on acme/board#99?", "pr_comment")).toBe(false);
   expect(await b.goes(["progress_comment", "push_own_branch"], "Answer on #41 and push?", "pr_comment")).toBe(false);
+});
+
+test("a reading that doesn't come holds a step that goes by its name alone for a moment only, and what it says later counts for nothing", async () => {
+  const b = boot();
+  let late!: () => void;
+  b.wait.for = new Promise((r) => (late = r));
+  // Left for its card, which goes by the step's name as it did before (github-go-d1302: "nobody could read").
+  expect(await b.goes(["open_pr", "approve_or_merge_by_hand"], "Open the PR?", "pr_open")).toBe(false);
+  const read = () => b.log.read({ stream: "asks", kinds: ["ask_read"], limit: 9 }).map((e) => (e.body as { why: string }).why);
+  expect(read()).toEqual(["no_answer"]);
+  late();
+  await Bun.sleep(0);
+  expect(read()).toEqual(["no_answer"]);
 });

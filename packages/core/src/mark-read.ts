@@ -6,6 +6,7 @@
 // messages by their seq or id), never what a text says of itself. Each read is of one task's stream or by seq.
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
+import { LOCAL_MSG } from "@ducter/protocol/src/helpers.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 
@@ -26,6 +27,15 @@ export function createMarkRead(o: { log: LogStore; handoffs: () => readonly Hand
     log.read({ stream: "channel", kinds: ["bridge_msg"], text: messageId, limit: LETTERS }).map((e) => e.body as Bodies["bridge_msg"]).find((b) => b.direction === "in" && b.messageId === messageId);
   /** The own task that handed this; undefined: somebody else's words, or nobody can say whose. */
   const giver = (b: Bodies["bridge_msg"] | undefined) => (b?.direction === "in" && b.mine && b.helper && b.fromTask && !b.outside?.length && !b.binding ? [b.fromTask] : undefined);
+  /**
+   * Who added to a record, where the addition doesn't name them. Before D1252 only the record's own giver could (its key
+   * holds who gave it), and no letter was written for it; since then another's addition always comes with its letter.
+   */
+  const added = (by: string, messageId: string | undefined): string[] | undefined => {
+    if (!messageId?.startsWith(LOCAL_MSG)) return undefined;
+    const l = letterOf(messageId);
+    return l ? giver(l) : [by];
+  };
   /** The own tasks whose words woke the turn that opened it; undefined: something else did too. */
   const woke = (seq: number): string[] | undefined => {
     const e = log.read({ fromSeq: seq, limit: 1 })[0];
@@ -54,7 +64,9 @@ export function createMarkRead(o: { log: LogStore; handoffs: () => readonly Hand
     for (const h of o.handoffs()) {
       if (h.taskId !== id) continue;
       if (h.outside?.length || h.from.agent || h.from.chat || h.from.binding || h.from.space) return undefined;
-      if (!add([h.from.task, ...(h.adds ?? []).map((x) => x.task)].every(Boolean) ? [h.from.task!, ...(h.adds ?? []).map((x) => x.task!)] : undefined)) return undefined;
+      if (!h.from.task) return undefined;
+      from.add(h.from.task);
+      if (!(h.adds ?? []).every((x) => add(x.task ? [x.task] : added(h.from.task!, x.messageId)))) return undefined;
     }
     // A letter its opening named, whatever woke that turn: Ducter answered it as taken by this task.
     const said = log.read({ stream: "channel", kinds: ["bridge_msg"], text: id, fromSeq: opens[0]!.seq, limit: LETTERS }).map((e) => e.body as Bodies["bridge_msg"]).filter((b) => b.direction === "out" && b.taskId === id && b.inReplyTo);

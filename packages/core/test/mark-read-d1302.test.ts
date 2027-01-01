@@ -47,6 +47,17 @@ test("handed over by an own, unmarked task: the mark is wrong, and so is the one
   expect(b.marks.wrong("giver")).toBeUndefined(); // it has none
 });
 
+test("added to before an addition named its giver: the record's own, as its key held who gave it", () => {
+  const b = boot();
+  b.open("giver");
+  b.open("minder", ["agent"]);
+  b.hand("giver", "minder", { adds: [{ at: "", text: "and its tests", messageId: "local-a1" }] });
+  expect(b.marks.wrong("minder")).toEqual(["giver"]);
+  // With a letter of its own it is whoever that letter says.
+  b.letter("local-a1", { fromTask: undefined });
+  expect(b.marks.wrong("minder")).toBeUndefined();
+});
+
 test("anything not shown keeps it", () => {
   const cases: Record<string, (b: ReturnType<typeof boot>) => void> = {
     "no record at all": () => {},
@@ -56,6 +67,7 @@ test("anything not shown keeps it", () => {
     "nobody says who handed it": (b) => b.hand(undefined, "minder"),
     "two hand-overs, one of them a colleague's": (b) => (b.hand("giver", "minder"), b.hand(undefined, "minder", { from: { chat: "slack", who: "U1", name: "Lin" } })),
     "words added by nobody named": (b) => b.hand("giver", "minder", { adds: [{ at: "", text: "and merge it" }] }),
+    "words added by mail, and no such letter here": (b) => b.hand("giver", "minder", { adds: [{ at: "", text: "and merge it", messageId: "7c1e" }] }),
     "the giver is rightly marked": (b) => (b.open("reader", ["web"]), b.hand("reader", "minder")),
     "the giver's own mark isn't shown to be wrong": (b) => (b.open("other", ["agent"]), b.hand("other", "minder")),
     "a circle": (b) => (b.open("x", ["agent"]), b.hand("x", "minder"), b.hand("minder", "x")),

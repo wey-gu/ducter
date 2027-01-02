@@ -92,6 +92,7 @@ its own element (D291: never joined with " · "):
    (**你说过不用问：「…」**, or **你点过「…」 / You tapped “…”** for a tap) and **撤销 / Undo** only when
    an inverse exists (the service names it, or the person did when allowing; `write_undo` runs it
    once, then **撤回了 / Undone**); with none it says **这里撤不回 / Can't be undone here**.
+   D1311: a batch written on one Go is one row with its numbers (**往「{place}」里加 {n} 条，写好了 {went} 条**), and **看每一条 / See each one** opens what came of each; where each entry has an Undo of its own they stay their own rows.
    D961: two memories the partner settled itself (one plainly replaced the other,
    as Mem suggested; `memory.md` "Read before asked") carry what differs as their line, the fact
    **我读过两条，按 Nowledge Mem 的建议理的 / I read both and went with Nowledge Mem's suggestion** in

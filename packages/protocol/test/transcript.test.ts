@@ -124,6 +124,7 @@ test("D1321: an agent still starting is said until it has started, or does anyth
   expect(says()).toBe(true);
   expect(says(sys(10000, { sessionId: "x" }))).toBe(true);
   expect(says(sys(10000, { open: { ms: 70_000 } }))).toBe(false);
+  expect(says(sys(10000, { stands: true }))).toBe(false); // the person's Stop
   expect(says({ ...base.at(-1)!, seq: 10000 })).toBe(false);
 });
 

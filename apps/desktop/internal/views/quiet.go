@@ -575,6 +575,10 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		if goesOf(d) != nil && openAsk(d) {
 			ui.Column(c.Key("goes")).MaxWidth(t.BubbleMeasure).Children(func() { a.goesOutBox(c, d, f.short()) })
 		}
+		// D1311: every write of a batch, and after the Go how each went.
+		if listOf(d) != nil {
+			ui.Column(c.Key("list")).MaxWidth(t.BubbleMeasure).Children(func() { a.askList(c, d, t.Surface) })
+		}
 		// D341: a write-back's comment, whole as it goes out, or the to-do's chip.
 		if d.Src != nil && openAsk(d) {
 			ui.Column(c.Key("todo")).MaxWidth(t.BubbleMeasure).Padding(t.S4, t.S4).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Children(func() {
@@ -582,7 +586,7 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 			})
 		}
 		// A routine's proposal card (D29, D114): what it would do, before one Go.
-		if d.RoutineID != "" && d.Resolved == nil {
+		if d.RoutineID != "" && d.RoundPlace == nil && d.Resolved == nil {
 			ui.Column(c.Key("facts")).MaxWidth(t.BubbleMeasure).Padding(t.S4, t.S4).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Children(func() {
 				a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 			})
@@ -730,7 +734,17 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 	// Nothing to show (only hidden progress or blocked lines, or lines already
 	// said in a newer message): no message at all, never a bare "你不在的时候"
 	// divider (seen twice in a row by the author). The web does the same.
-	if len(answered)+len(waiting)+len(news)+len(lines)+len(told) == 0 {
+	var block *store.Entry
+	if a.cameBack.in == e.FirstSeq {
+		block = a.cameBack.block
+		// What the block below says of a task is not said here too.
+		said := map[string]bool{}
+		for _, l := range block.Away.Lines {
+			said[l.Body.TaskID] = true
+		}
+		news = slices.DeleteFunc(news, func(it protocol.LivingItem) bool { return said[it.TaskID] })
+	}
+	if block == nil && len(answered)+len(waiting)+len(news)+len(lines)+len(told) == 0 {
 		return
 	}
 	sort.SliceStable(waiting, func(i, j int) bool { return dueAt(waiting[i].d).Before(dueAt(waiting[j].d)) })
@@ -748,7 +762,11 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 	}
 	ui.Column(c.Key("living")).Gap(t.S4).Label(a.L.T("living.title")).Children(func() {
 		if away {
-			a.timeLine(c, a.L.T("living.away"), clockOf(e.Event.TS))
+			since := e.Event.TS
+			if a.cameBack.in == e.FirstSeq {
+				since = a.cameBack.block.Event.TS // from the first thing that came
+			}
+			a.timeLine(c, a.L.T("living.away"), clockOf(since))
 		}
 		if len(told) > 0 {
 			a.standInStory(c, e.FirstSeq, told, open)
@@ -775,6 +793,7 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 		for _, x := range head {
 			a.rp.next = a.replyOfAsk(x.d)
 			a.ask(c, x.d, x.it.TaskID)
+			a.askedIn[x.d.DecisionID] = e.FirstSeq
 			asked = true
 		}
 		a.rp.next = nil
@@ -784,6 +803,13 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 			ui.Row(c.Key("gather")).Gap(t.S4).Wrap().AlignItems(ui.Center).Children(func() {
 				a.goAllButton(c, func(label string) bool { return a.quietButton(c, "goall", label, "", false, 0) })
 			})
+		}
+		if block != nil {
+			ids := map[string]bool{}
+			for _, x := range head {
+				ids[x.it.TaskID] = true
+			}
+			a.awayBlock(c, block, ids)
 		}
 	})
 }
@@ -959,4 +985,27 @@ func (a *App) entryWait(e *store.Entry) (kind string, wait time.Duration, all bo
 		}
 	}
 	return kind, wait, all
+}
+
+// newsLine is one quiet line of news (D1284): what it is about, the newest words, and a chevron
+// where it leads somewhere. It says whether it was pressed.
+func (a *App) newsLine(c *ui.Context, key, title, words string, goes bool) bool {
+	t := a.T
+	row := ui.Row(c.Key(key)).Gap(t.S2).AlignItems(ui.Center).Height(nowRoom-4).Padding(0, t.S1).Shrink(1).MinWidth(0).Label(spoken(a.L, title, words))
+	if goes {
+		row.Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer)
+	}
+	if !c.Preferences().ReduceMotion {
+		row.Opacity(row.AnimateTo("in", 1, t.Hover))
+	}
+	row.Children(func() {
+		if title != "" {
+			uiText(c.Key("title"), autospace(title)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
+		}
+		uiText(c.Key("words"), autospace(words)).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+		if goes {
+			ui.Box(c.Key("chev")).Size(12, 12).Shrink(0).AccessHidden(true).Draw(drawChevron(t.InkMuted, false))
+		}
+	})
+	return goes && row.Clicked()
 }

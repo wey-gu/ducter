@@ -109,6 +109,7 @@ async function life(): Promise<Record<string, string[]>> {
     core.settings.set({ language: "en" });
     core.setPartner({ onTrigger: () => {} });
     registerTaskTools(core as never); // what a task can call is in its context from the first turn on
+    core.mcp.allRegistered(); // as main.ts says it
     const runner = createRunner(core, { harness: agent as never, newId: () => ["t_a", "t_b", "t_c"][opened++]!, parkIdleMs: 0 } as never);
     core.setRunner(runner);
     own.push(core.token, `127.0.0.1:${core.port}`, `localhost:${core.port}`);

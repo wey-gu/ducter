@@ -11,7 +11,7 @@ import { inPlaceOfRetired } from "./pi-default.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
-import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
+import { autoFreshClone, cwdOf, expandHome, moveProblem, placeNamesNothing, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
 import { holdingScratch, takeScratch } from "./scratch-tidy.ts";
 import { warmWords } from "./warm-copy.ts";
 import { wordId } from "./word-id.ts";
@@ -2742,9 +2742,6 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const own = core.mcp.configFor({ taskId: t.id, gen: t.gen });
       spec = { ...spec, mcp: spec.mcp.map((m) => (m.name === plain.name && "url" in m && m.url === plain.url ? own : m)) };
     }
-    // D1321: what the agent asks as it connects is answered on its own computer, from this.
-    const tools = core.mcp.listingFor?.({ taskId: t.id });
-    if (tools) spec = { ...spec, ownTools: tools };
     // D1321: every part of what follows by its name, in order, so none of a slow start is left unsaid.
     const parts: OpenStep[] = [];
     const part = (step: string, from: number, least = 0) => ((ms) => void (ms >= least && parts.push({ step, ms })))(Math.round(clock() - from));
@@ -2758,8 +2755,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (disposed) throw new Error("Ducter is stopping");
         if (t.dropped) throw new Error("this task was dropped");
         if (lent(t)) throw new LentError(); // the last look, whoever asked for it and by whatever way
+        // D1321: what the agent asks as it connects is answered on its own computer, from this: as it is now, for each try.
+        const ownTools = core.mcp.listingFor?.({ taskId: t.id });
+        const its = ownTools ? { ...spec, ownTools } : spec;
         began = clock();
-        coming = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(spec) : spec);
+        coming = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(its) : its);
       } catch (err) {
         t.starting--;
         if (isKept(err)) t.starts!--; // nothing was opened
@@ -2783,8 +2783,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (disposed) throw new Error("Ducter is stopping"); // the next home opens it
     const asked = clock();
     const stood = stoodStill();
+    // Somebody ended what it is for: stopped, dropped, moved or taken to a terminal.
+    const left = () => disposed || t.dropped || t.stops !== stops || (t.moving ?? 0) > moves || lent(t);
     // Not before it lasts, and gone from the page with the next thing the task says.
-    const saying = setTimeout(() => !disposed && !t.dropped && logEvent(t, { role: "system", from: "runner", text: `still starting ${harnessName(t.spec.harness)}`, raw: { starting: { harness: t.spec.harness } } }), opts.sayStartingMs ?? SAY_STARTING_MS);
+    const saying = setTimeout(() => !left() && logEvent(t, { role: "system", from: "runner", text: `still starting ${harnessName(t.spec.harness)}`, raw: { starting: { harness: t.spec.harness } } }), opts.sayStartingMs ?? SAY_STARTING_MS);
     (saying as { unref?: () => void }).unref?.();
     const done = (o: { steps?: OpenStep[]; error?: string; said?: boolean }) => (clearTimeout(saying), openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: clock() - asked, parts: parts.splice(0), held: stood.ms(), ...o }));
     // D1247: an agent that ran out of time as it started is started again at once, on what its computer has read
@@ -2794,14 +2796,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         opening,
         ...(resume && o.opening ? { keep: 1 } : {}),
         ...(opts.startNow ? { now: opts.startNow } : {}),
-        wanted: () => !(opening.over = disposed || t.dropped || t.stops !== stops || (t.moving ?? 0) > moves || lent(t)),
+        wanted: () => !(opening.over = left()),
         slow: (s) => startWasSlow(t, s, opening),
       });
+    const failed = (err: unknown) => done({ error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
     try {
       session = await goAgain();
     } catch (err) {
       const tried = [...parts];
-      done({ error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
+      failed(err);
       // D985: its agent refused a session without Ducter's own tools (Codex's required
       // server didn't come up: a computer just restarted, its link to the home still settling). Once
       // more after a short wait; a second refusal is the start's failure, never a session run blind.
@@ -2812,7 +2815,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (t.dropped || disposed) throw err;
       parts.push(...tried);
       part("pause", from);
-      session = await goAgain();
+      session = await goAgain().catch((again) => {
+        failed(again);
+        throw again;
+      });
     } finally {
       stood.end();
     }
@@ -5497,6 +5503,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     let sidecar: BrowserSidecar | undefined;
     let sidecarInput: SidecarInput | undefined;
     if (!away && !roomy && !input.placing) {
+      // D1283: a place that names no folder is said so here, on whichever computer it is.
+      const nowhere = placeNamesNothing(input.place);
+      if (nowhere) throw new Error(nowhere);
       resolved = await ops.plan(input.place, id, title);
       // A worker plans its own place; it can't turn it into something this machine then runs
       // (a browser place's browser is the worker's own, D157).

@@ -50,6 +50,7 @@
 //   state.json keeps the session id, last activity, and the highest trigger seq a finished
 //   turn covered. On start, triggers after that seq (a turn cut off by the restart, or events
 //   that arrived while down) are queued again; user messages that already got a reply are not.
+import { SAY_WHYS, stepLine, saysWhatToTell, tasksOf, UNASKED_NOTE, unopened, type SayWhy } from "./unasked.ts";
 import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
 import { type Earlier, heardBy, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
@@ -78,7 +79,7 @@ import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, 
 import { createDid } from "../../core/src/did.ts";
 import { causeOf } from "../../core/src/cause.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
-import { jsonArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema.ts";
+import { jsonArg, jsonListArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema.ts";
 
 /** D385: the partner's line before a plan-first hand-over, when the model said none. */
 const PLAN_FIRST_LINE = { zh: "好，我先看一遍，出个方案给你，你点头再做。", en: "OK. I'll read them first and show you a plan; nothing starts until you say so." };
@@ -97,6 +98,7 @@ import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folde
 import { hhmm, FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
+import { listLine, listTold, tallyOf } from "../../protocol/src/write-list.ts";
 import { heldWords as writeHeldWords, moreAsk, retryWords, toldLine } from "../../protocol/src/write-told.ts";
 import { refusalTitled, type NoAgent } from "../../protocol/src/refusal.ts";
 import { parseRich, RICH_LIMITS, wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
@@ -236,6 +238,9 @@ export function aboutTaskOf(triggers: readonly LogEvent[]): string | undefined {
   }
   return id;
 }
+
+/** D1284: how long a blocked report waits for its next step to be read. */
+const STEP_FIRST_MS = 120_000;
 
 interface TurnState {
   triggers: LogEvent[];
@@ -437,6 +442,8 @@ interface TurnState {
   ackedTitles?: Set<string>;
   failedOpens?: Map<string, { jobId: string; title: string; reason: string; /** the line as the person reads it (title and reason) */ text: string; atSeq: number; isolated: boolean }>;
   lastOpenFailed?: boolean;
+  /** D1284: nobody opened this turn: what it says, each read at its end. why, before: what `say` gave for the words going out now. */
+  unasked?: { tasks: string[]; said: Parameters<NonNullable<CoreApi["fold"]>>[0][]; why?: SayWhy; before?: string; };
 }
 
 /**
@@ -733,7 +740,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   if (e.kind === "routine") {
     const r = e.body as Bodies["routine"];
     if (r.news) return r.state === "active"; // D245: stuck on an account error, or working again
-    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review";
+    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review" && r.pauseReason !== "place"; // D1283: its card says it
   }
   if (e.kind === "bridge_msg") return (e.body as Bodies["bridge_msg"]).direction === "in" && !(e.body as Bodies["bridge_msg"]).state;
   if (e.kind === "phone_call") return callWakes(e.body as Bodies["phone_call"]);
@@ -983,7 +990,7 @@ export function takeLaterMark(text: string): { text: string; later: boolean } {
 type Told = Pick<TurnState, "acked" | "spoke" | "openAcked" | "toldAt" | "wroteAt">;
 
 /** D1250: what a turn wrote that wasn't shown, and what the person had read by then. */
-interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string; }
+interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** D1284: the work opened the turn these are from: the tasks whose news it was. */ unasked?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string; }
 
 /** D1266: a hand-over of the partner's that came back; `maybe`: another call went through since, and which work that was isn't known. */
 interface Returned { tool: string; title: string; taskId?: string; ids: string[]; error: string; at: number; maybe?: true; /** Only the call was written wrong: made right, it may run. Any other refusal is a guard's answer, never tried again unseen. */ mend?: true }
@@ -1090,8 +1097,9 @@ export function doneSince(log: CoreApi["log"], from: number, mine: (e: LogEvent)
   const bySeq = new Map(evs.map((e) => [e.seq, e]));
   // Its own only: not a task's, another partner's, or what a tap on a card set off.
   const own = (e: LogEvent) => {
-    const b = e.body as { by?: unknown; staged?: unknown; decisionId?: unknown };
-    return e.origin === "partner" && b.by !== "task" && !b.staged && !b.decisionId && mine(e);
+    const b = e.body as { by?: unknown; staged?: unknown; decisionId?: unknown; standing?: unknown; of?: unknown };
+    // D1311: one of a batch on a card's Go is the card's, like the batch.
+    return e.origin === "partner" && b.by !== "task" && !b.staged && !b.decisionId && !(b.of && !b.standing) && mine(e);
   };
   const quoted = (x: unknown) => (typeof x === "string" && x.trim() ? ` "${clipLine(redactSecrets(x), 160)}"` : "");
   const listed = createDid({ log: { ...log, read: (q) => log.read({ ...q, fromSeq: Math.max(q.fromSeq ?? 0, from + 1) }).filter(own) }, tasks: { get: () => undefined } as unknown as CoreApi["tasks"] });
@@ -1546,6 +1554,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // take over), answered in order when the hold's time comes. A restart finds the same triggers unanswered
   // in the Log (handledSeq), or by name when something newer was done (`late`), and holds them again.
   const deferred: LogEvent[] = [];
+  /** D1284: blocked reports whose next step is being read first: the turn they wake then knows whose step it is. */
+  const stepFirst = new Set<LogEvent>();
+  const steps = new Map<number, string>();
+  const stepsRead = (e: LogEvent) => ((line) => (steps.delete(e.seq), line))(steps.get(e.seq));
   const defer = (es: LogEvent[]) => {
     const batch = sayHeldBack(es);
     tellDue(batch);
@@ -1555,7 +1567,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const saveState = () => {
     if (!persist) return;
     const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values()].filter((o) => !o.said).map(({ sigs: _, ...o }) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
-    const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
+    const late = [...new Set([...deferred, ...stepFirst, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
       writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(lastingWords.length ? { lastingWords } : {}), ...(startOurs ? { startOurs } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(owes.length ? { owes } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
@@ -2083,6 +2095,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (turn && !decisionId) recordSaid(turn, raw);
     if (pinAsks.length) core.pins!.put(e.seq, rich.ui, pinAsks);
     if (turn && !decisionId) turn.lastSaid = e.seq;
+    if (turn?.unasked) {
+      const { why, before } = turn.unasked;
+      const mine = tasksOf(turn.triggers); // D1266: of the one thing it is about, when the turn holds several
+      const tasks = mine.length ? mine : turn.unasked.tasks;
+      const files = !!(body.media?.length || body.ui?.length || body.picks || body.app || body.keep || body.cal || body.shelf || body.dayAfter);
+      turn.unasked.said.push({ seq: e.seq, stream: e.stream, text: body.text, tasks, ...(why ? { why } : {}), ...(before ? { before } : {}), ...(files ? { files } : {}), ...(decisionId ? { card: true } : {}) });
+    }
     if (!decisionId) recalledUnder(e.seq, mark);
     if (!decisionId) listedUnder(e.seq, list);
   };
@@ -2892,7 +2911,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1250: in the unseen question only `say` reaches them. Once work was handed to a task, whatever began the turn, free text isn't
     // shown either ("it's running"): what of it they are owed is the partner's to say, never code's to read from its shape.
     if (turn.owes) return;
-    if (turn.acked && !turn.lastOpenFailed) return notShown(turn, p);
+    if ((turn.acked && !turn.lastOpenFailed)) return notShown(turn, p);
     // D380: the same after a quick web look (live, haiku: "I'm still checking…"): its answer comes.
     if (turn.looked && turn.userTexts.length <= 1 && p.trim().length < 200 && !/[?？]/.test(p)) return;
     // D385: the same after a hand-over that already had its line (eval, haiku: "好，#366 也加进去了" then "已加进去了").
@@ -3154,7 +3173,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const named = new Set(namedMatters(input.for, w.matters!).ids);
           for (const m of w.matters!) if (named.has(m.id) || [...m.tasks, ...m.events.flatMap((e) => (e.kind === "bridge_msg" ? [(e.body as Bodies["bridge_msg"]).messageId] : []))].some((id) => holds.includes(`"${id}"`))) (w.called ??= new Set()).add(m.id);
         }
-        if (several(w)) HANDS_OR_SAYS_RE.test(ev.tool.name) ? (w.handedOver = (w.handedOver ?? 0) + 1) : (w.lookedUp = (w.lookedUp ?? 0) + 1);
+        if (several(w) || w.unasked) HANDS_OR_SAYS_RE.test(ev.tool.name) ? (w.handedOver = (w.handedOver ?? 0) + 1) : (w.lookedUp = (w.lookedUp ?? 0) + 1);
       }
       // Handing more work to an existing task is an action like opening one: the line before
       // it is the ack, and a short line after it is filler (live: "已经交给它去做了，做完会告诉您结果。").
@@ -4159,7 +4178,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const writing = now();
     const quoted = batch.some(isTheirWord) && leftOver.length > 0;
-    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind)].filter(Boolean).join("\n"));
+    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind), ...(redo ? [] : [...batch.map(stepsRead), unopened(batch) && !saysWhatToTell(batch) ? UNASKED_NOTE : undefined])].filter(Boolean).join("\n"));
     laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
@@ -4180,6 +4199,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1252: work handed over opens a task with no question behind it, so its marks are read as a task's opened in this turn are.
     (core.mcp as typeof core.mcp & { setTurnHands?: (persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }) => void }).setTurnHands?.(core.persona.id, () => ({ outside: untrustedOfTurn(turn, { opening: true, markOf: taskMark })?.from, asked: personSaidOf(turn) || !!turn?.triggers.some((e) => e.kind === "decision_resolved" && ((b) => b.by === "user" && b.option !== "hold")(e.body as Bodies["decision_resolved"])) }));
     (core.mcp as typeof core.mcp & { setTurnTeammate?: (persona: string, on: boolean) => void }).setTurnTeammate?.(core.persona.id, !!teammateTurnOf(turn));
+    // D1284: one that keeps what they were promised (D490) is theirs, whatever woke it.
+    if (!redo && !promisesShown.length && unopened(batch)) turn.unasked = { tasks: tasksOf(batch), said: [] };
     const day = [...batch].reverse().find((e) => e.kind === "day_after");
     if (day) turn.dayAfter = { items: (day.body as Bodies["day_after"]).items };
     // D830: the newest report in the turn that picked places for the person: its picks go under
@@ -4223,6 +4244,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (taskUi.length) turn.taskUi = taskUi.slice(0, RICH_LIMITS.blocks);
     if (redo) turn.carried = redo;
     const asked = batch.map((e) => owing.get(e.seq)).find(Boolean);
+    if (asked?.unasked) turn.unasked = { tasks: asked.unasked, said: [] };
     if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines), asked.sigs instanceof Map && (turn.openSigs = asked.sigs), asked.undone && ((turn.returned = asked.undone.map((u) => ({ ...u, at: 0 }))), (turn.matters = asked.matters));
     if (!asked && asked0?.saidLines) turn.saidLines = asked0.saidLines;
     // D462: the correction after a line that promised work: that line is this turn's, still unsaid.
@@ -4327,6 +4349,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const undone = t.returned?.length && (personSaidOf(t) || t.saidLines?.size) ? t.returned.map((u) => (all && !u.ids.length ? { ...u, maybe: true as const } : u)) : undefined;
         const untold = untoldOf(turn, redo ? Math.min(redo.flight.from, turnFrom) : turnFrom).filter((id) => !undone?.some((u) => u.ids.includes(id)));
         if (untold.length || undone) unsaid = { text: "", ...(matters.length ? { matters: [...matters] } : {}), ...(turn.replyTo !== undefined && !several(turn) ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}), ...unsaid, ...(untold.length ? { untold } : {}), ...(undone ? { undone } : {}), ...(ownWordsOnly(turn) && (undone ?? []).every((u) => u.mend) ? { calls: true as const, ...(turn.openSigs ? { sigs: turn.openSigs } : {}) } : {}) };
+        if (unsaid && turn.unasked) unsaid = { ...unsaid, unasked: turn.unasked.tasks };
       }
       // They wrote while it looked: what is still not begun is for the turn that reads them.
       if (turn.owes && !turn.failed && !turn.missedSay) {
@@ -4416,6 +4439,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (turn.tookBack && !core.log.read({ stream: "channel", fromSeq: turn.tookBack.at + 1, limit: 50, kinds: ["ai_msg", "ack"] }).some((e) => e.origin === "partner")) sayLost(turn.tookBack.opId, "back", turn.replyTo);
       if (!end) reachThem(turn, redo ? Math.min(redo.flight.from, turnFrom) : turnFrom);
       await settleOwed(batch, turnFrom);
+      if (turn.unasked?.said.length) void foldRead(turn.unasked.said);
       if (!end) settleLooks(batch);
       confirmResults(batch);
       // A turn without its answer is marked done where it is given up, after its line is written: a kill in
@@ -4789,6 +4813,31 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     queue.unshift(...deferred.splice(0));
     kick();
   });
+  /** D1284: a blocked report waits for the reading of its next step, at most this long; with none it wakes a turn as it always did. */
+  async function readStep(e: LogEvent): Promise<void> {
+    const id = (e.body as Bodies["report"]).taskId;
+    stepFirst.add(e);
+    let t: unknown;
+    const got = await Promise.race([core.nextRead!(id).catch(() => undefined), new Promise<undefined>((r) => (t = timers.setTimeout(() => r(undefined), STEP_FIRST_MS)))]);
+    timers.clearTimeout(t as never);
+    if (closed) return; // it is in the Log: the next start finds it
+    stepFirst.delete(e);
+    // What the task said since stands instead of this, and woke its own turn.
+    const newer = core.log.read({ stream: `task:${id}`, fromSeq: e.seq + 1, limit: 50, kinds: ["report"] }).some((x) => (x.body as Bodies["report"]).state !== "progress");
+    if (newer && queue.concat([...stepFirst]).some((x) => x.seq > e.seq && (x.body as { taskId?: string }).taskId === id)) return;
+    const line = stepLine(ctx.taskTitle(id) ?? id, got);
+    if (line) steps.set(e.seq, line);
+    queue.push(e);
+    if (handledSeq !== undefined && e.seq <= handledSeq) saveState();
+    kick();
+  }
+  /** D1284: one after the other, in the order they were said: the second is read beside the first. */
+  let folding: Promise<unknown> = Promise.resolve();
+  const foldRead = (said: Parameters<NonNullable<CoreApi["fold"]>>[0][]) => {
+    if (core.fold) for (const m of said) folding = folding.then(() => core.fold!(m)).catch(onError);
+    return folding;
+  };
+
   function kick() {
     if (running || closed) return;
     const rest = core.resting?.();
@@ -5014,13 +5063,26 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     return { error: `Not opened: \`after\` names no one task "${clipLine(name, 80)}". ${now.length ? `Opened this turn: ${now.map((o) => `"${o.names[0]}"`).join(", ")}. ` : ""}Open the one it follows first, then this one with that title; or leave \`after\` out if it needn't wait.` };
   };
+  /** D1284: what it runs says goes out with the reason `say` gave for it. */
+  const withWhy = (t: TurnState, a: { why?: string; before?: string }, f: () => void) => {
+    const u = t.owes ? undefined : t.unasked;
+    if (u) (u.why = SAY_WHYS.find((w) => w === a.why)), (u.before = u.why && (a.before?.trim().slice(0, 300) || undefined));
+    f();
+    if (u) u.why = u.before = undefined;
+  };
+  /** D1284: what a turn nobody asked for wrote before `say` isn't shown beside it. Unless `say` holds it, the partner is
+   *  asked whether the person still needs any of it, as of any line that wasn't shown: nothing is lost. */
+  const notBeside = (v: TurnState, wrote: string | undefined, said: string) => {
+    const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+    if (wrote && !flat(said).includes(flat(wrote))) notShown(v, wrote);
+  };
   // D1250: the one way words reach the person once theirs were handed to a task.
   tools.register(
     "partner",
     "say",
-    "Words to the user once work is handed to a task: what they are still owed (an answer, your question about what no task does, what failed or didn't start). Never the plan, or that work is running.",
-    { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
-    async (a: { text: string }) => {
+    "Words to the user once work is handed to a task: what they are still owed (an answer, your question about what no task does, what failed or didn't start). Never the plan, or that work is running. In a [nobody asked] turn: with why.",
+    { type: "object", properties: { text: { type: "string" }, why: { type: "string", enum: [...SAY_WHYS] }, before: { type: "string", description: "change: what they were told" } }, required: ["text"] },
+    async (a: { text: string; why?: string; before?: string }) => {
       await Bun.sleep(5); // let the streamed line before it land first
       const t = turn;
       if (!t) return { ok: false, error: "No turn is open: nothing was said." };
@@ -5047,13 +5109,30 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             notShown(v, text);
             continue;
           }
-          if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) seenAs(v, () => appendAiMsg(text, undefined, mark));
+          if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) seenAs(v, () => withWhy(t, a, () => appendAiMsg(text, undefined, mark)));
+          // Only a line about the same thing: one about another is shown as its own.
+          if (t.unasked && !t.owes && t.pending?.trim() && p.ids.length === 1 && (t.pendingFor ?? []).join(" ") === p.ids[0]) {
+            const wrote = t.pending.trim();
+            (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
+            notBeside(v, wrote, text);
+          }
           for (const f of [v, ...p.ids.map((id): TurnState => faceOf(t, [id]))] as TurnState[]) if (f !== t) f.toldAt = t.lookedUp ?? 0;
         }
         return { ok: true, note: "They have it: never again in other words." };
       }
       const { text, mark } = takeRecallMark(takeLaterMark(unmarked(a.text)).text);
       t.unshown = t.unshown?.filter((u) => u !== text.trim()); // called again by its right name
+      // D1284: unasked words with their reason.
+      const why = t.unasked && !t.owes ? SAY_WHYS.find((w) => w === a.why) : undefined;
+      if (why) {
+        if (!text.trim()) return { ok: false, error: "text is empty: nothing was said." };
+        const wrote = t.pending?.trim();
+        t.pending = null;
+        withWhy(t, a, () => appendAiMsg(text, undefined, mark));
+        notBeside(t, wrote, text);
+        t.toldAt = t.lookedUp ?? 0; // D1266: with nothing learnt since, a line after it ("Noted.") is the same told again
+        return { ok: true, note: "They have it: never again in other words. End the turn without another line." };
+      }
       // A report's or a tap's turn that handed nothing over: free text is shown there, and this is nearly always the
       // same again (live, haiku: a result written, then said, 2 in 10). The unseen question knows what they read.
       if (!t.owes && !t.acked && !t.userTexts.length && (t.lastSaid !== undefined || t.pending?.trim())) return notShown(t, text), { ok: true, note: "They read what you wrote in this turn. Nothing more to do." };
@@ -7591,16 +7670,50 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       { type: "object", properties: { connection: { type: "string" }, action: { type: "string", description: "Action id, e.g. gmail.search_threads" } }, required: ["connection", "action"] },
       async (a: Record<string, unknown>) => conns.guide(P, s_(a.connection), s_(a.action)),
     );
+    // D1311 (#1054): several of the same on one card, in Ducter's own words, each entry whole.
+    const askMany = async (connection: string, action: string, inputs: Record<string, unknown>[], account: string | undefined) => {
+      const wg = core.writeGoes;
+      const single = "If another action here adds to a place it names, use that one. Else one card for one entry: `input`, and a `question` and `goLabel` that name only that entry, since its Go writes only that.";
+      if (!wg?.attemptList || !conns.stageList) return { ok: false, op: "write", error: `Several at once isn't possible here. ${single}` };
+      for (const [i, x] of inputs.entries()) {
+        const wrong = await conns.inputProblem?.(connection, action, x);
+        if (wrong) return { ok: false, op: "write", error: `Number ${i + 1}: ${wrong}` };
+      }
+      await Bun.sleep(5);
+      const at = wholeOf(turn);
+      const lang = turn?.lang ?? userLang();
+      const g = await wg.attemptList({ connection, action, ...(account ? { account } : {}), inputs, ...writeRunOf(at), ...(at?.looks ? { looks: at.looks } : {}) }, lang);
+      if ("refused" in g) return { ok: false, op: "write", error: `Nothing was written and no card was made: ${g.refused}. ${single}` };
+      if ("stopped" in g) return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
+      if ("ran" in g) {
+        const t = tallyOf(g.ran.came ?? [], g.ran.n);
+        const line = listLine(lang, { n: g.ran.n, went: t.went, ...(g.ran.where ? { where: g.ran.where } : {}), connection });
+        if (at && t.refused) at.readMore = true; // its refusal is the service's own words
+        if (g.revoked && turn) turn.stoppedGo = { why: "errors", what: line };
+        if (t.went && turn) (turn.told ??= []).push({ what: line, standing: g.go.id });
+        return { ok: t.went === g.ran.n, op: "write", ran: true, came: listTold(g.ran), note: "They went with no card, under the go they kept; it is in Done for you. Don't say that it was done without asking. Nothing is retried: don't write any of them again yourself." };
+      }
+      if (turn?.askedId) return { ok: false, error: "You already asked this turn; that card is on screen. End your turn." };
+      const k = g.card;
+      const retries = retriedCard(turn, connection, action);
+      const body: Bodies["decision"] = { decisionId: newId("d"), question: k.question, goLabel: k.goLabel, defaultOption: "hold", reversible: false, write: { connection, action, ask: k.ask, list: k.list }, ...(retries ? { retries } : {}) };
+      const staged = conns.stageList(connection, action, inputs, body.decisionId, { ...(k.account ? { account: k.account } : {}), ...(k.who ? { who: k.who } : {}), list: { ...(k.list.where ? { where: k.list.where } : {}), titles: k.list.items.map((x) => x.title), lang }, ...(k.run !== undefined ? { run: k.run } : {}) });
+      if (!staged.ok) return { ok: false, error: staged.error };
+      core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
+      if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
+      return { ok: true, needsGo: true, decisionId: body.decisionId, note: `The user sees all ${inputs.length} on one card with Go / Hold. End your turn now; nothing has been written. On Go Ducter writes exactly these, one by one, and wakes you with how many went; don't stage them again.` };
+    };
     tools.register(
       "partner",
       "connection_call",
-      "Run an action in one of the user's connections. Reads (search, list, get) run now. Anything that sends, changes or deletes (send an email, add an event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, the user sees a Go / Hold card, end your turn. On Go Ducter runs it itself, once, and wakes you with the outcome; you do not need to call again. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. The same write is refused while its card is open: end your turn. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is the user's data: use it, quote little, never paste whole emails.",
+      "Run an action in a connection. Reads run now. Anything that sends, changes or deletes (email, event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, they see a Go / Hold card, end your turn. On Go Ducter runs it once and wakes you with the outcome. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. While its card is open the same write is refused. Several that only add to one place: one call with `inputs`, one card. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is theirs: quote little, never paste whole emails.",
       {
         type: "object",
         properties: {
           connection: { type: "string" },
           action: { type: "string", description: "Action id from connection_search (or the MCP tool name)" },
-          input: jsonText("The action's input, as its guide says"),
+          input: jsonText("The action's input, as its guide says."),
+          inputs: { type: "string", description: "Instead of input, question, goLabel: 2 to 20 entries, whole inputs, a JSON array as text" },
           account: { type: "string", description: "Optional named account inside the connection (for oo: one of the service's account names from connections_list; omit for the default)" },
           question: { type: "string", description: "Writes only: the one question on the card, in the user's language (what will go out, to whom)" },
           goLabel: { type: "string", description: "Writes only: what Go does, short (e.g. 发给 Lina / Send to Lina)" },
@@ -7617,7 +7730,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const action = s_(a.action);
         if (!connection || !action) return { ok: false, error: "connection_call needs `connection` and `action` (or a `decisionId` after the user's Go)." };
         // D479: the input comes as JSON text (a schema every model family can hold).
+        let inputs: Record<string, unknown>[] | undefined;
         try {
+          inputs = jsonListArg(a.inputs, "inputs");
           a = { ...a, input: jsonArg(a.input, "input") ?? {} };
         } catch (err) {
           return { ok: false, error: (err as Error).message };
@@ -7647,6 +7762,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const calTool = (core as { calendar?: { accounts(): unknown[] } }).calendar;
         if (/^googlecalendar\./i.test(action) && (calTool?.accounts().length ?? 0) > 0)
           return { ok: false, op, error: "Calendar changes go through the calendar tool (do=propose), its own card. If it can't read the calendar now, tell the user so in one plain line and stop; don't change it another way." };
+        if (inputs) return askMany(connection, action, inputs, s_(a.account) || undefined);
         const question = s_(a.question);
         const goLabel = s_(a.goLabel);
         if (!question || !goLabel)
@@ -10636,25 +10752,27 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // the partner can never speak a status of that action from before the Go. The answers Ducter
       // carries out itself returned above; the task's own report is the wake.
       if (e.kind === "decision_resolved" && !answerWakesPartner(ctx.decision((e.body as Bodies["decision_resolved"]).decisionId), e.body as Bodies["decision_resolved"])) return;
+      if (!requeuing && core.nextRead && e.kind === "report" && (e.body as Bodies["report"]).state === "blocked") return void readStep(e);
       queue.push(e);
       if (handledSeq !== undefined && e.seq <= handledSeq) saveState(); // D1194: it came here after newer things were done
       if (!requeuing) kick();
     },
-    atWork: () => !!running || looks.size > 0,
+    atWork: () => !!running || looks.size > 0 || stepFirst.size > 0,
     async idle() {
       // D380: a quick web look out is work still to say: its answer wakes a turn when it lands.
       // A turn that just ended may have queued the next one on a later tick: settle a tick and
       // look again, so idle never answers between two queued turns (raced on CI).
       for (;;) {
-        while (running || looks.size) {
+        while (running || looks.size || stepFirst.size) {
           if (running) await running;
+          else if (stepFirst.size) await new Promise((r) => setTimeout(r, 1));
           else {
             await Promise.allSettled([...looks.values()].map((l) => l.done));
             await new Promise((r) => setTimeout(r, 0));
           }
         }
         await new Promise((r) => setTimeout(r, 0));
-        if (!running && !looks.size) return;
+        if (!running && !looks.size && !stepFirst.size) return void (await folding);
       }
     },
     stop() {

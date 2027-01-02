@@ -752,6 +752,13 @@ func (a *App) didCard(c *ui.Context, it *protocol.DidItem) {
 				uiText(c.Key("text"), autospace(s)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(leadingFor(s, 1.5)).MinWidth(0).
 					Padding(t.S2, t.S3).Radius(t.RadiusSM).Background(t.SurfaceSunken).Margin(t.S1, 0, 0, 0)
 			}
+			if it.List != nil && a.open["did-list:"+it.ID] { // D1311
+				b := writeBox{key: "did:" + it.ID, whole: true, ground: t.SurfaceSunken}
+				for _, x := range it.List.Items {
+					b.items, b.came = append(b.items, protocol.WriteListItem{Title: x.Title}), append(b.came, x.ItemCame)
+				}
+				ui.Column(c.Key("list")).Margin(t.S1, 0, 0, 0).MinWidth(0).Children(func() { a.writeListBox(c, b) })
+			}
 			// The facts, then the card's ways on at the row's end.
 			facts := a.didFacts(it)
 			if a.didUndoable(it) && it.Undo != nil {
@@ -776,7 +783,7 @@ func (a *App) didActs(c *ui.Context, it *protocol.DidItem) {
 	t := a.T
 	task := firstNonEmpty(it.TaskID, it.Who.TaskID)
 	undo := a.didUndoable(it)
-	if task == "" && it.Link == "" && !undo && it.Correct == nil {
+	if task == "" && it.Link == "" && !undo && it.Correct == nil && it.List == nil {
 		return
 	}
 	about := a.didLine(it)
@@ -784,10 +791,19 @@ func (a *App) didActs(c *ui.Context, it *protocol.DidItem) {
 	// text edge, under the time, and they add no height to the row.
 	// D961: a clay Undo that ends the row alone (a settled memory has no task) keeps the card's inset.
 	pull := a.textPad(t.ControlSM)
-	if task == "" && it.Link == "" && it.Correct == nil {
+	if task == "" && it.Link == "" && it.Correct == nil && it.List == nil {
 		pull = 0
 	}
 	ui.Row(c.Key("acts")).Margin(-t.S1, -pull, -t.S1, 0).Gap(t.S1).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if it.List != nil { // D1311: what came of each
+			key := "did-list:" + it.ID
+			if a.buttonFor(c, a.L.T(map[bool]string{false: "did.each", true: "did.each.less"}[a.open[key]]), about, btnText, t.ControlSM, t.Surface) {
+				if a.open == nil {
+					a.open = map[string]bool{}
+				}
+				a.open[key] = !a.open[key]
+			}
+		}
 		// Undo first: the clay button sits inside the row, the text ones end it.
 		if undo {
 			if _, busy := a.did.undoing[it.ID]; busy {

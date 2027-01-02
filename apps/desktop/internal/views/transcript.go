@@ -865,12 +865,14 @@ func isPassing(b *Block) bool {
 	return b != nil && b.K == "note" && (b.Say == "retry" || b.Say == "starting")
 }
 
-// begunOrNot: the line that says how a start went, by either end.
+// begunOrNot: the line that says how a start went, by either end, or that the
+// person stopped it.
 func begunOrNot(raw json.RawMessage) bool {
 	var r struct {
-		Open json.RawMessage `json:"open"`
+		Open   json.RawMessage `json:"open"`
+		Stands json.RawMessage `json:"stands"`
 	}
-	return json.Unmarshal(raw, &r) == nil && len(r.Open) > 0
+	return json.Unmarshal(raw, &r) == nil && (len(r.Open) > 0 || string(r.Stands) == "true")
 }
 
 // turnsOf is blocks as turns: a brief, your words or the partner's open one.

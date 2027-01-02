@@ -5,10 +5,10 @@
 // when wide, the whole screen on a phone. Facts are separate elements (D291), never joined.
 import type { DidItem, DidKind, ServerFrame } from "@ducter/protocol";
 import { DID_GLYPH_STROKE, DID_OUTWARD, DID_TINTS, didGlyph } from "@ducter/protocol";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
-import { Btn, Facts } from "./controls.tsx";
+import { Btn, Facts, TextLink, WriteListBox } from "./controls.tsx";
 import { didCounts, didDecided, didFilters, didNothingOut, didUnsure } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
 import { peerCalled } from "./mem-view.ts";
@@ -221,6 +221,7 @@ function correct(it: DidItem) {
 }
 
 function Card({ it }: { it: DidItem }) {
+  const [listed, setListed] = useState(false); // D1311
   const openTask = it.taskId && A.S.tasks.get(it.taskId) ? it.taskId : undefined;
   const folderUndo = !!it.undo && Date.parse(it.undo.until) > Date.now() && !D.undoing.has(it.id);
   const undoable = folderUndo || ((!!it.undoWrite || !!it.undoMem || !!it.takeBack || !!it.letter) && !D.undoing.has(it.id));
@@ -239,6 +240,8 @@ function Card({ it }: { it: DidItem }) {
           </span>
           {didOwn(it) && <span class={`pl2 did-what${it.sub === "auto" ? " whole" : ""}`}>{didOwn(it)}</span>}
           {it.text && <span class="did-text">{it.text}</span>}
+          {it.list && <TextLink class="did-each" label={t(listed ? "did.each.less" : "did.each")} about={didOwn(it)} expanded={listed} onClick={() => setListed(!listed)} />}
+          {it.list && listed && <WriteListBox whole items={it.list.items} came={it.list.items} about={didOwn(it) ?? lineOf(it)} />}
           <Facts
             class="did-facts"
             items={[

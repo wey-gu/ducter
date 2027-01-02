@@ -72,7 +72,8 @@ export function openToolsDoor(o: { home(): string; deviceToken(): string; holdMs
         const method = methodOf(body);
         const list = method === "tools/list";
         const newest = list && its.open ? await ask(AbortSignal.timeout(o.listWaitMs ?? LIST_WAIT_MS)).catch(() => undefined) : undefined;
-        if (newest) return newest;
+        // Its list, or its no to this session; an error page in front of a home that is down is neither.
+        if (newest?.ok || newest?.status === 401) return newest;
         if (method && method !== "tools/call") {
           if (list) its.listedAt = performance.now();
           return answer(its.own, new Request(req.url, { method: "POST", headers: req.headers, body: body! }), url.searchParams.get("sandbox") === "read-only");

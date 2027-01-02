@@ -23,7 +23,7 @@ interface Tool {
   inputSchema: object | ((ctx?: Ctx) => object);
   handler: ToolHandler;
   /** Listed only when this says so (checked on each tools/list); calls are checked by the handler. */
-  visible?: (ctx: OpenCtx) => boolean;
+  visible?: (ctx: OpenCtx) => boolean | undefined;
 }
 export interface Ctx {
   role: Role;
@@ -52,7 +52,10 @@ export interface Ctx {
 }
 
 export interface CoreMcpHub extends McpHub {
-  listingFor(role: { taskId: string }): OwnTools;
+  /** D1321: undefined until `allRegistered`, and while a tool's `visible` can't tell yet. */
+  listingFor(role: { taskId: string }): OwnTools | undefined;
+  /** D1321: every tool of this start is registered (main.ts says it once): from now on a session may be told of them as it opens. */
+  allRegistered(): void;
   handle(req: Request): Promise<Response>;
   setPort(port: number): void;
   verify(token: string): Ctx | undefined;
@@ -64,8 +67,8 @@ export interface CoreMcpHub extends McpHub {
    * included: what the schema-limits test checks against every agent's model (harness-facts).
    */
   schemas(): { role: Role; name: string; inputSchema: object }[];
-  /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks). */
-  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
+  /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks); undefined: not known yet, so not listed. */
+  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean | undefined): void;
   /** Calls a tool in-process, exactly as an MCP client would (tests, stubs). */
   call(ctx: Ctx, name: string, args: unknown): Promise<unknown>;
   /**
@@ -261,6 +264,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   };
 
   const me = { name: "ducter", version: opts.version ?? "0.0.1" };
+  let all = false; // every tool of this start is registered (D1321)
   /** What a session of this caller's is told as it connects. */
   const listing = (raw: Ctx): OwnTools => {
     const ctx = withPersona(raw);
@@ -311,7 +315,12 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         headers: { Authorization: `Bearer ${tokenFor(payload)}` },
       };
     },
-    listingFor: (role) => listing({ role: "task", taskId: role.taskId }),
+    allRegistered: () => void (all = true),
+    listingFor(role) {
+      if (!all) return undefined;
+      const ctx = withPersona({ role: "task", taskId: role.taskId });
+      return [...toolsFor(ctx).values()].some((t) => t.visible && t.visible(ctx as OpenCtx) === undefined) ? undefined : listing(ctx);
+    },
     partnerSession: () => partnerSession(),
     registerStandIn(name, description, inputSchema, handler) {
       registry.standin.set(name, { description, inputSchema, handler: handler as ToolHandler });

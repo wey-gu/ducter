@@ -70,4 +70,7 @@ func TestStillStarting(t *testing.T) {
 	if b := said(line(2, `{"open":{"ms":70000}}`)); b != nil {
 		t.Errorf("it has started, and the page still says it is starting: %+v", b)
 	}
+	if b := said(line(2, `{"stands":true}`)); b != nil {
+		t.Errorf("the person stopped it, and the page still says it is starting: %+v", b)
+	}
 }

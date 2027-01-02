@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.415 - 2027-01-02
+
+<!-- whats-new
+zh: Ducter 忙的时候，任务不用再等一两分钟才开始
+en: Tasks no longer wait a minute or two to start when Ducter is busy
+-->
+
+**Tasks start without the wait**
+
+- Pressing Go or saying something to a task on Codex could take one to three minutes before anything happened, when Ducter was busy. Its agent now gets what it needs to start without waiting for that.
+- If a start still lasts more than ten seconds, the task says which agent is starting.
+
+## 0.1.414 - 2027-01-02
+
+<!-- whats-new
+zh: 要写进 Notion 这类地方的一批内容，合成一张卡，看一遍点一次就好
+en: A batch of entries for a place like Notion is one card: look it over, one tap
+-->
+
+**One card for a whole batch**
+
+- Ask for twelve books on your reading list, and you get one card with all twelve instead of twelve cards. Your Go writes exactly those, nothing more. It works for up to 20 entries of the same kind going to the same place.
+
+**Small things**
+
+- When an Auto's folder can't be used, Ducter finds it again or asks you once, instead of failing every round.
+- You can ask for Grok Build by name when you hand over work.
+
 ## 0.1.413 - 2027-01-02
 
 <!-- whats-new

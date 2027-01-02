@@ -2,7 +2,6 @@
 // Codex won't open a session until Ducter's own server has said hello and listed its tools, and both
 // were asked of the home, whose one thread stood still for up to a minute at a time. Opens took one to two minutes
 // on every computer at once, and before that a first try failed at 30 s and the whole start began anew.
-import { remoteOps } from "../src/remote.ts";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +12,7 @@ import { startHolder, type Holder } from "../src/holder.ts";
 import { createHolders, type Holders } from "../src/holders.ts";
 import { createHomeSessions } from "../src/home-sessions.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
+import { remoteOps } from "../src/remote.ts";
 import { openToolsDoor } from "../src/tools-door.ts";
 import { createFakeCore } from "./fake-core.ts";
 
@@ -29,6 +29,7 @@ afterEach(async () => {
 function home() {
   const hub = createMcpHub({ secret: "s" });
   hub.register("task", "report_to_main", "Say how it went.", { type: "object", properties: { summary: { type: "string" } } }, async () => ({ ok: true }));
+  hub.allRegistered();
   hub.register("partner", "only_partner", "Not a task's.", { type: "object" }, async () => "");
   let free: Promise<void> = Promise.resolve();
   let release = () => {};
@@ -165,9 +166,10 @@ test("a session opens on its computer while the home stands still; the agent is 
 /** A runner whose agent's starts go as planned, on a clock the test moves. */
 function planned(plan: (() => Promise<Partial<HarnessSession>>)[], extra: object = {}) {
   let at = 0;
+  const came: string[] = []; // what the task was given since
   const core = createFakeCore(join(dir, "main"));
   registerTaskTools(core);
-  (core.mcp as { listingFor?: unknown }).listingFor = (r: { taskId: string }): OwnTools => ({ server: { name: "ducter", version: "1" }, tools: [{ name: r.taskId, inputSchema: {} }] });
+  (core.mcp as { listingFor?: unknown }).listingFor = (r: { taskId: string }): OwnTools => ({ server: { name: "ducter", version: "1" }, tools: [{ name: r.taskId, inputSchema: {} }, ...came.map((name) => ({ name, inputSchema: {} }))] });
   const specs: SessionSpec[] = [];
   const session = { id: "thr-1", canSteer: false, busy: () => false, send: async () => {}, interrupt: async () => {}, close: async () => {}, async *events() { await new Promise(() => {}); } };
   const harness = { start: async (spec: SessionSpec) => (specs.push(spec), { ...session, ...(await plan.shift()!()) }), available: async () => [] };
@@ -178,7 +180,7 @@ function planned(plan: (() => Promise<Partial<HarnessSession>>)[], extra: object
   ends.push(() => log.mockRestore());
   const raws = (k: string) => core.events.filter((e) => e.kind === "task_event").map((e) => (e.body as any).raw?.[k]).filter(Boolean);
   const open = () => runner.openTask({ persona: "p1", title: "Look at it", brief: "b", harness: "codex", place: { kind: "none", device: "local" } });
-  return { runner, specs, lines, raws, open, pass: (ms: number) => void (at += ms) };
+  return { core, runner, specs, lines, raws, open, came, pass: (ms: number) => void (at += ms) };
 }
 
 test("every part of a start is named: the try that failed, the pause, and what was neither the agent's nor ours to see", async () => {
@@ -220,4 +222,45 @@ test("a start that lasts says which agent is still starting, once; a quick one s
 test("a start on another computer says how long it took there", async () => {
   const link = { id: "w1", name: "vps-2", online: () => true, onOnline: () => () => {}, onSession: () => () => {}, call: async () => ({ sessionId: "s", canSteer: true, ms: 40_000 }) };
   expect((await remoteOps(link as never).harness.start({ harness: "codex", mcp: [] } as never)).openMs).toBe(40_000);
+});
+
+const TOOLS_DOWN = "required MCP servers failed to initialize: ducter: timed out";
+
+test("the second try is told what the task has by then", async () => {
+  const p = planned([async () => (p.came.push("connection_read"), Promise.reject(new Error(TOOLS_DOWN))), async () => ({})]);
+  await p.runner.whenStarted((await p.open()).taskId);
+  expect(p.specs.map((s) => s.ownTools?.tools.map((t) => t.name))).toEqual([["tsk1"], ["tsk1", "connection_read"]]);
+});
+
+test("a second try that fails has its line too", async () => {
+  const p = planned([async () => (p.pass(31_000), Promise.reject(new Error(TOOLS_DOWN))), async () => (p.pass(20_000), Promise.reject(new Error(TOOLS_DOWN)))]);
+  await p.runner.whenStarted((await p.open()).taskId).catch(() => {});
+  const opens = p.raws("open");
+  expect(opens.map((o) => [o.ms, !!o.failed])).toEqual([[31_000, true], [51_000, true]]);
+  expect(opens[1].steps).toEqual([{ step: "prepare", ms: 0 }, { step: "try 1 failed", ms: 31_000 }, { step: "pause", ms: 0 }, { step: "try 2 failed", ms: 20_000 }]);
+});
+
+test("once the person stopped it, nothing says it is still starting", async () => {
+  const p = planned([() => new Promise(() => {})], { sayStartingMs: 30 });
+  const card = await p.open();
+  while (!p.specs.length) await Bun.sleep(1);
+  void p.runner.interrupt(card.taskId);
+  await Bun.sleep(60); // past when it would have said it
+  expect(p.raws("starting")).toEqual([]);
+});
+
+test("a list asked for after the open: the home's list or its no; an error page in front of a home that is down is neither", async () => {
+  let home: () => Response = () => Response.json({ jsonrpc: "2.0", id: 2, result: { tools: [{ name: "newest" }] } });
+  const door = openToolsDoor({ home: () => "http://home", deviceToken: () => "", fetch: (async () => home()) as never });
+  ends.push(() => door.stop());
+  const to = { url: `${door.base}/mcp`, headers: { Authorization: "Bearer a" } };
+  door.holds("Bearer a", { server: { name: "ducter", version: "1" }, tools: [{ name: "first", inputSchema: { type: "object" } }] }).opened();
+  const list = async () => ((await (await post(to, "tools/list", {}, 2)).json()) as any).result.tools.map((t: any) => t.name);
+  expect(await list()).toEqual(["newest"]);
+  for (const status of [530, 500, 404]) {
+    home = () => new Response("<html>error 1033</html>", { status });
+    expect(await list()).toEqual(["first"]);
+  }
+  home = () => new Response("no", { status: 401 });
+  expect((await post(to, "tools/list", {}, 2)).status).toBe(401);
 });

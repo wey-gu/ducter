@@ -59,6 +59,10 @@ stands still doesn't hold an agent's opening. Once the session is open, a new qu
 to the home first, for 2 s. Only a call to a tool waits for the home. A session without a holder runs
 in the home's own process and still asks it.
 
+The home sends no list while it can't say all of it: until `main()` has registered every tool
+(`allRegistered`), and while a tool's `visible` answers undefined (apps on a computer that hasn't said
+yet whether they can be used). The agent then asks the home, as before.
+
 ### 4. The home attaches; it doesn't resume
 
 The home keeps, beside the Log, which session each task has: its computer, its key, the number it got

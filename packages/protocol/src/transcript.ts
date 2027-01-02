@@ -684,7 +684,8 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
     prevTs = Date.parse(ev.ts);
     // A retry is said only while it is the latest thing: whatever comes next takes its place.
     const sys = ev.kind === "task_event" ? (ev.body as Bodies["task_event"]) : undefined;
-    const begun = !!sys && sys.role === "system" && !!(sys.raw as { open?: unknown } | undefined)?.open; // it has started, or couldn't
+    const raw = sys?.role === "system" ? (sys.raw as { open?: unknown; stands?: unknown } | undefined) : undefined;
+    const begun = !!raw?.open || raw?.stands === true; // it has started, or couldn't; or the person stopped it
     const was = out.at(-1);
     if (was?.k === "note" && isPassing(was) && ((was.say === "starting" && begun) || !(sys?.role === "system" && !noteOf((sys.text ?? "").trim(), sys.raw)))) out.pop();
     switch (ev.kind) {

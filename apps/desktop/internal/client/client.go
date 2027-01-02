@@ -560,7 +560,10 @@ func (c *Client) session(ctx context.Context) error {
 			log.Printf("ducter: bad frame: %v", err)
 			continue
 		}
-		f, err := protocol.DecodeServerFrame(data)
+		f, err := protocol.ServerFrame{T: protocol.OnHandSame}, error(nil)
+		if !board.Same {
+			f, err = protocol.DecodeServerFrame(data)
+		}
 		if err != nil {
 			log.Printf("ducter: bad frame: %v", err)
 			continue

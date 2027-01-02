@@ -316,7 +316,7 @@ func resultsFor(task *store.Task) (taskResults, map[int64]againMember) {
 	if h := task.HeldBy(); h != nil {
 		stop = h.Stop
 	}
-	if c, ok := resultsCache[task]; ok && c.n == len(task.Events) && c.stop == stop {
+	if c, ok := resultsCache[task]; ok && c.n == task.Version && c.stop == stop {
 		return c.r, c.m
 	}
 	r := resultsOf(task.Events)
@@ -341,6 +341,6 @@ func resultsFor(task *store.Task) (taskResults, map[int64]againMember) {
 		stop int64
 		r    taskResults
 		m    map[int64]againMember
-	}{len(task.Events), stop, r, m}
+	}{task.Version, stop, r, m}
 	return r, m
 }

@@ -278,11 +278,11 @@ var ctxUI = struct {
 }{memo: map[*store.Task]meterMemo{}, askedU: map[string]time.Time{}}
 
 func meterOfTask(task *store.Task) ContextMeter {
-	if mm, ok := ctxUI.memo[task]; ok && mm.n == len(task.Events) {
+	if mm, ok := ctxUI.memo[task]; ok && mm.n == task.Version {
 		return mm.m
 	}
 	m := contextOf(task.Events)
-	ctxUI.memo[task] = meterMemo{len(task.Events), m}
+	ctxUI.memo[task] = meterMemo{task.Version, m}
 	return m
 }
 

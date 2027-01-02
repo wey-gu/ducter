@@ -648,7 +648,11 @@ var (
 
 // plainWords is a message's words without Markdown, on one line, as the
 // protocol's plainWords.
-func plainWords(md string) string {
+func plainWords(md string) string { return plain.of(md) }
+
+var plain = newWordMemo(wordsHeld, makePlainWords)
+
+func makePlainWords(md string) string {
 	s := mdFence.ReplaceAllString(md, " ")
 	s = mdImage.ReplaceAllString(s, " ")
 	s = mdLink.ReplaceAllString(s, "$1")

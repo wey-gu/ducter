@@ -32,6 +32,9 @@ const (
 	winSlack  = 300  // past keep + tail before far events are let go
 	winEnough = 600  // a turn this big is shown from what is held
 	winCap    = 2000 // events of a task not open, before its oldest go
+	// winRest is the same for a task not opened lately (openedKept): what the rows, the map and the
+	// brief read of a task are its newest 400 (heldOf), and an open asks the home for its window.
+	winRest = 400
 	// promptMax is how much of what opened a turn the index carries.
 	promptMax = 200
 	// markMax is how much of a report's first line its mark carries (D325).
@@ -307,11 +310,16 @@ func askFor(ix *protocol.SessionIndex, spans []protocol.Span, i int, above bool)
 // screen and always the newest winTail; with no view (a task not open),
 // the newest winCap.
 func keepFor(ix *protocol.SessionIndex, events []protocol.LogEvent, v *sessionView) []protocol.Span {
-	limit, tailN := winCap, winCap
+	return keepWithin(ix, events, v, winCap)
+}
+
+// keepWithin is keepFor with how many a task not open keeps: past a quarter more, its oldest go.
+func keepWithin(ix *protocol.SessionIndex, events []protocol.LogEvent, v *sessionView, rest int) []protocol.Span {
+	limit, tailN, slack := rest, rest, rest/4
 	if v != nil {
-		limit, tailN = winKeep, winTail
+		limit, tailN, slack = winKeep, winTail, winTail+winSlack
 	}
-	if len(events) <= limit+winTail+winSlack {
+	if len(events) <= limit+slack {
 		return nil
 	}
 	tail := protocol.Span{From: events[len(events)-tailN].Seq, To: protocol.SpanEnd}

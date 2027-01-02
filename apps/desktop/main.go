@@ -490,6 +490,27 @@ func main() {
 			}
 			tray.refresh(true)
 		})
+		// drawAll draws every window with what came; the apps' own windows (D410) when it may be theirs.
+		drawAll := func(apps bool) {
+			app.Drew()
+			win.Invalidate()
+			floatWin.Invalidate() // D438: the mini window says what changed too
+			if apps {
+				for _, w := range app.AppWins() {
+					if w.Invalidate != nil {
+						w.Invalidate()
+					}
+				}
+			}
+		}
+		turn := newMainTurn(mygo.RunOnMain)
+		if app.DraftsDir != "" {
+			profileOnAsk(filepath.Join(app.DraftsDir, "profiles"), func() string {
+				var s string
+				turn.Wait(func() { s = app.Weight() })
+				return s
+			})
+		}
 		if app.FloatKeyTaken {
 			// D446: the menus were built with the key; say it's taken instead.
 			lc.menu = appMenu(app, app.L, win, lc)
@@ -512,10 +533,10 @@ func main() {
 		lc.start()
 
 		// The store lives on the UI thread; the client's goroutine hands
-		// each frame over with Update. Cursor is read there too.
+		// each frame over in turn (mainTurn). Cursor is read there too.
 		cursor := func() int64 {
 			var cur int64
-			mygo.RunOnMain(func() { cur = s.Cursor })
+			turn.Wait(func() { cur = s.Cursor }) // after every frame that came before
 			return cur
 		}
 		url, token := target()
@@ -530,7 +551,7 @@ func main() {
 			// D309: the partner this Mac shows, read at each hello.
 			PersonaOf: func() string {
 				var p string
-				mygo.RunOnMain(func() { p = app.PartnerFor() })
+				turn.Wait(func() { p = app.PartnerFor() })
 				return p
 			},
 			OnRaw: func(raw []byte, f protocol.ServerFrame) {
@@ -551,25 +572,31 @@ func main() {
 						}
 					}
 				}
-				win.Update(func() {
-					app.Receive(f)
-					updateBadge()
-					floatWin.Invalidate() // D438: the mini window says what changed too
-					// D410: the apps' own windows draw what changed (a new version, a rename).
-					if f.T == "apps" || f.T == "events" {
-						for _, w := range app.AppWins() {
-							if w.Invalidate != nil {
-								w.Invalidate()
-							}
-						}
+				turn.Do(func() {
+					wait := app.Take(f)
+					if wait < 0 {
+						return // D1317: nothing it says is shown, or a wait under way draws it
 					}
+					updateBadge()
+					if wait == 0 {
+						drawAll(f.T == "apps" || f.T == "events")
+						return
+					}
+					time.AfterFunc(wait, func() {
+						turn.Do(func() {
+							if app.Owed() {
+								updateBadge()
+								drawAll(true)
+							}
+						})
+					})
 				})
 			},
 			OnStatus: func(st client.Status, err error) {
 				if err != nil && st == client.Disconnected && !errors.Is(err, context.Canceled) {
 					log.Printf("ducter: lost the home: %v", err) // D520: what the app saw, for the next look
 				}
-				win.Update(func() { app.Linked(st, err) })
+				turn.Do(func() { app.Linked(st, err); win.Invalidate() })
 			},
 			// D520: the connect card only on the home's own signed word,
 			// checked against the key pinned at pairing.

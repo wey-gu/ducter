@@ -499,6 +499,15 @@ export function SelectText() {
   );
 }
 
+/** D1319: app.css shows the pebbles only where this holds. Without a mouse they were there unseen, nearly half of a
+ *  long conversation on a phone. A mouse that comes or goes draws the page again. */
+let hovers: MediaQueryList | undefined;
+function pointerHovers(): boolean {
+  if (typeof matchMedia !== "function") return true;
+  if (!hovers) (hovers = matchMedia("(hover: hover) and (pointer: fine)")).addEventListener?.("change", () => A.changed());
+  return hovers.matches;
+}
+
 /** D256: the reply pebble. With a mouse, while the pointer is over something that can be replied
  *  to, one small clay pebble rests in the gutter beside it (left of the person's, right of the
  *  partner's, outside a note's card beside a find), its ledge on the bottom line. D495: the mark
@@ -506,7 +515,7 @@ export function SelectText() {
  *  pictures alone); on a partner's message 朗读 / Read aloud over that. Touch has the swipe and
  *  the long-press menu instead. */
 export function HoverReply({ k, copy = true }: { k?: string; copy?: boolean }) {
-  if (!k) return null;
+  if (!k || !pointerHovers()) return null;
   const r = targets.get(k);
   return (
     <>

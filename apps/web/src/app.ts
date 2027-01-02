@@ -831,6 +831,9 @@ class AppState {
   /** D306: after each frame, the glances the app shows are kept true (ambient.tsx). */
   onAmbient?: () => void;
   changed() {
+    clearTimeout(this.soon);
+    this.soon = undefined;
+    this.drewAt = Date.now();
     // D715 (tapnow): a tap core never answered is released at the wait, with a gentle line.
     if (this.L) for (const key of this.acts.sweep(Date.now(), this.L.t("act.timeout"))) this.neverLate(key);
     // A listener that throws must not keep the read receipts or the stale reload from running
@@ -841,6 +844,15 @@ class AppState {
       this.scheduleRead();
       this.reloadIfStale();
     }
+  }
+
+  private drewAt = 0;
+  private soon?: ReturnType<typeof setTimeout>;
+  /** D1319: plain steps of tasks nobody has open (a tool's run, the agent's words; never a question, a state or a report): drawn at once when nothing was for a second, else together (as the Mac, D1317). */
+  private changedSoon() {
+    const wait = Math.min(1000, this.drewAt + 1000 - Date.now()); // a clock set back never holds it longer
+    if (wait <= 0) this.changed();
+    else this.soon ??= setTimeout(() => this.changed(), wait);
   }
 
   /** The home's version, when it isn't the one this page was built with (welcome.version). */
@@ -1733,6 +1745,7 @@ class AppState {
     if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
+    if (f.t === "events" && f.events.length && f.events.every((e) => this.S.unseenStep(e))) return this.changedSoon();
     this.changed();
   }
 
@@ -4510,8 +4523,8 @@ class AppState {
     // time never waits behind its index being made on the home.
     const ask = !t?.histPending && (force || !(this.historyAsked.has(id) || t?.historyLoaded) || !!t?.histStale);
     if (ask) this.historyAsked.add(id), this.askHistory(id, 0);
-    if (!t?.indexPending && (!t?.index || t.indexStale)) {
-      const from = t?.index && t.indexStale ? t.index.turns.at(-1)?.seq : undefined;
+    if (!t?.indexPending && (!t?.index || t.indexStale != null)) {
+      const from = t?.index ? t.indexStale : undefined;
       this.S.task(id).indexPending = true;
       this.send({ t: "task_index", taskId: id, ...(from ? { fromSeq: from } : {}) });
     }
@@ -4555,7 +4568,8 @@ class AppState {
     this.S.apply({ t: "task_history", taskId: id, events: w.events, more: true });
     const now = this.S.task(id);
     now.histStale = true;
-    if (w.index && !now.index) this.S.apply({ t: "task_index", taskId: id, index: w.index }), (now.indexStale = true);
+    now.spans = []; // D1319: something to read at once, never a stretch held whole: what came since isn't in it
+    if (w.index && !now.index) this.S.apply({ t: "task_index", taskId: id, index: w.index }), (now.indexStale = w.index.turns.at(-1)?.seq ?? 0);
     this.changed();
   }
   /** D543: keeps the windows of the tasks opened lately (with the glance: a moment after it settles, and on hide). */
@@ -4570,7 +4584,7 @@ class AppState {
       if (!now && (this.keptWinAt.get(id) ?? 0) > Date.now() - 30_000) continue;
       if (this.keptWinAt.get(`${id}#v`) === sig) continue;
       this.keptWinAt.set(id, Date.now()).set(`${id}#v`, sig);
-      void this.taskWins.keep({ device: this.glanceDevice, taskId: id, events: t.events, ...(t.index ? { index: t.index } : {}), at: Date.now() });
+      void this.taskWins.keep({ device: this.glanceDevice, taskId: id, events: t.events, ...(t.index ? { index: t.indexStale ? { ...t.index, turns: t.index.turns.filter((x) => x.seq <= t.indexStale!) } : t.index } : {}), at: Date.now() });
     }
   }
 

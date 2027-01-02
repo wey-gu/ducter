@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.425 - 2027-01-03
+
+<!-- whats-new
+zh: Ducter 启动时少读很多数据，重启更快
+en: Ducter reads much less when it starts, so a restart is shorter
+-->
+
+**A shorter restart with a long history**
+
+- A Ducter with a long history reads less from the disk when it starts. The first start after this update is as long as before; the ones after it are shorter.
+
+## 0.1.424 - 2027-01-03
+
+<!-- whats-new
+zh: 网页和手机端更顺；断线重连后，任务步骤不再缺
+en: The web and phone page runs smoother, and no steps go missing after a drop
+-->
+
+**Smoother while tasks work**
+
+- Tasks working in the background hardly slow the page down any more. Questions, results and failures still show at once.
+- Going between the conversation and Tasks, and following an opened task, takes about half the time it did.
+- After a dropped connection or a reload, an opened task could lack some of its steps for good. It now has all of them.
+
 ## 0.1.423 - 2027-01-03
 
 <!-- whats-new

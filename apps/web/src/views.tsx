@@ -3909,7 +3909,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
     const land = resolveTaskLanding(saved.current, {
       historyLoaded: !!task.historyLoaded,
       histStale: !!task.histStale,
-      indexStale: !!task.indexStale,
+      indexStale: task.indexStale != null,
       findTurnTop: (seq) => scroll.current.turnTop?.(seq),
       maxScroll: maxOf(el),
     });

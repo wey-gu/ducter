@@ -45,6 +45,7 @@ const KINDS = new Set<string>([
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
+  "connection_call", // never whole: the newest 5,000, which two recoveries look back through (a write cut off, a list cut off)
   "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 

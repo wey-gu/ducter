@@ -75,18 +75,20 @@ type attach struct {
 func (x *attach) ready() bool  { return x.ref != nil }
 func (x *attach) failed() bool { return x.err != nil }
 
-// pic is a picture fetched from the home, by its path.
+// pic is a picture fetched from the home, by its path: whole (the viewer's), or a tile's (tilePic).
 type pic struct {
 	bmp     *ui.Bitmap
 	data    []byte
 	loading bool
 	failed  bool
 	at      time.Time // when it arrived (the fade)
+	used    uint64    // the frame that last asked for it (dropWhole)
 }
 
 // mediaState is the pictures' own state on App.
 type mediaState struct {
-	pics     map[string]*pic
+	pics     map[string]*pic // whole, only while the viewer asks for them (dropWhole)
+	tiles    map[string]*tilePic
 	previews map[string]*ui.Bitmap
 	// trays are the composers' pictures: "conv", "task:<id>", "nt".
 	trays map[string][]*attach
@@ -144,7 +146,7 @@ type taskWait struct {
 func (a *App) med() *mediaState {
 	m := &a.media
 	if m.pics == nil {
-		m.pics, m.previews, m.trays, m.note = map[string]*pic{}, map[string]*ui.Bitmap{}, map[string][]*attach{}, map[string]string{}
+		m.pics, m.tiles, m.previews, m.trays, m.note = map[string]*pic{}, map[string]*tilePic{}, map[string]*ui.Bitmap{}, map[string][]*attach{}, map[string]string{}
 	}
 	return m
 }
@@ -484,16 +486,17 @@ func (a *App) takeDrops(e ui.Element, tray string) bool {
 
 // ---------- fetching ----------
 
-// picture is a picture from the home by its path, fetched once (kept by
-// its id: a fresh key is the same picture, D242).
+// picture is a whole picture from the home by its path, for the viewer (kept
+// by its id: a fresh key is the same picture, D242) while it asks for it.
 func (a *App) picture(path string) *pic {
 	m := a.med()
 	id := protocol.MediaID(path)
 	p := m.pics[id]
 	if p != nil {
+		p.used = a.frames
 		return p
 	}
-	p = &pic{loading: true}
+	p = &pic{loading: true, used: a.frames}
 	m.pics[id] = p
 	if k := path[strings.IndexByte(path, '=')+1:]; protocol.KeyStale(k, a.Now()) {
 		a.askKeys(id)
@@ -570,6 +573,9 @@ func (a *App) keysCame(keys map[string]string) {
 		if p := m.pics[id]; p != nil && p.failed {
 			delete(m.pics, id)
 		}
+		if p := m.tiles[id]; p != nil && p.failed {
+			delete(m.tiles, id)
+		}
 	}
 	if fv := a.fileView; fv != nil && fv.failed {
 		if _, ok := keys[fv.ref.ID]; ok {
@@ -606,6 +612,9 @@ func (a *App) preview(ref *protocol.MediaRef) *ui.Bitmap {
 type mediaItem struct {
 	ref *protocol.MediaRef
 	att *attach
+	// widest is how many times wider its tile gets in the widest window (0: it doesn't): the
+	// picture is held for that size, so a wider window shows it as sharp at once.
+	widest float32
 }
 
 func (it mediaItem) size() protocol.Size {
@@ -745,12 +754,14 @@ func (a *App) mediaGrid(c *ui.Context, key string, items []mediaItem, end bool, 
 	}
 	g := protocol.Grid(sizes)
 	w, h := gridSize(g, a.colWidth())
+	widest, _ := gridSize(g, convWidth)
 	// D210: in an opened task a picture stays small (the transcript is for
 	// reading); a click opens it big.
 	if strings.HasPrefix(scope, "task:") {
 		if f := min(240/w, 224/h, 1); f < 1 {
 			w, h = w*f, h*f
 		}
+		widest = min(widest, 240)
 	}
 	if a.land.card {
 		if f := min(300/w, 168/h, 1); f < 1 { // D1288: the map's card is narrow, and the answers stay in sight
@@ -768,6 +779,7 @@ func (a *App) mediaGrid(c *ui.Context, key string, items []mediaItem, end bool, 
 	box.Children(func() {
 		for _, tl := range g.Tiles {
 			it := items[tl.I]
+			it.widest = widest / w
 			x0, y0 := float32(tl.X)*w, float32(tl.Y)*w
 			tw, th := float32(tl.W)*w, float32(tl.H)*w
 			// The hairline between tiles: each tile gives up half of it on its inner sides.
@@ -829,7 +841,8 @@ func (a *App) mediaTile(c *ui.Context, key string, it mediaItem, x, y, w, h floa
 			if pv := a.preview(it.ref); pv != nil {
 				ui.Image(c, pv).Size(w, h).Fit(ui.Cover).Absolute().Left(0).Top(0).AccessHidden(true)
 			}
-			p := a.picture(it.ref.ThumbPath())
+			k := max(1, it.widest)
+			p := a.tilePicture(it.ref, w*k, h*k)
 			bmp, arrived = p.bmp, p.at
 		}
 		if bmp != nil {
@@ -1770,7 +1783,8 @@ func (a *App) viewerPicture(c *ui.Context, v *viewerState, ref protocol.MediaRef
 	full := a.picture(ref.Path())
 	bmp := full.bmp
 	if bmp == nil {
-		if th := a.med().pics[protocol.MediaID(ref.ThumbPath())]; th != nil && th.bmp != nil {
+		if th := a.med().tiles[protocol.MediaID(ref.ThumbPath())]; th != nil && th.bmp != nil {
+			th.used = a.frames
 			bmp = th.bmp
 		} else {
 			bmp = a.preview(&ref)

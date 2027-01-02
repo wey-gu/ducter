@@ -229,7 +229,7 @@ func piecePic(app *App, _ *ui.Tester, s *pieceScreen) {
 		fill(600, 130+i*46, 1040+(i*71)%120, 144+i*46, color.RGBA{190, 176, 156, 255})
 	}
 	fill(600, 60, 860, 90, color.RGBA{50, 38, 28, 255})
-	app.med().pics[protocol.MediaID(ref.ThumbPath())] = &pic{bmp: ui.NewBitmap(img)}
+	app.med().tiles[protocol.MediaID(ref.ThumbPath())] = &tilePic{pic: pic{bmp: ui.NewBitmap(img)}}
 	id := s.Card.TaskID
 	app.S.ApplyEvent(protocol.NewEvent(50, piecesNow.Add(-26*time.Hour).UTC().Format(time.RFC3339), "default", protocol.TaskStream(id), protocol.OriginTask, protocol.KindReport,
 		protocol.Report{TaskID: id, State: "progress", Summary: "ok", Media: []protocol.MediaRef{ref}}))

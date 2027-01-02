@@ -48,7 +48,11 @@ func isLatinOrDigit(r rune) bool {
 // Latin letter or digit that touch, for text shown as it came (the
 // partner's words, titles); copied text is stripped of it (autospaceCopy).
 // Inline code (between backticks) and fenced code blocks are left alone.
-func autospace(s string) string {
+func autospace(s string) string { return autospaced.of(s) }
+
+var autospaced = newWordMemo(wordsHeld, makeAutospace)
+
+func makeAutospace(s string) string {
 	s = keepTokens(s)
 	if !hasHan(s) {
 		return s
@@ -181,7 +185,9 @@ func unjoin(s string) string { return strings.ReplaceAll(s, string(wordJoiner), 
 // out itself: the gaps without keepTokens' joiners, which its paragraphs
 // would give a screen reader (D408). A short token in a reply may then
 // wrap at its hyphen or slash.
-func mdSpace(s string) string { return unjoin(autospace(s)) }
+func mdSpace(s string) string { return mdSpaced.of(s) }
+
+var mdSpaced = newWordMemo(wordsHeld, func(s string) string { return unjoin(makeAutospace(s)) })
 
 // mdBreaks keeps the line breaks a message was written with, as the web's Markdown does: a line that
 // ends inside a paragraph gets a hard break. Code between fences stays as written.
@@ -303,9 +309,9 @@ func leadingFor(text string, latin float32) float32 {
 // space, the autospace gap or punctuation. A longer Chinese run breaks only
 // between its words (D827, zhbreak: never \u300c\u65f6 / \u6bb5\u300d), so a long title
 // still wraps.
-func keepWords(s string) string {
-	return joinRuns(s, 4)
-}
+func keepWords(s string) string { return kept4.of(s) }
+
+var kept4 = newWordMemo(wordsHeld, func(s string) string { return joinRuns(s, 4) })
 
 // joinRuns joins every run of Chinese characters in s with word joiners: a run up to whole long
 // entirely, a longer one everywhere but between its words (zhbreak.Breaks, D827), which then

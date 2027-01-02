@@ -358,6 +358,23 @@ DUCTER_URL=ws://127.0.0.1:7983/ws DUCTER_DATA_DIR=/tmp/demo-mac DUCTER_NO_TITLE=
 | `DUCTER_APP_SHOT_DIR=<dir>` | D405: write the app window's page as `mac-app-window-<id>.png` four seconds after it opens |
 | `DUCTER_APP_PROBE=1` | D405, with the shot dir: run `ducter.set("probe", 1)` and a `ducter.ask` in the page and write the page's title once answered (`mac-app-probe-<id>.txt`): the bridge both ways |
 
+### What the Mac app weighs (D1317)
+
+Ask the running app; it measures nothing until then, and nothing leaves the Mac:
+
+```sh
+kill -USR1 "$(pgrep -x Ducter)"   # ONLY an app built with D1317: an older one has no handler and the signal ends it
+go tool pprof -top -sample_index=inuse_space ~/Library/Application\ Support/Ducter/profiles/<time>/heap.pprof
+```
+
+After ten seconds the folder holds `heap.pprof`, `cpu.pprof` and `counts.txt`: what Go holds, the pictures
+and events held, how many frames were built, and how many of each kind came from the home and were drawn.
+Function names, sizes and counts only; the newest five stay. What Go does not hold (textures, the window's
+surfaces) is in `footprint <pid>` and `vmmap --summary <pid>`.
+
+The budgets are counted in `apps/desktop/internal/views/light_test.go` on a made-up busy home
+(`light_fixture_test.go`); `TestLightShots` draws its main places for comparing two builds pixel by pixel.
+
 ## Live checks (D463)
 
 What fakes can't prove (a real shop's pay page, a real free key's 429, Mem's real shapes, a week of

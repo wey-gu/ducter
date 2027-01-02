@@ -57,12 +57,14 @@ export interface LogStore {
   /** has: only events whose body names at least one of these JSON keys (`"key"`), checked by the store before any is parsed (D1055).
    *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads.
    *  lines (D1242): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
-  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
+  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean; /** D1318: only what no later event of its kind took the place of (`supersedes`): one kind at a time. */ last?: boolean }): LogEvent[];
   /** D1279 (core's kept.ts): said by whoever answers a view from memory instead of reading this. */
   /** D1303: one stretch of the Log read for who names what: every word in any stream but an agent's own steps, and with `steps`, of those
    *  the ones that name a scratch folder. `text` is the body as it is kept. Ask for short stretches: each is one read of the store. */
   words?(fromSeq: number, beforeSeq: number, steps: boolean): { seq: number; stream: string; kind: string; step: boolean; text: string }[];
   wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
+  /** D1318: another word once anything already in the Log was changed or taken back, or another program wrote to it: what was read before is read anew. Never for what Ducter adds. */
+  age?(): string;
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;
@@ -626,6 +628,8 @@ export interface CoreApi {
    * tests and stubs (then only the task's state, the copy's git and the windows decide).
    */
   tidyHold?(taskId: string): import("./tidy.ts").TidyHold | undefined;
+  /** D1318: one pass over many tasks: nothing outside the Log is looked at twice in it. Only for what runs in one go. */
+  moment?<T>(fn: () => T): T;
   /** D1303: another task of the same piece of work isn't over, or waits its turn. */
   tidyGroup?(taskId: string): boolean;
   /** D1161: the person has this task's session in their own terminal (or it is on its way there or back): nothing here opens it. */

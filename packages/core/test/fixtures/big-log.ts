@@ -348,7 +348,8 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
   openLog({ path: o.path, persona: "default" }).close(); // this version's tables and indexes
   const db = new Database(o.path);
   db.exec("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA cache_size = -400000;");
-  const put = db.prepare("INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, 'default', ?, ?, ?, ?, NULL)");
+  const put = db.prepare("INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, 'default', ?, ?, ?, ?, ?)");
+  let living: number | null = null; // the conversation's one message is written anew until it is read, then there is a new one
   const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
   const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
   const STEP = 20_000;
@@ -357,7 +358,8 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
       for (let j = i; j < Math.min(i + STEP, rows.length); j++) {
         const x = rows[j]!;
         const body = x.body();
-        put.run(j + 1, iso(x.at), x.stream, x.origin, x.kind, JSON.stringify(body));
+        put.run(j + 1, iso(x.at), x.stream, x.origin, x.kind, JSON.stringify(body), x.kind === "living_msg" ? living : null);
+        if (x.kind === "living_msg") living = (j + 1) % 45 ? j + 1 : null;
         if (o.search) {
           const t = textOf(body);
           if (t) (fts.run(j + 1, t), bg.run(j + 1, indexText(t)));

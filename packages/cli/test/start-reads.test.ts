@@ -23,25 +23,29 @@ import { connect } from "../src/client.ts";
 const root = mkdtempSync(join(tmpdir(), "ducter-start-reads-"));
 afterAll(() => ((watchReads.fn = undefined), rmSync(root, { recursive: true, force: true })));
 
-/** Of the made-up Log's 30,000 events. Measured 2026-12-30: 3,004 read past what the start holds, 35,935 handed from it. */
-const ROWS = 5_000;
-const HANDED = 55_000;
+/** Of the made-up Log's 30,000 events. Measured 2027-01-02: 6,016 read past what the start holds (2,514 of them the newest calls to
+ * accounts, which were held before, all of them), 32,094 handed from it, 10,743 different ones fetched and parsed to be held. */
+const ROWS = 7_500;
+const HANDED = 45_000;
+const HELD = 14_000;
 /** What one caller may read of the Log for itself, and how often it may ask. The few that need more are named, with why. */
 const ONE = { rows: 300, reads: 30, handed: 7_000 };
 const MORE: Record<string, { rows: number }> = {
   createDecisions: { rows: 1_500 }, // whether each answered card's words reached its task: each task's own lines
+  recoverWords: { rows: 5_000 }, // a send cut off in its undo window, however much was called since: the newest 5,000 calls, which the two recoveries after it are handed
   createRunner: { rows: 1_500 }, // where each task stood: the runner's marks in the tasks' own lines
 };
 
 /** The kinds a start reads whole, each once, for everybody. One more is fetched and parsed at every start: is it needed there? */
 const KINDS = new Set<string>([
-  "ack", "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "connection_call", "copy_tidied",
+  "ack", "ask_read", "asks", "body_selected", "bridge_msg", "bring", "checkpoint", "copy_tidied",
   "decision", "decision_back", "decision_later", "decision_resolved", "decision_seen", "finds", "folder_moved", "goal",
-  "handoff", "handover", "import_removed", "import_run", "job_status", "keep", "keep_round", "living_msg", "mend",
+  "handoff", "handover", "import_removed", "import_run", "job_status", "keep", "keep_round", "mend",
   "next_step", "owned_news", "sent_on",
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
+  "connection_call", // never whole: the newest 5,000, which three recoveries look back through (a send, a write and a list cut off)
   "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 
@@ -83,7 +87,7 @@ test("a start reads little of the Log, and nobody reads it alone", async () => {
     if (!fromHeld && !q.stream && !q.lines && !all && (!q.kinds?.length || q.kinds.includes("task_event"))) walks.add(who);
     if (fromHeld) for (const k of starting ? q.kinds! : []) whole.has(k) || whole.set(k, who);
     // A kind from its first event on, but not as the start's holder knows it: nobody else can use what was read.
-    else if (!q.stream && !q.lines && q.kinds?.length && !q.kinds.includes("task_event") && q.fromSeq === 0 && (q.limit ?? 1000) > 5_000) alone.add(`${who} [${q.kinds}]`);
+    else if (!q.stream && !q.lines && q.kinds?.length && !q.kinds.includes("task_event") && q.fromSeq === 0 && !q.last && (q.limit ?? 1000) > 5_000) alone.add(`${who} [${q.kinds}]`);
     if (fromHeld) for (const e of got) if (!held.has(e)) held.set(e, JSON.stringify(e));
     // Once Ducter is up, its partner and runner go on by themselves, as far as this computer lets them: only the app's first screen counts then.
     if (!starting && !/core\/src\/ws\.ts/.test(new Error().stack ?? "")) return;
@@ -121,6 +125,7 @@ test("a start reads little of the Log, and nobody reads it alone", async () => {
     const most = (k: "rows" | "handed") => [...all].sort((a, b) => b[k] - a[k]).slice(0, 5).map((x) => `${x.who}: ${x[k]}`);
     if (sum("rows") > ROWS) throw new Error(`The start reads ${sum("rows")} events of the Log, more than ${ROWS}. Most: ${most("rows").join("; ")}`);
     if (sum("handed") > HANDED) throw new Error(`The start goes over ${sum("handed")} held events, more than ${HANDED}. Most: ${most("handed").join("; ")}`);
+    if (held.size > HELD) throw new Error(`The start holds ${held.size} events of the Log, more than ${HELD}: each is fetched and parsed while nobody is answered.`);
     // What is held is one event for everybody: whoever changed one changed it for all.
     expect([...held].filter(([e, was]) => JSON.stringify(e) !== was).map(([e]) => `${e.kind} ${e.seq} was changed by a reader`)).toEqual([]);
   } finally {
@@ -139,9 +144,11 @@ test("a start reads little of the Log, and nobody reads it alone", async () => {
 const STILL_GROWS = new Set<string>([
   // Every task's marks and words, those of finished tasks too.
   "createRunner (runner/src/runner.ts)",
-  "createDecisions (core/src/decisions.ts) < startCore (core/src/core.ts)",
+  "createDecisions (core/src/decisions.ts) < wholeCore (core/src/core.ts)",
+  // The newest 5,000 and no more: this small Log has fewer.
+  "recoverWords (core/src/connections.ts) < recoverWords (core/src/plugins/source-broker.ts)",
   // A kind's whole history, most of it for the newest of each thing.
-  ...["task_state", "connection_call", "subject_card", "living_msg", "waiter", "checkpoint", "report", "keep_round"].map((k) => `all of ${k}`),
+  ...["task_state", "connection_call", "subject_card", "waiter", "checkpoint", "report", "keep_round"].map((k) => `all of ${k}`),
 ]);
 /** One home isn't exactly another: this many rows are no growth (7,500 on a home in use for two months). */
 const SLACK = 150;
@@ -181,7 +188,7 @@ async function walkedBy(name: string, past: number): Promise<Map<string, number>
     // What holds only what is asked for (log.ts, log-lines.ts): a task's words, and every task's marks.
     if (ofTasks && q.stream && (WORDS_TEXTS as readonly string[]).includes(q.text ?? "")) return add(caller(), got.length);
     const few = q.has?.map((k) => JSON.stringify(k)) ?? (q.text ? [q.text] : []);
-    if (ofTasks && q.lines && !q.stream && few.length && few.every((m) => LINE_MARKS.includes(m))) return add(caller(), got.length);
+    if (ofTasks && q.lines && few.length && few.every((m) => LINE_MARKS.includes(m))) return add(caller(), got.length);
     const marked = ofTasks && !q.stream && (q.has?.length ? q.has.every((k) => (MARKED_KEYS as readonly string[]).includes(k)) : q.text === MARKED_TEXT);
     add(caller(), filtered ? count(marked ? "marks" : q.lines ? "task_lines" : "events", q, stopped) : got.length);
   };

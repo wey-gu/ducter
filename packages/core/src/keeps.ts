@@ -184,8 +184,9 @@ export type Keeps = KeepsApi & {
   /** D627: a move freezes a Keep's sweeps and doorbells; release runs the catch-up sweep. */
   hold(): void;
   release(): void;
-  setEndAsk(a: KeepEndAsk | undefined): void;
-  setRoundAsk(a: KeepRoundAsk | undefined): void;
+  /** `later`: what was not read yet is asked for then, not at once (a start, D1318). */
+  setEndAsk(a: KeepEndAsk | undefined, later?: (fn: () => void) => void): void;
+  setRoundAsk(a: KeepRoundAsk | undefined, later?: (fn: () => void) => void): void;
   /** D650: the read a Keep's testable end runs (core: the home's own gh; a test: a fake). */
   setEndLook(a: ((ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>) | undefined): void;
   /** D650: a ref Ducter already read ended; every Keep whose end is that ref ends now. */
@@ -3484,9 +3485,10 @@ export function createKeeps(given: {
       return endLineOf(k)?.trim() || k.end?.work?.trim() || undefined;
     },
     sync,
-    setEndAsk(a) {
+    setEndAsk(a, later) {
       endAsk = a;
-      askEnds();
+      if (later) later(() => !stopped && askEnds());
+      else askEnds();
     },
     setRulesAsk(a) {
       rulesAsk = a;
@@ -3520,7 +3522,7 @@ export function createKeeps(given: {
     unexample,
     replay,
     replaySpec,
-    setRoundAsk(a) {
+    setRoundAsk(a, later) {
       roundAsk = a;
       // The newest round of each Keep on, so On hand's line is said, not the report. D1273: once Ducter answers, one
       // Keep at a time: this is only for the model's line. Whoever shows or decides on a round reads it itself, then.
@@ -3532,7 +3534,7 @@ export function createKeeps(given: {
         if (k && (k.life === "on" || k.life === "paused")) askRounds(k, roundsRaw(k), 1);
         if (ids.length) setTimeout(next, 0);
       };
-      if (a) setTimeout(next, 0);
+      if (a) later ? later(next) : setTimeout(next, 0);
     },
     setEndLook(a) {
       endLookQuery = a;

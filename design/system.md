@@ -645,7 +645,7 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     is shared: never change one (in tests it is frozen). A kind no part read before is added to the test's list, or read later.
   - *Ask for `task_event` with `lines: true`* and the keys you need. It answers with what was said to a task or noted about it, from
     `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Only the running Ducter (`openLog({ starting: true })`) makes or fills that table. Marks in
-    `MARKED_KEYS` still go by their own index; the few that are rare and asked of every task (`LINE_MARKS`) are in `task_lines_marks` (D1273). Nothing is made of a whole Log in one go: not an index either, which holds everything for as long as it takes.
+    `MARKED_KEYS` still go by their own index; the few that are rare and asked of every task (`LINE_MARKS`) are in `task_lines_marks` (D1273), for one task too (D1318). Nothing is made of a whole Log in one go: not an index either, which holds everything for as long as it takes.
   - *Bounded in reads, not in rows* (D1273). What runs on Ducter's own thread looks at the time every few rows, since one row can be many reads, and a
     program or a folder is always awaited, never run in one go (`Bun.spawnSync`, `readdirSync` over a task's builds). `task_lines_shown` says under
     which schema the lines were last shown to be right. A change of the schema that has nothing to do with them goes through `lines.through`, or the next start checks 5,000 events again.
@@ -653,6 +653,13 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   - *Count what is gone through, not what is found* (D1273). A key looked for in one task's steps goes through all of them. The start test
     runs the same home after twice the use: a part that then goes through more fails by name, unless it is on the test's list of what still
     grows, which only gets shorter. What only the model needs (a round's line) waits until Ducter answers.
+  - *Nobody is answered, and nothing acts, before the core is whole* (D1318). The port is taken first and a dial waits at it; `wholeCore`
+    (`packages/core/src/core.ts`) is one piece of work with no `await` in it, and must stay so. What nobody waits for (a question to the small
+    model, a look at GitHub) goes through `later`, which begins once the apps had their first answers.
+  - *Asked again and again, read once* (D1318): `grown` (`packages/core/src/log-pieces.ts`) and `newestKept` (`packages/partner/src/newest-kept.ts`)
+    keep what they read and take in only newer events. `log.age()` changes when something already in the Log was changed, and then they begin anew.
+  - Every start ends in one line: `start took 1.1 s (the event loop held up to 0.9 s): process 0.2 s, core 1.0 s, runner 1.1 s, partner 1.1 s`,
+    each counted from the process's own beginning. Over 15 s the functions follow (D1053).
   - `packages/cli/test/start-reads.test.ts` starts a whole home on a made-up Log and fails with the name of the part that reads too
     much. `bun scripts/start-lab.ts` makes a Log of any size, starts a home on it and lists its reads by caller, or samples them.
 - **Topology**

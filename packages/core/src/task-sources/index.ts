@@ -484,9 +484,12 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
   };
 
   // At a start: a comment or a review that was on its way when Ducter stopped may be there; who asked hears it, as of one that failed.
-  for (const e of d.log.read({ kinds: ["source_write"], text: '"state":"sending"', fromSeq: 0, limit: 5000 })) {
+  // The newest 5,000 lines in one read, however many were ever sent (D1318).
+  const ways = new Map<string, LogEvent>();
+  for (const e of d.log.read({ kinds: ["source_write"], limit: 5000 })) if ((e.body as Bodies["source_write"]).callId) ways.set((e.body as Bodies["source_write"]).callId!, e);
+  for (const e of ways.values()) {
     const b = e.body as Bodies["source_write"];
-    if (b.state !== "sending" || !b.callId || d.log.read({ kinds: ["source_write"], text: b.callId, fromSeq: e.seq + 1, limit: 1 }).length) continue;
+    if (b.state !== "sending") continue;
     d.log.append({ stream: e.stream, origin: "system", kind: "source_write", body: { ...b, state: "failed", lost: true, error: "Ducter stopped while it was being sent" } });
   }
 

@@ -102,12 +102,15 @@ export function renderZone(): string | undefined {
   return ZONE;
 }
 
+/** Made once for a zone: making it costs twenty times what using it does, and a fresh start says a day for every line. */
+let wall: { at: string; f: Intl.DateTimeFormat } | undefined;
 /** A time as the person reads it: their date and HH:MM, in their zone. */
 export function hhmm(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const f = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(ZONE ? { timeZone: ZONE } : {}) });
-  const parts = Object.fromEntries(f.formatToParts(d).map((x) => [x.type, x.value]));
+  const at = ZONE ?? `here ${new Date().getTimezoneOffset()}`;
+  if (wall?.at !== at) wall = { at, f: new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(ZONE ? { timeZone: ZONE } : {}) }) };
+  const parts = Object.fromEntries(wall.f.formatToParts(d).map((x) => [x.type, x.value]));
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.421 - 2027-01-03
+
+<!-- whats-new
+zh: 每份备份都有自己的文件夹，不会和别的备份混在一起
+en: Each backup gets a folder of its own, never mixed with another one
+-->
+
+**Backups stay apart**
+
+- A new backup never goes into a folder that already belongs to another one, even when both would get the same three-word name. This was very rare, and in our tests both backups could still be restored.
+- A backup that has just begun stops when its Ducter does.
+
 ## 0.1.420 - 2027-01-03
 
 <!-- whats-new

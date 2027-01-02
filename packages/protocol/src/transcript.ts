@@ -163,7 +163,7 @@ export function relayNewsOf(b: Bodies["owned_news"]): RelayNews | undefined {
 export type ToldSay = "adopted" | "lent" | "returned" | "stopped" | "declined" | "reopened" | "taken_back" | "given_back" | "loan_lost" | "looked" | "standin" | "standin_default" | "standin_back" | "other";
 
 /** What a note says (D207). Every other system line (session started, memory recalled, a retry, an archive) says nothing. */
-export type NoteSay = "closing" | "terminal" | "earlier" | "limit" | "compacted" | "compact_failed" | "interrupted" | "retry" | "stalled" | "offline" | "reconnecting" | "back" | "waiting_device" | "fresh" | "fresh_slow" | "fresh_large" | "moved" | "switched" | "retuned" | "account" | "account_other" | "effort_dropped" | "model_refused" | "guard" | "to_own_browser" | "error" | "error_delivery" | "error_start" | "error_resume" | "mend_reopen" | "mend_clone_here" | "mend_start_at" | "mend_clear_lock" | "mend_rethink" | "mend_stall" | "fresh_base" | "fresh_base_kept" | "fresh_base_kept_unpushed" | "fresh_base_kept_other";
+export type NoteSay = "closing" | "terminal" | "earlier" | "limit" | "compacted" | "compact_failed" | "interrupted" | "retry" | "starting" | "stalled" | "offline" | "reconnecting" | "back" | "waiting_device" | "fresh" | "fresh_slow" | "fresh_large" | "moved" | "switched" | "retuned" | "account" | "account_other" | "effort_dropped" | "model_refused" | "guard" | "to_own_browser" | "error" | "error_delivery" | "error_start" | "error_resume" | "mend_reopen" | "mend_clone_here" | "mend_start_at" | "mend_clear_lock" | "mend_rethink" | "mend_stall" | "fresh_base" | "fresh_base_kept" | "fresh_base_kept_unpushed" | "fresh_base_kept_other";
 
 const KICKOFF = /^(<brief>|Start the task ")/;
 // D967: core/src/decisions.ts standInForward and core/src/stand-in.ts STAND_IN_TOLD_UNDO, read back.
@@ -206,7 +206,11 @@ export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: strin
   const md = o("mend");
   if (md && ["reopen", "clone_here", "start_at", "clear_lock", "rethink", "stall"].includes(String(md.how))) return { say: `mend_${String(md.how)}` as NoteSay, ...(str(md.name) ? { name: str(md.name) } : {}) };
   // D1247: it was slow to start and was started again at once: the same line as Ducter's own second start.
-  if (r.startAgain) return { say: "mend_reopen" };
+  // D985: so is the second start after Ducter's own tools didn't come up in the first.
+  if (r.startAgain || r.toolsDown) return { say: "mend_reopen" };
+  // D1321: a start that lasts: which agent it is, while that is the latest thing.
+  const starting = o("starting");
+  if (starting) return { say: "starting", name: harnessName(String(starting.harness ?? "")) };
   if (r.stall) return { say: "stalled" };
   // D908: more words after the work was merged: from the latest base, or the copy kept as it was.
   const fb = o("freshBase");
@@ -532,7 +536,8 @@ export function turnsOf(blocks: Block[]): Turn[] {
   return out;
 }
 
-const isRetry = (b: Block | undefined) => b?.k === "note" && b.say === "retry";
+/** Said only while it is the latest thing, by the working line: a retry, or (D1321) an agent still starting. */
+export const isPassing = (b: Block | undefined): boolean => b?.k === "note" && (b.say === "retry" || b.say === "starting");
 
 /**
  * D320: the most of one text a block carries (the agent's words, the person's, a brief, a report),
@@ -679,7 +684,9 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
     prevTs = Date.parse(ev.ts);
     // A retry is said only while it is the latest thing: whatever comes next takes its place.
     const sys = ev.kind === "task_event" ? (ev.body as Bodies["task_event"]) : undefined;
-    if (isRetry(out.at(-1)) && !(sys?.role === "system" && !noteOf((sys.text ?? "").trim(), sys.raw))) out.pop();
+    const begun = !!sys && sys.role === "system" && !!(sys.raw as { open?: unknown } | undefined)?.open; // it has started, or couldn't
+    const was = out.at(-1);
+    if (was?.k === "note" && isPassing(was) && ((was.say === "starting" && begun) || !(sys?.role === "system" && !noteOf((sys.text ?? "").trim(), sys.raw)))) out.pop();
     switch (ev.kind) {
       case "task_open": {
         const p = promptOf(ev, briefed);
@@ -808,9 +815,9 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
   for (const b of out) if (b.k === "steps") b.lines = linesOf(rowsOf.get(b)!);
   collapseStarts(out);
   // D320: a part with more after it: its retry is no longer the latest thing.
-  if (ctx.more && isRetry(out.at(-1))) out.pop();
+  if (ctx.more && isPassing(out.at(-1))) out.pop();
   // A retry says itself only as the latest thing; the stretch before it is still the live one.
-  const last = isRetry(out.at(-1)) ? out.at(-2) : out.at(-1);
+  const last = isPassing(out.at(-1)) ? out.at(-2) : out.at(-1);
   if (working && last?.k === "steps") last.live = true;
   return { blocks: out, app };
 }

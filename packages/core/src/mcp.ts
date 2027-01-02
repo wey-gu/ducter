@@ -5,7 +5,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { McpHub, ToolHandler } from "@ducter/protocol/src/internal.ts";
+import { listedFor, type McpHub, type OwnTools, type ToolHandler } from "@ducter/protocol/src/internal.ts";
 import { CLAUDE_SWITCHES } from "@ducter/protocol/src/harness-facts.ts";
 import { DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 import type { Ledger } from "@ducter/protocol/src/link-store.ts";
@@ -52,6 +52,7 @@ export interface Ctx {
 }
 
 export interface CoreMcpHub extends McpHub {
+  listingFor(role: { taskId: string }): OwnTools;
   handle(req: Request): Promise<Response>;
   setPort(port: number): void;
   verify(token: string): Ctx | undefined;
@@ -259,24 +260,23 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     return actAs(ctx.persona, () => tool.handler(args ?? {}, ctx));
   };
 
+  const me = { name: "ducter", version: opts.version ?? "0.0.1" };
+  /** What a session of this caller's is told as it connects. */
+  const listing = (raw: Ctx): OwnTools => {
+    const ctx = withPersona(raw);
+    return {
+      server: me,
+      tools: [...toolsFor(ctx)].filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx)).map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx), _meta: ALWAYS_LOAD })),
+    };
+  };
   const serverFor = (raw: Ctx, sandboxed = false) => {
     const ctx = withPersona(raw);
-    const server = new Server({ name: "ducter", version: opts.version ?? "0.0.1" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Codex runs the partner in its read-only sandbox (principle 6, runner/oar.ts), where it
-      // declines any MCP call not marked read-only, having no one to ask. Ducter's tools leave
-      // the partner's environment alone (their effects go through Ducter's own cards), so for a
-      // session that says it is sandboxed (?sandbox=read-only) they say so. Not otherwise:
-      // Claude Code would run read-only tools in parallel. A read-only task too (2026-11-11: a
-      // Codex task asked to diagnose, read-only, had report_to_main, checkpoint and log_search all
-      // declined, "approval policy is never", and could never report).
-      const hint = sandboxed ? { annotations: { readOnlyHint: true } } : {};
-      return {
-        tools: [...toolsFor(ctx)]
-          .filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx))
-          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx as Ctx) as any, _meta: ALWAYS_LOAD, ...hint })),
-      };
-    });
+    const server = new Server(me, { capabilities: { tools: {} } });
+    // Codex runs the partner in its read-only sandbox (principle 6, runner/oar.ts): its list says so (listedFor),
+    // for a session that says it is sandboxed (?sandbox=read-only). Not otherwise: Claude Code would run
+    // read-only tools in parallel. A read-only task too (2026-11-11: a Codex task asked to diagnose, read-only,
+    // had report_to_main, checkpoint and log_search all declined, "approval policy is never", and could never report).
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listedFor(listing(ctx).tools, sandboxed) as never }));
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       try {
         // A session the task moved on from (another agent or computer took it) is refused on
@@ -311,6 +311,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         headers: { Authorization: `Bearer ${tokenFor(payload)}` },
       };
     },
+    listingFor: (role) => listing({ role: "task", taskId: role.taskId }),
     partnerSession: () => partnerSession(),
     registerStandIn(name, description, inputSchema, handler) {
       registry.standin.set(name, { description, inputSchema, handler: handler as ToolHandler });

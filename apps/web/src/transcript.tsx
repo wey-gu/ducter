@@ -11,7 +11,7 @@ import { refusalLine, Ways } from "./refusal.tsx";
 import type { HandoffLine, Place } from "@ducter/protocol";
 import { HIDDEN, redact } from "@ducter/protocol/src/redact.ts";
 import { unwrapShell, type Step } from "@ducter/protocol/src/steps.ts";
-import { inTurn, lastSeq, latestVoice, quietRuns, serviceName, tallyOf, turnsOf, type Block, type Line, type StepRow, type Tally, type Turn } from "@ducter/protocol/src/transcript.ts";
+import { inTurn, isPassing, lastSeq, latestVoice, quietRuns, serviceName, tallyOf, turnsOf, type Block, type Line, type StepRow, type Tally, type Turn } from "@ducter/protocol/src/transcript.ts";
 import { builtTurns, indexOf, lowerBound, slotsOf, type SessionIndex, type Slot, type TurnCache } from "@ducter/protocol/src/session.ts";
 import { landmarkNear, landmarksIn, landmarksOf, type Landmark } from "@ducter/protocol/src/landmarks.ts";
 import { isLent, splitRefs, tokensShort } from "@ducter/protocol";
@@ -1020,7 +1020,7 @@ function BlockView({ task, b, live, took, times, last }: { task: Task; b: Block;
     case "note": {
       // D268: a compaction or an interruption is a hairline with its word; a retry is said only by
       // the working line, while it is the latest thing.
-      if (b.say === "retry") return null;
+      if (isPassing(b)) return null;
       if (b.say === "compacted" || b.say === "interrupted")
         return (
           <div class="tx-divider" role="separator">
@@ -1739,7 +1739,7 @@ function WorkingLine({ task, blocks, turns }: { task: Task; blocks: Block[]; tur
   const [doing, seq] = footWords(blocks);
   const tu = turns.at(-1);
   const folded = !!tu && tu.body.some((b) => b.k === "steps") && liveShut.has(`${task.id}:${tu.seq}`);
-  const retry = last?.k === "note" && last.say === "retry";
+  const retry = last?.k === "note" && isPassing(last) ? last : undefined;
   // One indicator for the moment (D530): unfolded, the live step's row carries the spinner and its
   // clock, and there is no line; folded, the step and that step's time; with no step under way,
   // the turn's total, labeled.
@@ -1747,7 +1747,7 @@ function WorkingLine({ task, blocks, turns }: { task: Task; blocks: Block[]; tur
   const since = (ms: number) => (Number.isFinite(ms) ? dur(Date.now() - ms) : "");
   const stepTime = seq ? since(tsOf(task, seq)) : "";
   const turnTime = tu ? since(tsOf(task, tu.seq)) : "";
-  const words = retry ? t("note.retry", (last as { name?: string }).name ?? "") : seq ? (stepTime ? t("foot.live", doing, stepTime) : doing) : turnTime ? t("foot.live", doing, t("foot.turn", turnTime)) : doing;
+  const words = retry ? t(`note.${retry.say}`, retry.name ?? "") : seq ? (stepTime ? t("foot.live", doing, stepTime) : doing) : turnTime ? t("foot.live", doing, t("foot.turn", turnTime)) : doing;
   return (
     <div class={`work-foot${seq ? " folded" : ""}`} role="status" aria-label={words}>
       <span class="spin sm" aria-hidden="true" />

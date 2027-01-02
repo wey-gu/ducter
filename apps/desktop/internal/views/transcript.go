@@ -427,8 +427,11 @@ func noteOf(text string, raw json.RawMessage) (Block, bool) {
 	case obj("mend") != nil && mendHows[str(obj("mend")["how"])]:
 		return Block{Say: "mend_" + str(obj("mend")["how"]), Name: str(obj("mend")["name"])}, true
 	// D1247: slow to start, and started again at once.
-	case truthy(r["startAgain"]):
+	case truthy(r["startAgain"]), truthy(r["toolsDown"]): // D985: or begun again because Ducter's own tools didn't come up
 		return Block{Say: "mend_reopen"}, true
+	// D1321: a start that lasts: which agent it is, while that is the latest thing.
+	case obj("starting") != nil:
+		return Block{Say: "starting", Name: harnessName(str(obj("starting")["harness"]))}, true
 	case truthy(r["stall"]):
 		return Block{Say: "stalled"}, true
 	// D908: more words after the work was merged: from the
@@ -856,7 +859,19 @@ func lastSeq(b *Block) int64 {
 	return s
 }
 
-func isRetry(b *Block) bool { return b != nil && b.K == "note" && b.Say == "retry" }
+// isPassing: said only while it is the latest thing, by the working line: a
+// retry, or (D1321) an agent still starting.
+func isPassing(b *Block) bool {
+	return b != nil && b.K == "note" && (b.Say == "retry" || b.Say == "starting")
+}
+
+// begunOrNot: the line that says how a start went, by either end.
+func begunOrNot(raw json.RawMessage) bool {
+	var r struct {
+		Open json.RawMessage `json:"open"`
+	}
+	return json.Unmarshal(raw, &r) == nil && len(r.Open) > 0
+}
 
 // turnsOf is blocks as turns: a brief, your words or the partner's open one.
 func turnsOf(blocks []Block) []Turn {
@@ -1085,11 +1100,11 @@ func build(harness string, events []protocol.LogEvent, working bool, ctx buildCt
 		}
 		body, _ := ev.Typed()
 		// A retry is said only while it is the latest thing: whatever comes next takes its place.
-		if n := len(out); n > 0 && isRetry(&out[n-1]) {
+		if n := len(out); n > 0 && isPassing(&out[n-1]) {
 			quiet := false
 			if te, ok := body.(*protocol.TaskEvent); ok && te.Role == "system" {
 				_, said := noteOf(strings.TrimSpace(te.Text), te.Raw)
-				quiet = !said
+				quiet = !said && !(out[n-1].Say == "starting" && begunOrNot(te.Raw))
 			}
 			if !quiet {
 				out = out[:n-1]
@@ -1285,12 +1300,12 @@ func build(harness string, events []protocol.LogEvent, working bool, ctx buildCt
 		}
 	}
 	// D320: a part with more after it: its retry is no longer the latest thing.
-	if n := len(out); ctx.More && n > 0 && isRetry(&out[n-1]) {
+	if n := len(out); ctx.More && n > 0 && isPassing(&out[n-1]) {
 		out = out[:n-1]
 	}
 	// A retry says itself only as the latest thing; the stretch before it is still the live one.
 	tail := len(out) - 1
-	if tail >= 0 && isRetry(&out[tail]) {
+	if tail >= 0 && isPassing(&out[tail]) {
 		tail--
 	}
 	if working && tail >= 0 && out[tail].K == "steps" {

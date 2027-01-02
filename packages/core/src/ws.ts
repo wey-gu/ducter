@@ -64,7 +64,7 @@ export interface WsData {
   partner?: string;
   buf: LogEvent[];
   onHandDirty: boolean;
-  /** It said something since its last On hand: the next is sent even with nothing changed, for what it shows ahead of the home ends with one (D1316). */
+  /** Since its last On hand it said something, or a question reached it: the next is sent even with nothing changed, for what it shows ahead of the home ends with one (D1316). */
   spoke?: boolean;
   /** Asked for devices: gets a fresh devices frame whenever one changes. */
   devices?: boolean;
@@ -501,6 +501,7 @@ export function createWsHandler(deps: WsDeps) {
     const events = ws.data.buf.splice(0);
     const prev = ws.data.sentTo ?? 0;
     for (const e of events) if (e.stream === "channel") ws.data.sentTo = Math.max(ws.data.sentTo ?? 0, e.seq);
+    if (events.some((e) => e.kind === "decision")) ws.data.spoke = true;
     send(ws, { t: "events", events, prev });
   };
 

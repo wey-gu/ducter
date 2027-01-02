@@ -115,9 +115,18 @@ test("D1316: when something stirred and the list is the same, a window that read
   await stir();
   const later = quiet.boards.slice(n) as OnHandChange[];
   expect([later.length, later[0]!.cards, later[0]!.order, later[0]!.drop, Object.keys(later[0]!.set ?? {}).filter((k) => k !== "truth")]).toEqual([1, undefined, undefined, undefined, []]);
+  // A question that reached it is checked against the next On hand: one comes, though this one was answered and the list is the same.
+  const ask = { stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "q", goLabel: "g", defaultOption: "hold", reversible: true } } as const;
+  core.log.append(ask);
+  core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", choice: "hold", by: "user" } });
+  await Bun.sleep(200);
+  await stir();
+  const m = quiet.boards.length;
+  core.log.append(ask);
+  await until(() => quiet.boards.length > m);
   // What wasn't sent is owed, not lost: added up, it holds what the home says.
   openTask(core.log, "task2xx", "More");
-  await until(() => quiet.boards.length > n + 1);
+  await until(() => quiet.boards.length > m + 1);
   const held = onHandParts((quiet.boards[0] as { onHand: OnHand }).onHand);
   let whole: OnHand | undefined;
   for (const c of quiet.boards.slice(1) as OnHandChange[]) whole = onHandWith(held, c);

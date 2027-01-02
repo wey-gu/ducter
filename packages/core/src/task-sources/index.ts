@@ -459,7 +459,11 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
 
   const decision = (body: Bodies["decision"]) => d.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
   const srcCard = (decisionId: string): Bodies["decision"] | undefined => {
-    const e = d.log.read({ kinds: ["decision"], text: `"decisionId":${JSON.stringify(decisionId)}`, limit: 1 })[0]; // the newest alone: asked at every answer, and a read that looks for more goes through every card (D1316)
+    // The newest alone: asked at every answer, and a read that looks for more goes through every card (D1316). A later card
+    // may name this one inside it (an answer it goes by): it is passed over.
+    const before = (beforeSeq?: number) => d.log.read({ kinds: ["decision"], text: `"decisionId":${JSON.stringify(decisionId)}`, ...(beforeSeq ? { beforeSeq } : {}), limit: 1 })[0];
+    let e = before();
+    while (e && (e.body as Bodies["decision"]).decisionId !== decisionId) e = before(e.seq);
     const b = e?.body as Bodies["decision"] | undefined;
     return b?.src ? b : undefined;
   };

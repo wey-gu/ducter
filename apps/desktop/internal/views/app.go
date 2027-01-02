@@ -87,6 +87,12 @@ type App struct {
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState
+	// wlScroll is where a batch card's list is scrolled, by card (D1311).
+	wlScroll map[string]*ui.ScrollState
+	// wlShow is the list's row to bring whole into its own box, and the frames till it is laid out.
+	wlShow     string
+	wlShowWait int
+	wlAt       map[string]int // how many were written when it last moved, by card
 	// figs, when set (tests), collects every figure a frame draws and whom
 	// it stands for (D568, speaker.go).
 	figs *[]drawnFig

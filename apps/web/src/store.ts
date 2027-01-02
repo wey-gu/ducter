@@ -462,6 +462,8 @@ export class Store {
   actionResults: Extract<ServerFrame, { t: "action_result" }>[] = [];
   /** D222: what a Go on a change card ran (the connection_call with its decision id), the latest by seq. */
   calRuns = new Map<string, { state: Bodies["connection_call"]["state"]; link?: string; error?: string; seq: number }>();
+  /** D1311: how the batch on a card goes, after each of its writes: the latest by seq. */
+  writeLists = new Map<string, Bodies["write_list"] & { seq: number }>();
   /** D832 (research/271 §4.1): each send in the person's own words, its latest state, by callId (sending until ts + SEND_UNDO_MS). */
   wordsSends = new Map<string, { state: Bodies["connection_call"]["state"]; at: string; error?: string; seq: number }>();
   /** D539: what a copy card's Go did: the computers that got the key, and those that didn't (why). */
@@ -727,6 +729,11 @@ export class Store {
   }
 
   applyEvent(ev: LogEvent) {
+    if (ev.kind === "write_list") {
+      const b = ev.body as Bodies["write_list"];
+      if ((this.writeLists.get(b.decisionId)?.seq ?? -1) < ev.seq) this.writeLists.set(b.decisionId, { ...b, seq: ev.seq });
+      return;
+    }
     const taskId = taskOf(ev);
     if (taskId) {
       const t = this.task(taskId);
@@ -1172,6 +1179,7 @@ export class Store {
     fill(this.findSends, sc.findSends);
     fill(this.findAsks, sc.findAsks);
     fill(this.calRuns, sc.calRuns);
+    fill(this.writeLists, sc.writeLists);
     fill(this.notes, sc.notes, (e) => added.has(e));
     fill(this.recalled, sc.recalled);
     fill(this.passedOn, sc.passedOn);

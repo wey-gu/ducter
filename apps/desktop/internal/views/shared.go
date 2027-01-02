@@ -955,19 +955,24 @@ type markedRow struct {
 	also            []string // more lines, each its own
 	quiet           bool     // a list's last lines: what more there is, where the rest is
 	first           bool     // no hairline over it
+	small           bool     // a row of a list inside a card
 	opens, open     bool
 }
 
 // markRow draws a markedRow edge to edge in its card; it says whether it was pressed.
 func (a *App) markRow(c *ui.Context, r markedRow) bool {
 	t := a.T
-	row := ui.Row(c.Key("mr:"+r.key)).Gap(t.S3).AlignItems(ui.Start).Padding(14, t.S4).MinWidth(0)
+	pad := float32(14)
+	if r.small {
+		pad = 11
+	}
+	row := ui.Row(c.Key("mr:"+r.key)).Gap(t.S3).AlignItems(ui.Start).Padding(pad, t.S4).MinWidth(0)
 	if !r.first {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
 	}
 	if r.opens {
 		row.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, append([]string{r.name, r.said, r.word, r.line}, r.also...)...)).Expanded(r.open).Focusable()
-		a.rowHover(c, row, groundNeutral().in(14, t.S4), false)
+		a.rowHover(c, row, groundNeutral().in(pad, t.S4), false)
 	}
 	row.Children(func() {
 		if r.mark != nil {
@@ -977,6 +982,9 @@ func (a *App) markRow(c *ui.Context, r markedRow) bool {
 			size, ink := t.MD, t.Ink
 			if r.quiet {
 				size, ink = t.SM, t.InkSoft
+			}
+			if r.small {
+				size = t.SM
 			}
 			name := func() ui.Element {
 				return uiText(c, keepWords(autospace(r.name))).FontSize(size).FontWeight(600).TextColor(ink).LineHeight(1.45).MinWidth(0)

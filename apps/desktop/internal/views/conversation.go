@@ -1257,7 +1257,8 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		a.keepRoundLine(c, d) // #379: what the round the Keep asks about did, before End
 	}
 	a.goesOutBox(c, d, f.short())
-	a.todoAskBody(c, d) // D341: the comment as it goes out, or the to-do's chip
+	a.askList(c, d, t.Surface) // D1311
+	a.todoAskBody(c, d)        // D341: the comment as it goes out, or the to-do's chip
 	a.askRestRow(c, d, f, scope, t.NeedsYou.Ink)
 	if d.RoutineID != "" && d.RoundPlace == nil && d.Resolved == nil {
 		a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)

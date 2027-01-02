@@ -15,6 +15,9 @@ import { copyAndSay } from "./conv-copy.ts";
 import { COPY_GLYPH } from "./markdown.ts";
 import { CHECK_GLYPH } from "./copy-button.tsx";
 import { lookRowStep } from "./look-step.ts";
+import type { GoesOut } from "@ducter/protocol/src/connection-files.ts";
+import { tallyOf, type ItemCame, type ListStop } from "@ducter/protocol/src/write-list.ts";
+import { RowMark } from "./row-mark.tsx";
 import { ASK_KIND_GLYPHS, ASK_KIND_STROKE } from "@ducter/protocol/src/ask-kind.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -1220,6 +1223,125 @@ export function GoesOutBox({ goes }: { goes: import("@ducter/protocol/src/connec
         </dl>
       )}
       {goes.text && <p>{goes.text}</p>}
+    </div>
+  );
+}
+
+/** What came of a batch, each number its own element: never more than was written. */
+function ListTally({ came, n }: { came: readonly ItemCame[]; n: number }) {
+  const c = tallyOf(came, n);
+  return (
+    <>
+      <span>{t(c.went === n ? "wl.all" : "wl.went", c.went)}</span>
+      {c.refused > 0 && <span class="bad">{t("wl.refused", c.refused)}</span>}
+      {c.unsure > 0 && <span class="unsure">{t("wl.unsure", c.unsure)}</span>}
+      {c.left > 0 && <span>{t("wl.left", c.left)}</span>}
+    </>
+  );
+}
+
+/**
+ * D1311 — every write one Go covers: how many, then each by its whole title, opened in place to all it holds.
+ * A long list scrolls inside its own box, its last row in sight cut so there is plainly more. Once they said
+ * Go the same rows say how each went (`came`, in order; `going`: still at it); every one written, it is that one line,
+ * and its rows a press away (`whole`: asked for, so they stand open). The Mac's writeListBox.
+ */
+export function WriteListBox({ items, facts, note, about, came, going, stopped, whole }: { items: readonly { title: string; goes?: GoesOut }[]; facts?: GoesOut["facts"]; note?: string; about: string; came?: readonly ItemCame[]; going?: boolean; stopped?: ListStop; whole?: boolean }) {
+  const n = items.length;
+  const still = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+  const [open, setOpen] = useState<readonly number[]>([]);
+  const [seen, setSeen] = useState(false);
+  const ref = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState(false);
+  const look = () => {
+    const el = ref.current;
+    if (el) setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  };
+  useLayoutEffect(() => {
+    look();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const o = new ResizeObserver(look);
+    o.observe(el);
+    return () => o.disconnect();
+  }, [n, open, seen]);
+  // One just opened is seen whole where it fits, in its own box only.
+  useLayoutEffect(() => {
+    const el = ref.current, row = el?.children[open.at(-1) ?? -1] as HTMLElement | undefined;
+    if (!el || !row) return;
+    const over = row.offsetTop + row.offsetHeight + 8 - el.scrollTop - el.clientHeight;
+    if (over > 0) el.scrollTo({ top: Math.min(el.scrollTop + over, row.offsetTop), behavior: still() });
+  }, [open.length]);
+  const at = going ? (came?.length ?? 0) : -1;
+  // The one being written stays in sight, in its own box only.
+  useLayoutEffect(() => {
+    const el = ref.current, row = el?.children[at] as HTMLElement | undefined;
+    if (el && row) el.scrollTo({ top: Math.max(0, row.offsetTop - el.clientHeight / 2), behavior: still() });
+  }, [at]);
+  const ended = !going && came && came.length > 0;
+  const quiet = !whole && ended && tallyOf(came, n).went === n;
+  const rows = !quiet || seen;
+  return (
+    <div class={`wlist${rows ? "" : " shut"}`}>
+      {quiet ? (
+        <button type="button" class="wlist-head" aria-expanded={seen} onClick={() => setSeen(!seen)}>
+          <RowMark k="done" />
+          <span class="grow">
+            <ListTally came={came} n={n} />
+          </span>
+          <Chev open={seen} />
+        </button>
+      ) : (
+        <div class="wlist-head" role={going || ended ? "status" : undefined}>
+          {going ? (
+            <>
+              <span class="spin" aria-hidden="true" />
+              <span>{t("wl.going", tallyOf(came ?? [], n).went, n)}</span>
+            </>
+          ) : ended ? (
+            <ListTally came={came} n={n} />
+          ) : (
+            <span>{t("wl.n", n)}</span>
+          )}
+        </div>
+      )}
+      {rows && !!facts?.length && <GoesOutBox goes={{ facts, text: "" }} />}
+      {rows && <ul ref={ref} class={`wlist-rows${more ? " fades" : ""}`} onScroll={look} aria-label={about}>
+        {items.map((x, i) => {
+          const s = came?.[i];
+          const k = s && s.s !== "left" ? (s.s === "done" ? "done" : s.s === "failed" ? "failed" : "needs") : undefined;
+          const word = s && s.s !== "done" ? t(`wl.s.${s.s === "lost" ? "unsure" : s.s}`) : undefined;
+          const holds = !!x.goes && (!!x.goes.text || x.goes.facts.length > 0);
+          const isOpen = open.includes(i);
+          const head = (
+            <>
+              {k ? <RowMark k={k} /> : i === at ? <RowMark k="working" /> : <span class="wlist-i">{i + 1}</span>}
+              <span class="grow">
+                <b dir="auto">{x.title}</b>
+                {word && <em class={k && `w-${k}`}>{word}</em>}
+                {s?.why && <small dir="auto">{t("wl.why", s.why)}</small>}
+              </span>
+              {k === "done" && <span class="sr-only">{t("wl.s.done")}</span>}
+            </>
+          );
+          return (
+            <li key={i}>
+              {holds ? (
+                <button type="button" class="wlist-row" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? open.filter((o) => o !== i) : [...open, i])}>
+                  {head}
+                  <Chev open={isOpen} />
+                </button>
+              ) : (
+                <div class="wlist-row">{head}</div>
+              )}
+              {isOpen && <GoesOutBox goes={x.goes!} />}
+            </li>
+          );
+        })}
+      </ul>}
+      {ended && stopped && <p class="wlist-note">{t(`wl.stop.${stopped}`)}</p>}
+      {ended && came.some((x) => x.s === "lost" || x.s === "unsure") && <p class="wlist-note">{t("wl.unsure.why")}</p>}
+      {note && note.split("\n").map((x) => <p key={x} class="wlist-note">{x}</p>)}
     </div>
   );
 }

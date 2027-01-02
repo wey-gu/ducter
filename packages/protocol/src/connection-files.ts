@@ -47,7 +47,7 @@ export interface GoesOut {
   text: string;
 }
 
-/** A write card's own question, apart from what goes out: the Log's `question` holds both, for a client that doesn't draw `goes`. */
-export function askedOf<D extends { question: string; write?: { ask?: string; goes?: GoesOut } }>(d: D): D {
-  return d.write?.goes && d.write.ask ? { ...d, question: d.write.ask } : d;
+/** A write card's own question, apart from what goes out: the Log's `question` holds both, for a client that doesn't draw `goes` or `list`. */
+export function askedOf<D extends { question: string; write?: { ask?: string; goes?: GoesOut; list?: unknown } }>(d: D): D {
+  return (d.write?.goes || d.write?.list) && d.write.ask ? { ...d, question: d.write.ask } : d;
 }

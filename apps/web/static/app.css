@@ -1083,7 +1083,7 @@ textarea,
   border-top-left-radius: var(--bubble-join);
 }
 /* What sits under a bubble (the quiet row, a status line, the default) is set in to its text. */
-.partner > :not(.bubble):not(.tray):not(.reply):not(.routine-facts):not(.said):not(.cal-card):not(.cal-change):not(.cal-settle):not(.imprint):not(.rich-card):not(.rich-choices):not(.first-face):not(.first-after):not(.chg) {
+.partner > :not(.bubble):not(.tray):not(.reply):not(.routine-facts):not(.said):not(.cal-card):not(.cal-change):not(.cal-settle):not(.imprint):not(.rich-card):not(.rich-choices):not(.first-face):not(.first-after):not(.chg):not(.wlist) {
   margin-left: 14px;
 }
 .partner p {
@@ -27908,7 +27908,7 @@ button.fd-link,
 }
 /* ---------- D664: one Nowledge Mem setup, its steps live (SetupStep, mem-setup.tsx) ---------- */
 .setup-steps { list-style: none; margin: 0; display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4) var(--set-in, var(--s4)); }
-.setup-step .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wlist .sr-only, .setup-step .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .setup-step .grow { gap: 2px; }
 .setup-step .grow > :not(p):not(small):not(.sr-only) { margin-top: var(--s2); }
 .setup-step p { font-weight: 600; }
@@ -31361,14 +31361,14 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
    A row that runs edge to edge in its card has no corners of its own: its fill is one slab laid in
    it, a little in from its sides, under what it holds (the Mac's rowGround.in). A state sets --slab,
    never background, so the shape is said here once. */
-:where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero) {
+:where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero, .wlist-row) {
   --slab: transparent;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar) {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar, button.wlist-row) {
   position: relative;
   isolation: isolate;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar, button.wlist-row)::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -31380,7 +31380,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 }
 .otable > .lrow::after { inset: 2px 8px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after { transition: none; }
+  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar, button.wlist-row)::after { transition: none; }
 }
 
 /* D1167: a note just made and Details share one row; the way back is as quiet as Details. */
@@ -33094,3 +33094,40 @@ button.lc-name span {
 /* What was found and where it came from end where the card under them ends. */
 .askq > :is(.look-line, .first-meet, .untrusted-line) { max-width: calc(min(88%, var(--bubble-measure)) - 14px); }
 .askq > .ask-more.short > * { max-width: min(88%, var(--bubble-measure)); }
+
+/* D1311: every write one Go covers, each whole behind its title; a long list scrolls in its own box (the Mac's writeListBox). */
+.wlist { align-self: stretch; margin: var(--s2) 0; border-radius: var(--r-md); background: var(--surface); color: var(--ink); overflow: hidden; }
+.askq > .wlist { align-self: flex-start; width: min(88%, var(--bubble-measure)); }
+.decision .wlist { background: var(--sunken); }
+.wlist-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s3); min-height: 40px; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line-soft); font-size: var(--sm); font-weight: 600; line-height: 1.5; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.wlist-head .spin { flex: none; margin-inline-end: calc(var(--s1) * -1); }
+.wlist-head .bad { color: var(--failed-ink); }
+.wlist-head .unsure { color: var(--needs-ink); }
+.wlist > .goes { margin: 0; padding-bottom: 0; background: none; }
+.wlist > .wlist-rows { position: relative; list-style: none; margin: 0; padding: 0; max-height: clamp(160px, 36vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.wlist-rows.fades { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+.wlist-rows > li { margin: 0; }
+.wlist-rows > li + li { border-top: 1px solid var(--line-soft); }
+.wlist-row { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; min-height: 44px; padding: 11px var(--s4); text-align: start; color: inherit; font-size: var(--sm); line-height: 22px; }
+button.wlist-row { cursor: pointer; }
+.wlist-row:focus-visible { outline-offset: -3px; }
+@media (hover: hover) { button.wlist-row:hover { --slab: var(--row-hover); } }
+.wlist-i { flex: none; width: 18px; text-align: end; font-weight: 500; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.wlist-row > .rmark { margin-top: 2px; }
+.wlist-row .grow { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s2); }
+.wlist-row b { flex: 1 1 60%; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.wlist-row em { flex: none; font-style: normal; font-weight: 600; color: var(--ink-soft); }
+.wlist-row em.w-failed { color: var(--failed-ink); }
+.wlist-row em.w-needs { color: var(--needs-ink); }
+.wlist-row small { flex: 1 0 100%; font-size: var(--sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.wlist-row > .chev-g { flex: none; margin-top: 4px; color: var(--ink-muted); }
+.wlist-rows .goes { margin: 0; padding: 0 var(--s4) var(--s3) calc(var(--s4) + 18px + var(--s3)); background: none; animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.wlist > .wlist-note { margin: 0; padding: var(--s2) var(--s4); font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
+.wlist-rows + .wlist-note { border-top: 1px solid var(--line-soft); }
+.wlist > .wlist-note + .wlist-note { padding-top: 0; }
+.did .wlist { margin: var(--s2) 0 0; background: var(--sunken); }
+button.wlist-head { width: 100%; min-height: 44px; flex-wrap: nowrap; text-align: start; cursor: pointer; }
+.wlist-head > .grow { flex: 1; min-width: 0; }
+.wlist-head > .chev-g { flex: none; color: var(--ink-muted); }
+.wlist.shut > .wlist-head { border-bottom: 0; }
+.did .did-each { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; font-size: var(--sm); width: fit-content; margin-top: 4px; padding-inline: 0; }

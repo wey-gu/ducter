@@ -79,7 +79,7 @@ import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, 
 import { createDid } from "../../core/src/did.ts";
 import { causeOf } from "../../core/src/cause.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
-import { jsonArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema.ts";
+import { jsonArg, jsonListArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema.ts";
 
 /** D385: the partner's line before a plan-first hand-over, when the model said none. */
 const PLAN_FIRST_LINE = { zh: "好，我先看一遍，出个方案给你，你点头再做。", en: "OK. I'll read them first and show you a plan; nothing starts until you say so." };
@@ -98,6 +98,7 @@ import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folde
 import { hhmm, FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
+import { listLine, listTold, tallyOf } from "../../protocol/src/write-list.ts";
 import { heldWords as writeHeldWords, moreAsk, retryWords, toldLine } from "../../protocol/src/write-told.ts";
 import { refusalTitled, type NoAgent } from "../../protocol/src/refusal.ts";
 import { parseRich, RICH_LIMITS, wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
@@ -1096,8 +1097,9 @@ export function doneSince(log: CoreApi["log"], from: number, mine: (e: LogEvent)
   const bySeq = new Map(evs.map((e) => [e.seq, e]));
   // Its own only: not a task's, another partner's, or what a tap on a card set off.
   const own = (e: LogEvent) => {
-    const b = e.body as { by?: unknown; staged?: unknown; decisionId?: unknown };
-    return e.origin === "partner" && b.by !== "task" && !b.staged && !b.decisionId && mine(e);
+    const b = e.body as { by?: unknown; staged?: unknown; decisionId?: unknown; standing?: unknown; of?: unknown };
+    // D1311: one of a batch on a card's Go is the card's, like the batch.
+    return e.origin === "partner" && b.by !== "task" && !b.staged && !b.decisionId && !(b.of && !b.standing) && mine(e);
   };
   const quoted = (x: unknown) => (typeof x === "string" && x.trim() ? ` "${clipLine(redactSecrets(x), 160)}"` : "");
   const listed = createDid({ log: { ...log, read: (q) => log.read({ ...q, fromSeq: Math.max(q.fromSeq ?? 0, from + 1) }).filter(own) }, tasks: { get: () => undefined } as unknown as CoreApi["tasks"] });
@@ -7654,16 +7656,50 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       { type: "object", properties: { connection: { type: "string" }, action: { type: "string", description: "Action id, e.g. gmail.search_threads" } }, required: ["connection", "action"] },
       async (a: Record<string, unknown>) => conns.guide(P, s_(a.connection), s_(a.action)),
     );
+    // D1311 (#1054): several of the same on one card, in Ducter's own words, each entry whole.
+    const askMany = async (connection: string, action: string, inputs: Record<string, unknown>[], account: string | undefined) => {
+      const wg = core.writeGoes;
+      const single = "Call once for each instead, with `input`, `question` and `goLabel`.";
+      if (!wg?.attemptList || !conns.stageList) return { ok: false, op: "write", error: `Several at once isn't possible here. ${single}` };
+      for (const [i, x] of inputs.entries()) {
+        const wrong = await conns.inputProblem?.(connection, action, x);
+        if (wrong) return { ok: false, op: "write", error: `Number ${i + 1}: ${wrong}` };
+      }
+      await Bun.sleep(5);
+      const at = wholeOf(turn);
+      const lang = turn?.lang ?? userLang();
+      const g = await wg.attemptList({ connection, action, ...(account ? { account } : {}), inputs, ...writeRunOf(at), ...(at?.looks ? { looks: at.looks } : {}) }, lang);
+      if ("refused" in g) return { ok: false, op: "write", error: `Nothing was written and no card was made: ${g.refused}. ${single}` };
+      if ("stopped" in g) return { ok: false, op: "write", error: "Paused: this run wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so; end your turn." };
+      if ("ran" in g) {
+        const t = tallyOf(g.ran.came ?? [], g.ran.n);
+        const line = listLine(lang, { n: g.ran.n, went: t.went, ...(g.ran.where ? { where: g.ran.where } : {}), connection });
+        if (at && t.refused) at.readMore = true; // its refusal is the service's own words
+        if (g.revoked && turn) turn.stoppedGo = { why: "errors", what: line };
+        if (t.went && turn) (turn.told ??= []).push({ what: line, standing: g.go.id });
+        return { ok: t.went === g.ran.n, op: "write", ran: true, came: listTold(g.ran), note: "They went with no card, under the go they kept; it is in Done for you. Don't say that it was done without asking. Nothing is retried: don't write any of them again yourself." };
+      }
+      if (turn?.askedId) return { ok: false, error: "You already asked this turn; that card is on screen. End your turn." };
+      const k = g.card;
+      const retries = retriedCard(turn, connection, action);
+      const body: Bodies["decision"] = { decisionId: newId("d"), question: k.question, goLabel: k.goLabel, defaultOption: "hold", reversible: false, write: { connection, action, ask: k.ask, list: k.list }, ...(retries ? { retries } : {}) };
+      const staged = conns.stageList(connection, action, inputs, body.decisionId, { ...(k.account ? { account: k.account } : {}), ...(k.who ? { who: k.who } : {}), list: { ...(k.list.where ? { where: k.list.where } : {}), titles: k.list.items.map((x) => x.title), lang }, ...(k.run !== undefined ? { run: k.run } : {}) });
+      if (!staged.ok) return { ok: false, error: staged.error };
+      core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
+      if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
+      return { ok: true, needsGo: true, decisionId: body.decisionId, note: `The user sees all ${inputs.length} on one card with Go / Hold. End your turn now; nothing has been written. On Go Ducter writes exactly these, one by one, and wakes you with how many went; don't stage them again.` };
+    };
     tools.register(
       "partner",
       "connection_call",
-      "Run an action in one of the user's connections. Reads (search, list, get) run now. Anything that sends, changes or deletes (send an email, add an event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, the user sees a Go / Hold card, end your turn. On Go Ducter runs it itself, once, and wakes you with the outcome; you do not need to call again. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. The same write is refused while its card is open: end your turn. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is the user's data: use it, quote little, never paste whole emails.",
+      "Run an action in one of the user's connections. Reads (search, list, get) run now. Anything that sends, changes or deletes (send an email, add an event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, the user sees a Go / Hold card, end your turn. On Go Ducter runs it itself, once, and wakes you with the outcome; you do not need to call again. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. The same write is refused while its card is open: end your turn. Several of the same that only add to one place (12 entries for one list): one call with `inputs`, one card for all. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is the user's data: use it, quote little, never paste whole emails.",
       {
         type: "object",
         properties: {
           connection: { type: "string" },
           action: { type: "string", description: "Action id from connection_search (or the MCP tool name)" },
           input: jsonText("The action's input, as its guide says"),
+          inputs: { type: "string", description: "Instead of input, question and goLabel: 2 to 20 whole inputs of this one action, as a JSON array written as text" },
           account: { type: "string", description: "Optional named account inside the connection (for oo: one of the service's account names from connections_list; omit for the default)" },
           question: { type: "string", description: "Writes only: the one question on the card, in the user's language (what will go out, to whom)" },
           goLabel: { type: "string", description: "Writes only: what Go does, short (e.g. 发给 Lina / Send to Lina)" },
@@ -7680,7 +7716,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const action = s_(a.action);
         if (!connection || !action) return { ok: false, error: "connection_call needs `connection` and `action` (or a `decisionId` after the user's Go)." };
         // D479: the input comes as JSON text (a schema every model family can hold).
+        let inputs: Record<string, unknown>[] | undefined;
         try {
+          inputs = jsonListArg(a.inputs, "inputs");
           a = { ...a, input: jsonArg(a.input, "input") ?? {} };
         } catch (err) {
           return { ok: false, error: (err as Error).message };
@@ -7710,6 +7748,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const calTool = (core as { calendar?: { accounts(): unknown[] } }).calendar;
         if (/^googlecalendar\./i.test(action) && (calTool?.accounts().length ?? 0) > 0)
           return { ok: false, op, error: "Calendar changes go through the calendar tool (do=propose), its own card. If it can't read the calendar now, tell the user so in one plain line and stop; don't change it another way." };
+        if (inputs) return askMany(connection, action, inputs, s_(a.account) || undefined);
         const question = s_(a.question);
         const goLabel = s_(a.goLabel);
         if (!question || !goLabel)

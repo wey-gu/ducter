@@ -815,10 +815,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
   what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
   reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
-- **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
-  Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take
-  a list, and that the D175 evaluation. Gathering by code alone isn't safe: a card on screen would grow while a
-  thumb is over its Go. Trigger: the next change to the partner's tools.
+- **A batch card (D1311) is checked with fakes only.** Trigger: the first live walk on a real Notion: twelve
+  entries, one tap, and one refused on purpose. Also left: telling a list's kept-go case which account answers when the
+  service declares its reach (single writes don't check it either).
 - A service-named inverse is read only from an MCP tool's `_meta.inverse` (no standard exists). Trigger:
   MCP or OpenConnector names one.
 - An Undo whose inverse needs the write's result (create → delete by its new id) is not offered; deleting

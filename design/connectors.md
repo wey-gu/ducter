@@ -1252,6 +1252,14 @@ A connection write is one object from staging to outcome, for every connection a
    failed run stays in the Log. A write staged in any other turn (the person asks for another
    entry) is a card of its own. A kept go's fallback card keeps its own first words (D774), with
    no second line before them.
+8. **A list is one card (D1311, #1054).** `connection_call {inputs}` (a task's `connection_ask`
+   too) goes to `connections.stageList`: `whyNotList` says whether these may stand together,
+   `listItem` draws each from its own input, and the decision carries `write.list`. The batch is one
+   staged `connection_call`; on Go `runList` writes each in turn as a `connection_call` of its own
+   with `of: {list, i, n}`, and a `write_list` event after each says how it goes (the clients' one
+   source for it, the latest wins). The batch's own record ends with `came` and is the one wake.
+   `recoverLists` at a start goes on with those that never began, never with one that did.
+   `writeGoes.attemptList` decides first whether a kept go covers them all.
 
 *The calendar is an instance, not a special case:* its `propose` stages through the same
 `connections.stage` with `quietDone`; its old subscriber is gone. The zone, all-day, title/where/

@@ -451,6 +451,11 @@ export interface CoreApi {
   writeGoes?: {
     check(q: WriteAsked): Promise<WriteChecked>;
     attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean; unsure?: true }; stopped?: "errors" }>;
+    /**
+     * D1311: several writes at once. refused: they can't be one card, and why, for the model; stopped: the run is
+     * paused; ran: a kept go covered every one; card: one card for all of them (which account, and where).
+     */
+    attemptList(q: Omit<WriteAsked, "input"> & { inputs: unknown[] }, lang?: import("./lang.ts").LangTag): Promise<WriteListAnswer>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };
     firstUse(id: string): boolean;
   };
@@ -952,6 +957,15 @@ export interface ConnectionsApi {
   read(who: ConnectionCaller, connection: string, action: string, input: unknown, account?: string): Promise<ConnectionOutcome>;
   /** Records a write that waits for Go on decisionId (the partner made the card). */
   stage(connection: string, action: string, input: unknown, decisionId: string, account?: string, o?: { wake?: "always" | "fail" | "none" | "quietDone"; /** D1134: the task that asked: the outcome goes to it. */ taskId?: string; /** D1301: the run it belongs to, when nothing outside was read before it. */ run?: number; /** D1301: its Go lets the run go on. */ more?: boolean }): { ok: true; callId: string; write: { connection: string; action: string }; /** D1134: the files that go with it, for the card. */ media?: import("./media.ts").MediaRef[] } | { ok: false; error: string };
+  /**
+   * D1311: several writes of one action to one place, on one decision: kept as they are now, and run one
+   * by one on its Go (runApproved), each with its own record.
+   */
+  stageList?(connection: string, action: string, inputs: unknown[], decisionId: string, o: { account?: string; /** Which account it is, so another one behind the same name writes nothing. */ who?: string; list: { where?: string; titles: string[]; lang?: import("./lang.ts").LangTag }; taskId?: string; run?: number }): { ok: true; callId: string; write: { connection: string; action: string } } | { ok: false; error: string };
+  /** D1311: a batch a kept go covered, over: its one record. */
+  listEnded?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1311: at a start: batches whose Go was given and that never ended go on with what never began; what had begun is not known, and never run again. */
+  recoverLists?(): Promise<number>;
   /** Runs the write staged on decisionId, once, only if the user said Go. */
   runApproved(decisionId: string): Promise<ConnectionOutcome>;
   /**
@@ -981,7 +995,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number } }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1061,6 +1075,13 @@ export interface WriteAsked {
   taskId?: string;
 }
 
+/** D1311: what became of several writes asked for in one call. */
+export type WriteListAnswer =
+  | { refused: string }
+  | { stopped: true }
+  | { ran: import("./write-list.ts").ListRecord; go: import("./standing.ts").StandingView; revoked?: true }
+  | { card: { ask: string; goLabel: string; question: string; list: import("./write-list.ts").WriteListAsk; account?: string; who?: string; run?: number } };
+
 export interface WriteChecked {
   facts?: WriteFacts;
   covered?: import("./standing.ts").StandingView;
@@ -1096,6 +1117,8 @@ export interface WriteFacts {
   /** D1301, of an unsaid one: its input's schema, and a mark of the catalog's words for it (ConnGo.form). */
   schema?: unknown;
   form?: string;
+  /** D1311: the same screen says this action adds and does nothing else, whoever vouches for it: several may go on one card. */
+  adds?: true;
   /** The service marks it destructive (MCP `destructiveHint`, OpenConnector `operationType: destructive`). */
   destructive: boolean;
   /** The floor (D61 GQ5): paying, passwords and sign-ins, deleting. */

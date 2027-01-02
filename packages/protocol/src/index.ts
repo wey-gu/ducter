@@ -334,7 +334,7 @@ export interface Question {
   /** D1021: bring files from another of the person's computers to this task's (set by bring_files only). */
   bring?: import("./bring-files.ts").BringFilesAsk;
   /** D1134: a write in the person's connection the task asked for, staged under this decision (set by connection_ask only). */
-  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: what its card may offer and ask (core/src/write-goes.ts). */ always?: import("./standing.ts").AlwaysAsk; more?: import("./standing.ts").WriteMore };
+  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1311: a whole batch, each entry whole. */ list?: import("./write-list.ts").WriteListAsk; /** D1301: what its card may offer and ask (core/src/write-goes.ts). */ always?: import("./standing.ts").AlwaysAsk; more?: import("./standing.ts").WriteMore };
   /** D235: one action in the person's apps that commits (go), or their own turn (user); set by the app tools only. */
   computer?: ComputerAsk;
   /** D238: may this task use the person's own phone now (set by the home's handset code only). */
@@ -718,7 +718,7 @@ export interface Bodies {
     anywhere?: { hostname: string }; // D228: create the tunnel in the person's Cloudflare account and point this hostname at the home (Go)
     memPlugin?: MemPluginAsk; // D169: put Nowledge Mem into this agent on that computer (Go); 先不装 / Not now (Hold, the default)
     /** D659 (#257): this card stages a connection write; Go runs it by itself (not a plain ask). */
-    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: the burst's question: Go writes this one and lets the run go on. */ more?: import("./standing.ts").WriteMore };
+    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1311: a whole batch on one card: Go writes exactly these, each once. */ list?: import("./write-list.ts").WriteListAsk; /** D1301: the burst's question: Go writes this one and lets the run go on. */ more?: import("./standing.ts").WriteMore };
     /** #388: the staged write this card asks again, corrected, from the turn its failure woke (same
      *  connection and action). Set by code only. Clients fold that earlier card away: this one says
      *  the last try didn't go through, so the same question never stands twice. */
@@ -1645,6 +1645,10 @@ export interface Bodies {
     who?: string;
     /** D1301: this write's outcome is in the words of a service that doesn't vouch for it (a refusal, or the answer to one that reaches people): words from outside, as a read's. */
     says?: boolean;
+    /** D1311: a batch of writes on one Go: this record is the batch's own (staged, sending, and how it ended); each of its writes has its own, with `of`. */
+    list?: import("./write-list.ts").ListRecord;
+    /** D1311: one write of a batch: the batch's id (its decision, or its own where a go covered them all), and which one. */
+    of?: { list: string; i: number; n: number };
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */
     undoOf?: string;
     /** D774 (#353): done without asking: what it was, in the partner's card words (its goLabel), for Done for you. */
@@ -1666,6 +1670,9 @@ export interface Bodies {
      */
     words?: { quote: string; recipients: { address: string; basis: "named" | "thread" | "group" | "rule"; /** named: the name the person's words used for them, as their contact says it. */ name?: string }[]; text: string };
   };
+  // D1311: how a batch of writes on one card goes, after each of them; the latest per decision is the truth
+  // (each supersedes the one before). On the channel, origin "system": the card draws it, nobody is woken by it.
+  write_list: import("./write-list.ts").WriteListBody;
   // D189/D193: one snapshot of a phone call per change (core/src/phone.ts); the latest per callId
   // wins. On the channel, origin "system". Ended states wake the partner, which says the outcome once.
   phone_call: CallBody;

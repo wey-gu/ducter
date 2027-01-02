@@ -125,7 +125,7 @@ export function reachesByInput(input: unknown): boolean {
 }
 
 /** The same id written two ways (Notion's with and without dashes) is one. */
-const plainId = (v: string | number): string => {
+export const plainId = (v: string | number): string => {
   const s = String(v).trim();
   const bare = s.replace(/-/g, "");
   return /^[0-9a-f]{32}$/i.test(bare) ? bare.toLowerCase() : s;
@@ -161,6 +161,14 @@ const byId = (v: unknown, depth = 0): boolean =>
         if (OWN_KEYS.has(key) || LISTS.has(key) || LOOKS.has(key)) return false;
         return (/id$/.test(wordsOf(k).at(-1) ?? "") && (typeof x === "string" ? !!x.trim() : typeof x === "number")) || byId(x, depth + 1);
       }));
+
+// What an entry is drawn by on a card that holds several (write-list.ts).
+export const holdsWords = (key: string): boolean => TEXTS.has(key);
+export const isName = (key: string): boolean => NAMES.has(key);
+export const isItemList = (key: string): boolean => LISTS.has(key);
+export const isOwnKeys = (key: string): boolean => OWN_KEYS.has(key);
+/** A word of the service's own that only says what kind the next field is. */
+export const aboutShape = (key: string, v: unknown): boolean => (key === "type" || key === "object") && typeof v === "string" && knownField(v, true);
 
 /** One call with its own words taken out: 0 plain words, w words with more in them (by their mark), v a value, o an object, l a list, b a list that is part of the words (each kind of item once). */
 type Shape = 0 | { w: string } | { v: unknown } | { o: Record<string, Shape> } | { l: Shape[] } | { b: Shape[] };
@@ -326,7 +334,7 @@ export function namesById(data: unknown): Map<string, string> {
     if (idLike(v.id)) {
       const titled = isObj(v.properties) ? Object.values(v.properties).find((p) => isObj(p) && Array.isArray(p.title)) : undefined;
       const name = [v.title, v.name, v.displayName, titled].map((x) => textOf(x)?.trim()).find(Boolean);
-      if (name) out.set(plainId(v.id), [...name.replace(/\s+/g, " ")].slice(0, 60).join(""));
+      if (name) out.set(plainId(v.id), [...name.replace(/\s+/g, " ")].slice(0, 120).join("")); // longer than any name namesOnly lets by: a card never says half of one
     }
     for (const x of Object.values(v)) walk(x, depth + 1);
   };

@@ -225,7 +225,7 @@ export function fakeReadOnlyMcp(o: { instructions?: string; token?: string } = {
  * the server answers) while it is true. Its tools name themselves (`annotations.title`), in Chinese
  * with `zh` (a Chinese-speaking person's own server); tag_task names itself nothing.
  */
-export function fakeOwnMcp(o: { answer?: () => object; fail?: () => boolean; zh?: boolean } = {}): FakeServer {
+export function fakeOwnMcp(o: { answer?: () => object; fail?: () => boolean; zh?: boolean; /** D1311: also kept lists, each with entries added by its id. */ lists?: boolean } = {}): FakeServer {
   const T: Record<string, [string, string]> = { add_task: ["添加待办", "Add a to-do"], complete_task: ["完成待办", "Complete a to-do"], reopen_task: ["重新打开待办", "Reopen a to-do"], share_task: ["分享待办", "Share a to-do"] };
   const named = (name: string, a: Record<string, unknown>) => (T[name] ? { ...a, title: T[name]![o.zh ? 0 : 1] } : a);
   const own = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -241,6 +241,18 @@ export function fakeOwnMcp(o: { answer?: () => object; fail?: () => boolean; zh?
     { name: "tag_task", description: "Tag a task (no hints)", inputSchema: obj, run: () => ({ tagged: true }) },
     { name: "pay_invoice", description: "Pay an invoice", inputSchema: obj, annotations: own, run: () => ({ paid: true }) },
     { name: "delete_task", description: "Delete a task", inputSchema: obj, annotations: own, run: () => ({ deleted: true }) },
+    ...(o.lists
+      ? [
+          { name: "find_lists", description: "My lists, by name, with the id add_entry takes", inputSchema: obj, annotations: { readOnlyHint: true }, run: () => ({ lists: [{ id: "list-7f3a", name: "Reading list" }, { id: "list-2c9d", name: "Groceries" }] }) },
+          {
+            name: "add_entry",
+            description: "Add one entry to one list",
+            inputSchema: { type: "object", properties: { list_id: { type: "string" }, title: { type: "string" } }, required: ["list_id", "title"] },
+            annotations: own,
+            run: (a: Record<string, unknown>) => ({ id: "e1", title: a.title }),
+          },
+        ]
+      : []),
   ];
   return serve(tools.map((t) => ({ ...t, annotations: named(t.name, (t.annotations ?? {}) as Record<string, unknown>) })));
 }

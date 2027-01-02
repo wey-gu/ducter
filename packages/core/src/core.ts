@@ -2323,6 +2323,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1155: what came of the person's own tap: their answer, so it ends a Stop's hold.
     send: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "answer" }) : Promise.reject(new Error("runner is not available"))),
   });
+  // D1311: after every door that hears a write's outcome is open.
+  void connections.recoverLists?.().catch((err) => console.warn(`[connections] batches after a start: ${(err as Error).message}`));
   const keys = createKeys({ dataDir, mcp, log, decisions, store: autofill.store, tasks, copy: keyCopy, ...(opts.keyWaitMs !== undefined ? { waitMs: () => opts.keyWaitMs! } : {}) });
   autofill.keys = keys;
   // D599: 用一次性码登录 / a sign-in with a one-time code: the card with Open and Copy, settled by the CLI's own check.

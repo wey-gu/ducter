@@ -26,25 +26,31 @@ func (a *App) goesOutBox(c *ui.Context, d *store.DecisionState, short bool) {
 	}
 	t := a.T
 	ui.Column(c.Key("goes")).Gap(t.S3).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).MinWidth(0).Children(func() {
-		if len(g.Facts) > 0 {
-			ui.Column(c.Key("facts")).Gap(2).Children(func() {
-				for _, f := range g.Facts {
-					ui.Row(c.Key("f:" + f.Label)).Gap(t.S2).MinWidth(0).Children(func() {
-						uiText(c, f.Label).FontSize(t.SM).TextColor(t.InkSoft).Shrink(0).SingleLine()
-						uiText(c, f.Value).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).Grow(1).MinWidth(0).Selectable()
-					})
-				}
-			})
-		}
-		if g.Text != "" {
-			if len(g.Facts) > 0 {
-				ui.Box(c.Key("rule")).Height(1).Background(t.LineSoft).AccessHidden(true)
-			}
-			if short { // D1292: two lines of its words; the rest is one press away on the same card
-				uiText(c, strings.Join(strings.Fields(g.Text), " ")).FontSize(t.SM).LineHeight(a.leading(1.45)).TextColor(t.Ink).MinWidth(0).MaxLines(2)
-				return
-			}
-			uiText(c, g.Text).FontSize(t.SM).LineHeight(a.leading(1.55)).TextColor(t.Ink).MinWidth(0).Selectable()
-		}
+		a.goesWords(c, g, short)
 	})
+}
+
+// goesWords are its facts and then its words, on whatever ground holds them.
+func (a *App) goesWords(c *ui.Context, g *protocol.GoesOut, short bool) {
+	t := a.T
+	if len(g.Facts) > 0 {
+		ui.Column(c.Key("facts")).Gap(2).Children(func() {
+			for _, f := range g.Facts {
+				ui.Row(c.Key("f:" + f.Label)).Gap(t.S2).MinWidth(0).Children(func() {
+					uiText(c, f.Label).FontSize(t.SM).TextColor(t.InkSoft).Shrink(0).SingleLine()
+					uiText(c, f.Value).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).Grow(1).MinWidth(0).Selectable()
+				})
+			}
+		})
+	}
+	if g.Text != "" {
+		if len(g.Facts) > 0 {
+			ui.Box(c.Key("rule")).Height(1).Background(t.LineSoft).AccessHidden(true)
+		}
+		if short { // D1292: two lines of its words; the rest is one press away on the same card
+			uiText(c, strings.Join(strings.Fields(g.Text), " ")).FontSize(t.SM).LineHeight(a.leading(1.45)).TextColor(t.Ink).MinWidth(0).MaxLines(2)
+			return
+		}
+		uiText(c, g.Text).FontSize(t.SM).LineHeight(a.leading(1.55)).TextColor(t.Ink).MinWidth(0).Selectable()
+	}
 }

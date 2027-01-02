@@ -575,6 +575,10 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		if goesOf(d) != nil && openAsk(d) {
 			ui.Column(c.Key("goes")).MaxWidth(t.BubbleMeasure).Children(func() { a.goesOutBox(c, d, f.short()) })
 		}
+		// D1311: every write of a batch, and after the Go how each went.
+		if listOf(d) != nil {
+			ui.Column(c.Key("list")).MaxWidth(t.BubbleMeasure).Children(func() { a.askList(c, d, t.Surface) })
+		}
 		// D341: a write-back's comment, whole as it goes out, or the to-do's chip.
 		if d.Src != nil && openAsk(d) {
 			ui.Column(c.Key("todo")).MaxWidth(t.BubbleMeasure).Padding(t.S4, t.S4).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Children(func() {

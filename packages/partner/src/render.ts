@@ -17,6 +17,7 @@ import { clearEvent, clearKept } from "./kept.ts";
 import { trimLine } from "./your-words.ts";
 import { REFS_CLOSE, REFS_OPEN } from "../../protocol/src/mentions.ts";
 import type { QuoteRef } from "../../protocol/src/quote.ts";
+import { listTold, tallyOf } from "../../protocol/src/write-list.ts";
 import { autoStopLine, type AutoStop } from "../../protocol/src/auto-stop.ts";
 
 /** D946: an Auto's stop as the partner reads it: code's line, then the file at its commit (for keep_change rule). */
@@ -853,6 +854,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       if (c.words && c.state === "failed")
         return `[the send in the user's own words did not go: ${c.action} on ${c.connection} to ${c.words.recipients.map((r) => r.address).join(", ")}: ${c.error ?? "no reason"}. Its text: "${clip(c.words.text, 300)}". Tell them plainly in one short line, in their language, and offer to send it again; never send it again unasked.]`;
       if (c.op !== "write" || !c.decisionId || c.state === "needs_go") return "";
+      if (c.list?.came) return `[your staged list ran: ${c.action} on ${c.connection}, each at most once; decision ${c.decisionId}. ${listTold(c.list)} Tell the user in one or two plain lines, in their language${tallyOf(c.list.came).went === c.list.n ? "" : ": how many are in, and which aren't or may not be"}.]`;
       if (c.state === "done") {
         const more = c.goesOn ? " Their Go also lets the rest of what they asked for go without a card: if more of these are left, do them now with connection_call, then one line for all." : "";
         if (c.unsure) return `[your staged write ran, and what came of it isn't sure: ${c.action} on ${c.connection}; ${c.summary}; decision ${c.decisionId}. Look there with a read before you say it is done; don't stage it again unless it is missing.${more}]`;
@@ -1322,7 +1324,7 @@ function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
       // D832 (research/271 §4.1): a send in the user's own words, as it ended.
       if (c.words && c.state !== "sending") return `[${t} sent in the user's own words, ${c.state === "done" ? "sent" : c.state === "denied" ? "undone, nothing was sent" : `failed, nothing was sent: ${c.error ?? "no reason"}`}] ${c.action} on ${c.connection}: "${clip(c.words.text, 160)}"`;
       if (c.op !== "write" || !c.decisionId || c.state === "needs_go") return null; // the staged decision line carries it
-      const what = c.state === "done" ? `Ran: ${c.action} on ${c.connection}${c.summary ? ` (${c.summary})` : ""}` : c.state === "failed" ? `Failed: ${c.action} on ${c.connection}: ${c.error ?? "no reason"}; nothing was sent` : `Held: ${c.action} on ${c.connection}; nothing was sent`;
+      const what = c.list?.came ? `Ran a list: ${c.action} on ${c.connection}. ${listTold(c.list)}` : c.state === "done" ? `Ran: ${c.action} on ${c.connection}${c.summary ? ` (${c.summary})` : ""}` : c.state === "failed" ? `Failed: ${c.action} on ${c.connection}: ${c.error ?? "no reason"}; nothing was sent` : `Held: ${c.action} on ${c.connection}; nothing was sent`;
       return `[${t} write ${c.state === "done" ? "ran" : c.state === "failed" ? "failed" : "held"}, decision ${c.decisionId}] ${what}`;
     }
     case "waiter": {

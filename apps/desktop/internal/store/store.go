@@ -750,6 +750,8 @@ type Store struct {
 	// DecisionCalls are the latest connection_call of each decision's Go,
 	// by decision id (D222: a calendar change settles from it).
 	DecisionCalls map[string]*protocol.ConnectionCall
+	// WriteLists (D1311): how the batch on a card goes, by decision.
+	WriteLists map[string]*protocol.WriteListRun
 	// WordsSends are each send in the person's own words, its latest record
 	// by call id (D832); WordsAt is when its sending began.
 	WordsSends map[string]*protocol.ConnectionCall
@@ -1810,6 +1812,13 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 			s.MoveIns[mi.DecisionID] = mi
 		}
 		s.bySeq[ev.Seq] = nil
+		return
+	}
+	if wl, ok := body.(*protocol.WriteListRun); ok { // D1311: the latest wins
+		if s.WriteLists == nil {
+			s.WriteLists = map[string]*protocol.WriteListRun{}
+		}
+		s.WriteLists[wl.DecisionID] = wl
 		return
 	}
 	if kc, ok := body.(*protocol.KeyCopy); ok {

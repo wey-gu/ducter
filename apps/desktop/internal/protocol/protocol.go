@@ -113,7 +113,8 @@ const (
 	KindDecisionLater    = "decision_later"
 	KindDecisionBack     = "decision_back"
 	KindDecisionSeen     = "decision_seen"
-	KindKeyCopy          = "key_copy" // D539: a key copied between the person's computers (names only)
+	KindWriteList        = "write_list" // D1311: how a batch of writes on one card goes
+	KindKeyCopy          = "key_copy"   // D539: a key copied between the person's computers (names only)
 	KindReadReceipt      = "read_receipt"
 	KindTaskOpen         = "task_open"
 	KindTaskState        = "task_state"
@@ -336,6 +337,10 @@ type WriteAsk struct {
 	Action     string   `json:"action"`
 	Ask        string   `json:"ask,omitempty"`
 	Goes       *GoesOut `json:"goes,omitempty"`
+	// List (D1311): a whole batch on one card, each entry whole; Go writes exactly these.
+	List *WriteList `json:"list,omitempty"`
+	// Full is the question as the Log has it, every title in it, for a chat app (Asked).
+	Full string `json:"-"`
 	// More (D1301): the card lets this run of writes go on, up to UpTo more.
 	More *WriteMore `json:"more,omitempty"`
 }
@@ -353,6 +358,10 @@ type WriteMore struct {
 
 // Asked is the decision with its question apart from what goes out.
 func (d Decision) Asked() Decision {
+	if d.Write != nil && d.Write.List != nil && d.Write.Ask != "" && d.Question != d.Write.Ask {
+		w := *d.Write
+		w.Full, d.Write, d.Question = d.Question, &w, w.Ask
+	}
 	if d.Write != nil && d.Write.Goes != nil && d.Write.Ask != "" {
 		d.Question = d.Write.Ask
 	}
@@ -1456,6 +1465,8 @@ func (e LogEvent) Typed() (any, error) {
 		v = &DecisionBack{}
 	case KindDecisionSeen:
 		v = &DecisionSeen{}
+	case KindWriteList:
+		v = &WriteListRun{}
 	case KindKeyCopy:
 		v = &KeyCopy{}
 	case KindMoveIn:

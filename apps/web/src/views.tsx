@@ -63,7 +63,7 @@ import { MV } from "./move.tsx";
 import { BrowserSignIn, CallsSection, LibraryTiles, ProactiveChips, QuietDay, SourceCards } from "./accounts.tsx";
 import { OwnPhoneCard } from "./own-phone.tsx";
 import { GRow, Said, say, Waiting } from "./set-grid.tsx";
-import { AskText, GoesOutBox, BackGlyph, LinkBtn, Notice, TaskLink, WorkHead } from "./controls.tsx";
+import { AskText, GoesOutBox, WriteListBox, BackGlyph, LinkBtn, Notice, TaskLink, WorkHead } from "./controls.tsx";
 import { handoffStands } from "./handoff.ts";
 import { askKind } from "./ask-kind.ts";
 import { DeviceSignInBody } from "./device-signin.tsx";
@@ -85,7 +85,7 @@ import { TalkPanel, talkIfAny, useTalkFeed } from "./talk.tsx";
 import { FirstAfter, firstOpening, helloText, KeyCard, keyJustAdded } from "./first-words.tsx";
 import { shownAi } from "./shown.ts";
 import { FIRST_RESULT_MS } from "./first-result.ts";
-import { CalFacts, calAsk, calHold, CalSettle, DayCard, TodayRow } from "./calendar.tsx";
+import { CalFacts, calAsk, calHold, CalSettle, DayCard, TodayRow, goWent } from "./calendar.tsx";
 import { AddPictures, DropHint, MediaBlock, Tray, useDropPaste, Viewer } from "./media.tsx";
 import { PoseViewer } from "./pose-viewer.tsx";
 import { DocLine } from "./doc-line.tsx";
@@ -905,6 +905,14 @@ function AskFiles({ d, inTask }: { d: DecisionState; inTask?: boolean }) {
   );
 }
 
+/** D1311: the whole batch a Go writes, and how it goes: the one thing on a card that is never put away with the rest. */
+function AskList({ d, about }: { d: DecisionState; about: string }) {
+  const l = d.write?.list;
+  if (!l) return null;
+  const run = A.S.writeLists.get(d.decisionId);
+  return <WriteListBox items={l.items} facts={l.facts} note={d.resolved || d.pending ? undefined : l.note} about={about} came={run?.came} going={!run?.ended && !["done", "failed", "held", "denied"].includes(A.S.calRuns.get(d.decisionId)?.state ?? "") && goWent(d)} stopped={run?.stopped} />;
+}
+
 /** A question's card, the same wherever it stands. `most`: the height it may take before it is said short (D1292 (2)). */
 export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean; most?: number }) {
   useTick(1000);
@@ -987,6 +995,7 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
       </div>
+      <AskList d={d} about={about} />
       {rest}
       {/* D157: a where ask says its own lines (what waiting means, what moving does) in place of the default. */}
       {open && wa && wa.lines.map((l, i) => <div key={i} class={`dl${l.widen ? " widen" : ""}`}>{l.text}</div>)}
@@ -2034,6 +2043,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
       </div>
+      <AskList d={d} about={about} />
       {/* D437: what another AI still found in what this Go sends. */}
       {open && !f.short && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks. */}

@@ -631,7 +631,7 @@ const CASES: Record<string, Case> = {
     const own = join(s.data, "scratch", "t1");
     put(own, "n.txt", "four");
     put(own, "app/a.txt", "a");
-    for (const c of [["init", "-q", "-b", "main"], ["add", "a.txt"], ["commit", "-q", "-m", "x"]]) sh(join(own, "app"), ...c);
+    for (const c of [["init", "-q", "-b", "main"], ["add", "a.txt"], ["-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "x"]]) sh(join(own, "app"), ...c);
     put(own, "app/b.txt", "b");
     const r = await s.ops.carry("files_look", { taskId: "t1" });
     expect(r).toEqual({ names: ["n.txt"], files: 1, bytes: 4, clones: [{ name: "app", branch: "main", open: 1, unpushed: 1 }] });

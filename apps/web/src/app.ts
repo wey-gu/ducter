@@ -1,4 +1,5 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
+import { bringCode } from "./named-code.ts";
 import { awayOwn, lastOf, wasAway, type AwayAt } from "@ducter/protocol/src/away.ts";
 import type { TabTo } from "./desk-model.ts";
 import { unsavedEdits } from "./edits-kept.ts";
@@ -850,9 +851,12 @@ class AppState {
    * 0.0.17 card on a 0.0.18 home had no 找一个文件夹… or 从 Git 地址加…): load the home's page
    * again, once nothing would be lost (no sheet, no live view, no unsent words), and only once per
    * version, so a page the home still serves old can't reload in a loop.
+   * D1319: and once its code is here: a reload before that is an empty page for as long as the code takes.
    */
   reloadIfStale() {
-    if (!this.staleFor || this.sheet || this.live?.id || this.draft.trim()) return;
+    if (!this.staleFor || this.fromGlance) return; // what's new comes before the new code
+    if (this.codeFor !== this.staleFor) return this.bringCode(this.staleFor);
+    if (this.sheet || this.live?.id || this.draft.trim()) return;
     if (typeof location === "undefined" || typeof sessionStorage === "undefined") return;
     try {
       if (sessionStorage.getItem("ducter.reloadedFor") === this.staleFor) return;
@@ -861,6 +865,22 @@ class AppState {
       return;
     }
     location.reload();
+  }
+
+  /** D1319: the version whose code is on this device, and the one asked for (once a welcome). */
+  private codeFor = "";
+  private codeAsked = "";
+  private bringCode(v: string) {
+    if (this.codeAsked === v) return;
+    this.codeAsked = v;
+    void bringCode(this.base).then(
+      () => {
+        if (this.staleFor !== v) return;
+        this.codeFor = v;
+        this.reloadIfStale();
+      },
+      () => {}, // the link went: the next welcome asks again
+    );
   }
 
   /** D262: when this page started; a first open with nothing kept settles for at most SETTLE_MS. */
@@ -1634,7 +1654,7 @@ class AppState {
       this.noteOpened();
       heard(this.linkMemo);
       this.onLinkHeard?.();
-      if (typeof f.version === "string" && f.version !== DUCTER_VERSION) this.staleFor = f.version;
+      if (typeof f.version === "string" && f.version !== DUCTER_VERSION) (this.staleFor = f.version), (this.codeAsked = "");
       // D381: what is pinned comes right after, for the default conversation only.
       this.pins = [];
       // D190: a new socket (the phone came back from the background, the link dropped): the old
@@ -3695,7 +3715,9 @@ class AppState {
       } catch {
         return;
       }
-      setTimeout(() => location.reload(), 1200); // the last tick is seen first
+      // The last tick is seen first, and the new code is here (D1319).
+      const code = bringCode(this.base).catch(() => {});
+      setTimeout(() => void code.then(() => location.reload()), 1200);
     }
   }
   /** 现在检查 / Check now: the home reads the latest release again; fresh devices frames follow. */

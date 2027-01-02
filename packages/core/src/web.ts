@@ -17,6 +17,8 @@
 //   POST /api/share                  D537: from the phone's share sheet {clientId, note?, partner?, media?,
 //                                    url?, title?, text?, from?} → {ok, seq, partner}; one message
 // The assets are imported as files, so `bun build --compile` embeds them in the binary.
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip as gzipAsync } from "node:zlib";
 import { MEDIA_LIMITS } from "@ducter/protocol";
 import type { Decisions } from "./decisions.ts";
 import type { Gate, GateResult } from "./auth.ts";
@@ -281,8 +283,42 @@ export async function serveFile(req: Request, path: string, type: string, cache:
     etags.set(key, tag);
   }
   const headers: Record<string, string> = { "content-type": type, "cache-control": cache, etag: tag, "x-content-type-options": "nosniff" };
-  if (req.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers });
-  return new Response(f, { headers });
+  const text = TEXT.test(type) && f.size > 1024;
+  if (text) headers.vary = "accept-encoding";
+  // Weak or not: the same words, whichever way they were squeezed.
+  if (req.headers.get("if-none-match")?.replace(/^W\//, "") === tag) return new Response(null, { status: 304, headers });
+  const how = text && req.method === "GET" && !req.headers.has("range") ? encodingFor(req) : undefined;
+  if (!how) return new Response(f, { headers });
+  const body = await squeezed(path, key, how);
+  return new Response(body, { headers: { ...headers, etag: `W/${tag}`, "content-encoding": how } });
+}
+
+const brotli = promisify(brotliCompress);
+const gzip = promisify(gzipAsync);
+const TEXT = /^text\/|javascript|json/;
+type Encoding = "br" | "gzip";
+/** Brotli where the browser takes it (over https, and on this computer), else gzip. */
+function encodingFor(req: Request): Encoding | undefined {
+  const takes = req.headers.get("accept-encoding") ?? "";
+  return /\bbr\b/.test(takes) ? "br" : /\bgzip\b/.test(takes) ? "gzip" : undefined;
+}
+
+/**
+ * D1319: code and styles go out squeezed, at a quarter of their size. Only a home behind Caddy did that
+ * (`ducter domain`); one reached any other way sent 4.6 MB to a phone's first open and after each update.
+ * Worked out once for each file, off the thread that answers everybody, and kept: about 1 MB.
+ */
+const small = new Map<string, { key: string; body: Promise<Uint8Array<ArrayBuffer>> }>();
+function squeezed(path: string, key: string, how: Encoding): Promise<Uint8Array<ArrayBuffer>> {
+  const had = small.get(`${how}:${path}`);
+  if (had?.key === key) return had.body;
+  const body = Bun.file(path)
+    .arrayBuffer()
+    .then((b) => (how === "br" ? brotli(b, { params: { [constants.BROTLI_PARAM_QUALITY]: 6, [constants.BROTLI_PARAM_SIZE_HINT]: b.byteLength } }) : gzip(b)))
+    .then((b) => new Uint8Array(b));
+  small.set(`${how}:${path}`, { key, body });
+  body.catch(() => small.delete(`${how}:${path}`));
+  return body;
 }
 
 /** Art, fonts and icons by name: fresh for a day, then used at once while the home is asked

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.422 - 2027-01-03
+
+<!-- whats-new
+zh: 更新之后第一次打开网页和手机端，马上就有内容
+en: After an update, the web and phone page opens right away
+-->
+
+**The web and phone page opens faster**
+
+- After an update, the page you had opens right away and goes over to the new version once it is here. Before, a slow line could leave it empty for many seconds.
+- Ducter sends its page at about a quarter of the size, so a device's first open is much shorter. A home set up with its own domain already sent it small.
+
 ## 0.1.421 - 2027-01-03
 
 <!-- whats-new

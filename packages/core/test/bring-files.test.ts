@@ -4,6 +4,7 @@
 // (2026-12-14): a task on haswell asked the person "which trusted read-only shared path can haswell
 // use to get the skill, the hand-over files and the #8182 git bundle from the Mac? SSH can't verify
 // the host", and two rounds later had still brought nothing.
+import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -79,7 +80,7 @@ const start = () => {
       throw new Error(`unknown op ${op}`);
     },
   });
-  core.setRunner({ send: async (taskId: string, text: string, _mode?: string, from?: string, _c?: string, media?: MediaRef[]) => void sends.push({ taskId, text, ...(from ? { from } : {}), ...(media ? { media } : {}) }) } as never);
+  core.setRunner({ atDoor: (id: string, cause: TurnCause) => heldAtDoor(cause, { part: core.stoppedByThem(id) }), send: async (taskId: string, text: string, _mode?: string, from?: string, _c?: string, media?: MediaRef[]) => void sends.push({ taskId, text, ...(from ? { from } : {}), ...(media ? { media } : {}) }) } as never);
 };
 const openTask = (taskId: string, title: string, device?: string) =>
   core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title, project: "", place: { kind: "none", ...(device ? { device } : {}) } as never, harness: "codex", brief: "Carry on the Mem maintenance on haswell." } });
@@ -507,6 +508,16 @@ describe("D1282: what the person does while files are looked at or on their way"
       await until(() => sends.length > 0);
       expect(sends[0]!.media ?? []).toEqual([]);
       expect(sends[0]!.text).toContain("wants to be asked");
+    });
+    test(`${id}: a Stop from before that their words went on from holds nothing`, async () => {
+      await ready();
+      stop("t1"), stop("build1"), stop("test1");
+      await Bun.sleep(5);
+      for (const x of ["t1", "build1", "test1"]) types(x, "继续");
+      await Bun.sleep(5);
+      await asks();
+      await until(() => sends.some((s) => !!s.media?.length));
+      expect(cards()).toHaveLength(0);
     });
     test(`${id}: the receiving task stopped while a file is on its way: it waits, and comes once they go on with it`, async () => {
       const to = id === "t1" ? "t1" : "test1";

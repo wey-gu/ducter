@@ -138,7 +138,7 @@ export function createBringFiles(o: {
     log,
     on: () => true,
     asksFirst: (id?: string) => !!o.standing?.asksFirst(id),
-    live: (id: string) => !GONE.has(tasks.get(id)?.attention ?? "dropped") && !tasks.stoppedAt(id) && !o.stopped(id),
+    live: (id: string) => !GONE.has(tasks.get(id)?.attention ?? "dropped") && !o.stopped(id),
     standing: () => (o.standing?.list() ?? []).filter((s) => o.standing!.holds(s)),
     ...(o.someoneElse ? { someoneElse: o.someoneElse } : {}),
   });
@@ -152,8 +152,8 @@ export function createBringFiles(o: {
   const sameFiles = (taskId: string, a: BringFilesAsk) => a.items.map((it) => fileKey(taskId, a, it));
   /** Tried, and their computer was away. */
   const away = new Set<string>();
-  /** They stopped the task after this was let go: it waits. A Go of theirs on its card goes on with a task stopped before it. */
-  const waits = (d: BringDelivery) => (d.by || d.standing ? !!o.stopped(d.taskId) || tasks.stoppedAt(d.taskId) > 0 : tasks.stoppedAt(d.taskId) > (begun.get(d.bringId) ?? Infinity));
+  /** The task is stopped, by the door's own answer: it waits. A Go of theirs on its card goes on with a task stopped before it, not with one stopped since. */
+  const waits = (d: BringDelivery) => o.stopped(d.taskId) && (!!d.by || !!d.standing || tasks.stoppedAt(d.taskId) > (begun.get(d.bringId) ?? Infinity));
   /** What one task handed another and hasn't arrived, oldest first. */
   const queueOf = (from: string, to: string) => [...coming.values()].filter((d) => d.taskId === to && d.by?.taskId === from && !away.has(d.bringId));
   const overWords = (c: TaskCard | undefined) => (c?.attention === "superseded" ? "another task carries its work" : (c?.attention ?? "gone"));

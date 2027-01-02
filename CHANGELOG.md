@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.420 - 2027-01-03
+
+<!-- whats-new
+zh: Ducter 重启更快，更新时断开的时间更短
+en: Ducter starts faster, so an update cuts you off for less time
+-->
+
+**A shorter wait when Ducter restarts**
+
+- Ducter reads less when it starts. An app that connects while it starts now waits at the door and gets in as soon as it opens, where it used to be turned away and try again later.
+- A fresh partner session answers its first message sooner in a long conversation.
+- A call whose sender gave up while Ducter was starting is no longer carried out late, so one that was sent again runs once.
+
 ## 0.1.419 - 2027-01-03
 
 <!-- whats-new

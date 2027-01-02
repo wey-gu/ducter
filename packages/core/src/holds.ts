@@ -21,7 +21,8 @@ const BACK_OFF_MS = 60_000;
 const BACK_OFF_MAX_MS = 60 * 60_000;
 
 export interface Holds {
-  setAsk(a: HoldsAsk | undefined): void;
+  /** `later`: each work's own look at what wasn't read yet waits its turn there (a start, D1318). */
+  setAsk(a: HoldsAsk | undefined, later?: (fn: () => void) => void): void;
   /** Its list appeared: its opening and what came before are read now, however much room there is. */
   readAll(taskId: string): void;
   /** Resolves once every message there is of this task was read, or given up on. */
@@ -141,10 +142,11 @@ export function createHolds(o: {
   });
 
   return {
-    setAsk(a) {
+    setAsk(a, later) {
       ask = a;
       // Words that weren't read as they came: under way since before this, and more of them than fit.
-      if (a) for (const id of o.live()) if (unread(o.said(id)).reduce((n, w) => n + tokensOf(w.text), 0) > OLDER_ROOM / 2) read(id);
+      const look = (id: string) => void (ask && !stopped && unread(o.said(id)).reduce((n, w) => n + tokensOf(w.text), 0) > OLDER_ROOM / 2 && read(id));
+      if (a) for (const id of o.live()) later ? later(() => look(id)) : look(id);
     },
     readAll: (taskId) => void (ask && read(taskId)),
     settled: (taskId) => (waiting.has(taskId) && !timer ? new Promise((r) => waiting.get(taskId)!.push(r)) : Promise.resolve()),

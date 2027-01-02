@@ -159,6 +159,7 @@ func TestConvFindShots(t *testing.T) {
 				paper := map[bool]string{true: "dark", false: "light"}[dark]
 				base := func() (*App, *ui.Tester) {
 					app, _ := iaApp(t, lang)
+					app.LocaleFixed, app.L = true, i18n.New(lang)
 					app.Status = client.Connected
 					app.Receive(protocol.ServerFrame{T: "events", Events: cfEvents()})
 					app.Receive(protocol.ServerFrame{T: "partners", Partners: []protocol.PartnerInfo{

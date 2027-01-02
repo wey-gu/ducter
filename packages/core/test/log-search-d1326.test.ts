@@ -133,3 +133,77 @@ test("a hold is said in one line that names the read, never its words; none when
   expect(lines[0]).not.toContain("secretword");
   expect(holdLine(3_000, 2_900)).toContain("Not the Log");
 });
+
+test("what is forgotten while it is looked for isn't found", async () => {
+  const own = tempDir();
+  const l = openLog({ path: join(own.dir, "ducter.db"), persona: "default" });
+  for (let i = 0; i < 20; i++) l.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: `权限 ${i}` } } as never);
+  const looking = l.search("权限");
+  const db = new Database(join(own.dir, "ducter.db"));
+  db.exec("DELETE FROM events_bg; DELETE FROM events_fts;");
+  db.close();
+  l.forget({ again: [] } as never);
+  expect((await looking).hits).toEqual([]);
+  l.close();
+  own.cleanup();
+});
+
+/** A reader whose answers come when the test says. */
+const held = () => {
+  const said: { sql: string; args: (string | number)[]; go: () => void }[] = [];
+  const real = openReader(path);
+  const r: LogReader = { close: () => real.close(), all: <T>(sql: string, args: (string | number)[]) => new Promise<T[]>((ok, no) => void said.push({ sql, args, go: () => void real.all<T>(sql, args).then(ok, no) })) };
+  const next = async () => {
+    for (let i = 0; i < 2_000 && !said.length; i++) await Bun.sleep(1);
+    return said.shift()!;
+  };
+  return { r, said, next };
+};
+
+test("what the person waits for goes before a tool's search, between two of its statements", async () => {
+  const h = held();
+  const search = createSearch<{ seq: number }>({ reader: h.r, head: () => log.head() });
+  const done: string[] = [];
+  const tool = search("q7").then(() => done.push("tool"));
+  const another = search("q8").then(() => done.push("another tool"));
+  const running = await h.next();
+  const find = search("权限", { first: true }).then(() => done.push("find"));
+  const theirs = await h.next(); // while the tool's statement still runs
+  expect(theirs.args.join()).toContain("权限");
+  running.go(); // the tool's came back: its next one waits
+  await Bun.sleep(20);
+  expect(h.said).toHaveLength(0);
+  theirs.go();
+  while (!done.length) {
+    const x = await h.next();
+    expect(x.args.join()).not.toContain("q7");
+    x.go();
+    await Bun.sleep(5);
+  }
+  expect(done).toEqual(["find"]);
+  while (done.length < 3) (await h.next()).go(), await Bun.sleep(2);
+  await Promise.all([tool, another, find]);
+  expect(done).toEqual(["find", "tool", "another tool"]);
+  h.r.close();
+});
+
+test("who gave up waiting is told at once, though its statement still runs, and holds nobody back after it", async () => {
+  const h = held();
+  const search = createSearch<{ seq: number }>({ reader: h.r, head: () => log.head() });
+  const gone = new AbortController();
+  const first = search("权限", { first: true, signal: gone.signal }).then(() => "found", () => "ended");
+  const running = await h.next();
+  const tool = search("部署");
+  gone.abort();
+  expect(await first).toBe("ended");
+  running.go();
+  let over = false;
+  void tool.then(() => (over = true));
+  while (!over) {
+    const x = h.said.shift();
+    if (x) expect(x.args.join()).not.toContain("权限"), x.go();
+    await Bun.sleep(1);
+  }
+  expect((await tool).rows.length).toBeGreaterThan(0);
+  h.r.close();
+});

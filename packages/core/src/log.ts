@@ -574,7 +574,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
     // D1326: never on the loop: log-search.ts.
     search: async (query, o) => {
-      const { rows, backTo } = await search(query, o);
+      let was = redone;
+      let { rows, backTo } = await search(query, o);
+      // Something was forgotten meanwhile: what was found may still have its words.
+      while (redone !== was) (was = redone), ({ rows, backTo } = await search(query, o));
       return { hits: rows.map(toEvent), ...(backTo ? { backTo } : {}) };
     },
 

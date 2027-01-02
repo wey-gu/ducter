@@ -323,6 +323,29 @@ test("recall: only on recall intent, only hits that share most of the message's 
   expect(r.admitted.map((h) => h.seq)).toEqual([1]);
   expect(await autoRecall(w.log, "帮我修一下向量库", 5)).toBeNull(); // no recall intent
   expect((await autoRecall(w.log, "上次那个向量库", 1))!.admitted).toEqual([]); // inside the window: nothing to add
+  // D1326: a search that doesn't come back is given up, and asked to go before a tool's.
+  let asked: { first?: boolean } = {};
+  const stuck = { ...w.log, search: (_q: string, o: { first?: boolean; signal?: AbortSignal }) => ((asked = o), new Promise((_, no) => o.signal!.addEventListener("abort", () => no(o.signal!.reason)))) } as unknown as typeof w.log;
+  await expect(autoRecall(stuck, "上次我们说的向量库是怎么定的？", 5, { ms: 5 })).rejects.toThrow();
+  expect(asked.first).toBe(true);
+});
+
+test("D1326: a recall that is given up leaves the turn as it is, with no marker in it", async () => {
+  const clock = new FakeClock();
+  const dir = mkdtempSync(join(tmpdir(), "ducter-recall-"));
+  const fc = fakeCore(clock, dir);
+  let asked = 0;
+  fc.core.log.search = async () => (asked++, Promise.reject(new DOMException("over the time", "TimeoutError")));
+  const fr = fakeRunner((_input, s) => (s.say("好的。"), s.end()));
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, prewarm: false, onError: () => {}, autoRecall: true, spine: { writer: cueWriter(), store: memorySpineStore(), cut: SMALL, pokeMs: 0 } });
+  partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "上次我们说的向量库是怎么定的？" } }));
+  await partner.idle();
+  expect(asked).toBe(1);
+  const input = fr.sessions[0]!.inputs[0]!;
+  expect(input).toContain("向量库是怎么定的");
+  expect(input).not.toContain("\u0000");
+  await partner.close();
+  rmSync(dir, { recursive: true, force: true });
 });
 
 test("partner: a cold session reads digests, the ledger and the window; digests are written after turns; a warm one past budget re-cuts", async () => {

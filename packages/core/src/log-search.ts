@@ -28,8 +28,10 @@ export interface SearchAsk {
   stream?: string;
   limit?: number;
   beforeSeq?: number;
-  /** Whoever asked is gone: nothing more is read. */
+  /** Whoever asked is gone: nothing more is read, and it is over at once. */
   signal?: AbortSignal;
+  /** The person waits for it (their own Find, what a message of theirs recalls): before any tool's, between two of its statements. */
+  first?: boolean;
 }
 export interface SearchGot<R> {
   rows: R[];
@@ -42,11 +44,14 @@ export interface SearchLimits {
 }
 
 export function createSearch<R extends { seq: number }>(d: { reader: LogReader; head: () => number } & SearchLimits) {
-  const { all } = d.reader;
+  /** The person's, asked and not yet answered: a tool's search reads nothing until they are. */
+  let waiting = 0;
+  let free = Promise.withResolvers<void>();
+  type All = LogReader["all"];
   const IN_STREAM = (id: string) => `AND EXISTS (SELECT 1 FROM events INDEXED BY events_stream WHERE stream = ? AND seq = ${id})`;
 
   /** The newest events that hold every word. */
-  async function exact(terms: string[], q: SearchAsk, stop: () => void): Promise<{ seqs: number[]; backTo?: string }> {
+  async function exact(all: All, terms: string[], q: SearchAsk, stop: () => void): Promise<{ seqs: number[]; backTo?: string }> {
     const long = terms.filter((t) => chars(t).length >= 3);
     const pairs = terms.filter(isPair);
     const short = terms.filter((t) => chars(t).length < 3 && !isPair(t));
@@ -99,7 +104,7 @@ export function createSearch<R extends { seq: number }>(d: { reader: LogReader; 
   }
 
   /** The best by BM25, any word: scored from the index, with no event read for it. */
-  async function ranked(query: string, q: SearchAsk): Promise<number[]> {
+  async function ranked(all: All, query: string, q: SearchAsk): Promise<number[]> {
     const match = bigramQuery(query);
     if (!match) return [];
     try {
@@ -117,9 +122,14 @@ export function createSearch<R extends { seq: number }>(d: { reader: LogReader; 
     const terms = query.trim().split(/\s+/).filter(Boolean);
     if (!terms.length) return { rows: [] };
     const stop = () => q.signal?.throwIfAborted();
-    const { seqs, backTo } = await exact(terms, q, stop);
+    const all: All = async (sql, args) => {
+      while (!q.first && waiting) await free.promise;
+      stop();
+      return d.reader.all(sql, args);
+    };
+    const { seqs, backTo } = await exact(all, terms, q, stop);
     stop();
-    const best = await ranked(query, q);
+    const best = await ranked(all, query, q);
     stop();
     const found = [...new Set([...seqs, ...best])];
     const cut = backTo ? { backTo } : {};
@@ -138,11 +148,27 @@ export function createSearch<R extends { seq: number }>(d: { reader: LogReader; 
     return { rows: order.flatMap((s) => by.get(s) ?? []), ...cut };
   }
 
-  let last: Promise<unknown> = Promise.resolve();
-  /** One at a time: two at once only make each other's disk slower. */
+  /** When `signal` ends, so does the wait: a statement that is running isn't waited for. */
+  const orGone = <T>(p: Promise<T>, signal?: AbortSignal): Promise<T> =>
+    !signal
+      ? p
+      : new Promise((ok, no) => {
+          const gone = () => no(signal.reason);
+          if (signal.aborted) return gone();
+          signal.addEventListener("abort", gone, { once: true });
+          p.then(ok, no).finally(() => signal.removeEventListener("abort", gone));
+        });
+  const last: { first: Promise<unknown>; then: Promise<unknown> } = { first: Promise.resolve(), then: Promise.resolve() };
+  /** One at a time, the person's own first: two at once only make each other's disk slower. */
   return (query: string, q: SearchAsk = {}): Promise<SearchGot<R>> => {
-    const mine = last.then(() => (q.signal?.throwIfAborted(), find(query, q)));
-    last = mine.catch(() => {});
-    return mine;
+    const lane = q.first ? "first" : "then";
+    if (q.first) waiting++;
+    const mine = last[lane].then(() => (q.signal?.throwIfAborted(), find(query, q)));
+    last[lane] = mine.catch(() => {}).then(() => {
+      if (!q.first || --waiting) return;
+      free.resolve();
+      free = Promise.withResolvers();
+    });
+    return orGone(mine, q.signal);
   };
 }

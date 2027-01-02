@@ -168,7 +168,7 @@ async function streamHits(
   sentinel: { full: boolean; backTo?: string },
   signal?: AbortSignal,
 ): Promise<void> {
-  const { hits: events, backTo } = await log.search(q, { stream, ...(beforeSeq != null ? { beforeSeq } : {}), limit: FETCH, ...(signal ? { signal } : {}) });
+  const { hits: events, backTo } = await log.search(q, { stream, ...(beforeSeq != null ? { beforeSeq } : {}), limit: FETCH, first: true, ...(signal ? { signal } : {}) });
   if (backTo && backTo > (sentinel.backTo ?? "")) sentinel.backTo = backTo;
   if (events.length >= FETCH) sentinel.full = true;
   for (const e of events) {

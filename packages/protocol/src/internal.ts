@@ -70,9 +70,9 @@ export interface LogStore {
   age?(): string;
   /**
    * FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/log-search.ts); best match first. Beside the loop, one at a
-   * time; `signal`: whoever asked is gone. `backTo`: it looked no further back than this time (words too short for an index).
+   * time; `signal`: whoever asked is gone; `first`: the person waits for it, so it goes before any tool's. `backTo`: it looked no further back than this time (words too short for an index).
    */
-  search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number; signal?: AbortSignal }): Promise<LogFound>;
+  search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number; signal?: AbortSignal; first?: boolean }): Promise<LogFound>;
   head(): number;
   subscribe(fn: (e: LogEvent) => void): () => void;
   /**

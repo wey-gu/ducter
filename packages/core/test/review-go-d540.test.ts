@@ -39,7 +39,7 @@ function boot(earnedAsk?: (p: string) => Promise<{ text: string }>) {
   const t = tempDir();
   const clock = new FakeClock(NOW);
   const gh = fakeGh([pr("nowledge-co/nowledge-labs-website", 551, "fix(labs): restore Inception heading hierarchy in all locales"), pr("nowledge-co/mem", 11041, "fix(codex): sync new messages after history conflicts"), pr("acme/site", 7, "Pricing page")], { login: "wey-gu" });
-  const core: Core = startCore({ ...(earnedAsk ? { earnedAsk } : {}), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, askRead: async (p: string) => (seen.push(p), mid.does?.(), mid.down ? { text: "sorry" } : (rounded(p) ?? { text: "{}" })), taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
+  const core: Core = startCore({ ...(earnedAsk ? { earnedAsk } : {}), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, askRead: async (p: string) => (seen.push(p), mid.does?.(), mid.down ? { text: "sorry" } : (rounded(p) ?? { text: "{}" })), taskSources: { ghRun: (async (args: string[], o: never) => (mid.slow && args.some((a) => a.endsWith("/reviews")) && (await Bun.sleep(mid.slow)), gh.run(args, o))) as typeof gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
   stops.push(t.cleanup, () => core.stop());
   core.settings.set({ language: "zh" });
   core.setPartner({ onTrigger: () => {} });
@@ -188,8 +188,8 @@ test("a review task's goes carry the review permission; any other task's don't",
 
 /** What the reader was asked, what happens while it reads, and whether it answers anything of use. */
 const seen: string[] = [];
-const mid: { does?: () => void; down?: boolean } = {};
-afterEach(() => void ((seen.length = 0), delete mid.does, delete mid.down));
+const mid: { does?: () => void; down?: boolean; /** ms GitHub takes to post one. */ slow?: number } = {};
+afterEach(() => void ((seen.length = 0), delete mid.does, delete mid.down, delete mid.slow));
 /** A reader that heeds the prompt's rounds: a line from an earlier one counts only when it names a pull request the step names. */
 const rounded = (p: string) => {
   const read = wordsAlone(p, true, "先别发", "发吧");
@@ -402,9 +402,10 @@ test("D1282: a Go on a review's card while the next round is being read posts it
   const card = openCards(b)[0]!;
   mid.down = false;
   let n = 0;
+  mid.slow = 60;
   mid.does = () => void (++n === 1 && (b.clock.advance(1000), b.core.decisions.decide(card.decisionId, "go")));
   await next(b, REVIEWED(A));
-  await Bun.sleep(50);
+  await Bun.sleep(200);
   await flush();
   expect(n).toBeGreaterThan(0);
   expect(posted(b)).toEqual(["#551"]);

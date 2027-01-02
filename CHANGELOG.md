@@ -4,7 +4,7 @@
 
 <!-- whats-new
 zh: 更新之后第一次打开网页和手机端，马上就有内容
-en: The first open after an update shows your screen right away, on the web and the phone
+en: After an update, the web and phone page opens right away
 -->
 
 **The web and phone page opens faster**

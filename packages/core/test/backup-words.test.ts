@@ -121,3 +121,16 @@ test("its own folder stays its own with key files of another in it, while this h
   dropNext(one.data);
   expect(readdirSync(join(dir, "disk"))).toEqual([basename(root)]);
 });
+
+for (const key of ["here", "gone"])
+  test(`with its folder deleted and its key ${key}, a new key takes other words still: the old folder may come back out of the trash`, async () => {
+    const [[a, b], [c]] = [sameWords(0), sameWords(1)];
+    const it = ducter("one", a, b, c);
+    await it.setUp(disk());
+    confirmLock(it.data);
+    await it.night(1);
+    rmSync(readConfig(it.data)!.on!.place.at, { recursive: true });
+    if (key === "gone") rmSync(join(it.data, "backup.key"));
+    expect(await it.setUp(disk(), { fresh: true })).toMatchObject({ ok: true, next: true, place: { at: expect.stringContaining(words(c)) } });
+    expect(readdirSync(join(dir, "disk"))).toEqual([`Ducter Backup ${words(c)}`]);
+  });

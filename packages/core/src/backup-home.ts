@@ -1201,8 +1201,13 @@ async function leftIn(at: Spots, master: Buffer): Promise<Former[]> {
 async function newPlace(dataDir: string, at: Spots, o: EngineOpts, begins: Former[] | undefined): Promise<SetUp> {
   const [passphrase, mark] = [newPassphrase(), newMark()];
   // One folder for each key (D1322): never one that is there already, in which the words of this one only happen to be the same.
+  // Nor one of the words its place has now: that folder may be gone just now, and come back out of a drive's trash or with its disk.
+  const c = readConfig(dataDir);
+  const now = ((w) => (w ? ("root" in w ? basename(w.root) : w.bucket.prefix.slice(0, -1)) : ""))((c?.on ?? c?.left)?.where);
+  const had = ((k) => k && wordsOf(idOf(k)))(readMaster(dataDir));
+  const isFree = (id: string) => !at.taken(id) && wordsOf(id) !== had && !now.includes(wordsOf(id));
   let master = (o.newKey ?? newMaster)();
-  while (at.taken(idOf(master))) master = (o.newKey ?? newMaster)();
+  while (!isFree(idOf(master))) master = (o.newKey ?? newMaster)();
   const lock = makeLock(master, passphrase, 1);
   await sweepNext(dataDir, o);
   const { where, store } = await at.own(idOf(master));

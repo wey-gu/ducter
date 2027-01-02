@@ -334,9 +334,9 @@ test("right after it came back from a drive nothing is a warning before the firs
 test("a file that is only in the cloud and doesn't come is one that can't be had now, never a damaged one", async () => {
   const h = await drive();
   await h.night(0);
-  const kinds = { all: /./, pieces: /^p\//, lists: /^m\//, keys: /^key-/, "one piece in three": /^p\/[0-4]/ };
+  const kinds = { all: /./, pieces: /^p\//, lists: /^m\//, keys: /^key-/, "one piece in three": /^p\// };
   for (const [what, is] of Object.entries(kinds)) {
-    const gone = filesIn(h.root).filter((x) => is.test(x)).map((x) => [join(h.root, x), join(h.root, dirname(x), `.${basename(x)}.icloud`)] as const);
+    const gone = filesIn(h.root).filter((x) => is.test(x)).sort().filter((_, i) => what !== "one piece in three" || i % 3 === 0).map((x) => [join(h.root, x), join(h.root, dirname(x), `.${basename(x)}.icloud`)] as const);
     expect(gone.length).toBeGreaterThan(0);
     for (const [a, b] of gone) renameSync(a, b);
     const l = await lookBack(join(dir, "nobody"), { folder: join(dir, "disk") }, h.words, { ...fast, folder: { waitMs: 1 } });

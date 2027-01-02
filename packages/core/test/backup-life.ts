@@ -40,7 +40,7 @@ import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type FoundAt, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { BUILT } from "../src/backup-clock.ts";
 import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readNext, readKey, readMaster, readStatus, runBackup, PlaceError, settlePlace, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
-import { type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, openLock, packKey, readKeyFile, tagOf, wordsOf } from "../src/backup-keys.ts";
+import { type BackupKey, idOf, isKeyOf, isLockOf, isAnothers, keyFrom, keyName, newMaster, openLock, packKey, readKeyFile, tagOf, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, type Entry, entryOf, lineOf, type LogPart, MISSING, openList, type PieceStore, seal, TABLES, unseal } from "../src/backup-pieces.ts";
 import { bucketStore, StoreError } from "../src/backup-store.ts";
 import { type Cloud, readUp, standing } from "../src/backup-up.ts";
@@ -48,6 +48,7 @@ import { FROM, leftView, readAgain, readLeft, settleAgain } from "../src/left-ou
 import { openLog } from "../src/log.ts";
 import { readBundle, writeBundle } from "../src/move-bundle.ts";
 import { arrive, incomingOf, incomingStand, sendLock, settleMove, whatIs } from "../src/move-state.ts";
+import { sameWords } from "./same-words.ts";
 
 const DAY = 86_400_000;
 /** What docs/backup.md says: everything there is read again within a month. */
@@ -629,6 +630,9 @@ export class Life {
     return this.folders.get(root);
   }
   /** Engine options for one job, with this fault. */
+  /** Two and two have the same three words, which by chance is one in 1.8 million (D1322): a new key often finds another's folder where its own would be. */
+  private keys = 0;
+  private newKey = (): Buffer => (this.keys < 8 ? sameWords(this.keys >> 1)[this.keys++ % 2]! : newMaster());
   private job(fault: Fault | undefined, end: (e: Kill) => void): EngineOpts {
     const nth = fault && "at" in fault ? fault.at : 0;
     let asked = 0;
@@ -765,7 +769,7 @@ export class Life {
       for (const f of this.folders.values()) if (f.cloud && (path === (f.path ??= realpathSync(f.root)) || path.startsWith(`${f.path}/`))) return f.says(path.slice(f.path.length + 1));
       return undefined;
     };
-    return { share: 1, pieceBytes: PIECE, cloud, places: { home: this.drive ? join(this.root, "person") : "/nonexistent", platform: "linux", env: {}, mounts: "", running: ["dropbox"] }, now: () => this.t, over, store };
+    return { share: 1, pieceBytes: PIECE, cloud, places: { home: this.drive ? join(this.root, "person") : "/nonexistent", platform: "linux", env: {}, mounts: "", running: ["dropbox"] }, now: () => this.t, over, store, newKey: () => this.newKey() };
   }
   /** Runs one, or kills it: then it never comes back, and only its lock is gone, as with a dead process. */
   private async done<T>(dir: string, fault: Fault | undefined, f: (o: EngineOpts) => Promise<T>): Promise<T | "killed"> {
@@ -1047,7 +1051,7 @@ export class Life {
     return this.tried.get(as)!;
   }
   /** Of this home's key, by its name or by its key files' names. */
-  private isMine = (f: Folder, h: Home) => ((m) => Boolean(m && (basename(f.root).endsWith(wordsOf(idOf(m))) || [...f.all.keys()].some((n) => isKeyOf(idOf(m), n)))))(readMaster(h.dir));
+  private isMine = (f: Folder, h: Home) => ((m) => Boolean(m && ((basename(f.root).endsWith(wordsOf(idOf(m))) && !isAnothers(idOf(m), [...f.all.keys()])) || [...f.all.keys()].some((n) => isKeyOf(idOf(m), n)))))(readMaster(h.dir));
   /** What the person has for it, while it opens it. */
   private passOf = (f: Folder) => ((words) => (words && this.opens(f, words) ? words : undefined))(this.passwords.get(f.id));
 

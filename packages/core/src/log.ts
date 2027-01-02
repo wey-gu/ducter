@@ -166,6 +166,11 @@ export const MARKED_TEXT = "review_report";
 // Literal, never bound: SQLite uses a partial index only when the query repeats its condition word for word.
 const MARKED = `kind = 'task_event' AND (${[...MARKED_KEYS.map((k) => JSON.stringify(k)), MARKED_TEXT].map((x) => `instr(body, '${x}') > 0`).join(" OR ")})`;
 const MARKED_INDEX = `CREATE INDEX events_marked ON events(seq) WHERE ${MARKED}`;
+/**
+ * D1318: the marked ones of the tasks' own lines. Which they are is known from the index alone; the rows come from the lines, which
+ * lie together and are what an update reads ahead (D1205). In the events each was its own trip to the disk.
+ */
+const FROM_MARKED = `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines WHERE seq IN (SELECT seq FROM events INDEXED BY events_marked WHERE ${MARKED}))`;
 const markedKeys: ReadonlySet<string> = new Set(MARKED_KEYS);
 /** Marks no Ducter wrote before a day: until the tasks' own lines are whole, nothing older is walked for one. */
 const SINCE: Record<string, string> = { endedByPerson: "2026-12-26" }; // D1214, 2026-12-28
@@ -430,7 +435,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   const dataVersion = db.query("PRAGMA data_version");
   let start: StartReads | undefined = opts.starting
     ? createStartReads({
-        load: (kind) => db.query(`SELECT * FROM ${hasFacts ? "events INDEXED BY events_facts" : "events"} WHERE ${FACTS} AND kind = ? ORDER BY seq`).all(kind) as Row[],
+        load: (kind, newest) => {
+          const all = `SELECT * FROM ${hasFacts ? "events INDEXED BY events_facts" : "events"} WHERE ${FACTS} AND kind = ? ORDER BY seq`;
+          return (newest === undefined ? db.query(all).all(kind) : (db.query(`${all} DESC LIMIT ?`).all(kind, newest) as Row[]).reverse()) as Row[];
+        },
         version: () => (dataVersion.get() as { data_version: number }).data_version,
         toEvent: (r) => toEvent(r),
       })
@@ -449,6 +457,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
   // D1279: which views read what, so an event makes only those again that would have read it.
   const reads = createReadLog(() => (dataVersion.get() as { data_version: number }).data_version);
+  let redone = 0;
+  const wasRedone = () => (redone++, reads.redone());
 
   const read: LogStore["read"] = (q = {}) => {
     const held = start?.read(q);
@@ -462,7 +472,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       for (const k of late) for (const e of read({ ...q, has: [k], fromSeq: Math.max(1, firstOn(SINCE[k]!)) })) found.set(e.seq, e);
       return [...found.values()].sort((a, b) => a.seq - b.seq);
     }
-    const { stream, fromSeq, beforeSeq, limit = 1000, kinds, origin, has, text, lines: own } = q;
+    const { stream, fromSeq, beforeSeq, limit = 1000, kinds, origin, has, text, lines: own, last } = q;
     const where: string[] = [];
     const args: (string | number)[] = [];
     if (stream) (where.push("stream = ?"), args.push(stream));
@@ -480,12 +490,12 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     const ofLines = !!own && kinds?.length === 1 && kinds[0] === "task_event";
     // D1178: every task's events at once, for marks the index holds (fewer still than the lines). One task's own go by its stream.
     const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
-    if (marked) where.push(MARKED);
     // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
     // and by the stream's own index each row is its own trip to the disk.
     const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
     const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
     if (facts) where.push(FACTS);
+    if (last && kinds?.length === 1) (where.push(`seq NOT IN (SELECT supersedes FROM events ${hasFacts ? "INDEXED BY events_facts " : ""}WHERE ${FACTS} AND kind = ? AND supersedes IS NOT NULL)`), args.push(kinds[0]!));
     const ask = (from: string, more: string[]): Row[] => {
       const all = [...where, ...more];
       const cond = all.length ? `WHERE ${all.join(" AND ")}` : "";
@@ -496,22 +506,25 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
           : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
       return db.query(sql).all(...args, limit) as Row[];
     };
-    // D1273: a mark few lines carry, in every task: only the lines that have it are gone through.
-    const few = ofLines && !stream ? (has?.length ? has.map((k) => JSON.stringify(k)) : text ? [text] : []) : [];
+    // D1273: a mark few lines carry, in every task or in one: only the lines that have it are gone through.
+    const few = ofLines ? (has?.length ? has.map((k) => JSON.stringify(k)) : text ? [text] : []) : [];
     const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
     // D1316: the newest of several kinds in one stream: each kind's own newest by the index alone, then those rows. SQLite by
     // itself walks the stream back through everything else in it (10 ms to find that a long task has no waits, and 0.03 so).
-    const each = stream && fromSeq == null && !origin && !has?.length && !text && !own && !facts && limit > 0 ? [...new Set(kinds)] : [];
-    const newest = () => {
-      const one = `SELECT seq FROM (SELECT seq FROM events INDEXED BY events_stream_kind WHERE stream = ? AND kind = ?${beforeSeq != null ? " AND seq < ?" : ""} ORDER BY seq DESC LIMIT ?)`;
-      const sql = `SELECT * FROM (SELECT * FROM events WHERE seq IN (${each.map(() => one).join(" UNION ALL ")}) ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
-      return db.query(sql).all(...each.flatMap((k) => [stream!, k, ...(beforeSeq != null ? [beforeSeq] : []), limit]), limit) as Row[];
+    const each = stream && !origin && !has?.length && !text && !own && !facts && limit > 0 ? [...new Set(kinds)] : [];
+    // D1318: and going forward from a place: the person's words in a conversation were found by going through all that was ever
+    // written there (nine tenths of what a fresh session waited for before its model was called).
+    const byKind = () => {
+      const to = fromSeq != null ? "ASC" : "DESC";
+      const one = `SELECT seq FROM (SELECT seq FROM events INDEXED BY events_stream_kind WHERE stream = ? AND kind = ?${fromSeq != null ? " AND seq >= ?" : ""}${beforeSeq != null ? " AND seq < ?" : ""} ORDER BY seq ${to} LIMIT ?)`;
+      const sql = `SELECT * FROM (SELECT * FROM events WHERE seq IN (${each.map(() => one).join(" UNION ALL ")}) ORDER BY seq ${to} LIMIT ?) ORDER BY seq ASC`;
+      return db.query(sql).all(...each.flatMap((k) => [stream!, k, ...(fromSeq != null ? [fromSeq] : []), ...(beforeSeq != null ? [beforeSeq] : []), limit]), limit) as Row[];
     };
     const rows =
-      (each.length > 1 ? newest() : undefined) ??
+      (each.length > 1 ? byKind() : undefined) ??
       (few.length ? lines.read(() => (lines.marked(few) ? ask(fromMarks(few), []) : undefined)) : undefined) ??
-      (ofLines && !marked ? lines.read(() => ask(text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
-      ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
+      (ofLines ? lines.read(() => ask(marked ? FROM_MARKED : text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
+      ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(marked ? [MARKED] : []), ...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
     const got = rows.map(toEvent);
     watchReads.fn?.(q, got, false, opts.path);
     reads.read(q, got);
@@ -541,6 +554,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
     read,
     wouldRead: (q) => reads.read(q),
+    age: () => `${redone} ${(dataVersion.get() as { data_version: number }).data_version}`,
 
     words(fromSeq, beforeSeq, steps) {
       const step = `(kind = 'task_event' AND instr(body, '"role":"tool"') > 0)`;
@@ -618,7 +632,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
           }).immediate();
         } catch (err) {
           start?.forget(); // its events are undone with the number: what was held of them goes too
-          reads.redone();
+          wasRedone();
           throw err;
         } finally {
           headSeq = (maxSeq.get() as { h: number }).h;
@@ -637,11 +651,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), reads.redone(), lies(), washSoon();
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), wasRedone(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
       start?.forget();
-      reads.redone(), lies(), washSoon();
+      wasRedone(), lies(), washSoon();
     },
 
     spine,

@@ -69,3 +69,37 @@ export async function* inPieces(log: Pick<LogStore, "read" | "head">, q: { strea
     at = end;
   }
 }
+
+/** One going-through: what it made, how far it has read, and the age of the Log it read. Another age is another one, never this one begun again. */
+interface Fill<T> {
+  it: T;
+  upTo: number;
+  age: string | undefined;
+  going?: Promise<void>;
+}
+/**
+ * What a part knows from every event of these kinds, and goes on knowing (D1318): gone through in pieces the first time, then only
+ * what was written since. Begun anew when something already in the Log was changed (a forget, another program's write). Whoever asks
+ * gets one that has read all there was when they asked, of a Log that is still that one: never one half made, whoever else asks meanwhile.
+ */
+export function grown<T>(log: Pick<LogStore, "read" | "head" | "age">, q: { kinds: LogEvent["kind"][]; from?: number }, begin: () => T, add: (to: T, e: LogEvent) => void): (pause?: () => Promise<void>) => Promise<T> {
+  let fill: Fill<T> | undefined;
+  const more = async (f: Fill<T>, pause?: () => Promise<void>) => {
+    const head = log.head();
+    for await (const e of inPieces(log, { kinds: q.kinds, from: f.upTo + 1 }, pause)) {
+      if (log.age?.() !== f.age) return;
+      add(f.it, e);
+      f.upTo = e.seq;
+    }
+    if (log.age?.() === f.age) f.upTo = Math.max(f.upTo, head);
+  };
+  return async (pause) => {
+    for (const asked = log.head(); ; ) {
+      const age = log.age?.();
+      if (!fill || fill.age !== age) fill = { it: begin(), upTo: (q.from ?? 0) - 1, age };
+      const f = fill;
+      if (!f.going && f.upTo >= asked) return f.it;
+      await (f.going ??= more(f, pause).finally(() => (f.going = undefined)));
+    }
+  };
+}

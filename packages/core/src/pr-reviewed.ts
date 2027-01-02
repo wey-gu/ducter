@@ -121,7 +121,8 @@ function maker(m: Makers, e: LogEvent): void {
 }
 /** What was said that may mean one pull request, by the names it goes by now. */
 interface Spoken {
-  spoke: { id: string; at: string; seq: number; text: string }[];
+  /** Never the words themselves: two hundred pull requests' worth would stay. `head`: it says the present commit; `names`: it may name this one. */
+  spoke: { id: string; at: string; seq: number; head: boolean; names: boolean }[];
   given: string[];
   owns: Set<string>;
 }
@@ -134,6 +135,7 @@ interface OfTask {
 interface Known { makers: (pause?: () => Promise<void>) => Promise<Makers>; spoken: Map<string, { key: string; of: (pause?: () => Promise<void>) => Promise<Spoken> }>; of: OfTask }
 const SPOKEN_MOST = 200;
 const known = new WeakMap<LogStore, Known>();
+const makersOf = (log: LogStore) => grown(log, { kinds: ["commits_made", "job_status", "owned_news"] }, (): Makers => ({ heads: new Map(), made: new Map(), last: new Map(), opened: new Map() }), maker);
 function knownOf(o: ReviewDeps): Known {
   const { log } = o;
   let k = known.get(log);
@@ -141,7 +143,7 @@ function knownOf(o: ReviewDeps): Known {
   const read = (id: string, kinds: LogEvent["kind"][], text?: string) => log.read({ stream: `task:${id}`, kinds, ...(text ? { text, limit: Number.MAX_SAFE_INTEGER } : { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }) });
   const keep = <V>(name: string, make: (id: string) => V) => (o.kept ? o.kept.view(name, make) : make);
   k = {
-    makers: grown(log, { kinds: ["commits_made", "job_status", "owned_news"] }, (): Makers => ({ heads: new Map(), made: new Map(), last: new Map(), opened: new Map() }), maker),
+    makers: makersOf(log),
     spoken: new Map(),
     of: {
       opens: keep("a review: how a task was opened", (id) => read(id, ["task_open"]).map((e) => ({ at: e.ts, seq: e.seq, b: e.body as Bodies["task_open"] }))),
@@ -156,6 +158,12 @@ function knownOf(o: ReviewDeps): Known {
   };
   known.set(log, k);
   return k;
+}
+
+/** Memory is low: read again when it is asked for (D524). What a task said is the kept views' own, within their bound. */
+export function forgetReviews(log: LogStore): void {
+  const k = known.get(log);
+  if (k) k.spoken.clear(), (k.makers = makersOf(log));
 }
 
 /** The pull request as GitHub has it: what it may be called by, its commits and those its earlier heads held, when it was opened and its head was written. */
@@ -206,7 +214,7 @@ export async function independentReview(o: ReviewDeps, a: AskedOf, now?: Bodies[
         }
         if ((e.body as Bodies["checkpoint"]).owns?.some((x) => prIdentity(x)?.toLowerCase() === pr.toLowerCase())) to.owns.add(id);
         const text = say(e);
-        if (means(text)) to.spoke.push({ id, at: e.ts, seq: e.seq, text });
+        if (means(text)) to.spoke.push({ id, at: e.ts, seq: e.seq, head: has(text), names: mayNamePr(text, repo, n) });
       }),
     };
   }
@@ -222,7 +230,7 @@ export async function independentReview(o: ReviewDeps, a: AskedOf, now?: Bodies[
   const [here1, there] = [m0.last.get(repo.split("/")[1]!.toLowerCase()), m0.last.get("")];
   for (const id of new Set([...(here1?.keys() ?? []), ...(there?.keys() ?? [])])) makers.set(id, [here1?.get(id), there?.get(id)].filter((x) => !!x).sort((x, y) => y!.seq - x!.seq)[0]!.at);
   const behind = new Set<string>([...commits.flatMap((c) => [...(made.get(c) ?? [])]), ...(m0.opened.get(`${repo.toLowerCase()}/pull/${n}`) ?? []), ...s0.owns]);
-  if (now && means(sayReport(now))) spoke.push({ id: now.taskId, at: "now", seq: ALL, text: sayReport(now) });
+  if (now && means(sayReport(now))) spoke.push({ id: now.taskId, at: "now", seq: ALL, head: has(sayReport(now)), names: mayNamePr(sayReport(now), repo, n) });
   for (const id of [...spoke.map((x) => x.id), ...hands.flatMap((h) => [h.taskId, h.from.task])]) if (id && o.branchOf(id) === branch) behind.add(id);
   const wrote = (id: string) => behind.has(id) || o.branchOf(id) === branch;
 
@@ -261,15 +269,15 @@ export async function independentReview(o: ReviewDeps, a: AskedOf, now?: Bodies[
     const from = log.read({ stream: `task:${by}`, fromSeq: 0, limit: 1 })[0]?.seq ?? 0;
     for await (const e of inPieces(log, { stream: `task:${by}`, kinds: ["task_event"], text: '"turnEnd":true', from }, pause)) if (e.ts >= given) turns.push(e);
     // Looked at as each of its turns ended, and once more after what it said of this commit.
-    const said = spoke.findLast((x) => x.id === by && has(x.text) && x.seq < ALL)?.seq ?? 0;
+    const said = spoke.findLast((x) => x.id === by && x.head && x.seq < ALL)?.seq ?? 0;
     const looks = notes.map((e) => ({ at: Date.parse(e.ts), from: (e.body as Bodies["commits_made"]).from ?? e.seq }));
     return looks.some((l) => l.from > said) && turns.every((t, i) => looks.some((l) => l.from >= t.seq && (l.at - Date.parse(t.ts) < 60_000 || l.from < (turns[i + 1]?.seq ?? ALL))));
   };
 
   let unsure: Independent | undefined;
-  for (const by of [...new Set(spoke.filter((x) => has(x.text)).map((x) => x.id))].reverse()) {
+  for (const by of [...new Set(spoke.filter((x) => x.head).map((x) => x.id))].reverse()) {
     const h = asked(by).find((x) => x.to);
-    const before = (x: (typeof spoke)[number]) => x.id === by && (h!.seq === undefined ? x.at < h!.at : x.seq < h!.seq) && mayNamePr(x.text, repo, n);
+    const before = (x: (typeof spoke)[number]) => x.id === by && (h!.seq === undefined ? x.at < h!.at : x.seq < h!.seq) && x.names;
     if (!h || wrote(by) || kin(by) || !log.read({ stream: `task:${by}`, kinds: ["task_event"], text: '"tool"', limit: 1 }).length || spoke.some(before)) continue;
     const ids = new Set([...spoke.map((x) => x.id), ...behind, ...opened, ...hands.flatMap((x) => [x.taskId, x.from.task]), ...(o.going?.() ?? [])].filter((x): x is string => !!x));
     const others: TaskWords[] = [];

@@ -1968,8 +1968,7 @@ export function openConnections(opts: {
       // unasked could read as a double send): recorded failed, which wakes the partner to tell the
       // person and offer to send it again.
       const last = new Map<string, { b: Bodies["connection_call"]; stream: string }>();
-      // D1318: a window is seconds long and every start goes through this, so one cut off is among the newest few hundred.
-      for (const e of opts.log.read({ kinds: ["connection_call"], limit: 250 })) {
+      for (const e of opts.log.read({ kinds: ["connection_call"], limit: 5000 })) {
         const b = e.body as Bodies["connection_call"];
         if (b.words) last.set(b.callId, { b, stream: e.stream });
       }

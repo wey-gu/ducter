@@ -32,7 +32,7 @@ const HELD = 14_000;
 const ONE = { rows: 300, reads: 30, handed: 7_000 };
 const MORE: Record<string, { rows: number }> = {
   createDecisions: { rows: 1_500 }, // whether each answered card's words reached its task: each task's own lines
-  recoverTaskWrites: { rows: 5_000 }, // a write whose Go came and whose outcome didn't: its card can be days older, so the newest 5,000 calls
+  recoverWords: { rows: 5_000 }, // a send cut off in its undo window, however much was called since: the newest 5,000 calls, which the two recoveries after it are handed
   createRunner: { rows: 1_500 }, // where each task stood: the runner's marks in the tasks' own lines
 };
 
@@ -45,7 +45,7 @@ const KINDS = new Set<string>([
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
-  "connection_call", // never whole: the newest 5,000, which two recoveries look back through (a write cut off, a list cut off)
+  "connection_call", // never whole: the newest 5,000, which three recoveries look back through (a send, a write and a list cut off)
   "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 
@@ -146,7 +146,7 @@ const STILL_GROWS = new Set<string>([
   "createRunner (runner/src/runner.ts)",
   "createDecisions (core/src/decisions.ts) < wholeCore (core/src/core.ts)",
   // The newest 5,000 and no more: this small Log has fewer.
-  "recoverTaskWrites (core/src/connections.ts) < recoverTaskWrites (core/src/plugins/source-broker.ts)",
+  "recoverWords (core/src/connections.ts) < recoverWords (core/src/plugins/source-broker.ts)",
   // A kind's whole history, most of it for the newest of each thing.
   ...["task_state", "connection_call", "subject_card", "waiter", "checkpoint", "report", "keep_round"].map((k) => `all of ${k}`),
 ]);

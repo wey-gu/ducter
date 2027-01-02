@@ -198,7 +198,8 @@ import { ownWordsOf, personLine, personTurn, piecesOf, type SomeoneElse } from "
 import { createStill } from "./still-true.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
-import { independentReview } from "./pr-reviewed.ts";
+import { forgetReviews, independentReview } from "./pr-reviewed.ts";
+import { gaveUp } from "./gave-up.ts";
 import { handsOver, mayNamePr } from "./hands-over.ts";
 import { holdingWords } from "./ask-gate.ts";
 import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
@@ -982,7 +983,8 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     hostname,
     port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
     idleTimeout: 120,
-    fetch: (req, srv) => answer(req, srv),
+    // Who gave up while they waited, and may have asked again since, is not acted for.
+    fetch: async (req, srv) => ((await gaveUp(req)) ? new Response(null, { status: 499 }) : answer(req, srv)),
     // D228: the self-check's socket says the check string and closes; every other socket is Ducter's.
     websocket: {
       pong: (w) => sockets.pong(w),
@@ -6620,6 +6622,7 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();
+      forgetReviews(log);
     },
     onStill(fn) {
       stillFn = fn;

@@ -324,6 +324,17 @@ more("the disk is pulled out in the middle of a night, and put back: said, nothi
 
 // ---------- whole ones ----------
 
+test("a night whose Ducter died before the night's own process had begun ends at once, and makes nothing", async () => {
+  const { folder } = await ready();
+  const dead = Bun.spawn(["/usr/bin/true"]);
+  await dead.exited;
+  const night = spawn([MAIN, "backup", "job", "--data-dir", folder], JSON.stringify({ do: "run", by: dead.pid }));
+  expect(await night.exited).toBe(3);
+  expect(readStatus(folder).last).toBeUndefined();
+  const mine = spawn([MAIN, "backup", "job", "--data-dir", folder], JSON.stringify({ do: "run", by: process.pid }));
+  expect({ code: await mine.exited, out: mine.out() }).toMatchObject({ code: 0, out: expect.stringContaining('"ok":true') });
+});
+
 test("a running Ducter backs itself up, is killed in the middle and goes on; lost for good, it starts elsewhere from the command line and goes on with the same backups", async () => {
   const free = [0, 0].map(() => Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }));
   const port = { old: free[0]!.port, new: free[1]!.port };

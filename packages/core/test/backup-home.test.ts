@@ -1985,3 +1985,12 @@ test("a picture that is missing is called what the person knows it by, and its n
   // It would outlive what the person has forgotten.
   for (const at of [data, other]) for (const f of readdirSync(at)) if (f.endsWith(".json")) expect([f, readFileSync(join(at, f), "utf8").includes("厨房")]).toEqual([f, false]);
 });
+
+test("every key file and every list there left empty, and its pieces good: the night makes both anew, and the passphrase opens them", async () => {
+  const data = home();
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  for (const f of readdirSync(root(), { recursive: true }) as string[]) if (/^(key-|place-|m\/)/.test(f) && statSync(join(root(), f)).isFile()) writeFileSync(join(root(), f), "");
+  expect(await nightOf(data, 1)).toMatchObject({ ok: true });
+  expect(looked(await lookBack(join(dir, "x"), folder(), words, fast)).backups.length).toBe(1);
+});

@@ -330,6 +330,10 @@ more("a stretch that becomes what it was before", async () => expect(await live(
 more("every entry that is missing is called back", async () => expect(await live(lifeOf(1003, 60))).toBeUndefined(), 120_000);
 
 /** Two of the lives with a drive that found something: what is above, on the way they came to it. */
+// D1325: each broke a rule by what the lives didn't know, and not by what the engine did.
+more("words that are forgotten may be gone from the cloud before what is left of them is there, also of an entry this home came back from before", async () => expect(await live(lifeOf(2009, 60))).toBeUndefined(), 120_000);
+more("chosen from a copy that somebody made of the folder, the folder itself is another place where nobody went on since", async () => expect(await live(lifeOf(1116, 60))).toBeUndefined(), 120_000);
+more("a passphrase that waits to be written down is made again with its files spoilt", async () => expect(await live(lifeOf(1048, 60))).toBeUndefined(), 120_000);
 for (const seed of [810008, 810009]) more(`a life with a drive, seed ${seed}`, async () => expect(await live(lifeOf(seed, 60, false, true))).toBeUndefined(), 120_000);
 
 const [from, many] = (process.env.DUCTER_LIVES ?? "").split("+").map(Number);

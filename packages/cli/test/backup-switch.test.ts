@@ -53,12 +53,12 @@ async function until(what: string, ok: () => unknown, ms = 30_000) {
   for (const end = Date.now() + ms; !(await (async () => ok())().catch(() => false)); await Bun.sleep(20))
     if (Date.now() > end) throw new Error(`timed out: ${what}\n${readdirSync(dir).filter((f) => f.endsWith(".log")).map((f) => `--- ${f}\n${readFileSync(join(dir, f), "utf8").slice(-1500)}`).join("\n")}`);
 }
-function spawn(args: string[], stdin = ""): Bun.Subprocess & { out: () => string } {
+function spawn(args: string[], stdin = ""): Bun.Subprocess & { out: () => string; errors: () => string } {
   const log = join(dir, `p${++n}.log`);
   const p = Bun.spawn([process.execPath, ...args], { env, stdin: new Blob([stdin]), stdout: Bun.file(log), stderr: Bun.file(`${log}.err.log`) });
   running.add(p);
   void p.exited.then(() => running.delete(p));
-  return Object.assign(p, { out: () => readFileSync(log, "utf8") });
+  return Object.assign(p, { out: () => readFileSync(log, "utf8"), errors: () => readFileSync(`${log}.err.log`, "utf8") });
 }
 
 const data = (name: string) => join(dir, name);
@@ -110,6 +110,7 @@ async function killedAt(folder: string, job: Job, nth: number, now = T0, only = 
   const p = spawn(["run", file]);
   await Promise.race([p.exited, until("it is there", () => existsSync(mark))]);
   if (!existsSync(mark)) {
+    if (p.exitCode !== 0 || !p.out().includes('"ok":true')) console.warn(`what it said of it: ${p.errors()}`);
     expect({ code: p.exitCode, out: p.out() }).toMatchObject({ code: 0, out: expect.stringContaining('"ok":true') });
     return {};
   }

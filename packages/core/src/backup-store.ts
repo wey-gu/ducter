@@ -162,7 +162,7 @@ export function heard(store: PieceStore, o: { now?: () => number; again?: Pick<B
   const answers = async (not: string) => {
     try {
       const some = async (prefix: string) => (await store.list(prefix)).map((x) => x.name).sort().slice(-3);
-      for (const names of [async () => (last ? [last] : []), () => some("key"), () => some("m/")])
+      for (const names of [async () => (last ? [last] : []), () => some("key"), () => some("m/"), () => some("p/")])
         for (const n of await names())
           if (n !== not)
             try {

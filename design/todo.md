@@ -6088,3 +6088,12 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.
 - **"Leave this thread" is not kept (D1298).** Told 「你别管这里了」, the partner agrees, and Ducter still takes the person's next words there. Needs a verb for the partner (an eval goes with it, D175).
 - **The Mac's view tests take 8 minutes of a CI run.** Go's own limit cut one run short (2027-01-01); it is 16 minutes now. Measure which tests spend it (`go test -json`) and on what, before the next one is added: a test over a second says what it catches (D1101).
+
+## The start (D1318)
+
+- **The new Ducter reads while the old one still serves.** A start is about a second of reading here and five on a small server, all of it with nobody
+  answered. The new process could build its core from the Log read-only, take in what is written meanwhile, and only then ask the old one to stop and
+  take its port: a gap of well under a second whatever the Log's size. It needs the core's making split from what it starts and writes (timers,
+  recoveries), and memory for two at once, so a home with little of it keeps today's way. *Trigger:* `start took` on a real home still over 4 s
+  from stop to first picture with D1318 in.
+- **The cards' answers at a start** read each asked task's own lines (`createDecisions`), finished tasks' too. *Trigger:* it is over a tenth of `core` in a profile.

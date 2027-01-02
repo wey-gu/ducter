@@ -116,6 +116,7 @@ import { modelCross } from "./proactive/cross.ts";
 import { actedStager, doneForYou, modelActedAsk, modelActedExtract } from "./proactive/acted.ts";
 import { registerProactiveTools } from "./proactive/tools.ts";
 import { createWsHandler, type WsData } from "./ws.ts";
+import type { Server } from "bun";
 import { createKeyCopy } from "./key-copy.ts";
 import { computerCall, createBringFiles, type BringFiles } from "./bring-files.ts";
 import { createConnectionAsk } from "./connection-ask.ts";
@@ -947,6 +948,18 @@ export function repoOfClone(clone: string): { owner: string; repo: string } | un
 }
 
 export function startCore(opts: CoreOptions = {}): Core {
+  const door: { server?: Server<SocketData> } = {};
+  try {
+    return wholeCore(opts, door);
+  } catch (err) {
+    void door.server?.stop(true); // nobody waits at a door nothing will open
+    throw err;
+  }
+}
+
+type SocketData = WsData | WorkerSocketData;
+
+function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Core {
   const dataDir = opts.dataDir ?? defaultDataDir();
   // D621, D1210: never two homes. A folder that was received, is being sent or has let go would be a
   // second Ducter on the same chat apps, routines and Bridge mailbox (design/move.md §5a).
@@ -954,6 +967,45 @@ export function startCore(opts: CoreOptions = {}): Core {
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
   refuseNewerLog(join(dataDir, "ducter.db")); // D1300: an older Ducter leaves the folder as it is
+  // D1318: the port first. Everything from here to the end of this function is one piece of work, so nobody is answered before the
+  // core is whole; but whoever dials meanwhile waits for it, where a closed port had them dial again a second or more later. And a
+  // second Ducter, or another program on this port, is found out before anything here is opened or written.
+  let answer: (req: Request, srv: Server<SocketData>) => Promise<Response | undefined>;
+  let sockets: ReturnType<typeof splitSockets>;
+  const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
+  const server = (door.server = Bun.serve<SocketData>({
+    hostname,
+    port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
+    idleTimeout: 120,
+    fetch: (req, srv) => answer(req, srv),
+    // D228: the self-check's socket says the check string and closes; every other socket is Ducter's.
+    websocket: {
+      pong: (w) => sockets.pong(w),
+      // D994: a worker's largest answer fits in one frame (workers.ts WS_MAX_FRAME).
+      maxPayloadLength: WS_MAX_FRAME,
+      open: (w) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? (w.send(anywhere.checkToken()), w.close(1000, "ok")) : sockets.open!(w)),
+      message: (w, m) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? undefined : sockets.message(w, m)),
+      close: (w, code, reason) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? undefined : sockets.close!(w, code, reason)),
+    },
+  }));
+  // D1318: what a start does that nobody waits for (asking the small model, reading GitHub), one piece a turn of the loop, once the
+  // core is whole and the apps had their first answers.
+  const waiting: (() => void)[] = [];
+  let waitingAt: ReturnType<typeof setTimeout> | undefined;
+  const nextWaiting = () => {
+    waitingAt = undefined;
+    try {
+      waiting.shift()?.();
+    } catch (err) {
+      console.warn("[core] something left for after the start failed:", (err as Error).message);
+    }
+    if (waiting.length) (waitingAt = setTimeout(nextWaiting, 10)).unref?.();
+  };
+  const later = (fn: () => void) => {
+    waiting.push(fn);
+    // The first turn of the loop comes when the start lets go of it: counted from there.
+    waitingAt ??= setTimeout(() => void (waitingAt = setTimeout(nextWaiting, process.env.NODE_ENV === "test" ? 0 : 1_500)).unref?.(), 0);
+  };
   // D1212: what Try again found goes in now, with nothing open. It never keeps Ducter from starting.
   try {
     settleAgain(dataDir);
@@ -1062,7 +1114,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const isOf = (p: string | undefined, want: string) => (want === persona.id ? !isOther(p) : p === want);
   /** D631 (#243): the plain name a refusal says for a Keep's owner. */
   const keepOwnerName = (p: string | undefined) => (isOther(p) ? partners.nameOf(p!) : persona.name);
-  const whose = createWhose({ log, tasks, isOther });
+  const whose = createWhose({ log, tasks, isOther, others: () => partners.list().some((p) => isOther(p.id)) });
   /** #407: the conversation a task's words are read in: its partner's (each keeps its own read position). */
   const conversationOfTask = (taskId: string) => channelOf(whose.ofTask(taskId));
   if (partners.on()) {
@@ -2898,6 +2950,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // once; GitHub is read on start and hourly for the rest. Tests enable the read with holdingsEveryMs.
   const holdings = createHoldings({
     log,
+    later,
     tasks,
     handoffs,
     waiters: work.waiters,
@@ -3606,7 +3659,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     repos: knownRepos,
     way: (repo) => mergeWay(repo, finishGh),
     prove: async (ids) => void (await Promise.race([Promise.all(ids.map((id) => runner?.noteMade?.(id))), new Promise((r) => (setTimeout(r, 30_000) as { unref?: () => void }).unref?.())])),
-    review: (a, now) => independentReview({ log, handoffs: () => handoffs.all(), branchOf: branchOfTask, repoOf: goalRepoOf, titleOf: (id) => tasks.get(id)?.title, repos: knownRepos, going: () => tasks.list().filter((c) => !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention)).map((c) => c.taskId) }, { created: tasksOnPr(a.pr).flatMap((id) => log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 }).map((e) => e.ts)).sort()[0], ...a }, now),
+    review: (a, now) => independentReview({ log, kept, handoffs: () => handoffs.all(), branchOf: branchOfTask, repoOf: goalRepoOf, titleOf: (id) => tasks.get(id)?.title, repos: knownRepos, going: () => tasks.list().filter((c) => !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention)).map((c) => c.taskId) }, { created: tasksOnPr(a.pr).flatMap((id) => log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 }).map((e) => e.ts)).sort()[0], ...a }, now),
     deploys: (repo, ask) => finishCard.deploys(repo, ask),
     onStanding: (fn) => standing.onChange(fn),
     questions: (pr) => openAbout(pr).filter(({ d }) => !d.finish && !d.deploys && !asksToFinish(d)).map(({ d, named }) => ({ id: d.decisionId, named, at: log.read({ kinds: ["decision"], text: d.decisionId, limit: 1 })[0]?.ts ?? "~", by: d.taskId ? `the task "${tasks.get(d.taskId)?.title ?? d.taskId}"` : "the partner", text: d.question })),
@@ -4496,6 +4549,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.talkLang = langNow;
   api.browserHeld = (taskId) => browserMend.held(taskId);
   api.deviceLook = (id) => (id === "local" ? homeLook : workers.online().find((w) => w.deviceId === id)?.hello?.resources);
+  api.moment = moment;
   api.tidyHold = (taskId) =>
     holdOf(taskId, {
       waiting: (id) => work.waiters.views().some((w) => w.taskId === id && w.state === "armed"),
@@ -4728,7 +4782,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D214: the workbench, and the previews of the pages tasks serve (each on a port of its own,
   // on the interface the home listens on).
-  const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
   /** Merged, put down or replaced: nothing to come back to in its change. */
   const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
@@ -5555,7 +5608,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     void memPlugins.check();
   }
   devicesView.harnessesNow(); // probe once at start, so the partner's first turn knows who is signed in
-  const sockets = splitSockets(ws.websocket, workers, { isLive: (id) => devices.isLive(id), nameOf: (id) => devices.list().find((d) => d.id === id)?.name, sweepMs: opts.sweepMs });
+  const allSockets = splitSockets(ws.websocket, workers, { isLive: (id) => devices.isLive(id), nameOf: (id) => devices.list().find((d) => d.id === id)?.name, sweepMs: opts.sweepMs });
   // The iPhone app: this home's own Apple key if it has one, else the notification relay (D159).
   const relayAt = relayUrl();
   const apns = opts.apns ?? createAppPushSender(createApnsSender(loadApnsConfig(dataDir)), relayAt ? createRelayClient(relayAt, opts.relayFetch) : undefined);
@@ -6150,127 +6203,115 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
   });
   backupsRef = backups;
-  const server = Bun.serve<WsData | WorkerSocketData>({
-    hostname,
-    port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
-    idleTimeout: 120,
-    async fetch(req, srv) {
-      const url = new URL(req.url);
-      // D228: the tunnel's self-check (does this address still lead here, also as a WebSocket?).
-      // A random per-home string; nothing else.
-      if (url.pathname === CHECK_PATH) {
-        if (req.headers.get("upgrade")?.toLowerCase() === "websocket") return srv.upgrade(req, { data: { anywhereCheck: true } as unknown as WsData }) ? undefined : new Response("upgrade failed", { status: 400 });
-        return new Response(anywhere.checkToken(), { headers: { "content-type": "text/plain", "cache-control": "no-store" } });
-      }
-      // D293: the home proves it is itself (its key signs the device's nonce), before the gate:
-      // a device asks this of a way it hasn't used yet, before it shows that way its token.
-      if (url.pathname === CHALLENGE_PATH) {
-        const n = url.searchParams.get("n");
-        if (!okNonce(n)) return new Response("bad nonce", { status: 400 });
-        return Response.json(identity.prove(n), { headers: { "cache-control": "no-store" } });
-      }
-      // D520: a device whose socket was refused asks whether its credential still stands here.
-      // Only this signed answer may send it back to pairing; a refused upgrade alone never does
-      // (a proxy says 502 while the home restarts).
-      if (url.pathname === STANDING_PATH) {
-        const n = url.searchParams.get("n");
-        if (!okNonce(n)) return new Response("bad nonce", { status: 400 });
-        const a = req.headers.get("authorization") ?? "";
-        const token = req.headers.get("x-ducter-device") ?? (a.startsWith("Bearer ") ? a.slice(7).trim() : "");
-        if (!token) return new Response("no credential", { status: 400 });
-        const s = devices.standing(token);
-        return Response.json(identity.attest(s.standing, s.device, n), { headers: { "cache-control": "no-store" } });
-      }
-      // #374: validated local custom clay figures under <dataDir>/figures/<slug>/ (checked before webStatic's /app/ 404).
-      const customFig = /^\/app\/art\/custom-fig\/([a-z][a-z0-9-]{1,31})\/([a-z_]{1,20})\.(webp|png)$/.exec(url.pathname);
-      if (customFig && (req.method === "GET" || req.method === "HEAD")) {
-        // D808: a drawn partner's frames while it is a draft (its card shows them), under a draft- slug.
-        const asset = partnerDrafts.resolveAsset(customFig[1]!, customFig[2]!) ?? customFigures.resolveAsset(customFig[1]!, customFig[2]!);
-        if (!asset) return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
-        // no-cache with an ETag: a changed folder shows at once, an unchanged frame is a 304.
-        const res = await serveFile(req, asset.path, asset.type, "no-cache");
-        return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
-      }
-      // The phone/web client's own files are public (web.ts); everything it talks to is not.
-      const page = await webStatic(req);
-      if (page) return page;
-      // D405: an app's frame for the web: by its one-app token, under the app's own policy and a
-      // sandbox (an opaque origin: no cookies, no storage, no network but what the policy allows).
-      const frame = /^\/app-frame\/([A-Za-z0-9_-]{16,64})$/.exec(url.pathname);
-      if (frame && req.method === "GET") {
-        const doc = apps.frameDoc(frame[1]!);
-        if (!doc) return new Response("gone", { status: 404, headers: { "cache-control": "no-store" } });
-        return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": `${appCsp("message")}; sandbox ${APP_SANDBOX}`, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
-      }
-      // D562: an app's own icon and Home Screen manifest, by its key (a Home Screen, a manifest
-      // fetch and the Mac's Dock send no token). Only its name, mark and clay: nothing it keeps.
-      const icon = /^\/app-icon\/(a[0-9a-f]{1,15})\/([A-Za-z0-9_-]{22})\/(?:(icon)-(\d{2,4})\.png|manifest\.webmanifest)$/.exec(url.pathname);
-      if (icon && (req.method === "GET" || req.method === "HEAD")) {
-        const m = apps.byIconKey(icon[1]!, icon[2]!);
-        if (!m) return new Response("gone", { status: 404, headers: { "cache-control": "no-store" } });
-        const res = appIconResponse(m, !!icon[3], Number(icon[4] ?? 0), url.pathname.replace(/[^/]*$/, ""));
-        return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
-      }
-      // D206: a picture's bytes, by its key (an <img> sends no token); everything else about it is behind the gate.
-      const pic = await media.serve(req);
-      if (pic) return pic;
-      // D393: the Mem relay carries its own per-task key (a sandbox holds no device token).
-      if (url.pathname === "/mem" || url.pathname.startsWith("/mem/")) return (await memRelayRef?.handle(req)) ?? new Response("not found", { status: 404 });
-      // D620: a Keep's doorbell (a secret URL; a body it never reads) is before the gate, like
-      // a picture's bytes: the caller is a CI job or a script with no device token.
-      const bell = await handleDoorbell(req, keeps);
-      if (bell) return bell;
-      // D955: a server's sign-in page sending the person back (no device token; the
-      // random single-use state is the secret, and the code needs the verifier only the home holds).
-      const back = await handleOAuthCallback(req, connections.finishSignIn);
-      if (back) return back;
-      // D1211: a move's own door asks for itself: a page's words by a device's token, the other computer's by the code.
-      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address) ?? backups.handle(req, srv.requestIP(req)?.address);
-      if (moving) return moving;
-      // Off-machine callers need a paired device token (auth.ts); /pair is answered here.
-      const g = await gate.check(req, srv.requestIP(req)?.address);
-      if (!g.pass) return g.response;
-      // D293: which way this request came in by, for the socket it may open.
-      const via = () => viaOf(req, srv.requestIP(req)?.address, reachRef?.ways() ?? []);
-      const d = deviceRoutes(req, g, srv, workers, via);
-      if (d) return d === "upgraded" ? undefined : d;
-      const api = await webApi(req, g, { decisions, push, pusher, apns, personaName: () => persona.name, version, media, handsets, ambient, deviceOf: (r) => gate.deviceOf(r), share: (b) => ws.share(b), partners: () => ws.partnerList() });
-      if (api) return api;
-      if (url.pathname === "/ws") {
-        // Block cross-site WebSocket hijacking from browser pages; native clients send no Origin
-        // (the desktop sends its own address). Only this server's own origin counts: a page from
-        // another local port (a dev server, another app) is another site. Through an SSH tunnel
-        // the Host is the tunnel's, and so is the page's origin.
-        // A device token can't ride along ambiently (no cookies), so it needs no origin check.
-        if (g.via === "local" && !sameOriginWs(req)) return new Response("forbidden", { status: 403 });
-        // The device rides along so a revoked device's live socket can be closed (workers.ts).
-        // D238: a paired app that dials in over loopback (an SSH tunnel) is still that device when
-        // it offers its token: its phone's 用这台手机 is spoken for by it alone.
-        const own = g.via === "device" ? g.device : gate.deviceOf(req);
-        const back = wsOrigin(req);
-        const data = { ...ws.newData(), ...(own ? { device: own } : {}), via: via(), ...(g.via === "local" ? { local: true } : {}), ...(back ? { origin: back } : {}) };
-        // A browser that offered ["ducter", <token>] gets "ducter" back: Bun echoes the first
-        // offered subprotocol by itself (adding the header again would send it twice).
-        return srv.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
-      }
-      if (url.pathname === "/mcp") return mcp.handle(req);
-      if (url.pathname === UPDATER_PATH && updater && g.via === "local" && req.method === "POST" && sameOriginWs(req)) {
-        const what = ((await req.json().catch(() => undefined)) as { ask?: UpdaterAsk } | undefined)?.ask;
-        return what === "look" || what === "ready" ? Response.json(updater.ask(what)) : new Response("bad request", { status: 400 });
-      }
-      if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { moving: m } : {}))(moveDoor?.flag()) });
-      return new Response("not found", { status: 404 });
-    },
-    // D228: the self-check's socket says the check string and closes; every other socket is Ducter's.
-    websocket: {
-      ...sockets,
-      // D994: a worker's largest answer fits in one frame (workers.ts WS_MAX_FRAME).
-      maxPayloadLength: WS_MAX_FRAME,
-      open: (w) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? (w.send(anywhere.checkToken()), w.close(1000, "ok")) : sockets.open!(w)),
-      message: (w, m) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? undefined : sockets.message(w, m)),
-      close: (w, code, reason) => ((w.data as { anywhereCheck?: boolean })?.anywhereCheck ? undefined : sockets.close!(w, code, reason)),
-    },
-  });
+  // The core is whole: whoever dialed meanwhile is answered now.
+  answer = async (req, srv) => {
+    const url = new URL(req.url);
+    // D228: the tunnel's self-check (does this address still lead here, also as a WebSocket?).
+    // A random per-home string; nothing else.
+    if (url.pathname === CHECK_PATH) {
+      if (req.headers.get("upgrade")?.toLowerCase() === "websocket") return srv.upgrade(req, { data: { anywhereCheck: true } as unknown as WsData }) ? undefined : new Response("upgrade failed", { status: 400 });
+      return new Response(anywhere.checkToken(), { headers: { "content-type": "text/plain", "cache-control": "no-store" } });
+    }
+    // D293: the home proves it is itself (its key signs the device's nonce), before the gate:
+    // a device asks this of a way it hasn't used yet, before it shows that way its token.
+    if (url.pathname === CHALLENGE_PATH) {
+      const n = url.searchParams.get("n");
+      if (!okNonce(n)) return new Response("bad nonce", { status: 400 });
+      return Response.json(identity.prove(n), { headers: { "cache-control": "no-store" } });
+    }
+    // D520: a device whose socket was refused asks whether its credential still stands here.
+    // Only this signed answer may send it back to pairing; a refused upgrade alone never does
+    // (a proxy says 502 while the home restarts).
+    if (url.pathname === STANDING_PATH) {
+      const n = url.searchParams.get("n");
+      if (!okNonce(n)) return new Response("bad nonce", { status: 400 });
+      const a = req.headers.get("authorization") ?? "";
+      const token = req.headers.get("x-ducter-device") ?? (a.startsWith("Bearer ") ? a.slice(7).trim() : "");
+      if (!token) return new Response("no credential", { status: 400 });
+      const s = devices.standing(token);
+      return Response.json(identity.attest(s.standing, s.device, n), { headers: { "cache-control": "no-store" } });
+    }
+    // #374: validated local custom clay figures under <dataDir>/figures/<slug>/ (checked before webStatic's /app/ 404).
+    const customFig = /^\/app\/art\/custom-fig\/([a-z][a-z0-9-]{1,31})\/([a-z_]{1,20})\.(webp|png)$/.exec(url.pathname);
+    if (customFig && (req.method === "GET" || req.method === "HEAD")) {
+      // D808: a drawn partner's frames while it is a draft (its card shows them), under a draft- slug.
+      const asset = partnerDrafts.resolveAsset(customFig[1]!, customFig[2]!) ?? customFigures.resolveAsset(customFig[1]!, customFig[2]!);
+      if (!asset) return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
+      // no-cache with an ETag: a changed folder shows at once, an unchanged frame is a 304.
+      const res = await serveFile(req, asset.path, asset.type, "no-cache");
+      return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+    // The phone/web client's own files are public (web.ts); everything it talks to is not.
+    const page = await webStatic(req);
+    if (page) return page;
+    // D405: an app's frame for the web: by its one-app token, under the app's own policy and a
+    // sandbox (an opaque origin: no cookies, no storage, no network but what the policy allows).
+    const frame = /^\/app-frame\/([A-Za-z0-9_-]{16,64})$/.exec(url.pathname);
+    if (frame && req.method === "GET") {
+      const doc = apps.frameDoc(frame[1]!);
+      if (!doc) return new Response("gone", { status: 404, headers: { "cache-control": "no-store" } });
+      return new Response(doc, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": `${appCsp("message")}; sandbox ${APP_SANDBOX}`, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+    }
+    // D562: an app's own icon and Home Screen manifest, by its key (a Home Screen, a manifest
+    // fetch and the Mac's Dock send no token). Only its name, mark and clay: nothing it keeps.
+    const icon = /^\/app-icon\/(a[0-9a-f]{1,15})\/([A-Za-z0-9_-]{22})\/(?:(icon)-(\d{2,4})\.png|manifest\.webmanifest)$/.exec(url.pathname);
+    if (icon && (req.method === "GET" || req.method === "HEAD")) {
+      const m = apps.byIconKey(icon[1]!, icon[2]!);
+      if (!m) return new Response("gone", { status: 404, headers: { "cache-control": "no-store" } });
+      const res = appIconResponse(m, !!icon[3], Number(icon[4] ?? 0), url.pathname.replace(/[^/]*$/, ""));
+      return req.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+    }
+    // D206: a picture's bytes, by its key (an <img> sends no token); everything else about it is behind the gate.
+    const pic = await media.serve(req);
+    if (pic) return pic;
+    // D393: the Mem relay carries its own per-task key (a sandbox holds no device token).
+    if (url.pathname === "/mem" || url.pathname.startsWith("/mem/")) return (await memRelayRef?.handle(req)) ?? new Response("not found", { status: 404 });
+    // D620: a Keep's doorbell (a secret URL; a body it never reads) is before the gate, like
+    // a picture's bytes: the caller is a CI job or a script with no device token.
+    const bell = await handleDoorbell(req, keeps);
+    if (bell) return bell;
+    // D955: a server's sign-in page sending the person back (no device token; the
+    // random single-use state is the secret, and the code needs the verifier only the home holds).
+    const back = await handleOAuthCallback(req, connections.finishSignIn);
+    if (back) return back;
+    // D1211: a move's own door asks for itself: a page's words by a device's token, the other computer's by the code.
+    const moving = moveDoor?.handle(req, srv.requestIP(req)?.address) ?? backups.handle(req, srv.requestIP(req)?.address);
+    if (moving) return moving;
+    // Off-machine callers need a paired device token (auth.ts); /pair is answered here.
+    const g = await gate.check(req, srv.requestIP(req)?.address);
+    if (!g.pass) return g.response;
+    // D293: which way this request came in by, for the socket it may open.
+    const via = () => viaOf(req, srv.requestIP(req)?.address, reachRef?.ways() ?? []);
+    const d = deviceRoutes(req, g, srv, workers, via);
+    if (d) return d === "upgraded" ? undefined : d;
+    const api = await webApi(req, g, { decisions, push, pusher, apns, personaName: () => persona.name, version, media, handsets, ambient, deviceOf: (r) => gate.deviceOf(r), share: (b) => ws.share(b), partners: () => ws.partnerList() });
+    if (api) return api;
+    if (url.pathname === "/ws") {
+      // Block cross-site WebSocket hijacking from browser pages; native clients send no Origin
+      // (the desktop sends its own address). Only this server's own origin counts: a page from
+      // another local port (a dev server, another app) is another site. Through an SSH tunnel
+      // the Host is the tunnel's, and so is the page's origin.
+      // A device token can't ride along ambiently (no cookies), so it needs no origin check.
+      if (g.via === "local" && !sameOriginWs(req)) return new Response("forbidden", { status: 403 });
+      // The device rides along so a revoked device's live socket can be closed (workers.ts).
+      // D238: a paired app that dials in over loopback (an SSH tunnel) is still that device when
+      // it offers its token: its phone's 用这台手机 is spoken for by it alone.
+      const own = g.via === "device" ? g.device : gate.deviceOf(req);
+      const back = wsOrigin(req);
+      const data = { ...ws.newData(), ...(own ? { device: own } : {}), via: via(), ...(g.via === "local" ? { local: true } : {}), ...(back ? { origin: back } : {}) };
+      // A browser that offered ["ducter", <token>] gets "ducter" back: Bun echoes the first
+      // offered subprotocol by itself (adding the header again would send it twice).
+      return srv.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
+    }
+    if (url.pathname === "/mcp") return mcp.handle(req);
+    if (url.pathname === UPDATER_PATH && updater && g.via === "local" && req.method === "POST" && sameOriginWs(req)) {
+      const what = ((await req.json().catch(() => undefined)) as { ask?: UpdaterAsk } | undefined)?.ask;
+      return what === "look" || what === "ready" ? Response.json(updater.ask(what)) : new Response("bad request", { status: 400 });
+    }
+    if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { moving: m } : {}))(moveDoor?.flag()) });
+    return new Response("not found", { status: 404 });
+  };
+  sockets = allSockets;
   const port = server.port!;
   listening = port;
   keepFromChrome(port);
@@ -6390,7 +6431,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         work.setJudge(createHarnessJudge({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir }));
       // D511: a Keep's end, read once from the person's words on the cheapest model (tool-less, its own folder).
       if (!opts.keeps?.endAsk)
-        keepsRef?.setEndAsk(keepEndAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-end", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        keepsRef?.setEndAsk(keepEndAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-end", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })), later);
       // D1226: the tasks that came with no name, a batch in one call. Not in tests, as above.
       if (!opts.names?.ask && process.env.NODE_ENV !== "test") {
         // Each partner's rows go to the agent that partner thinks with, and to no other's (D536).
@@ -6409,7 +6450,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D519: each round of a Keep in one line to the person, read once from its report on the same cheap model.
       // Not in tests (a fake agent would take it for a task's session): they pass a fake.
       if (!opts.keeps?.roundAsk && process.env.NODE_ENV !== "test")
-        keepsRef?.setRoundAsk(keepRoundAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-round", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        keepsRef?.setRoundAsk(keepRoundAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-round", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })), later);
         // D1114: whether an Auto's work gets finished, every six rounds.
         if (!opts.keeps?.movingAsk && process.env.NODE_ENV !== "test")
           keepsRef?.setMovingAsk(keepMovingAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-moving", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
@@ -6430,7 +6471,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           {
             const it = opts.holdsModel ?? createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." });
             const [plain, page] = [holdsAsk(it), piecesHoldsAsk(it)];
-            holds.setAsk((f) => (f.page ? page : plain)(f));
+            holds.setAsk((f) => (f.page ? page : plain)(f), later);
           }
         // D1222: the read before a question reaches the person, and what is meaning in finishing a reviewed pull
         // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
@@ -6543,6 +6584,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       workAsk?.rest();
       clearTimeout(goingFirst);
       clearTimeout(pastSoon);
+      clearTimeout(waitingAt), (waiting.length = 0);
       pastWarm?.();
       inTerminal.stop(); // D1161
       straight.stop();

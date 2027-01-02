@@ -25,6 +25,8 @@ interface Held {
 }
 interface OfKind {
   all: Held[]; // by seq
+  /** Only the newest of it are held, from this one on (D1318); 0: all of it. */
+  from: number;
   streams?: Map<string, Held[]>;
 }
 
@@ -59,14 +61,17 @@ function still<T>(x: T): T {
   return Object.freeze(x);
 }
 
-/** `load`: a kind's rows, whole, by seq. `version`: changes when another program wrote to the Log. */
-export function createStartReads(o: { load(kind: string): Row[]; version(): number; toEvent(r: Row): LogEvent }): StartReads {
+/** `load`: a kind's rows by seq, whole or the newest so many. `version`: changes when another program wrote to the Log. */
+export function createStartReads(o: { /** How many of a kind's newest are held when only those were looked for. */ newest?: number; load(kind: string, newest?: number): Row[]; version(): number; toEvent(r: Row): LogEvent }): StartReads {
   const kinds = new Map<string, OfKind>();
   const looked = new Set<string>(); // kinds somebody looked far back in
   let at = o.version();
-  const hold = (kind: string): OfKind => {
+  const hold = (kind: string, newest?: number): OfKind => {
     let k = kinds.get(kind);
-    if (!k) kinds.set(kind, (k = { all: o.load(kind).map((row) => ({ row })) }));
+    if (!k || (k.from && newest === undefined)) {
+      const rows = o.load(kind, newest);
+      kinds.set(kind, (k = { all: rows.map((row) => ({ row })), from: newest !== undefined && rows.length >= newest ? rows[0]!.seq : 0 }));
+    }
     return k;
   };
   const inStream = (k: OfKind, stream: string): Held[] => {
@@ -83,12 +88,14 @@ export function createStartReads(o: { load(kind: string): Row[]; version(): numb
   return {
     read(q) {
       const want = q.kinds;
-      if (!want?.length || want.includes("task_event" as EventKind)) return undefined;
+      if (!want?.length || want.includes("task_event" as EventKind) || q.last) return undefined;
       const now = o.version();
       if (now !== at) (kinds.clear(), (at = now));
       const limit = q.limit ?? 1000;
       if (limit < 0) return undefined;
-      const missing = want.filter((k) => !kinds.has(k));
+      // Of one whose newest are held: a look back that ends among them, or one that begins there.
+      const enough = (k: OfKind) => !k.from || (q.fromSeq != null ? q.fromSeq >= k.from : !q.origin && !q.has?.length && !q.text && (q.stream ? inStream(k, q.stream) : k.all).length - (q.beforeSeq != null ? k.all.length - from(k.all, q.beforeSeq) : 0) >= limit);
+      const missing = want.filter((k) => !kinds.has(k) || !enough(kinds.get(k)!));
       if (missing.length) {
         if (q.stream && q.stream !== "channel") return undefined; // one task's own: the Log finds it by its stream
         const whole = q.fromSeq === 0 && q.beforeSeq == null && limit === Number.MAX_SAFE_INTEGER;
@@ -96,13 +103,18 @@ export function createStartReads(o: { load(kind: string): Row[]; version(): numb
         const again = q.fromSeq == null && limit >= 1000 && missing.every((k) => looked.has(k));
         if (q.fromSeq == null && limit >= 1000) for (const k of missing) looked.add(k);
         if (!whole && !again) return undefined;
+        if (!whole) {
+          // What both look for is the newest: not the whole of it, which can be sixty thousand for five.
+          for (const k of missing) if (!kinds.has(k)) hold(k, Math.max(limit, o.newest ?? 5000));
+          if (want.some((k) => !enough(kinds.get(k)!))) return undefined;
+        } else for (const k of missing) hold(k);
       }
       const keys = q.has?.map((k) => JSON.stringify(k));
       const fits = (r: Row) => (!q.origin || r.origin === q.origin) && (!keys?.length || keys.some((k) => r.body.includes(k))) && (!q.text || r.body.includes(q.text));
       const plain = !q.origin && !keys?.length && !q.text;
       const lists: Held[][] = [];
       for (const kind of new Set(want)) {
-        const k = hold(kind);
+        const k = kinds.get(kind) ?? hold(kind);
         const xs = q.stream ? inStream(k, q.stream) : k.all;
         const lo = q.fromSeq != null ? from(xs, q.fromSeq) : 0;
         const hi = q.beforeSeq != null ? from(xs, q.beforeSeq) : xs.length;

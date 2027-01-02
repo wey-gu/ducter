@@ -4564,7 +4564,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const upTo = core.lostUpTo?.() ?? 0;
     const back = upTo ? core.log.read({ fromSeq: upTo + 1, limit: 1 })[0]?.ts : undefined;
     const unsure = upTo > 0 && !(back && now().getTime() - Date.parse(back) >= SAVED_LEAST_MS);
-    const open = [...tasks.keys()].filter((t) => unsure || !leftBehind(t));
+    const open = together(() => [...tasks.keys()].filter((t) => unsure || !leftBehind(t)));
     for (const [id, { ops, busy }] of at) {
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
@@ -4641,6 +4641,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (r) outsideSeen.set(id, r);
     }
   }
+  /** D1318: a question asked for every task in a row: what it looks at outside is looked at once (kept.ts `moment`). */
+  const together = <T>(fn: () => T): T => (core.moment ? core.moment(fn) : fn());
   /** D1303: finished a week ago, at rest, and nothing holds it: not a wait, a pin, a Keep, an open PR, its piece of work, or a task opened from it. */
   function leftBehind(id: string): boolean {
     const t = tasks.get(id);
@@ -4659,7 +4661,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     log: core.log,
     now: () => now().getTime(),
     over: leftBehind,
-    ended: (device) => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id),
+    ended: (device) => together(() => [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device && leftBehind(t.id)).map((t) => t.id)),
     going: (id) => ((c) => !!c && !ENDED.includes(c.attention))(core.tasks.get(id)),
     endedAt: (id) => ((c) => (c ? Date.parse(c.updatedAt) : undefined))(core.tasks.get(id)),
     lostUpTo: () => core.lostUpTo?.() ?? 0,

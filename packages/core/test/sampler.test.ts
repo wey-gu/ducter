@@ -37,14 +37,16 @@ describe("sampler (D1053)", () => {
     while (performance.now() - t0 < 400) busy();
     w.mark("core");
     await w.done();
-    expect(lines[0]).toMatch(/^\[ducter\] start took \d+ s .*core 0\.\ds/);
+    expect(lines[0]).toMatch(/^\[ducter\] start took \d+\.\d s .*process \d+\.\d s, core \d+\.\d s$/);
     expect(lines.some((l) => l.includes("busy"))).toBe(true);
   });
 
-  test("a quick start says nothing", async () => {
+  // D1318: the usual start is what a slow one is read against; counted from the process's own beginning.
+  test("a quick start says how long it took, in one line", async () => {
     const lines: string[] = [];
-    const w = watchStart({ slowMs: 10_000, log: (l) => lines.push(l) });
+    const w = watchStart({ before: 700, slowMs: 10_000, log: (l) => lines.push(l) });
+    w.mark("core");
     await w.done();
-    expect(lines).toEqual([]);
+    expect(lines).toEqual([expect.stringMatching(/^\[ducter\] start took 0\.7 s \(the event loop held up to \d\.\d s\): process 0\.7 s, core 0\.7 s$/)]);
   });
 });

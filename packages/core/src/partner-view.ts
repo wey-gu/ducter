@@ -35,7 +35,7 @@ export interface Whose {
   learn(e: LogEvent): void;
 }
 
-export function createWhose(o: { log: LogStore; tasks: Pick<TaskRegistry, "get">; isOther: (id: string | undefined) => boolean }): Whose {
+export function createWhose(o: { log: LogStore; tasks: Pick<TaskRegistry, "get">; isOther: (id: string | undefined) => boolean; /** Whether there is any other partner now. */ others?: () => boolean }): Whose {
   const keys = new Map<string, string>(); // `${field}:${value}` -> another partner's id
   const ofTask = (taskId: string | undefined): string => {
     const p = taskId ? o.tasks.get(taskId)?.persona : undefined;
@@ -82,7 +82,8 @@ export function createWhose(o: { log: LogStore; tasks: Pick<TaskRegistry, "get">
     if (!owner) return;
     for (const k of KEYS) if (typeof b[k] === "string") keys.set(`${k}:${b[k]}`, owner);
   };
-  for (const e of o.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: [...KEYED_KINDS] })) learn(e);
+  // D1318: only what another partner has is learned, so with none there is nothing to go through.
+  if (o.others?.() !== false) for (const e of o.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: [...KEYED_KINDS] })) learn(e);
 
   return {
     ofTask,
@@ -263,6 +264,7 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
       return raw.search(query, q).filter(mine).map(fromRaw);
     },
     head: () => raw.head(),
+    ...(raw.age ? { age: () => raw.age!() } : {}),
     subscribe: (fn) => raw.subscribe((e) => (mine(e) ? fn(fromRaw(e)) : undefined)),
   };
   const ownTask = (c: TaskCard | undefined) => (c && whose.ofTask(c.taskId) === id ? c : undefined);

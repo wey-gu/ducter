@@ -299,7 +299,9 @@ export async function main(mods: BootModules = {}) {
       console.log(`[ducter] ${label} stopped in ${Date.now() - t0} ms`);
     }
     if (move) await mods.stopSessions?.().catch((err) => console.warn("[ducter] its agents' process didn't stop:", (err as Error).message));
+    const t1 = Date.now();
     await core.stop();
+    console.log(`[ducter] core stopped in ${Date.now() - t1} ms`);
     clearTimeout(force);
     if (!move || !mods.stoodDown) process.exit(again ? EXIT_UPDATE : 0);
     process.off("SIGINT", onInt);

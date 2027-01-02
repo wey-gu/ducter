@@ -132,6 +132,7 @@ import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
 import { condense, CondenseError, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
 import { CLIPPED_CHARS, cutLimit, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
+import { newestKept } from "./newest-kept.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
 
 export interface PartnerOptions {
@@ -1583,6 +1584,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     onError(err);
   }
 
+  // D1318: both are asked for dozens of times in a row (each look at the inbox, each line of a fresh start): read once, then only
+  // what came since.
+  const loggedBridge = newestKept(core.log, "bridge_msg", 5000);
+  const questions = newestKept(core.log, "decision", 500);
   const ctx: RenderCtx = {
     partnerName: (id) => core.partnersNow?.().list.find((p) => p.id === id)?.name,
     get seesPictures() {
@@ -1768,7 +1773,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     keptBy: (taskId) => !!core.keeps?.all().some((k) => k.from.kind === "loop" && k.from.taskId === taskId && (k.life === "on" || k.life === "paused")),
     reviewCover: (ref) => core.reviewCover?.(ref),
     decision: (decisionId) => {
-      const evs = core.log.read({ stream: "channel", kinds: ["decision"], limit: 500 });
+      const evs = questions();
       for (let i = evs.length - 1; i >= 0; i--) {
         const d = evs[i]!.body as Bodies["decision"];
         if (d.decisionId === decisionId) return d;
@@ -8339,9 +8344,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // ---------- Nowledge Bridge (design/bridge.md; off unless configured) ----------
   // The Log is the ledger: ids already logged as bridge_msg are never opened again, and every
   // outgoing operation is logged before its CLI call, so a restart can't lose or repeat it (D106).
-  function loggedBridge(): LogEvent<"bridge_msg">[] {
-    return core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 5000 }).map((e) => e as LogEvent<"bridge_msg">);
-  }
   /**
    * D1265: every letter out, by its own index: read whole once, then only what came since. Never from the
    * last N messages, where one that waits is lost behind busy mail.

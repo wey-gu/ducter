@@ -69,3 +69,26 @@ export async function* inPieces(log: Pick<LogStore, "read" | "head">, q: { strea
     at = end;
   }
 }
+
+/**
+ * What a part knows from every event of these kinds, and goes on knowing (D1318): gone through in pieces the first time, then only
+ * what was written since. Begun anew when something already in the Log was changed (a forget, another program's write).
+ */
+export function grown<T>(log: Pick<LogStore, "read" | "head" | "age">, q: { kinds: LogEvent["kind"][]; from?: number }, begin: () => T, add: (to: T, e: LogEvent) => void): (pause?: () => Promise<void>) => Promise<T> {
+  let [it, at, age] = [begin(), (q.from ?? 0) - 1, log.age?.()];
+  let going: Promise<void> | undefined;
+  const more = async (pause?: () => Promise<void>) => {
+    for await (const e of inPieces(log, { kinds: q.kinds, from: at + 1 }, pause)) {
+      if (log.age?.() !== age) return; // begun anew below
+      add(it, e);
+      at = e.seq;
+    }
+  };
+  return async (pause) => {
+    do {
+      if (!going && log.age?.() !== age) [it, at, age] = [begin(), (q.from ?? 0) - 1, log.age?.()];
+      await (going ??= more(pause).finally(() => (going = undefined)));
+    } while (log.age?.() !== age);
+    return it;
+  };
+}

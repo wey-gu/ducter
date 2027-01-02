@@ -654,7 +654,8 @@ What the window writes is what the user reads when they open the task, in one co
   The locator draws the whole session from the index (D526: one mark per landmark, by what it is
   and whose; `ui.md` "The locator's marks"); a click on a turn far away goes there at
   once, its blank first, and it is tinted when it lands (a near one keeps D284's glide). A task
-  nobody has open keeps its newest 2,000. A text over 20,000 characters (an output over 8,000)
+  nobody has open keeps its newest 2,000; on the Mac (D1317) only the four opened last do, every other keeps
+  its newest 400 to 500 (what its row and the map read), each step held once. A text over 20,000 characters (an output over 8,000)
   is cut, with **显示全部（{n} 字）/ Show all ({n} characters)** opening the whole, read from its
   event, as plain text;
 - **checkpoints** are a quiet **保存了进度** where the window saved, never their words (D349;

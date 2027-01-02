@@ -216,6 +216,11 @@ again.
   may show is read from the disk, never through the home; what is fetched is kept by id
   (`internal/media/shelf.go`). A worker answers `same` for a file the home already holds, text goes
   gzipped, and small files new words link to are brought to the home before a tap (`shownAhead`).
+- **What the Mac holds of a picture (D1317).** What a task shows has no thumb, and a laptop's whole screen is
+  21 MB decoded: a tile holds it halved as far as the widest tile lets it at two pixels a point, by the
+  averaging the toolkit draws with, so the pixels are the same. At most 96 MB of tiles (and 48 MB of
+  file cards' first pages) stay, the ones on screen always; one let go is read again from this Mac's
+  shelf and does not fade in twice. The whole picture is held only while the viewer shows it or stands beside it.
 - **The viewer (D206, D286, D842):** a tap grows the picture out of its tile, clipped to the
   tile's own crop and round corners so it is one continuous picture (the tile stays empty while it
   flies; a fade under reduced motion), onto the theme's paper; the tile's rendition shows under the

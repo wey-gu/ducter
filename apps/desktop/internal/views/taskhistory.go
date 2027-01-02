@@ -12,6 +12,7 @@ package views
 // background up to historyLimit, then only at the head.
 
 import (
+	"slices"
 	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -177,7 +178,7 @@ func (a *App) windowStep(task *store.Task, v sessionView) {
 }
 
 // liveIndex adds a frame's live events to their tasks' indexes (D320),
-// and caps the tasks not open at winCap events.
+// and caps the tasks not open: winCap events for one opened lately, winRest for the others.
 func (a *App) liveIndex(f protocol.ServerFrame) {
 	if f.T != "events" {
 		return
@@ -199,7 +200,41 @@ func (a *App) liveIndex(f protocol.ServerFrame) {
 			continue
 		}
 		if t := a.S.Task(id); t != nil {
-			if keep := keepFor(t.Index, t.Events, nil); keep != nil {
+			if keep := keepWithin(t.Index, t.Events, nil, a.restOf(id)); keep != nil {
+				a.S.Evict(id, keep)
+			}
+		}
+	}
+}
+
+// openedKept is how many opened tasks keep their window and their built
+// transcript, so going back to one paints at once (D1317); an older one is
+// held like a task never opened, and opens as that does.
+const openedKept = 4
+
+// restOf is how many events a task not open keeps.
+func (a *App) restOf(id string) int {
+	if slices.Contains(a.tpage.lately, id) {
+		return winCap
+	}
+	return winRest
+}
+
+// openedNow notes the task on screen and lets go of what the one opened
+// longest ago still held.
+func (a *App) openedNow() {
+	p := &a.tpage
+	if a.Route != RouteTask || a.TaskID == "" || len(p.lately) > 0 && p.lately[0] == a.TaskID {
+		return
+	}
+	p.lately = append([]string{a.TaskID}, slices.DeleteFunc(p.lately, func(id string) bool { return id == a.TaskID })...)
+	for len(p.lately) > openedKept {
+		id := p.lately[openedKept]
+		p.lately = p.lately[:openedKept]
+		delete(p.memos, id)
+		delete(p.views, id)
+		if t := a.S.Task(id); t != nil {
+			if keep := keepWithin(t.Index, t.Events, nil, winRest); keep != nil {
 				a.S.Evict(id, keep)
 			}
 		}

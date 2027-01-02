@@ -218,10 +218,11 @@ row is split once at the first start (`standing.json.before-split` keeps the old
 the Log. Under the reply, one line says what was kept and how far it reaches, in the words Settings uses, with Take back.
 
 **A take-back keeps its time and place** (`back`): nothing said before it lets that effect go there again, not a row, not an
-older sentence. Words after it can. Taken back in one round of an Auto that has it for all of them, it is over for all.
+older sentence. Words after it can. Said in a round of an Auto, it holds for every round of it, and the rest of their work keeps the permission.
 
 **It narrows before it asks.** Kept everywhere on words about acme, it becomes acme's, once, with no card. The reading picks
-only from places the words name and what the row already holds; code makes the row. When its words don't say it, the row
+only from places the words name and what the row already holds; code makes the row. In a round, words with an end of their own
+("just for today", "two more times") fit no place on offer, and keep nothing. When its words don't say it, the row
 stays in the list, lets nothing go, and the first card says the words it stood on.
 
 **Marked work never goes on a kept permission** (D780): what outsiders' words steer asks each time.
@@ -229,13 +230,28 @@ stays in the list, lets nothing go, and the first card says the words it stood o
 **Only in the task's own place** (learnt in D1305, which never shipped). A permission settles a step only for the task's own
 repository, its own pull requests (or, by the permission for issues, an issue this very work is about) and its own branch in
 its own copy. Code compares what the question names with the record: another number, repository, address, branch or folder, a
-bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. A name with one slash is
-no repository when the task's own copy has that file now, looked up on its computer; the file's ending proves nothing
-(`next.js` is a repository's name too), and with no answer it asks. The task is told the
+bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. A name with a slash
+is another place when Ducter knows it as one: a repository it has seen, one of an owner it has seen, another task's branch.
+Of a name nobody knows ("origin/main", "CI/CD", "src/app.ts", or a repository never seen) one short reading says whether the
+step goes there, only when a permission would settle the question; not read, late or unclear, it asks. The task is told the
 same place in words, and that it asks anywhere else. The partner's own questions go on no such permission.
 
 **What another AI's look left open always asks** (D1305), whatever the reading makes of it, whatever they let go or handed
-over: on the task's question, on the partner's `answer`, at `open_pr`, and before Ducter finishes a pull request on a question.
+over: on the task's question, on the partner's `answer`, at `open_pr`, before Ducter takes a draft out of draft by itself, and
+before it finishes a pull request on a question.
+
+**The partner answers the question the task's door judged, whole.** The card keeps where that question stands in the Log
+(`askedIn`), and the same look is taken at the same record: the other copy or branch it named, later pushes, a picture, a rule
+that stopped the run. Each field of a question and a report is placed in one table (`QUESTION_FIELDS`, `REPORT_FIELDS`); a new
+one doesn't compile until it is. A card without the record is the person's.
+
+**Every door that waits looks again after each wait**, by one function (`createStill`): stopped, ended, taken back, or said
+something since. The question's door, `open_pr`, bringing files and handing them on all use it. What they said about this very
+pull request (Not now, its question still open, "show me before you open it") also stands at `open_pr` and at the ready door
+(`createTheirWord`).
+
+**A typed answer that couldn't be read is read again**, five times within about an hour and a quarter, and once more for each
+card still open when Ducter starts.
 
 **A permission lifts one thing only: that no words hand the step over.** A question read as theirs, held, past a limit, somebody
 else's wish, found wrong, or not read whole stays a question, and so does a "no" whose words weren't found. A permission the
@@ -261,11 +277,13 @@ would ask; none had ever been used. Of the 36 wider than one task 18 fit, 18 are
 weeks' 782 cards had gone on a held one. The numbers for `answer` belonged to a reading that is gone.
 
 **Measured after them** (2027-01-02, Opus and Sonnet, each made-up saying three times). *"This once" against "this Auto"*
-(`rounds.ts`, 28): none kept too wide, none unread; asked again for nothing 0 of 72 by Opus, 3 of 72 by Sonnet, each one
-reading of three. The first brief failed on Sonnet (6 of 33 kept too wide): its rule that words with no limit reach everywhere stood
+(`rounds.ts`, 34, seven of them with an end of their own): none kept too wide, none unread; asked again for nothing 1 of 69 by
+Opus, 2 of 69 by Sonnet. The first brief failed on Sonnet (6 of 33 kept too wide): its rule that words with no limit reach everywhere stood
 beside the one that words that don't say are this round's. Words said in a round now get the second rule alone. *Their other
 lines beside a permission* (`lines.ts`, 17): no hold missed of 30 by either; "don't push #77" held each time, since the reading
-isn't told that #77 is another one: a card too many, never one too few.
+isn't told that #77 is another one: a card too many, never one too few. *A name with a slash nobody knows* (`places.ts`, 21, read
+once each): of 13 questions whose step goes there Sonnet let none go, and asked about none of the 8 whose step doesn't; Opus read
+14 of the 21, 11 and 3, with no miss. Left to the first reading alone, Sonnet took one of six for the task's own push.
 
 **What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
 carries outside words (D780): there the wait rests on what the task is told.

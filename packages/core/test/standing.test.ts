@@ -170,3 +170,17 @@ async function until(ok: () => unknown, ms = 3000) {
     await new Promise((r) => setTimeout(r, 10));
   }
 }
+
+test("D1282: said in an Auto's round, a take-back is for every round of it, whatever the permission was kept for; the rest of their work goes as before", () => {
+  const t = tempDir();
+  const s = openStanding({ dataDir: t.dir, autoOf: (id) => (id.startsWith("r") ? "kp" : undefined) });
+  const goes = (id: string) => !!s.covers("branch_push", { taskId: id, owner: "acme", repo: "acme/lamp" });
+  s.hear("a", { kind: "grant", action: "branch_push", quote: "推送不用问" }, "2027-01-01T00:00:00Z");
+  expect(s.hear("b", { kind: "revoke", action: "branch_push", quote: "这个 Auto 以后推送都先问我", taskId: "r1" }, "2027-01-01T01:00:00Z")?.auto).toBe("kp");
+  expect([goes("r1"), goes("r2"), goes("t1")]).toEqual([false, false, true]);
+  // “Ask me first” ended in one round ends no other task's.
+  s.hear("c", { kind: "grant", action: "ask_first", quote: "这个先问我", taskId: "t1" }, "2027-01-01T02:00:00Z");
+  s.hear("d", { kind: "revoke", action: "ask_first", quote: "不用先问了", taskId: "r1" }, "2027-01-01T03:00:00Z");
+  expect(s.asksFirst("t1")).toBeDefined();
+  t.cleanup();
+});

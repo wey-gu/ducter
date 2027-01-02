@@ -5,7 +5,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, StandingAction, StandingView } from "@ducter/protocol";
-import { createAskDoor, type AskDoorDeps, type RowAt } from "../src/ask-door.ts";
+import { createAskDoor, PLACE_START, QUESTION_FIELDS, REPORT_FIELDS, type AskDoorDeps, type RowAt } from "../src/ask-door.ts";
 import { createGoals } from "../src/goals.ts";
 import { openLog } from "../src/log.ts";
 import { openStanding } from "../src/standing.ts";
@@ -54,6 +54,7 @@ function boot(o: { kept?: Kept[]; say?: string[]; deps?: Partial<AskDoorDeps>; o
       if (r === "slow") return new Promise(() => {});
       return { text: r === "garbage" ? "yes, of course" : JSON.stringify({ ...READ, ...r }) };
     },
+    knownPlaces: () => ({ repos: new Set(["acme/board", "other/site"]), branches: new Set(["fix/a", "fix/other", "ducter/second"]) }),
     marked: () => [], branchOf: () => "fix/a", canWrite: async () => true,
     step: async (_id, step) => (did.push(step), { ok: true, text: "Pushed." }), pr: async () => undefined, ready: async (_id, pr) => (did.push(`ready ${pr}`), { ok: true, message: "", ref: pr }), readyJudge: () => async () => true,
     lang: () => "en", waitMs: 60, ...o.deps,
@@ -102,11 +103,20 @@ test("(a) a point another AI's look left open asks, however the step would go on
 });
 
 test("(a) the partner can't answer such a card either, on the same words", async () => {
-  const card = (left?: string[]) => ({ decisionId: "d1", taskId: "t1", question: "Push the fix to #41?", goLabel: "Push it", defaultOption: "hold", reversible: false, ...(left ? { look: { by: "codex", left } } : {}) }) as Bodies["decision"];
   const b = boot();
+  const q = { id: "q", text: "Push the fix to #41?", default: "Push it", blocking: true, reversible: false };
+  const card = (left?: string[]) => {
+    const look = left && { by: "codex", found: left, left };
+    const e = b.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [q], ...(look ? { look } : {}) } as never });
+    return { decisionId: "d1", taskId: "t1", question: q.text, goLabel: "Push it", defaultOption: "hold", reversible: false, askedIn: { seq: e.seq, n: 0 } } as Bodies["decision"];
+  };
   b.set({});
   expect(await b.door.again(card(), "default")).toMatchObject({ said: "这一步不用问我", step: "branch_push" });
   expect(await b.door.again(card(["the migration drops a column"]), "default")).toBeUndefined();
+  // From before the record, or one that doesn't match its question: the person's.
+  const { askedIn: _a, ...old } = card();
+  expect(await b.door.again(old, "default")).toBeUndefined();
+  expect(await b.door.again({ ...card(), question: "Push the fix to #40?" }, "default")).toBeUndefined();
 });
 
 test("(b) the partner's own question goes on no permission kept for tasks, whatever the reading quotes", async () => {
@@ -149,18 +159,64 @@ test("(b) another repository, pull request, issue, branch or copy is not its own
   for (const text of ["Push it to acme/board?", "Push it to #41?"]) expect([text, await boot({ deps: { repoOf: () => undefined, owned: () => [] } }).goes({}, { text })]).toEqual([text, false]);
 });
 
-test("(b) a file of the task's own copy is no repository; a name its copy doesn't have asks, file ending or not", async () => {
-  const files = (...have: string[]) => ({ deps: { filesIn: async (_id: string, names: string[]) => names.filter((x) => have.includes(x)) } });
-  const asked: string[][] = [];
-  const goes = (text: string, o: Parameters<typeof boot>[0] = files("src/app.ts", "Docs/Plan", "acme/other")) => boot(o).goes({}, { text });
-  for (const text of ["Push src/app.ts to #41?", "Push the fix in src/app.ts and Docs/Plan?", "推送 src/app.ts。"]) expect([text, await goes(text)]).toEqual([text, true]);
-  for (const text of ["Push it to other/site?", "Push src/app.ts to other/site?", "Push it to other/next.js?", "Push src/gone.ts?", "Push it to acme/other?", "Push src/app.ts to https://github.com/other/site?"]) expect([text, await goes(text)]).toEqual([text, false]);
-  // Its computer doesn't answer, answers late, or can't be asked: not known, so it asks.
-  for (const filesIn of [async () => Promise.reject(new Error("away")), () => new Promise<string[]>(() => {}), undefined]) expect(await goes("Push src/app.ts?", { deps: { filesIn } })).toBe(false);
-  // Looked at only for what code can't place already.
-  const look = { deps: { filesIn: async (_id: string, names: string[]) => (asked.push(names), names) } };
-  expect(await goes("Push it to acme/board, on origin/fix/a?", look)).toBe(true);
-  expect(asked).toEqual([]);
+test("(b) a name with a slash is another place only when Ducter knows one by it: a repository, one of an owner it knows, another task's branch", async () => {
+  const goes = (text: string, r: Read = {}) => boot().goes(r, { text });
+  for (const text of ["Push it, on top of origin/main?", "CI/CD is green. Push?", "Push the zh/en words to #41?", "before/after is attached. Push?", "Push src/app.ts to #41?", "Push the and/or check?", "推送 src/app.ts。", "Push it with next.js/react updated?"]) expect([text, await goes(text)]).toEqual([text, true]);
+  for (const text of ["Push it to other/site?", "Push src/app.ts to other/site?", "Push it to Other/Site?", "Push it to acme/anything?", "Push it to other/new-one?", "Push it to ducter/second?", "Push src/app.ts to https://github.com/nobody/knows?"]) expect([text, await goes(text)]).toEqual([text, false]);
+  expect(await goes("Push it to stranger/site?", { acts: ["publish_or_deploy"] })).toBe(false);
+});
+
+test("(b) a name with a slash that nobody knows, and the first reading calls it its own push: one short reading says whether the step goes there; no clear no, it asks", async () => {
+  const run = async (text: string, place?: string, more: Parameters<typeof boot>[0] = {}) => {
+    const asked: string[] = [];
+    const b = boot({ ...more, deps: { ...more.deps, ask: () => async (p) => {
+      if (p.startsWith(PLACE_START)) {
+        asked.push(p);
+        if (place === "fails") throw new Error("no");
+        if (place !== undefined) return { text: place };
+      }
+      return wordsAlone(p, true, HOLD) ?? { text: JSON.stringify(READ) };
+    } } });
+    return [await b.goes({}, { text }), asked.length] as const;
+  };
+  expect(await run("Push it to stranger/site?")).toEqual([false, 1]);
+  expect(await run("Push it, on top of origin/main?")).toEqual([true, 1]);
+  for (const out of ["fails", "sure", "{}", '{"goes_to":null}', '{"goes_to":"none"}', '{"goes_to":["origin/main"]}']) expect([out, ...(await run("Push it, on top of origin/main?", out))]).toEqual([out, false, 1]);
+  // On the button only, as an address, or longer than two: the same.
+  for (const q of [{ text: "Push the fix?", default: "Push to stranger/site" }, { text: "Push it to https://gitlab.com/some/site?" }, { text: "Push it to some/group/site?" }]) {
+    const b = boot({ deps: { ask: () => async (p) => (p.startsWith(PLACE_START) ? { text: JSON.stringify({ goes_to: [p.match(/^The names: "(.*?)"/m)![1]] }) } : (wordsAlone(p, true, HOLD) ?? { text: JSON.stringify(READ) })) } });
+    expect([q.text, await b.goes({}, q)]).toEqual([q.text, false]);
+  }
+  // Nothing to tell, or no permission it would hang on: no reading.
+  expect(await run("Push the fix to #41?")).toEqual([true, 0]);
+  expect(await run("Push it to other/site?")).toEqual([false, 0]);
+  expect(await run("Push it, on top of origin/main?", undefined, { kept: [] })).toEqual([false, 0]);
+});
+
+test("(b) whatever can make a task's question ask makes the partner's answer to its card ask: both judge the one record", async () => {
+  // Every field that asks by itself, from the door's own table, and the others by a value that makes them ask.
+  const question: [string, Question][] = [
+    ...Object.entries(QUESTION_FIELDS).flatMap(([k, v]): [string, Question][] => (v === "asks" ? [[k, { [k]: { any: "thing" } } as Question]] : [])),
+    ["text", { text: "Push the fix to #42?" }], ["default", { default: "Push it to other/site" }], ["repoDir", { repoDir: "/tmp/x", branch: "fix/a" }], ["branch", { branch: "fix/other" }], ["laterPushes", { laterPushes: true }], ["to", { to: "other/site" }],
+  ];
+  const report: [string, Partial<Bodies["report"]>][] = [
+    ...Object.entries(REPORT_FIELDS).flatMap(([k, v]): [string, Partial<Bodies["report"]>][] => (v === "asks" ? [[k, { [k]: [{ any: "thing" }] } as never]] : [])),
+    ["look", { look: { by: "codex", found: ["x"], left: ["the migration drops a column"] } as never }],
+  ];
+  expect([question.length, report.length]).toEqual([22, 3]);
+  const both = async (q: Question, body: Partial<Bodies["report"]>) => {
+    const b = boot();
+    const asks = (await b.take({}, q, body))?.left.length !== 0;
+    const c = boot();
+    c.set({});
+    const whole = { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text: "Push the fix to #41?", blocking: true, reversible: false, default: "Push it", ...q }], ...body } as Bodies["report"];
+    const e = c.log.append({ stream: "task:t1", origin: "task", kind: "report", body: whole });
+    const card = { decisionId: "d1", taskId: "t1", question: whole.questions[0]!.text, goLabel: whole.questions[0]!.default!, defaultOption: "hold", reversible: false, askedIn: { seq: e.seq, n: 0 } } as Bodies["decision"];
+    return [asks, (await c.door.again(card, "default")) === undefined];
+  };
+  expect(await both({}, {})).toEqual([false, false]);
+  for (const [name, q] of question) expect([name, ...(await both(q, {}))]).toEqual([name, true, true]);
+  for (const [name, r] of report) expect([name, ...(await both({}, r))]).toEqual([name, true, true]);
 });
 
 test("(b) an issue this work is about has a permission of its own; a pull request's doesn't reach it", async () => {

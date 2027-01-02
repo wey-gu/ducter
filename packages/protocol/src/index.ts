@@ -779,6 +779,8 @@ export interface Bodies {
     always?: AlwaysAsk;
     // D1282: the line at the end of `question` that quotes older words of theirs (askedText leaves it out).
     doubt?: string;
+    /** D1282: the question this card was made of, where its report stands in the Log and which of its questions it is: everything it was judged by, whole. Absent on an older card: nobody but the person answers it. */
+    askedIn?: { seq: number; n: number };
     // D1282: the step the task said this Go takes: while it is open, that step stays shut at its own door.
     asks?: { step: StandingAction };
     // 前因后果 / How we got here: how this subject got to this question, as Log facts (the person's

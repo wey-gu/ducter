@@ -467,6 +467,19 @@ export type KeptFor = (acts: readonly string[]) => Promise<AskWords | undefined>
 /** Acts were named, and none but work in the asker's own place. */
 export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));
 
+/** Whether a line of theirs holds these acts back, against the words they would go by: that line, null when none does, undefined when one couldn't be read. No line, no reading. */
+export async function heldBack(ask: (prompt: string) => Promise<string | undefined>, own: readonly AskWords[], ground: AskWords, acts: readonly string[], o: { rule?: AskWords; recorded?: boolean } = {}): Promise<AskWords | null | undefined> {
+  const { rule } = o;
+  // Every typed line the first reading saw, but those older than the words it stands on; one nobody can date is no older.
+  // An answer on a card is read here too: nothing else asks whether it was a plain yes.
+  // A permission for more than this task is older than the work, or about work at large: what they said about this very work holds against it, whenever they said it.
+  const later = own.filter((x) => x.text && (x === ground ? o.recorded : x.at >= ground.at || x.weak || (rule && !rule.tied && x.tied)) && !(rule && x.id.startsWith("rule:")));
+  const typed = ground.text || `Without asking me: ${stepsAre(acts)}`;
+  const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
+  const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(typed, x, acts))) ?? "", x, ground, rule && true)));
+  return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
+}
+
 async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void, kept?: KeptFor): Promise<AskVerdict> {
   const rules = new Map<string, AskWords>();
   const by = (v: AskVerdict, k: AskWords): AskVerdict => (rules.set(k.id, k), { ...v, would: "go", why: "handed", words: k.id, quote: clip(k.text || k.on, 90) });
@@ -485,14 +498,7 @@ async function readings(ask: (prompt: string) => Promise<string | undefined>, p:
   const alone = async (): Promise<boolean | undefined> => (!acts.length || recorded || rule ? true : ground?.text ? wordsAsk((await ask(wordsPrompt(ground.text, acts, refsIn(`${p.question}\n${p.does}`, f.items, f.repos.length === 1 ? f.repos[0] : undefined)))) ?? "", acts) : false);
   const since = async (ground: AskWords | undefined, acts: readonly string[], rule?: AskWords): Promise<AskWords | null | undefined> => {
     if (!acts.length || !ground) return null;
-    // Every typed line the first reading saw, but those older than the words it stands on; one nobody can date is no older.
-    // An answer on a card is read here too: nothing else asks whether it was a plain yes.
-    // A permission for more than this task is older than the work, or about work at large: what they said about this very work holds against it, whenever they said it.
-    const later = p.own.filter((x) => x.text && (x === ground ? recorded : x.at >= ground.at || x.weak || (rule && !rule.tied && x.tied)) && !(rule && x.id.startsWith("rule:")));
-    const typed = ground.text || `Without asking me: ${stepsAre(acts)}`;
-    const parts = Array.from({ length: Math.ceil(later.length / LATER) }, (_, i) => later.slice(Math.max(0, i * LATER - BEFORE), (i + 1) * LATER));
-    const held = await Promise.all(parts.map(async (x) => sinceHolds((await ask(sincePrompt(typed, x, acts))) ?? "", x, ground, rule && true)));
-    return held.find((x) => x) ?? (held.includes(undefined) ? undefined : null);
+    return heldBack(ask, p.own, ground, acts, { ...(rule ? { rule } : {}), ...(recorded ? { recorded } : {}) });
   };
   const [again, asked, held] = await Promise.all([once(), alone(), since(ground, acts, rule)]);
   const v = agreed(first, again);

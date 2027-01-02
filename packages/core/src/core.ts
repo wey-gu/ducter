@@ -189,6 +189,7 @@ import { createWmSection, wmFacts, type WmSection } from "./wm-section.ts";
 import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
+import { createTheirWord } from "./their-word.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
@@ -1165,7 +1166,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1282: which of a task's open questions a message to it settles is read; not known is none.
     settles: async (qs, text, by) => {
       const ask = opts.earnedAsk ?? askReadRef;
-      return ask ? settledBy((await ask(settlesPrompt(qs, text, by))).text, qs.length) : [];
+      return ask ? settledBy((await ask(settlesPrompt(qs, text, by))).text, qs.length) : undefined;
     },
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
@@ -2290,6 +2291,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     computers: () => computers.workers?.() ?? [],
     lang: () => langNow(),
     ...(standing ? { standing } : {}),
+    someoneElse: (p, seq) => elsesPartner(p, seq),
     ...(opts.bringAgainMs ? { againMs: opts.bringAgainMs } : {}),
     media: () => mediaRef.store,
     talk: work.talk,
@@ -2616,6 +2618,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     used: (id) => void standing.firstUse(id),
     asksFirst: (id) => !!standing.asksFirst(id), // D1222
     still: (id) => ((s) => () => s() === undefined)(createStill(stillDeps)(id)),
+    theirWord: (...a) => theirWord(...a),
   });
   // D1135: whose words each piece of work goes back to, by record; shown nowhere and nothing acts on it yet.
   const goals = createGoals({
@@ -3522,17 +3525,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     const line = theirLine(said, persona);
     if (!line) return "nobody";
     if (!row.taskId && !trust().wide) return "one_task";
-    const moved = saidNow(row.taskId);
+    // What is kept for more than one task can be taken back in any of them; for one, there and where the words were said.
+    const here = saidNow([row.taskId, line.taskId].flatMap((x) => x ?? []));
+    const anywhere = saidNow("any task");
     const r = await reach({ ...row, text: said }, line, said, true);
-    return moved() ? "newer" : r;
+    const wide = typeof r === "object" ? !(r.taskId ?? ("taskId" in r ? undefined : row.taskId)) : !row.taskId;
+    return (wide ? anywhere : here)() ? "newer" : r;
   };
   // A permission kept before its words were ever read: read once, when it is next used, for just what it holds.
   earnsRow = async (s) => {
     const said = s.text.replace(/…$/, "");
-    const line = partners.list().map((p) => theirLine(said, p.id, s.seq, true)).find(Boolean);
+    // With its own line, whoever it was said to; a row from before that, the newest one anybody was told.
+    const line = s.seq === undefined ? partners.list().flatMap((p) => theirLine(said, p.id, undefined, true) ?? []).sort((a, b) => a.seq - b.seq).at(-1) : theirLine(said, persona.id, s.seq, true);
     if (!line) return "nobody";
     if (!s.taskId && !trust().wide) return "unread"; // too small a model for anything wider than one task (earnedTrust)
-    const moved = saidNow();
+    const moved = saidNow(s.taskId ? [s.taskId, ...(line.taskId ? [line.taskId] : [])] : "any task");
     const r = await reach(s, line, said);
     return moved() ? "unread" : r;
   };
@@ -3628,6 +3635,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
   const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first" && standing.holds(x)), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
+  const theirWord = createTheirWord({ ...askWords, ask: () => askReadRef, now: () => clock.now() });
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
   // D1227: the person's kept permission to finish their own reviewed pull requests: Ducter does it, never a task.
   const finishGh = opts.prFinish?.gh ?? askGh;
@@ -3701,14 +3709,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     }))((a) => (a.repos.length ? a.repos.map((repo) => ({ taskId: a.taskId, owner: repo.split("/")[0]!, repo })) : [{ taskId: a.taskId, ...whereOf(a.taskId) }])),
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
-    // A task with no repository of its own keeps its clones one folder down.
-    filesIn: async (id, names) => {
-      const deep = tasks.get(id)?.place.kind === "none";
-      const has = async (x: string) => {
-        const a = await runner?.workbench?.(id, { op: "find", q: x });
-        return a?.op === "find" && a.paths.some((p) => p === x || (deep && p.slice(p.indexOf("/") + 1) === x));
+    knownPlaces: () => {
+      const repoOf = (x: string | undefined) => (x ? [repoOfClone(x)?.repo].flatMap((r) => r ?? []) : []);
+      return {
+        repos: new Set([...knownRepos(), ...projects.list().flatMap((p) => repoOf(p.remote)), ...tasks.list().flatMap((c) => (c.place.kind === "repo" ? repoOf(c.place.clone) : [])), ...standing.list().flatMap((s) => (s.orgs ?? []).filter((x) => x.includes("/")))].map((x) => x.toLowerCase())),
+        branches: new Set(tasks.list().flatMap((c) => (c.place.kind === "repo" && c.place.branch ? [c.place.branch.toLowerCase()] : []))),
       };
-      return (await Promise.all(names.map(async (x) => ((await has(x).catch(() => false)) ? [x] : [])))).flat();
     },
     canWrite,
     step: (id, step, q, words, by) => takeStep(id, step, targetOf(q, tasks.get(id)?.place), words, by.still, by.quote ? { quote: by.quote } : {}),
@@ -5926,11 +5932,21 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!card || card.place.kind !== "repo") return { ok: false, error: "This task has no branch of its own to open a PR from." };
       // D780: a task that started from untrusted content opens no PR under a standing go: it asks.
       if (card.untrusted) return { ok: false, error: "This task started from content that isn't the user's own words, so its PR goes only on the user's own Go. Nothing was pushed. Ask with report_to_main: needs_input, a blocking question with step pr_open." };
-      // D1282: it asked the person about this very step, and they haven't answered: what it was told since is no answer.
-      if (openAsk(taskId, "pr_open")) return { ok: false, error: "You asked the user about opening this PR and they haven't answered. Nothing was pushed; wait for their answer." };
-      // D1305: what another AI's look left open on this work is the person's to weigh, whatever they let go.
-      const left = log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 200 }).map((e) => (e.body as Bodies["report"]).look?.left).findLast(Boolean);
-      if (left?.length) return { ok: false, error: `Another AI's look at this work left something open (${left.map((x) => `"${x}"`).join("; ").slice(0, 400)}), so its PR goes only on the user's own Go. Nothing was pushed. Put it right and report again, or ask with report_to_main: needs_input, a blocking question with step pr_open.` };
+      // D1282: what makes this PR the person's: looked at now, and again after everything that takes time.
+      const still = createStill(stillDeps)(taskId);
+      const no = (by?: { id: string }): string | undefined => {
+        // It asked the person about this very step, and they haven't answered: what it was told since is no answer.
+        if (openAsk(taskId, "pr_open")) return "You asked the user about opening this PR and they haven't answered. Nothing was pushed; wait for their answer.";
+        // D1305: what another AI's look left open on this work is the person's to weigh, whatever they let go.
+        const left = log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 200 }).map((e) => (e.body as Bodies["report"]).look?.left).findLast(Boolean);
+        if (left?.length) return `Another AI's look at this work left something open (${left.map((x) => `"${x}"`).join("; ").slice(0, 400)}), so its PR goes only on the user's own Go. Nothing was pushed. Put it right and report again, or ask with report_to_main: needs_input, a blocking question with step pr_open.`;
+        const why = by && still({ would: "go", words: `rule:${by.id}` });
+        if (why === "ended") return "The user stopped this task, or it is over. Nothing was pushed.";
+        if (why) return "The user said or changed something while this was being looked at. Nothing was pushed: go by their newest words; if they let it go still, call open_pr again.";
+        return undefined;
+      };
+      const before = no();
+      if (before) return { ok: false, error: before };
       await standing.settled("pr_open", { taskId, ...whereOf(taskId) });
       const s = prOpenGo(taskId);
       if (!s) return { ok: false, error: "The user hasn't said this may go without asking here. Nothing was pushed; offer it in your report." };
@@ -5943,6 +5959,11 @@ export function startCore(opts: CoreOptions = {}): Core {
       const title = String(args?.title ?? "").trim().slice(0, 200);
       if (!title) return { ok: false, error: "open_pr needs a title." };
       const body = typeof args?.body === "string" ? args.body : "";
+      const word = await theirWord(taskId, ["push_own_branch", "open_pr"], s, { question: `Open this task's pull request: ${title}`, does: "Push the branch and open the pull request" });
+      if (word === "open") return { ok: false, error: "A question you asked the user is still open, and it may be about this PR. Nothing was pushed; wait for their answer." };
+      if (word) return { ok: false, error: `${word === "left" ? "The user chose Not now when they were asked about this" : word === "held" ? "Something the user said about this work puts this off" : "Whether something the user said about this work puts this off couldn't be read now"}, so this PR goes only on their own word. Nothing was pushed. If it should go now, ask with report_to_main: needs_input, a blocking question with step pr_open that says what is new.` };
+      const since = no(s);
+      if (since) return { ok: false, error: since };
       const r = await runner.openPr(taskId, { title, body, ready: true });
       // Opened only with the PR's link read back from GitHub (never a branch name or gh's other words).
       const prRef = r.ok ? prLink(r.ref) : undefined;

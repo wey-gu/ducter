@@ -41,7 +41,7 @@ function boot(o: { say?: string; read?: (prompt: string) => Read | Promise<Read>
   const prompts: string[] = [];
   const door = createAskDoor({
     log, goals, handoffs: () => [], owned: (id) => (id === "t1" ? ["acme/board#41"] : ["quarry/charts#12"]), repoOf: (id) => (id === "t1" ? "acme/board" : "quarry/charts"), standing: () => [],
-    on: () => true, asksFirst: () => false, rows: { any: () => false, settled: async () => {}, covers: () => undefined, takenBack: () => false }, marked: () => [], canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
+    on: () => true, asksFirst: () => false, rows: { any: () => false, settled: async () => {}, covers: () => undefined, takenBack: () => false }, marked: () => [], knownPlaces: () => ({ repos: new Set(), branches: new Set() }), canWrite: async () => true, branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
     ask: () => async (p) => wordsAlone(p) ?? (prompts.push(p), { text: JSON.stringify({ ...READ, ...(await (o.read?.(p) ?? { handed: "W1" })) }) }),
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),
     pr: async () => ({ open: true, draft: true, head: HEAD, labels: [], branch: "fix/a" }),

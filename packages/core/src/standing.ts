@@ -119,7 +119,7 @@ export interface StandingStore {
    * Keep a saying (grant: kept; revoke: ended), once per saying key. What changed. D1282: each saying is a
    * permission of its own, with its own places and time; it replaces only one that reaches no further than it does.
    */
-  hear(key: string, s: StandingSaying, at: string, seq?: number): { kept?: StandingView; revoked?: StandingView[] } | undefined;
+  hear(key: string, s: StandingSaying, at: string, seq?: number): { kept?: StandingView; revoked?: StandingView[]; /** Taken back for every round of this Auto. */ auto?: string } | undefined;
   /**
    * D601: kept by a tap on a card's 以后这类直接做 / Always do this: the action, where the card acted
    * (its owners), the button's label as its text, by "tap". Said or tapped before for that action:
@@ -469,12 +469,12 @@ export function openStanding(o: {
       if (!STANDING_ACTIONS.includes(s.action)) return undefined;
       if (s.kind === "grant" && s.action === "pr_finish") return undefined; // only its own card's Go (keepFinish)
       if (s.kind === "revoke") {
-        // Taken back in a round of an Auto that has it for all its rounds: for all of them.
-        const auto = s.taskId ? o.autoOf?.(s.taskId) : undefined;
-        const gone = end({ action: s.action, at, said: s.quote, ...(auto && st.items.some((x) => x.keepId === auto && effectsOf(x.action).includes(s.action)) ? { keepId: auto } : placeOf(s)) });
+        // Said in a round of an Auto, it is for every round of it, whatever the permission was kept for: a take-back is never narrower than its words.
+        const auto = s.taskId && !s.conn && s.action !== "ask_first" ? o.autoOf?.(s.taskId) : undefined;
+        const gone = end({ action: s.action, at, said: s.quote, ...(auto ? { keepId: auto } : placeOf(s)) });
         st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
         changed();
-        return { revoked: gone };
+        return { revoked: gone, ...(auto ? { auto } : {}) };
       }
       // D774 (#353): a connection write: one go per connection, action and account; taken back by the same bound.
       if (s.action === "connection_write") {

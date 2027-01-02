@@ -18,6 +18,8 @@ import { bringOps } from "@ducter/runner/src/bring-files.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import type { Decisions } from "./decisions.ts";
 import type { CoreRegistry } from "./registry.ts";
+import { createStill } from "./still-true.ts";
+import type { SomeoneElse } from "./person-lines.ts";
 import type { StandingStore } from "./standing.ts";
 import type { Talk } from "./talk.ts";
 
@@ -90,6 +92,7 @@ export function createBringFiles(o: {
   stopped: (taskId: string) => boolean;
   /** D1175: what the person let go without asking (standing.ts). */
   standing?: StandingStore;
+  someoneElse?: SomeoneElse;
   now?: () => number;
   /** Test seam: how often an unfinished delivery is tried again. */
   againMs?: number;
@@ -127,6 +130,20 @@ export function createBringFiles(o: {
   const nameKey = (name: string) => name.trim().toLowerCase();
   const allowed = (taskId: string, from: KeyComputer) => o.standing?.covers("bring_files", { taskId, owner: nameKey(from.name) });
 
+  // D1282: every wait here (a computer that answers, a file on its way, words being read) is time for the person to
+  // stop, drop or take back. So what holds is asked anew after each: at a task's own call by the one function every door uses
+  // (still-true.ts); for what is on its way already, whether its task stands and the file is still let go.
+  /** For a task that asks here: taken as its call begins, with what they say meanwhile. */
+  const still = createStill({
+    log,
+    on: () => true,
+    asksFirst: (id?: string) => !!o.standing?.asksFirst(id),
+    live: (id: string) => !GONE.has(tasks.get(id)?.attention ?? "dropped") && !tasks.stoppedAt(id) && !o.stopped(id),
+    standing: () => (o.standing?.list() ?? []).filter((s) => o.standing!.holds(s)),
+    ...(o.someoneElse ? { someoneElse: o.someoneElse } : {}),
+  });
+  const overNow = "The person stopped this task, or it is over. Nothing was brought or handed over, and nobody was asked.";
+
   // ---------- deliveries (D1175) ----------
   const coming = new Map<string, BringDelivery>();
   /** What the person let go before, to the byte: asked for again (it never came, or was lost), it isn't asked again. */
@@ -135,6 +152,8 @@ export function createBringFiles(o: {
   const sameFiles = (taskId: string, a: BringFilesAsk) => a.items.map((it) => fileKey(taskId, a, it));
   /** Tried, and their computer was away. */
   const away = new Set<string>();
+  /** They stopped the task after this was let go: it waits. A Go of theirs on its card goes on with a task stopped before it. */
+  const waits = (d: BringDelivery) => (d.by || d.standing ? !!o.stopped(d.taskId) || tasks.stoppedAt(d.taskId) > 0 : tasks.stoppedAt(d.taskId) > (begun.get(d.bringId) ?? Infinity));
   /** What one task handed another and hasn't arrived, oldest first. */
   const queueOf = (from: string, to: string) => [...coming.values()].filter((d) => d.taskId === to && d.by?.taskId === from && !away.has(d.bringId));
   const overWords = (c: TaskCard | undefined) => (c?.attention === "superseded" ? "another task carries its work" : (c?.attention ?? "gone"));
@@ -148,9 +167,12 @@ export function createBringFiles(o: {
   const shown = new Set<string>();
   const running = new Set<string>();
   const broke = new Map<string, { n: number; at: number }>();
+  /** Where in the Log each was let go. */
+  const begun = new Map<string, number>();
   let over = false;
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["bring"] })) {
     const d = e.body as BringDelivery;
+    if (!begun.has(d.bringId)) begun.set(d.bringId, e.seq);
     if (!d.standing) for (const k of sameFiles(d.taskId, d.ask)) okayed.add(k);
     for (const k of d.made?.files ?? []) shown.add(k);
     if (d.by) o.talk.saw(d.by.taskId, d.made?.commit, true);
@@ -160,7 +182,8 @@ export function createBringFiles(o: {
   const note = (d: BringDelivery) => {
     if (d.state === "coming") coming.set(d.bringId, d);
     else coming.delete(d.bringId);
-    log.append({ ...(tasks.get(d.taskId) ? { persona: tasks.get(d.taskId)!.persona } : {}), stream: `task:${d.taskId}`, origin: "system", kind: "bring", body: d });
+    const e = log.append({ ...(tasks.get(d.taskId) ? { persona: tasks.get(d.taskId)!.persona } : {}), stream: `task:${d.taskId}`, origin: "system", kind: "bring", body: d });
+    if (!begun.has(d.bringId)) begun.set(d.bringId, e.seq);
   };
   /** The words that come with them. Another task's own are fenced as that: never the person's. */
   const fromTask = (by: { taskId: string; title: string }, said: string) =>
@@ -172,32 +195,47 @@ export function createBringFiles(o: {
     if (first.by) {
       if (queueOf(first.by.taskId, first.taskId).findIndex((d) => d.bringId === id) > 0) return; // in the order they were handed over
       // D1225: looked at when it goes, not when it was handed over. The person stopped it: it waits until they go on with it.
-      if (o.stopped(first.taskId)) return first.told ? undefined : (note({ ...first, told: true }), sayBack(first, "was stopped by the person, so this from you is kept and arrives by itself once they go on with it"));
+      if (waits(first)) return first.told ? undefined : (note({ ...first, told: true }), sayBack(first, "was stopped by the person, so this from you is kept and arrives by itself once they go on with it"));
       if (first.news && tasks.pendingDecisions(first.taskId).some((q) => decisions.isPending(q))) return; // never under a question they have open
     }
+    if (waits(first)) return; // kept, and looked at again: it comes once they go on with the task
     running.add(id);
     let d = first;
     const failed: string[] = [];
-    try {
+    /** Nothing more is fetched or sent: the task is over, or they stopped it and it waits for them. */
+    const ends = async (): Promise<boolean> => {
       const card = tasks.get(d.taskId);
       if (!card || GONE.has(card.attention) || (d.by && tasks.get(d.by.taskId)?.untrusted)) {
         note({ ...d, state: "stopped" });
-        if (card && !GONE.has(card.attention)) return; // what began with someone else's words goes to the person first
-        return await sayBack(d, `is over (${overWords(card)}), so this from you never reached it. If it still matters, hand it to the task that has that work now, or say it in your report`);
+        if (!card || GONE.has(card.attention)) await sayBack(d, `is over (${overWords(card)}), so this from you never reached it. If it still matters, hand it to the task that has that work now, or say it in your report`);
+        return true; // what began with someone else's words goes to the person first
       }
+      return waits(d);
+    };
+    /** Their Go for this very file, or a word of theirs that lets it come, now. */
+    const lets = (it: BringItem) => okayed.has(fileKey(d.taskId, d.ask, it)) || !!allowed(d.by?.taskId ?? d.taskId, d.ask.from);
+    const notNow = (it: BringItem) => `${it.name} (the person wants to be asked for files from ${d.ask.from.name} again: if you still need it, call bring_files)`;
+    try {
+      if (await ends()) return;
       const store = o.media();
       if (!store) return;
       for (const it of d.ask.items) {
         if (d.got.some((g) => g.path === it.path)) continue;
         // Let go by a standing word of theirs, which they may have taken back since.
         await o.standing?.settled("bring_files", { taskId: d.by?.taskId ?? d.taskId, owner: nameKey(d.ask.from.name) });
-        if (!okayed.has(fileKey(d.taskId, d.ask, it)) && !allowed(d.by?.taskId ?? d.taskId, d.ask.from)) {
-          failed.push(`${it.name} (the person wants to be asked for files from ${d.ask.from.name} again: if you still need it, call bring_files)`);
+        if (await ends()) return;
+        if (!lets(it)) {
+          failed.push(notNow(it));
           continue;
         }
         const asked = now();
         try {
           const r = (await call(d.ask.from.device, "files_pack", { path: it.path }, 5 * 60_000)) as { name?: string; data?: string };
+          if (await ends()) return;
+          if (!lets(it)) {
+            failed.push(notNow(it));
+            continue;
+          }
           const bytes = new Uint8Array(Buffer.from(String(r?.data ?? ""), "base64"));
           const ref = store.put(bytes, { name: String(r?.name || it.name), from: { taskId: d.taskId }, files: true, sent: true });
           d = { ...d, got: [...d.got, { path: it.path, ref }] };
@@ -217,6 +255,9 @@ export function createBringFiles(o: {
           failed.push(`${it.name} (${later ? `${d.ask.from.name} hasn't been connected since` : clip(e.message, 160)})`);
         }
       }
+      // The last look, with nothing awaited between it and the message: one taken back since it came isn't handed over.
+      for (const it of d.ask.items) if (d.got.some((g) => g.path === it.path) && !lets(it)) failed.push(notNow(it)), (d = { ...d, got: d.got.filter((g) => g.path !== it.path) });
+      if (waits(d) || GONE.has(tasks.get(d.taskId)?.attention ?? "dropped")) return;
       const refs = d.ask.items.flatMap((it) => d.got.filter((g) => g.path === it.path).map((g) => g.ref));
       const tar = d.ask.items.some((it) => it.kind === "dir") ? " A .tar is a folder: unpack it where you need it (tar -xf <its path> -C <folder>)." : "";
       const lost = failed.length ? ` Not brought: ${failed.join("; ")}.` : "";
@@ -368,6 +409,7 @@ export function createBringFiles(o: {
       const paths = pathsOf(args.paths);
       if (!paths.length) return "Say which files: their full paths on that computer.";
       if (paths.length > BRING_LIMITS.paths) return tooMany;
+      const since = still(taskId);
       const seen = await look(from, paths);
       if (typeof seen === "string") return seen;
       const names = seen.ok.map((i) => i.name).join(", ");
@@ -379,7 +421,9 @@ export function createBringFiles(o: {
       const way = [...coming.values()].filter((d) => d.taskId === taskId && d.ask.from.device === from.device).flatMap((d) => d.ask.items.map((i) => i.path));
       if (seen.ok.every((i) => way.includes(i.path))) return `The person let these go already, and Ducter is bringing them: ${names}. They come as a new message as soon as ${from.name} can send them. Don't ask again; carry on with what doesn't need them, or end your turn.`;
       await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }); // D1282
-      if (!card.untrusted && (allowed(taskId, from) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
+      if (since() === "ended") return overNow;
+      // Something they said meanwhile may be about this: then the card, unless their Go was for these very files.
+      if (!card.untrusted && ((!since() && allowed(taskId, from)) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
         void letGo(newId(), taskId, ask, undefined, asGiven(taskId, ask));
         return `On their way from ${from.name}, no need to ask the person: ${names}.${left} They come as a new message naming where they are on this computer. Until then carry on with what doesn't need them, or end your turn.`;
       }
@@ -456,6 +500,7 @@ export function createBringFiles(o: {
         until === "stopped"
           ? `The person stopped "${to.title}", so this is kept and arrives by itself once they go on with it. Don't send it again; carry on.`
           : `You and "${to.title}" have written to each other many times with nothing new made in between (a commit, a finished part), so this one is kept: it arrives by itself in about ${Math.max(1, Math.round((Date.parse(until) - now()) / 60_000))} min, together with whatever else you hand it until then, or as soon as one of you has made something. Don't send it again; carry on.`;
+      const since = still(taskId);
       const by = { taskId, title: me.title || taskId };
       const paths = args.paths === undefined ? [] : pathsOf(args.paths);
       if (paths.length > BRING_LIMITS.paths) return tooMany;
@@ -465,7 +510,9 @@ export function createBringFiles(o: {
       if (!paths.length || device === there) {
         // Read where they are: only to know whether they are new.
         const files = paths.length ? await call(device, "files_look", { paths }, 10_000).then((r) => ((r as { looks?: Looked[] })?.looks ?? []).flatMap((l) => (l.ok ? [l.item] : [])), () => []) : [];
-        const kept = await give(to.taskId, wordsOnly(taskId, to.taskId, to.title, words + (paths.length ? `\n\nThe files, on this computer: ${paths.join(", ")}. Copy what you will change.` : "")), by, await showing(taskId, files));
+        const made = await showing(taskId, files);
+        if (since() === "ended") return overNow;
+        const kept = await give(to.taskId, wordsOnly(taskId, to.taskId, to.title, words + (paths.length ? `\n\nThe files, on this computer: ${paths.join(", ")}. Copy what you will change.` : "")), by, made);
         return kept ? keptWords(kept) : `"${to.title}" has it. It answers you the same way if it needs to; carry on, don't wait for it in your turn.`;
       }
       const from: KeyComputer = { device, name: nameOf(device) };
@@ -476,8 +523,11 @@ export function createBringFiles(o: {
       const names = seen.ok.map((i) => i.name).join(", ");
       const left = seen.refused ? ` Left out: ${seen.refused}.` : "";
       await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) });
-      if (allowed(taskId, from) || sameFiles(to.taskId, ask).every((k) => okayed.has(k))) {
-        const kept = await give(to.taskId, ask, by, { ...asGiven(to.taskId, ask), ...(await showing(taskId, seen.ok)) });
+      const goes = () => since() !== "ended" && ((!since() && !!allowed(taskId, from)) || sameFiles(to.taskId, ask).every((k) => okayed.has(k)));
+      const made = goes() ? await showing(taskId, seen.ok) : undefined;
+      if (since() === "ended") return overNow;
+      if (made && goes()) {
+        const kept = await give(to.taskId, ask, by, { ...asGiven(to.taskId, ask), ...made });
         if (kept) return keptWords(kept);
         return `On its way to "${to.title}" with ${names}.${left} It arrives even if ${ask.to.name} or this computer drops off for a while; don't send it again.`;
       }

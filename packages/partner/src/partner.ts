@@ -7479,7 +7479,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           // D1222: "ask me first about everything" is something to keep. Said back as done while nothing was kept, it is a promise nobody holds.
           if (action === "ask_first" && !r?.revoked?.length) return { ok: false, error: "Nothing was stored: there was no \"ask me first\" to end. If they want everything asked first from now on, call this again with do: keep, action: ask_first, before you tell them so." };
           const one = action === "ask_first" ? "What they let go before goes ahead again." : `Only this one kind (${action}) asks again; the rest is as it was. If they said everything should ask first, that isn't stored yet: call this again with do: keep, action: ask_first, before you tell them so.`;
-          return { ok: true, note: `${action === "ask_first" ? "Taken back." : `From now on that asks first${card ? " in that task" : owners.length ? ` in ${owners.join(", ")}` : ""}.`} ${one} Say so in one short line.` };
+          return { ok: true, note: `${action === "ask_first" ? "Taken back." : `From now on that asks first${r?.auto ? " in every round of that Auto" : card ? " in that task" : owners.length ? ` in ${owners.join(", ")}` : ""}.`} ${one} Say so in one short line.` };
         }
         const row = { action, ...(card ? { taskId, taskTitle: card.title } : owners.length ? { orgs: owners } : {}) } as KeptRow;
         const e = action === "ask_first" ? { ok: true as const, row } : await earned(row);

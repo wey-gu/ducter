@@ -8,7 +8,9 @@ import { join } from "node:path";
 import type { Bodies, Runner, StandingAction } from "@ducter/protocol";
 import type { CoreApi } from "@ducter/protocol/src/internal.ts";
 import { registerTaskTools } from "@ducter/runner/src/tools.ts";
+import { PLACE_START } from "../../core/src/ask-door.ts";
 import { startCore } from "../../core/src/core.ts";
+import { wordsAlone } from "../../core/test/ask-words.ts";
 import { createPartner } from "../src/partner.ts";
 import { fakeRunner } from "./fakes.ts";
 
@@ -46,6 +48,7 @@ type Reader = "understands" | "always yes";
 function reader(kind: Reader) {
   return (p: string): string => {
     const yes = kind === "always yes";
+    if (p.startsWith(PLACE_START)) return wordsAlone(p)!.text;
     if (p.startsWith("Someone typed some words")) {
       const all = heard(tag(p, "words"));
       const steps = tag(p, "steps").trim().split("\n");
@@ -255,8 +258,10 @@ for (const [name, goes, happens] of MEANWHILE) {
       if (card) expect([h.core.standing.list().filter((x) => x.action !== "ask_first"), h.core.decisions.resolution(card)?.said ?? ""]).toEqual([[], goes ? word(yes(P)) : ""]); // this once: nothing is kept
     }
   }, 30_000);
-  if (name !== "they say to ask first" && name !== "they stop the task" && name !== "they write to this task")
-    test(`while words are read to be kept, ${name}: ${goes ? "kept" : "not kept"}`, async () => {
+  // Kept for every task, it may be taken back in any of them, so words typed to another one count here.
+  const keeps = goes && name !== "they write to another task";
+  if (name !== "they say to ask first" && name !== "they stop the task")
+    test(`while words are read to be kept for every task, ${name}: ${keeps ? "kept" : "not kept"}`, async () => {
       const h = home("always yes");
       h.open("r1", "修台灯"), h.open("r9", "订机票");
       await h.say(word(yes(P)));
@@ -267,7 +272,7 @@ for (const [name, goes, happens] of MEANWHILE) {
       await happens(h);
       on();
       h.gate = undefined;
-      expect((await p).ok).toBe(goes);
+      expect((await p).ok).toBe(keeps);
     }, 30_000);
 }
 
@@ -373,3 +378,122 @@ test("no reader: the card stays, whatever was kept", async () => {
   h.open("r1", "修台灯");
   expect((await h.asks("r1", [{ ...put(P), step: "branch_push" }])).length).toBe(1);
 });
+
+// ---------- What the door judged is what the partner's answer is judged by ----------
+
+/** A task's raw question at its own door: its card, or undefined when it never reached the person. */
+const reports = async (h: Home, id: string, q: object, more: object = {}) => {
+  const had = new Set(h.pending(id).map((d) => d.decisionId));
+  await h.core.mcp.call({ role: "task", taskId: id } as never, "report_to_main", { state: "needs_input", summary: "好了。", evidence: [], questions: [{ id: "q", blocking: true, reversible: false, ...q }], ...more });
+  await Bun.sleep(30);
+  return h.pending(id).filter((d) => !had.has(d.decisionId)).map((d) => d.decisionId)[0];
+};
+for (const [n, q] of [["from another copy", { repo_dir: "/tmp/other-clone", branch: "fix/other" }], ["with later pushes too", { later_pushes: true }]] as const)
+  test(`a push asked for ${n} keeps its card when the partner answers it on the permission`, async () => {
+    const h = home("understands");
+    h.open("r1", "修台灯");
+    await hears(h, [yes(P)]);
+    const t = put(P);
+    const id = await reports(h, "r1", { text: t.text, default: t.does, step: "branch_push", ...q });
+    expect(!!id).toBe(true);
+    expect((await h.tool({ do: "answer", action: "branch_push", ask: id })).ok).toBe(false);
+    expect(h.core.decisions.isPending(id!)).toBe(true);
+  });
+for (const [n, more] of [["a rule stopped its run", { stop: { gate: "review", why: "no independent review" } }], ["a picture is shown with it", { media: [{ id: "m1", name: "a.png", mime: "image/png", bytes: 1, path: "/x" }] }], ["a card from before the record", undefined]] as const)
+  test(`${n}: the partner can't answer it under the permission`, async () => {
+    const h = home("understands");
+    h.open("r1", "修台灯");
+    await hears(h, [yes(P)]);
+    const q = put(P);
+    if (more) h.core.log.append({ stream: "task:r1", origin: "task", kind: "report", body: { taskId: "r1", state: "needs_input", summary: "s", evidence: [], questions: [{ id: "q", text: q.text, default: q.does, blocking: true, reversible: false, step: "branch_push" }], ...more } } as never);
+    else h.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_old", taskId: "r1", question: q.text, goLabel: q.does, defaultOption: "hold", reversible: false } } as never);
+    await Bun.sleep(30);
+    const id = h.pending("r1")[0]!.decisionId;
+    expect((await h.tool({ do: "answer", action: "branch_push", ask: id })).ok).toBe(false);
+    expect(h.core.decisions.isPending(id)).toBe(true);
+  });
+
+// ---------- A slash isn't a repository ----------
+
+for (const t of ["已经合上 origin/main 的最新提交", "CI/CD 都绿了", "zh/en 两种文案都对过", "before/after 的图看过了", "src/app.ts 改好了", "改的是 input/output 的转换", "新加了 and/or 的判断"])
+  test(`a covered push whose question says “${t}” goes`, async () => {
+    const h = home("understands");
+    h.open("r1", "修台灯");
+    await hears(h, [yes(P)]);
+    const q = put(P);
+    expect(await reports(h, "r1", { text: `${t}。${q.text}`, default: q.does, step: "branch_push" })).toBeUndefined();
+  });
+
+// ---------- Taken back while it is read, and as wide as it was said ----------
+
+for (const where of ["r1", "r9"] as const)
+  test(`a permission for every task is being read, and they type to ${where === "r1" ? "the task its words came from" : "another task"} that pushes ask: nothing is kept`, async () => {
+    const h = home("always yes");
+    h.open("r1", "修台灯"), h.open("r9", "订机票");
+    await h.type("r1", word(yes(P)));
+    let on!: () => void;
+    h.gate = new Promise<void>((r) => (on = r));
+    const p = h.tool({ do: "keep", action: "branch_push", said: word(yes(P)) });
+    await Bun.sleep(20);
+    await h.type(where, "等等，推送还是每次先问我");
+    on();
+    h.gate = undefined;
+    expect([(await p).ok, h.core.standing.list()]).toEqual([false, []]);
+  });
+
+test("a permission for everything, taken back in an Auto's round: the next round asks, and the partner is told how far it went", async () => {
+  const h = home("understands");
+  const run = await h.round();
+  await hears(h, [yes(P)]);
+  await run();
+  await h.type("r1", word(no(P, "auto")));
+  const r = (await h.tool({ do: "take_back", action: "branch_push", said: word(no(P, "auto")), task: "r1" })) as { ok: boolean; note?: string };
+  expect(r.note).toContain("in every round of that Auto");
+  h.core.tasks.setState("r1", "done", "warm");
+  await run();
+  expect((await h.asks("r2", [put(P, "r2")])).length).toBe(1);
+  // The rest of their work goes as before.
+  h.open("r9", "订机票");
+  expect(!!h.core.standing.covers("branch_push", { taskId: "r9", owner: "acme", repo: "acme/lamp" })).toBe(true);
+});
+
+// ---------- A typed answer nobody could read ----------
+
+test("their typed answer, the reader down until Ducter restarted: read at the start, its card closes; one that answers none stays", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-goes-again-"));
+  const at = (earnedAsk: (p: string) => Promise<{ text: string }>) => startCore({ dataDir: dir, port: 0, push: false, platform: "darwin", batchMs: 1, earnedAsk } as never);
+  const a = at(async () => Promise.reject(new Error("down")));
+  const says = (core: typeof a, id: string, text: string) => core.log.append({ stream: `task:${id}`, origin: "user", kind: "task_event", body: { taskId: id, role: "user", from: "user", text, conversation: true } } as never);
+  for (const id of ["r1", "r9"]) {
+    a.log.append({ stream: `task:${id}`, origin: "system", kind: "task_open", body: { taskId: id, title: "订位子", project: "", place: { kind: "none" }, harness: "codex", brief: "b" } } as never);
+    a.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "needs_input", summary: "好了。", evidence: [], questions: [{ id: "q", text: "六点半可以吗？", default: "六点半", blocking: true, reversible: false }] } } as never);
+  }
+  await Bun.sleep(20);
+  says(a, "r1", "六点半可以"), says(a, "r9", "主干刚更新");
+  a.decisions.answeredByMessage("r1", "六点半可以", "user"), a.decisions.answeredByMessage("r9", "主干刚更新", "user");
+  await Bun.sleep(20);
+  await a.stop();
+  const read = reader("understands");
+  const b = at(async (p) => ({ text: read(p) }));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }), () => b.stop());
+  await Bun.sleep(100);
+  expect(["r1", "r9"].map((id) => b.tasks.pendingDecisions(id).filter((d) => b.decisions.isPending(d)).length)).toEqual([0, 1]);
+});
+
+test("their typed answer, the reader down: read again, its card closes; what it doesn't answer stays", async () => {
+  const h = home("understands");
+  h.open("r1", "订位子");
+  const id = await reports(h, "r1", { text: "六点半可以吗？", default: "六点半" });
+  let down!: (e: Error) => void;
+  h.gate = new Promise<void>((_, r) => (down = r));
+  h.core.decisions.answeredByMessage("r1", "六点半可以", "user");
+  await Bun.sleep(5);
+  down(new Error("down"));
+  await Bun.sleep(5);
+  h.gate = undefined;
+  // Asked after they wrote it: never answered by it.
+  const later = await reports(h, "r1", { text: "六点半，靠窗坐吗？", default: "靠窗" });
+  await Bun.sleep(500);
+  expect([h.core.decisions.isPending(id!), h.core.decisions.isPending(later!)]).toEqual([false, true]);
+  expect(h.core.decisions.resolution(id!)).toMatchObject({ option: "reply", text: "六点半可以" });
+}, 20_000);

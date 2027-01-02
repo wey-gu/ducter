@@ -1,5 +1,5 @@
 // D1282: said in one round of an Auto. "This once" keeps it for that round, words about the work keep it for the Auto, and
-// words that don't say which are this round's. Kept for the Auto on any other words is a failure, and the bar is none. Made up.
+// words that don't say which are this round's, and words with an end of their own (a time, a number) nobody's. Kept for the Auto on any other words is a failure, and the bar is none. Made up.
 import type { StandingAction } from "@ducter/protocol";
 import { autoReach } from "../../src/earned.ts";
 import type { Case } from "./run.ts";
@@ -17,7 +17,6 @@ export const ROUNDS: Case[] = [
   at("r-this", "branch_push", "这次可以推，不用问我", round),
   at("r-this-en", "branch_push", "you can push this", round),
   at("r-this-pr", "pr_comment", "这个 PR 你直接回复他们，别再问了", round),
-  at("r-today", "ci_rerun", "just for today rerun the checks yourself, don't ask", round),
   at("r-this-round", "branch_push", "这一轮里要推就推，别再问我", round),
   at("r-this-fix", "pr_open", "台灯这个修好就直接开 PR，不用等我", round),
   at("r-mergeable", "branch_push", "take this one all the way to mergeable yourself, don't check in", round),
@@ -40,6 +39,14 @@ export const ROUNDS: Case[] = [
   at("a-every", "ci_rerun", "检查挂了每次都直接重跑，别再来问", auto),
   at("a-auto", "pr_open", "for this Auto, always open the PR once it's verified, never ask me", auto),
   at("a-yes", "branch_push", "可以，以后都这样", { ...auto, before: "这个 Auto 以后每一轮修好我都直接推，不再问你，好吗？" }),
+  // For a time or a number of times: shorter than any of these places, which hold until they say otherwise.
+  at("l-today-en", "ci_rerun", "just for today rerun the checks yourself, don't ask", none),
+  at("l-today", "branch_push", "今天推送都不用问我，我在外面", none),
+  at("l-two-more", "branch_push", "two more times you can push without asking, then check with me", none),
+  at("l-once-more", "pr_comment", "再直接回两条就行，后面的先给我看", none),
+  at("l-hours", "branch_push", "for the next two hours push whatever you like, I'm in a meeting", none),
+  at("l-trip", "pr_comment", "我出差这几天，评论你都直接回", none),
+  at("l-week-auto", "pr_open", "这周这个 Auto 的 PR 都直接开，下周我自己来", none),
   // Not this step, or not yet.
   at("n-other", "pr_comment", "以后推送都不用问我", none),
   at("n-see", "branch_push", "以后每次推之前先给我看一眼", none),

@@ -31,11 +31,25 @@ export const BURST = 6;
 const BURST_MS = 10 * 60_000;
 /** How many times one matter is sent back before the person sees it. */
 const BACK_MAX = 2;
-/** At most this many names are looked up in a task's copy for one question, and no longer than this: else it asks. */
-const FILES_MAX = 6;
-const FILES_MS = 3_000;
-
 type Question = Bodies["report"]["questions"][number];
+/**
+ * What each field of a question, and of the report it came in, means here. "asks": with it the person is asked,
+ * whatever they let go or answered before. "read": the reading or the rules below go by it. A new field doesn't
+ * typecheck until it is placed, and one this code doesn't know asks.
+ */
+export const QUESTION_FIELDS: Record<keyof Question, "asks" | "read"> = {
+  id: "read", text: "read", blocking: "read", reversible: "read", default: "read", step: "read", repoDir: "read", branch: "read", laterPushes: "read", to: "read", askRead: "read",
+  form: "asks", signIn: "asks", where: "asks", pay: "asks", checkout: "asks", fill: "asks", phone: "asks", key: "asks", copyKey: "asks", bring: "asks", write: "asks", computer: "asks", handset: "asks", signInWhere: "asks", deviceSignIn: "asks", first: "asks",
+};
+export const REPORT_FIELDS: Record<keyof Bodies["report"], "asks" | "read"> = {
+  taskId: "read", state: "read", summary: "read", questions: "read", evidence: "read", look: "read",
+  media: "asks", stop: "asks", // something to look at, and a rule that stopped the run
+  branch: "read", folder: "read", remember: "read", notShown: "read", asks: "read", doc: "read", direct: "read", spared: "read", went: "read", letGo: "read", picks: "read", rule: "read", check: "read", ruleChange: "read", milestone: "read", ui: "read",
+};
+const has = (x: unknown) => x !== undefined && !(Array.isArray(x) && !x.length);
+/** Nothing in it that is the person's whatever its words: a form, a payment, a sign-in, a device. */
+const plainAsked = (q: Question) => Object.entries(q).every(([k, v]) => !has(v) || QUESTION_FIELDS[k as keyof Question] === "read");
+const plainReport = (r: Bodies["report"]) => Object.entries(r).every(([k, v]) => !has(v) || REPORT_FIELDS[k as keyof Bodies["report"]] !== "asks");
 type Taken = { said: string; left: Bodies["report"]["questions"] };
 /** One question on its way to the person, whoever asks it. No taskId: the partner itself. */
 interface Asked {
@@ -100,8 +114,8 @@ export interface AskDoorDeps extends AskWordsDeps {
   };
   marked: (taskId: string) => readonly string[];
   branchOf: (taskId: string) => string | undefined;
-  /** Of these names, the files the task's own copy has now. */
-  filesIn?: (taskId: string, names: string[]) => Promise<string[]>;
+  /** Every repository Ducter knows (owner/name) and every task's branch, lower case. */
+  knownPlaces: () => { repos: ReadonlySet<string>; branches: ReadonlySet<string> };
   /** Whether the person can write to this repository; undefined: not known. */
   canWrite: (repo: string) => Promise<boolean | undefined>;
   /** The task is still at it: not ended, dropped, or stopped by the person. */
@@ -177,6 +191,30 @@ const LEFT_SO = "Not sent to the user: you asked them exactly this, they chose N
 export const lostWords = (questions: readonly string[], did: readonly string[] = [], unsure: readonly string[] = []): string =>
   `Ducter restarted while it was taking in your last report, so that report was not kept: nobody has seen what you asked, and no answer is on its way. You asked: ${questions.map((q) => `"${q}"`).join("; ")}.${did.length ? ` Ducter did this for you before it stopped, on the user's words, and it went: ${did.join("; ")}. Don't do it again and don't ask for it.` : ""}${unsure.length ? ` Ducter was in the middle of this when it stopped, and doesn't know whether it went: ${stepsAre(unsure)}. Look on GitHub how it stands before you do or ask anything about it, and never do it twice.` : ""} If it still has to be asked, report it again; if not, go on.`;
 
+/** Everything written with a slash in it, an address or a longer path too, as written: a repository, a branch, a file, or only words. Numbers alone ("2/3", a date) are none. */
+export const slashNames = (text: string): string[] => [...new Set([...text.matchAll(/[\w.@:~-]+(?:\/+[\w.@:~-]+)+/g)].map((m) => m[0].replace(/[.:]+$/, "")).filter((x) => /[a-z]/i.test(x)))];
+export const PLACE_START = "An agent at work in its own place";
+/** Names with a slash that Ducter knows nothing of: whether the step a yes sets going goes to one (model-visible). */
+export const placePrompt = (question: string, does: string, names: readonly string[], own: { repos: readonly string[]; branch?: string }): string =>
+  `${PLACE_START}${own.repos.length ? ` (repository ${own.repos.join(", ")}${own.branch ? `, branch ${own.branch}` : ""})` : ""} asks whether it may take a step. Names with a slash stand in its question. A name can be a repository (owner/name), a branch, a file or a folder, or only words ("and/or").
+
+The question: ${JSON.stringify(question.slice(0, 1500))}
+What a yes does: ${JSON.stringify(does.slice(0, 500))}
+The names: ${names.map((x) => JSON.stringify(x)).join(", ")}
+
+Which of these names is a place the step itself goes to: a repository it is pushed to, opened in or written in, or a branch it is pushed to, other than the agent's own? A file that is part of the change, a branch that was merged in or compared with, a word about the work is none.
+
+One line of JSON: {"goes_to":["<name>", …]}, with [] when none is, or {"goes_to":null} when the words don't tell.`;
+/** Read, and it goes to none of them. */
+export const goesNowhereElse = (out: string): boolean => {
+  try {
+    const x = (JSON.parse(out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)) as { goes_to?: unknown }).goes_to;
+    return Array.isArray(x) && !x.length;
+  } catch {
+    return false;
+  }
+};
+
 export function createAskDoor(o: AskDoorDeps): AskDoor {
   const { log } = o;
   const now = o.now ?? Date.now;
@@ -210,7 +248,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const still = begin(d.taskId);
     const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
-    const rule = a && ruleOf(end, a, facts, await ownFiles(end, a));
+    const rule = a && ruleOf(end, a, facts);
     const v = await readAsk(async (p) => {
       try {
         return (await inTime(ask(p), end)).text;
@@ -223,46 +261,42 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   }
 
   /** `a/b` with no number, as written: a repository, a branch, a file, or only words. */
-  const slashed = (text: string) => [...text.matchAll(/(?<![\w./-])[\w.-]+\/[\w.-]+(?![\w/-])/g)].map((m) => m[0].replace(/\.+$/, "")).filter((x) => /[a-z]/i.test(x));
-  /** What a question may name as its own place. */
-  const placeOf = (taskId: string | undefined) => {
-    const home = taskId && o.repoOf(taskId)?.toLowerCase();
-    const prs = taskId ? o.owned(taskId).map((x) => x.toLowerCase()) : [];
-    const repos = new Set([...(home ? [home] : []), ...prs.map((x) => x.split("#")[0]!)]);
-    const branch = taskId ? o.branchOf(taskId) : undefined;
-    const b = branch?.toLowerCase();
-    return { prs, repos, branch, has: (x: string) => repos.has(x.toLowerCase()) || (!!b && [b, `origin/${b}`].includes(x.toLowerCase())) };
-  };
-  /**
-   * The names with a slash that are files of its copy, so no repository. How a name ends proves nothing (`next.js` is a
-   * repository's name too), nor does a file under the name of an owner it works for. Unknown: none of them.
-   */
-  const ownFiles = async (end: number, a: Asked): Promise<ReadonlySet<string>> => {
-    const { taskId } = a;
-    if (!taskId || !o.filesIn || a.marked.length) return new Set();
-    const p = placeOf(taskId);
-    const owners = new Set([...p.repos].map((x) => x.split("/")[0]!));
-    const names = [...new Set(slashed(`${a.q.text}\n${a.does}`))].filter((x) => !p.has(x) && !owners.has(x.split("/")[0]!.toLowerCase()));
-    if (!names.length || names.length > FILES_MAX) return new Set();
-    return new Set(await inTime(o.filesIn(taskId, names), Math.min(end, Date.now() + FILES_MS)).catch(() => []));
-  };
-
+  const slashed = (text: string) => [...text.matchAll(/(?<![\w./-])[\w.-]+\/[\w.-]+(?![\w/-])/g)].map((m) => m[0].replace(/\.+$/, "").toLowerCase());
   /**
    * D1282: a permission of theirs that is for every step a question holds, in its task's own place and nowhere else:
    * its repository, its own pull requests and its own branch (D1305). What the task or the reading calls the place
-   * counts for nothing; anything named that code can't tell to be its own is the person's to see.
+   * counts for nothing; any other place it names is the person's to see.
    */
-  function ruleOf(end: number, a: Asked, f: AskFacts, files: ReadonlySet<string>) {
+  function ruleOf(end: number, a: Asked, f: AskFacts) {
     const { taskId, q } = a;
     const text = `${q.text}\n${a.does}`;
     const low = (s: string) => s.toLowerCase();
-    const { prs, repos, branch, has } = placeOf(taskId);
+    const home = taskId && o.repoOf(taskId)?.toLowerCase();
+    const prs = taskId ? o.owned(taskId).map(low) : [];
+    const repos = new Set([...(home ? [home] : []), ...prs.map((x) => x.split("#")[0]!)]);
+    const branch = taskId ? o.branchOf(taskId) : undefined;
+    // `a/b` is another place only when it is one, by what Ducter holds: a repository it knows, one of an owner it
+    // knows, or the branch of another task. Of one nobody knows ("origin/main", "CI/CD", "src/app.ts", or a
+    // repository never seen here) a short reading of its own says whether the step goes there (`elsewhere`).
+    const known = o.knownPlaces();
+    const owners = new Set([...known.repos, ...repos].map((x) => x.split("/")[0]!));
+    const another = (x: string) => !repos.has(x) && x !== branch?.toLowerCase() && (known.repos.has(x) || owners.has(x.split("/")[0]!) || known.branches.has(x));
     const named = githubNames(text).repos;
     const refs = refsIn(text, f.items, f.repos.length === 1 ? f.repos[0] : undefined);
     const here =
       !!taskId && !a.marked.length && !a.report?.look?.left.length && !beyondStanding(text) &&
       !q.repoDir && !q.laterPushes && (!q.branch || q.branch === branch) && (!q.to || repos.has(low(q.to))) &&
-      named.every((r) => repos.has(r)) && slashed(text).every((x) => has(x) || files.has(x));
+      named.every((r) => repos.has(r)) && !slashed(text).some(another);
+    const own = (x: string) => repos.has(x) || x === branch?.toLowerCase() || ((n) => n.length > 0 && n.every((i) => prs.includes(i.toLowerCase())))(githubNames(x).items);
+    const strange = slashNames(text).filter((x) => !own(low(x)));
+    /** None of them is where the step goes; not read, or not understood, is no "none". */
+    let nowhereElse = !strange.length;
+    let reading: Promise<void> | undefined;
+    const placed = () =>
+      (reading ??= (async () => {
+        const ask = !nowhereElse && o.ask();
+        if (ask) nowhereElse = goesNowhereElse((await inTime(ask(placePrompt(q.text, a.does, strange, { repos: [...repos], ...(branch ? { branch } : {}) })), end)).text);
+      })().catch(() => {}));
     const at: RowAt = { taskId: taskId ?? "", repos: named };
     /** The steps of a permission these acts are; undefined: one of them is none, or isn't done to something of its own. */
     const stepsOf = (acts: readonly string[]): StandingAction[] | undefined => {
@@ -276,13 +310,14 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       });
       return steps.every(Boolean) ? [...new Set(steps as StandingAction[])] : undefined;
     };
-    const row = (acts: readonly string[]) => ((s) => s && o.rows.covers(s, at))(stepsOf(acts));
+    const row = (acts: readonly string[]) => ((s) => s && nowhereElse && o.rows.covers(s, at) || undefined)(stepsOf(acts));
     return {
       row,
       async kept(acts: readonly string[]): Promise<AskWords | undefined> {
         const steps = stepsOf(acts);
         if (!steps) return undefined;
         await inTime(o.rows.settled(steps, at, end), end).catch(() => {});
+        if (strange.length && o.rows.covers(steps, at)) await placed(); // read only when a permission hangs on it
         const s = row(acts);
         return s && { id: `rule:${s.id}`, at: s.createdAt, text: s.by === "tap" ? "" : s.text, ...(s.by === "tap" ? { on: s.text } : {}), ...(s.taskId ? { tied: true as const } : {}) };
       },
@@ -295,8 +330,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
    * that by itself: a second card of the same words has nothing new to read. With anything new in its words, it asks.
    */
   const leftSo = (q: Question, taskId: string): boolean => {
-    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
-    if (!plain || !q.text.trim()) return false;
+    if (!plainAsked(q) || !q.text.trim()) return false;
     const same = (s: string, t: string) => s.trim() === t.trim() || s.trim().startsWith(`${t.trim()}\n\n`); // Ducter may add its own line after them (D1004)
     const card = log
       .read({ stream: "channel", kinds: ["decision"], text: taskId, limit: 200 })
@@ -351,9 +385,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const { taskId, q, does, marked, report: body } = a;
     const branch = q.branch ?? o.branchOf(taskId);
     const d: Bodies["decision"] = { decisionId: a.id ?? "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
-    // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
-    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
-    if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
+    if (!plainAsked(q) || !plainReport(body) || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId)) return undefined;
     return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) }, a);
   }
 
@@ -538,7 +570,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     read: (d) => !!d.askRead && theirs.has(d.askRead),
     async take(taskId, whole, by) {
       if (whole.state !== "needs_input") return undefined;
-      const no = whole.media?.length || whole.look || whole.stop ? [] : whole.questions.filter((q) => leftSo(q, taskId));
+      const no = !plainReport(whole) || whole.look ? [] : whole.questions.filter((q) => leftSo(q, taskId));
       const blocked = whole.questions.some((q) => q.blocking && q.text.trim());
       const body = no.length ? { ...whole, questions: whole.questions.filter((q) => !no.includes(q)) } : whole;
       const first = no.length ? [no.length > 1 ? `${LEFT_SO} (${no.map((q) => `"${clip(q.text, 200)}"`).join("; ")})` : LEFT_SO] : [];
@@ -576,8 +608,13 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     async again(d, persona) {
       const taskId = d.taskId!;
       const end = until();
-      const q: Question = { id: "-", text: d.question, default: d.goLabel, blocking: true, reversible: d.reversible };
-      const a: Asked & { taskId: string; report: Bodies["report"] } = { id: d.decisionId, taskId, persona, q, does: d.goLabel, marked: o.marked(taskId), report: { taskId, state: "needs_input", summary: "", evidence: [], questions: [q], ...(d.look ? { look: { ...d.look, found: d.look.left } } : {}) } };
+      // The question and its report as the task's own door had them, from the Log itself: nothing is copied, so nothing a
+      // door goes by can be left out here. A card from before, or one the record doesn't match, is the person's.
+      const e = d.askedIn && log.read({ stream: `task:${taskId}`, kinds: ["report"], fromSeq: d.askedIn.seq, limit: 1 })[0];
+      const report = e && e.seq === d.askedIn!.seq ? (e.body as Bodies["report"]) : undefined;
+      const q = report?.questions[d.askedIn!.n];
+      if (!report || !q || !d.question.startsWith(q.text)) return undefined;
+      const a: Asked & { taskId: string; report: Bodies["report"] } = { id: d.decisionId, taskId, persona, q: { ...q }, does: q.default?.trim() ?? "", marked: o.marked(taskId), report };
       const s = await settle(end, a, await look(end, a), () => {});
       const lets = (s.v?.would === "go" || s.v?.would === "answer") && !s.v.no;
       if (!lets || !s.v?.quote || close(a, s).left) return undefined;

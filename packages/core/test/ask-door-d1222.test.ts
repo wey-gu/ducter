@@ -52,6 +52,7 @@ function boot(over: Partial<AskDoorDeps> & { say?: string[]; standing?: Standing
     },
     rows: { any: () => false, settled: async () => {}, covers: () => undefined, takenBack: () => false },
     marked: () => [],
+    knownPlaces: () => ({ repos: new Set(["acme/board"]), branches: new Set(["fix/a"]) }),
     branchOf: (id) => (id === "t1" ? "fix/a" : undefined),
     canWrite: async () => true,
     step: async (_id, step) => (did.push(step), { ok: true, text: `Ducter did ${step}.` }),

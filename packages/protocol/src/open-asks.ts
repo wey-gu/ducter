@@ -98,6 +98,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   retries: "read", findId: "read", draft: "read", asker: "read", relay: "read", wrote: "read", trust: "read", saying: "read", sender: "read",
   deviceSignIn: "read", signInWhere: "read", call: "read", cal: "read", src: "read", look: "read", always: "read", untrusted: "read", handFrom: "read", askedOf: "read",
   askedOn: "row",
+  askedIn: "row", // where its report stands in the Log
 };
 
 /**

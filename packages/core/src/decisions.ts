@@ -136,6 +136,10 @@ export interface Decisions {
 }
 
 export const DEFAULT_DELAY_MS = 30 * 60 * 1000;
+/** D1282: when a message whose answer couldn't be read is read again. After these, the next start. */
+const SETTLE_AGAIN_MS = [200, 5_000, 60_000, 10 * 60_000, 60 * 60_000];
+/** At start, at most this many messages of one task, the latest. */
+const SETTLE_LEFT = 5;
 
 /**
  * D284: who an answer's forward is from: a reply is the person's own words ("user"); a Go (and
@@ -349,8 +353,8 @@ export function createDecisions(opts: {
    * D601: what a task's card carries for Always do this (always.ts dress): its second choice, or
    * the standing permission that covers its step already (then Ducter says Go for them, D499).
    */
-  /** D1282: which of a task's open questions (by place) a message to it settles; none when it doesn't say. */
-  settles?: (questions: string[], text: string, by: "user" | "partner") => Promise<number[]>;
+  /** D1282: which of a task's open questions (by place) a message to it settles; none when it doesn't say, undefined when it couldn't be read. */
+  settles?: (questions: string[], text: string, by: "user" | "partner") => Promise<number[] | undefined>;
   dress?: (d: Bodies["decision"], step?: StandingAction) => { always?: AlwaysAsk; doubt?: string };
   /**
    * D780: a task that started from untrusted content: whether it is marked (the registry's
@@ -370,6 +374,7 @@ export function createDecisions(opts: {
     return d.taskId && opts.autoRun?.(d.taskId) ? scopedForAuto(text) : text;
   };
   const clock = opts.clock ?? realClock;
+  let stopped = false;
   const delay = () => opts.defaultDelayMs ?? opts.delayMs?.() ?? DEFAULT_DELAY_MS;
   let hook: DecisionHook | undefined = opts.onDecision;
   const all = new Map<string, Bodies["decision"]>();
@@ -616,6 +621,7 @@ export function createDecisions(opts: {
         if (dressed?.always) body.always = dressed.always;
         if (dressed?.doubt) (body.question += `\n\n${dressed.doubt}`), (body.doubt = dressed.doubt); // D1282
         if (q.step) body.asks = { step: q.step }; // D1282
+        if (reportSeq !== undefined && r.questions.includes(q)) body.askedIn = { seq: reportSeq, n: r.questions.indexOf(q) };
         // 前因后果 / How we got here, from the Log at the moment it is asked: the person's own
         // words that started this subject, the task's reports since, their earlier answers, and
         // the partner's lines. Computed once; it travels with the card to every surface.
@@ -1069,37 +1075,83 @@ export function createDecisions(opts: {
     );
   };
 
+  /**
+   * D1282: a message settles the questions it answers, one or none of them; which is read. Read none, they stay on
+   * their cards. Not read at all (the reader was away), it is tried again a few times, and once more after a restart:
+   * their answer must not leave its card open only because nobody could read it just then.
+   */
+  const trying = new Set<ReturnType<Clock["setTimeout"]>>();
+  let line: Promise<number[] | undefined> = Promise.resolve(undefined);
+  const settle = (taskId: string, ids: readonly string[], text: string, by: "user" | "partner", atStart = false, tries = 0): void => {
+    const open = ids.filter((id) => all.has(id) && !resolved.has(id));
+    if (!open.length || !opts.settles) return;
+    const read = async () => opts.settles!(open.map((id) => askedText(all.get(id)!)), text, by);
+    // What a start finds is read one after the other, so that a start isn't many agents at once.
+    (atStart ? (line = line.catch(() => undefined).then(read)) : read())
+      .catch((err: Error) => void console.warn(`[decisions] a message's answer couldn't be read: ${err.message}`))
+      .then((ns) => {
+        if (stopped) return;
+        if (!ns) {
+          const wait = SETTLE_AGAIN_MS[tries];
+          if (wait === undefined) return;
+          const t = clock.setTimeout(() => (trying.delete(t), settle(taskId, open, text, by, atStart, tries + 1)), wait);
+          return void trying.add(t);
+        }
+        for (const id of ns.flatMap((n) => open[n] ?? [])) {
+          if (resolved.has(id)) continue;
+          silent.add(id);
+          log.append({
+            stream: "channel",
+            origin: by,
+            kind: "decision_resolved",
+            body: { decisionId: id, option: "reply", text: hideMemSecrets(text.slice(0, 2000)).text, by: "user", ...(by === "user" ? { inTask: true as const } : {}) },
+          });
+        }
+      })
+      .catch((err: Error) => console.warn(`[decisions] ${taskId}: ${err.message}`));
+  };
+  /** Messages to a task after a question of its that is open still: read once at start, for what a stop left unread. */
+  const settleLeft = () => {
+    if (stopped || !opts.settles) return; // closed again at once, or nobody to read
+    const byTask = new Map<string, string[]>();
+    for (const d of all.values()) if (d.taskId && !resolved.has(d.decisionId)) byTask.set(d.taskId, [...(byTask.get(d.taskId) ?? []), d.decisionId]);
+    for (const [taskId, ids] of byTask) {
+      const from = Math.min(...ids.map((id) => askedAt.get(id) ?? Infinity));
+      const said = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', fromSeq: from + 1, limit: Number.MAX_SAFE_INTEGER }).filter((e) => {
+        const b = e.body as Bodies["task_event"];
+        // What Ducter carried in for an answer on a card is no message of its own.
+        return !!b.text && (b.raw as { answer?: unknown } | undefined)?.answer !== true && (b.from === "user" || (b.from === "partner" && b.conversation === true));
+      });
+      for (const e of said.slice(-SETTLE_LEFT)) {
+        const b = e.body as Bodies["task_event"];
+        const by = b.from === "user" ? "user" : "partner";
+        const mine = answerable(taskId, by).filter((id) => (askedAt.get(id) ?? Infinity) < e.seq);
+        settle(taskId, mine, by === "user" ? b.text! : plainWords(b.text!), by, true);
+      }
+    }
+  };
+  queueMicrotask(settleLeft);
+
+  /** The open questions of this task a message may answer at all. */
+  const answerable = (taskId: string, by: "user" | "partner") =>
+    tasks.pendingDecisions(taskId).filter((id) => {
+      const d = resolved.has(id) ? undefined : all.get(id);
+      // D233: a key is never answered by a message (a key never goes through the conversation):
+      // its card stays until the person gives it or says no.
+      if (!d || d.key || d.copyKey || d.bring || d.write) return false; // D1134: nor what goes out: a word to the task is no answer to it
+      // D1050: nor a push or PR card of a task that started from untrusted content (D780): only the
+      // person's own Go takes that step, so a word sent to the task (the partner's, the stand-in's)
+      // never settles it. Settled as "reply", it pushed nothing and left the person no card to tap
+      // (hel 2026-12-15: the 0.10.139 website PR card, closed twice that way).
+      if (d.untrusted?.step) return false;
+      return by === "user" || saidSince(id, taskId);
+    });
+
   const api: Decisions = {
     stillTheirs: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id) && !saidSince(id, taskId)),
     answeredByMessage(taskId, text, by) {
-      const open = tasks.pendingDecisions(taskId).filter((id) => {
-        const d = resolved.has(id) ? undefined : all.get(id);
-        // D233: a key is never answered by a message (a key never goes through the conversation):
-        // its card stays until the person gives it or says no.
-        if (!d || d.key || d.copyKey || d.bring || d.write) return false; // D1134: nor what goes out: a word to the task is no answer to it
-        // D1050: nor a push or PR card of a task that started from untrusted content (D780): only the
-        // person's own Go takes that step, so a word sent to the task (the partner's, the stand-in's)
-        // never settles it. Settled as "reply", it pushed nothing and left the person no card to tap
-        // (hel 2026-12-15: the 0.10.139 website PR card, closed twice that way).
-        if (d.untrusted?.step) return false;
-        return by === "user" || saidSince(id, taskId);
-      });
-      if (!open.length) return;
-      // D1282: a message settles the questions it answers, one or none of them; which is read. Not known, they stay on their cards.
-      void Promise.resolve(opts.settles?.(open.map((id) => askedText(all.get(id)!)), text, by))
-        .then((ns) => {
-          for (const id of (ns ?? []).flatMap((n) => open[n] ?? [])) {
-            if (resolved.has(id)) continue;
-            silent.add(id);
-            log.append({
-              stream: "channel",
-              origin: by,
-              kind: "decision_resolved",
-              body: { decisionId: id, option: "reply", text: hideMemSecrets(text.slice(0, 2000)).text, by: "user", ...(by === "user" ? { inTask: true as const } : {}) },
-            });
-          }
-        })
-        .catch((err: Error) => console.warn(`[decisions] ${taskId}: ${err.message}`));
+      const open = answerable(taskId, by);
+      if (open.length) settle(taskId, open, text, by);
     },
     goOnTheirWord(decisionId, w) {
       const d = all.get(decisionId);
@@ -1201,6 +1253,9 @@ export function createDecisions(opts: {
     pendingOf: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id)),
     setHook: (fn) => void (hook = fn),
     stop() {
+      stopped = true;
+      for (const t of trying) clock.clearTimeout(t);
+      trying.clear();
       unsubscribe();
       for (const t of timers.values()) clock.clearTimeout(t);
       timers.clear();

@@ -417,7 +417,7 @@ export interface CoreApi {
         | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; orgs?: string[]; conn?: { connectionId: string; action: string; account?: string } },
       at: string,
       seq?: number,
-    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[] } | undefined;
+    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[]; auto?: string } | undefined;
     /** D499: the permission covering this step of this task, if any. */
     covers?(action: import("./standing.ts").StandingAction, at: { taskId: string; owner?: string; repo?: string }): import("./standing.ts").StandingView | undefined;
     /** D596: true the first time this key is asked on this home (kept in standing.json), then false. */

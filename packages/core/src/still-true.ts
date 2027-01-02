@@ -29,24 +29,29 @@ export interface RestsOn {
 /** Why it no longer holds; undefined: it does. */
 export type Still = (v?: RestsOn) => AskWhy | undefined;
 
-/** Whether the person said, tapped or stopped anything since it was made, in this task or to their partner; what they say to another task is about that one. What it means is for a reading to say, not for code. */
+/** Whose words count: one task's, several tasks', or every task's (what is being kept is for more than one). The conversation's always do. */
+export type SaidTo = string | readonly string[] | "any task" | undefined;
+
+/** Whether the person said, tapped or stopped anything since it was made, in these tasks or to their partner; what they say to another task is about that one. What it means is for a reading to say, not for code. */
 export function createSaid(o: Pick<StillDeps, "log" | "someoneElse">) {
   const theirs = ownWordsOf(o.someoneElse);
   const taskOf = (id: string) => (o.log.read({ kinds: ["decision"], text: id, limit: 20 }).find((e) => (e.body as Bodies["decision"]).decisionId === id)?.body as Bodies["decision"] | undefined)?.taskId;
-  const spoke = (e: LogEvent, taskId?: string): boolean => {
+  const spoke = (e: LogEvent, to: SaidTo): boolean => {
+    const about = (id: string) => to === "any task" || (typeof to === "string" ? id === to : !!to?.includes(id));
     if (theirs.other(e)) return false;
     if (e.kind === "user_msg") return partnerOfStream(e.stream) !== undefined && !(e.body as Bodies["user_msg"]).app?.ask;
-    if (e.kind === "decision_resolved") return ((b) => b.by === "user" && ((t) => !t || t === taskId)(taskOf(b.decisionId)))(e.body as Bodies["decision_resolved"]);
+    if (e.kind === "decision_resolved") return ((b) => b.by === "user" && ((t) => !t || about(t))(taskOf(b.decisionId)))(e.body as Bodies["decision_resolved"]);
     const b = e.body as Bodies["task_event"];
     const raw = b.raw as { stands?: unknown; endedByPerson?: unknown } | undefined;
-    return b.taskId === taskId && ((b.role === "user" && b.from === "user") || raw?.stands === true || raw?.endedByPerson === true);
+    return about(b.taskId) && ((b.role === "user" && b.from === "user") || raw?.stands === true || raw?.endedByPerson === true);
   };
-  return (taskId?: string) => {
+  return (to?: SaidTo) => {
     const since = o.log.head();
-    return () => o.log.read({ kinds: ["user_msg", "task_event", "decision_resolved"], fromSeq: since + 1, limit: Number.MAX_SAFE_INTEGER }).some((e) => spoke(e, taskId));
+    return () => o.log.read({ kinds: ["user_msg", "task_event", "decision_resolved"], fromSeq: since + 1, limit: Number.MAX_SAFE_INTEGER }).some((e) => spoke(e, to));
   };
 }
 
+/** The one thing every door that waits asks again after each wait: whether they stopped, dropped, took back or said anything since. */
 export function createStill(o: StillDeps) {
   const said = createSaid(o);
   const closed = (id: string) => o.log.read({ kinds: ["decision_resolved"], text: id, limit: 20 }).some((e) => (e.body as Bodies["decision_resolved"]).decisionId === id);

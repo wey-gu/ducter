@@ -30,6 +30,8 @@ let wire: { device: string; op: string }[];
 let drops = 0;
 /** How far a read got before the link dropped. */
 let dropAfter = 0;
+/** D1282: what the person does while an op is under way, once. */
+let during: { op: string; does: () => unknown } | undefined;
 
 /** The Mac's home folder: a skill with a key file inside it, a bundle, and an ssh key. */
 function macHome(): string {
@@ -62,6 +64,7 @@ const start = () => {
     newTaskComputers: { homeName: () => "hel", nameOf: (d: string) => workers.find((w) => w.id === d)?.name, workers: () => workers, folderInfo: async () => ({ exists: false }) } as never,
     async bringCall(device, op, args) {
       wire.push({ device, op });
+      if (during?.op === op) await ((d) => ((during = undefined), d.does()))(during);
       if (device === "w3") throw new Error(`unknown op ${op}`);
       if (device === "w4") throw Object.assign(new Error("travel-air is not connected"), { offline: true });
       if (device !== "w1") throw new Error("nothing there");
@@ -110,6 +113,7 @@ beforeEach(() => {
   sends = [];
   wire = [];
   drops = dropAfter = 0;
+  during = undefined;
 });
 afterEach(async () => {
   for (const s of sockets) s.close();
@@ -460,5 +464,73 @@ describe("D1225: hand-overs that are held", () => {
     expect(got()[13]!.text).toContain("HELD");
     expect(got()[13]!.text).toContain("wants to be asked");
     expect(got()[13]!.media ?? []).toEqual([]);
+  });
+});
+
+describe("D1282: what the person does while files are looked at or on their way", () => {
+  const stop = (id: string) => core.log.append({ stream: `task:${id}`, origin: "user", kind: "task_event", body: { taskId: id, role: "system", text: "stopped", raw: { stands: true } } } as never);
+  const goOn = (id: string) => core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "runner", raw: { stands: false } } } as never);
+  const types = (id: string, text: string) => core.log.append({ stream: `task:${id}`, origin: "user", kind: "task_event", body: { taskId: id, role: "user", from: "user", text, conversation: true } } as never);
+  const back = () => core.standing.hear("b", { kind: "revoke", action: "bring_files", quote: "文件还是问我" }, new Date().toISOString());
+  /** Files from the Mac come without asking; each way of asking for them. */
+  const ready = async () => {
+    start();
+    openTask("t1", "Maintenance", "w2");
+    openTask("build1", "Build the Android app", "w1");
+    openTask("test1", "Try the app on the phone", "w2");
+    core.log.append({ stream: "task:build1", origin: "partner", kind: "task_event", body: { taskId: "build1", role: "user", from: "partner", text: "test1 tries each build on the phone." } });
+    core.standing.hear("a", { kind: "grant", action: "bring_files", quote: "文件直接拿" }, new Date(Date.now() - 1000).toISOString());
+    await Bun.sleep(5);
+  };
+  const ASKS = { t1: () => bring("t1", { from: "MacBook Pro M3", paths: ["~/work/8182.bundle"] }), build1: () => pass("build1", { to: "test1", note: "Build 41.", paths: ["~/work/8182.bundle"] }) };
+  const went = () => wire.some((w) => w.op === "files_pack") || sends.some((s) => s.media?.length);
+
+  for (const [id, asks] of Object.entries(ASKS)) {
+    test(`${id}: while the files are looked at, a stop or a drop ends it with no card; a take-back or words of theirs put it on a card; nothing said, it goes`, async () => {
+      for (const [name, does, cardsNow, goes] of [["nothing", () => {}, 0, true], ["stop", () => stop(id), 0, false], ["drop", () => core.tasks.setState(id, "dropped", "cold"), 0, false], ["take-back", back, 1, false], ["words", () => types(id, "等等"), 1, false]] as const) {
+        await ready();
+        during = { op: "files_look", does };
+        await asks();
+        await Bun.sleep(40);
+        expect([name, cards().length, went()]).toEqual([name, cardsNow, goes]);
+        await core.stop();
+        rmSync(td.dir, { recursive: true, force: true });
+        td = tempDir();
+        sends = [];
+        wire = [];
+      }
+    });
+    test(`${id}: taken back while a file is on its way, it isn't handed over; the task hears why`, async () => {
+      await ready();
+      during = { op: "files_pack", does: back };
+      await asks();
+      await until(() => sends.length > 0);
+      expect(sends[0]!.media ?? []).toEqual([]);
+      expect(sends[0]!.text).toContain("wants to be asked");
+    });
+    test(`${id}: the receiving task stopped while a file is on its way: it waits, and comes once they go on with it`, async () => {
+      const to = id === "t1" ? "t1" : "test1";
+      await ready();
+      during = { op: "files_pack", does: () => stop(to) };
+      await asks();
+      await Bun.sleep(80);
+      expect(sends.filter((s) => s.taskId === to)).toHaveLength(0);
+      goOn(to);
+      await until(() => sends.some((s) => s.taskId === to && !!s.media?.length));
+    });
+  }
+
+  test("their Go on the card, then a Stop before the file is here: it doesn't wake the task", async () => {
+    start();
+    openTask("t1", "Maintenance", "w2");
+    await bring("t1", { from: "MacBook Pro M3", paths: ["~/work/8182.bundle"] });
+    during = { op: "files_pack", does: () => stop("t1") };
+    (await socket())({ t: "decide", decisionId: cards()[0]!.decisionId, option: "go" });
+    await until(() => wire.some((w) => w.op === "files_pack"));
+    await Bun.sleep(80);
+    expect(sends).toHaveLength(0);
+    goOn("t1");
+    await until(() => sends.length > 0);
+    expect(cards()).toHaveLength(1);
   });
 });

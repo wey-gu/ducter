@@ -152,7 +152,9 @@ is written again.
 - **Search** (`log_search`): a second FTS5 index over CJK bigrams and words (`unicode61` over
   text tokenized in code: Chinese runs become overlapping bigrams), BM25-ranked, fused by
   reciprocal rank with the exact-substring list and recency, the user's own words boosted
-  ×1.15. Best match first; each hit capped at 1,200 characters. No vectors yet.
+  ×1.15. Best match first; each hit capped at 1,200 characters. No vectors yet. It runs beside the loop (D1326,
+  `system.md`); only words too short for any index stop at the newest 20,000 texts, and the answer then
+  says how far back it looked.
 - **Automatic recall** (`recall.ts`): off by default (`DUCTER_AUTO_RECALL=1`). It fires only on
   recall intent (上次, 我说过, we decided, remember, …), searches outside the window, and admits a
   hit only if it shares at least two and half of the message's live terms; at most 3, as an L4

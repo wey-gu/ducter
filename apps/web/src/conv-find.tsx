@@ -137,7 +137,7 @@ export function ConvFindSheet() {
         {q && !CF.loading && !CF.hits.length && (
           <div class="cf-none" role="status">
             <p class="cf-none-say">{t("convfind.none", q)}</p>
-            <p class="cf-none-hint">{t("convfind.none.hint")}</p>
+            <p class="cf-none-hint">{CF.backTo ? t("convfind.back", when(A.L, CF.backTo)) : t("convfind.none.hint")}</p>
           </div>
         )}
         {CF.hits.map((h, i) => (
@@ -151,6 +151,7 @@ export function ConvFindSheet() {
             </span>
           </OptionRow>
         ))}
+        {q && !CF.loading && CF.hits.length > 0 && CF.backTo && <p class="cf-hint">{t("convfind.back", when(A.L, CF.backTo))}</p>}
         {q && CF.loading && CF.hits.length > 0 && (
           <p class="cf-hint" role="status">
             {t("convfind.looking")}

@@ -29,23 +29,23 @@ test("fusion: agreement wins, ties go to the newer event", () => {
   expect(fuseRanks([{ seqs: [3, 7], weight: 1 }, { seqs: [7], weight: 1 }])).toEqual([7, 3]);
 });
 
-test("search ranks the event that matches more of the query first, in Chinese too", () => {
+test("search ranks the event that matches more of the query first, in Chinese too", async () => {
   const { log } = fresh();
   log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "先别上向量库，FTS 够用" } });
   log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "好，搜索先用 FTS5。" } });
   log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "今天的预算表发我" } });
   log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "向量库的事以后再说" } });
   // Not every term is in one event, so the exact list is empty; BM25 still finds both halves.
-  const hits = log.search("向量库 FTS 预算").map((e) => e.seq);
+  const hits = (await log.search("向量库 FTS 预算")).hits.map((e) => e.seq);
   expect(hits[0]).toBe(1);
   expect(hits).toContain(3);
   // A quote: exact substring ranks first.
-  expect(log.search("FTS 够用")[0]!.seq).toBe(1);
+  expect((await log.search("FTS 够用")).hits[0]!.seq).toBe(1);
   // beforeSeq bounds the search (recall outside the verbatim window).
-  expect(log.search("向量库", { beforeSeq: 4 }).map((e) => e.seq)).toEqual([1]);
+  expect((await log.search("向量库", { beforeSeq: 4 })).hits.map((e) => e.seq)).toEqual([1]);
 });
 
-test("an old database is migrated: the bigram index is back-filled and the spine appears", () => {
+test("an old database is migrated: the bigram index is back-filled and the spine appears", async () => {
   const t = tempDir();
   cleanup = t.cleanup;
   const path = join(t.dir, "ducter.db");
@@ -58,7 +58,7 @@ test("an old database is migrated: the bigram index is back-filled and the spine
   old.close();
 
   const log = openLog({ path, persona: "default" });
-  expect(log.search("服务器 数据库").map((e) => e.seq)).toEqual([1]);
+  expect((await log.search("服务器 数据库")).hits.map((e) => e.seq)).toEqual([1]);
   expect(log.spine.list()).toEqual([]);
   log.close();
   const v = new Database(path);
@@ -66,7 +66,7 @@ test("an old database is migrated: the bigram index is back-filled and the spine
   v.close();
   // Reopening does not migrate (or back-fill) twice.
   const again = openLog({ path, persona: "default" });
-  expect(again.search("服务器").length).toBe(1);
+  expect((await again.search("服务器")).hits.length).toBe(1);
   again.close();
 });
 

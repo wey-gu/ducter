@@ -1153,6 +1153,8 @@ export function createWsHandler(deps: WsDeps) {
   // loop, so doing it inside the first hello let the next frame in before hello had finished.
   machineId();
 
+  /** D1326: the find under way in each box of each window. */
+  const finding = new WeakMap<ServerWebSocket<WsData>, Map<string, AbortController>>();
   const handle = async (ws: ServerWebSocket<WsData>, f: ClientFrame) => {
     // D255: the Android app's own link while its phone is lent speaks only handset frames, and is never
     // "live" (no conversation, no presence: the person isn't in Ducter because their phone is lent).
@@ -3916,8 +3918,20 @@ export function createWsHandler(deps: WsDeps) {
           scope = [f.partner];
         } else scope = [shown];
         const beforeSeq = typeof f.beforeSeq === "number" && Number.isFinite(f.beforeSeq) && f.beforeSeq > 0 ? Math.floor(f.beforeSeq) : undefined;
-        const { hits, more } = findConversation(log, { q, partners: scope, ...(beforeSeq != null ? { beforeSeq } : {}) });
-        send(ws, { t: "conv_find_result", id, q, hits, more, ...(beforeSeq != null ? { beforeSeq } : {}), partner: f.partner === "all" ? "all" : scope[0]!, all: f.partner === "all" });
+        // D1326: the words typed since, or a window that closed, end the look before it.
+        const box = `${id.match(/^[a-z]*/)![0]}`;
+        const looks = finding.get(ws) ?? new Map<string, AbortController>();
+        finding.set(ws, looks);
+        looks.get(box)?.abort();
+        const ask = new AbortController();
+        looks.set(box, ask);
+        const got = await findConversation(log, { q, partners: scope, ...(beforeSeq != null ? { beforeSeq } : {}), signal: ask.signal }).catch((err) => {
+          if (ask.signal.aborted) return undefined;
+          throw err;
+        });
+        if (!got) return;
+        const { hits, more, backTo } = got;
+        send(ws, { t: "conv_find_result", id, q, hits, more, ...(backTo ? { backTo } : {}), ...(beforeSeq != null ? { beforeSeq } : {}), partner: f.partner === "all" ? "all" : scope[0]!, all: f.partner === "all" });
         return;
       }
       case "channel_history": {
@@ -4381,6 +4395,7 @@ export function createWsHandler(deps: WsDeps) {
         deps.home?.socketsChanged?.();
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
+        for (const a of finding.get(ws)?.values() ?? []) a.abort();
         sockets.delete(ws);
         deps.things?.look(ws, false);
         if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}${ws.data.came ? "" : ", no hello"}`);

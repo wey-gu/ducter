@@ -33,6 +33,7 @@ type convFindState struct {
 	all     bool
 	hits    []protocol.ConvFindHit
 	more    bool
+	backTo  string // D1326: the home looked back to this time only
 	at      int
 	loading bool
 	focus   bool
@@ -109,7 +110,7 @@ func (a *App) tookConvFind(f protocol.ServerFrame) {
 	} else {
 		cf.hits = h.Hits
 	}
-	cf.more = h.More
+	cf.more, cf.backTo = h.More, h.BackTo
 }
 
 // convFindWho is a hit's voice, in the person's words.
@@ -263,7 +264,11 @@ func (a *App) convFindSheet(c *ui.Context) {
 			case !cf.loading && len(cf.hits) == 0 && cf.sent == q:
 				ui.Column(c.Key("cf-none")).Gap(t.S1).Padding(t.S2, 0, 0, 0).Children(func() {
 					uiText(c, a.L.T("convfind.none", q)).FontSize(t.MD).TextColor(t.Ink).SingleLine()
-					uiText(c, a.L.T("convfind.none.hint")).FontSize(t.SM).TextColor(t.InkMuted).SingleLine()
+					hint := a.L.T("convfind.none.hint")
+					if cf.backTo != "" {
+						hint = a.L.T("convfind.back", a.whenOf(cf.backTo))
+					}
+					uiText(c, hint).FontSize(t.SM).TextColor(t.InkMuted)
 				})
 			}
 			if len(cf.hits) > 0 {
@@ -278,6 +283,9 @@ func (a *App) convFindSheet(c *ui.Context) {
 									a.convFindMore()
 								}
 							})
+						}
+						if cf.backTo != "" && !cf.loading {
+							uiText(c.Key("cf-back"), a.L.T("convfind.back", a.whenOf(cf.backTo))).FontSize(t.SM).TextColor(t.InkMuted).Padding(t.S2, t.S3)
 						}
 						if cf.loading {
 							uiText(c.Key("cf-more-wait"), a.L.T("convfind.looking")).FontSize(t.XS).TextColor(t.InkMuted).Padding(t.S2, t.S3)

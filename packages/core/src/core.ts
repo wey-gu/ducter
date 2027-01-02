@@ -203,6 +203,7 @@ import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
 import { forgetReviews, independentReview } from "./pr-reviewed.ts";
 import { gaveUp } from "./gave-up.ts";
+import { watchHolds } from "./hold-watch.ts";
 import { handsOver, mayNamePr } from "./hands-over.ts";
 import { holdingWords } from "./ask-gate.ts";
 import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
@@ -1053,6 +1054,7 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
   const workClock = new HeldClock(clock);
   let frozen = false;
   let backupsRef: BackupDoor | undefined; // D1212
+  let unwatchHolds: (() => void) | undefined; // D1326
   let stillFn: ((why?: "update") => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
@@ -6747,7 +6749,10 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     },
     removePartner: (id) => removeOther(id),
     partnerSessions: () => sessions,
-    started: () => log.started(),
+    started() {
+      log.started();
+      unwatchHolds ??= watchHolds();
+    },
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();
@@ -6860,6 +6865,7 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
       release.stop();
       void server.stop(true); // awaiting hangs in Bun 1.3 when a WebSocket was open
       callStore.close();
+      unwatchHolds?.();
       log.close();
       devices.close();
     },

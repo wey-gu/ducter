@@ -49,6 +49,7 @@ function macHome(): string {
   return h;
 }
 
+let readerDown = false;
 const start = () => {
   const workers = [
     { id: "w1", name: "MacBook Pro M3", online: true },
@@ -62,7 +63,7 @@ const start = () => {
     push: false,
     browser: false,
     bringAgainMs: 20,
-    askRead: async (p: string) => wordsAlone(p, true, "先别拿") ?? { text: "{}" },
+    askRead: async (p: string) => (readerDown ? Promise.reject(new Error("down")) : (wordsAlone(p, true, "先别拿") ?? { text: "{}" })),
     ...(clock ? { clock } : {}),
     newTaskComputers: { homeName: () => "hel", nameOf: (d: string) => workers.find((w) => w.id === d)?.name, workers: () => workers, folderInfo: async () => ({ exists: false }) } as never,
     async bringCall(device, op, args) {
@@ -510,6 +511,20 @@ describe("D1282: what the person does while files are looked at or on their way"
       await asks();
       await Bun.sleep(40);
       expect([cards().length, went()]).toEqual([1, false]);
+    });
+    test(`${id}: Not now on the card for these files holds them, though files go without asking`, async () => {
+      await ready();
+      types(id, "继续");
+      readerDown = true;
+      await Bun.sleep(5);
+      await asks();
+      await Bun.sleep(40);
+      readerDown = false;
+      core.decisions.decide(cards()[0]!.decisionId, "hold");
+      await Bun.sleep(5);
+      await asks();
+      await Bun.sleep(40);
+      expect([cards().length, went()]).toEqual([2, false]);
     });
     test(`${id}: taken back while a file is on its way, it isn't handed over; the task hears why`, async () => {
       await ready();

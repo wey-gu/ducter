@@ -264,13 +264,33 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 | A write in a connection, asked by a task | yes, `byRule` | yes | |
 | The same in the partner's own turn | no | yes | there is no task; that turn's words are what it acts on |
 | The comment (and close) on an issue when its task is done | yes, `byRule` | yes, before each of the two | |
-| The comment before a hand-over | no | yes, before each comment | no task exists yet; handing over is their own act of that moment |
+| The comment before a hand-over | what they say meanwhile, `byRule` | yes, before each comment | no task exists yet; handing over is their own act of that moment |
 | `pr_finish` | its own, wider: every line and question about the pull request, read twice | yes | |
 | A later push on their Go for that branch (D1004) | stricter: any word or tap of theirs to the task ends it | yes | |
 | An Auto's own file written back (`auto_write`) | no | the permission itself, at the write | it belongs to no task, and writes only the file of that Auto |
 | A line ticked in their own notes | no | no | their own file, by their own setting; nothing leaves their computer |
 | Words from one task to another | no | stopped or over | between their own tasks; it uses no permission |
 | One message sent on this turn's own words (D832) | no | its own check, and Undo | no kept permission: the words are the Go |
+
+**What each thing they do comes to, at each door:**
+
+| Door | Not now on it | A typed hold | A later go | Stop | The task dropped |
+|---|---|---|---|---|---|
+| A task's question | lets nothing go; asked again, it is a card | a card | a Go does it; words read as one let it go with no card | nothing goes | nothing goes |
+| `open_pr` | nothing goes | nothing goes | a Go read to cover push and pull request, or words read as one when the task asks | nothing goes | nothing goes |
+| A draft leaves draft | a card | a card | the same, for this step | a card | a card |
+| A review after a round | that draft waits at that commit, in every later round, and no card brings it back by itself | that round's reviews wait, or the pull request it names, in any round | a Go on its card, or the last words about it, also for its next commits | waits | waits |
+| The comment when a task is done | a card | a card | a Go on that card, or the last words about it | a card | a card |
+| Files | a card, for these files | a card | a Go on that card, or the last words about them | nothing comes | nothing comes |
+| A task's write in a connection | a card, for that kind of write in this task | a card | a Go on such a card; typed words lift nothing (they may be about another one) | a card | a card |
+| The comments before a hand-over | (no card of its own) | the rest aren't written; the brief and the card of the work name them | | a take-back does the same | no task yet |
+| `pr_finish` | holds | holds, by its own reading | read with everything since | looks anew at whatever they did | the same |
+
+A review or comment that comes as its task ends goes though the task is done. Thanks, or another matter, said while Ducter reads is read too, and stops nothing.
+
+For one single thing (a review, a comment, these files) their last word about it decides; a permission for more, however new, lifts no
+hold on it. For a step that stands for many (each write of a kind) any line that puts it off holds. In a task that works in rounds a line
+from an earlier round was about that round, unless it names a pull request or speaks of every round from now on.
 
 **What settles a hold covers the whole step.** A Go, or words read as one, for the push alone settles nothing they held about the
 pull request; a Go on a question nobody could read settles nothing. Against a step, any part in common counts.

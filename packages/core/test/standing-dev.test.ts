@@ -197,6 +197,18 @@ test("what lets a part of the step go settles nothing they held about the rest o
   }
 });
 
+test("an answer that can't be read isn't kept: the next look reads anew", async () => {
+  let sane = false;
+  const { core, opened, call } = boot({ askRead: async (p: string) => (sane ? sinceReader(p) : { text: "sorry, one moment" }) });
+  grant(core);
+  await Bun.sleep(5);
+  types(core, "颜色用蓝的");
+  await Bun.sleep(5);
+  expect((await call(GO)).ok).toBe(false);
+  sane = true;
+  expect([(await call(GO)).ok, opened.length]).toEqual([true, 1]);
+});
+
 test("after a restart a message answers only what it could when it came, and is read once: news of the partner's from before they said anything closes nothing", async () => {
   for (const before of [true, false]) {
     const t = tempDir();

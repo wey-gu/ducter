@@ -146,9 +146,10 @@ export function createBringFiles(o: {
     ...(o.someoneElse ? { someoneElse: o.someoneElse } : {}),
   });
   /** By a permission of theirs, and nothing they said or left open about this work stands against it. */
-  const byWord = (taskId: string, from: KeyComputer, names: string) => {
+  const byWord = (taskId: string, from: KeyComputer, items: readonly BringItem[], to?: string) => {
+    const names = items.map((i) => i.name).join(", ");
     const step = `take these files from ${from.name}: ${names}`;
-    return o.byRule?.({ taskId, acts: ["bring_files"], q: { question: `Bring ${names} from ${from.name}?`, does: "Bring them", step }, first: async () => o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }), go: () => allowed(taskId, from) });
+    return o.byRule?.({ taskId, acts: ["bring_files"], q: { question: `Bring ${names} from ${from.name}?`, does: "Bring them", step, one: true, same: (d) => d.bring?.from.device === from.device && d.bring.pass?.to === to && d.bring.items.some((i) => items.some((x) => x.path === i.path)) }, first: async () => o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }), go: () => allowed(taskId, from) });
   };
   const overNow = "The person stopped this task, or it is over. Nothing was brought or handed over, and nobody was asked.";
 
@@ -428,7 +429,7 @@ export function createBringFiles(o: {
       // D1175: on their way already: the person's Go stands until they are here.
       const way = [...coming.values()].filter((d) => d.taskId === taskId && d.ask.from.device === from.device).flatMap((d) => d.ask.items.map((i) => i.path));
       if (seen.ok.every((i) => way.includes(i.path))) return `The person let these go already, and Ducter is bringing them: ${names}. They come as a new message as soon as ${from.name} can send them. Don't ask again; carry on with what doesn't need them, or end your turn.`;
-      const kept = card.untrusted ? undefined : await byWord(taskId, from, names);
+      const kept = card.untrusted ? undefined : await byWord(taskId, from, seen.ok);
       if (since() === "ended") return overNow;
       // Something they said meanwhile may be about this: then the card, unless their Go was for these very files.
       if (!card.untrusted && ((!since() && kept?.holds()) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
@@ -530,7 +531,7 @@ export function createBringFiles(o: {
       const ask: BringFilesAsk = { from, to: { device: there, name: nameOf(there) }, items: seen.ok, pass, labels: { go: w.go, hold: w.hold } };
       const names = seen.ok.map((i) => i.name).join(", ");
       const left = seen.refused ? ` Left out: ${seen.refused}.` : "";
-      const word = await byWord(taskId, from, names);
+      const word = await byWord(taskId, from, seen.ok, to.taskId);
       const goes = () => since() !== "ended" && ((!since() && !!word?.holds()) || sameFiles(to.taskId, ask).every((k) => okayed.has(k)));
       const made = goes() ? await showing(taskId, seen.ok) : undefined;
       if (since() === "ended") return overNow;

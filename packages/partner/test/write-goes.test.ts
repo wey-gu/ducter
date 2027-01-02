@@ -35,7 +35,7 @@ async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession, tur
   const standing = openStanding({ log: fc.core.log, dataDir: dir });
   fc.core.connections = conns;
   (fc.core as { standing?: unknown }).standing = standing;
-  fc.core.writeGoes = createWriteGoes({ log: fc.core.log, standing, connections: () => conns, always: () => undefined, now: clock.now, byRule: createByRule({ still: () => () => undefined, theirWord: async () => undefined }) });
+  fc.core.writeGoes = createWriteGoes({ log: fc.core.log, standing, connections: () => conns, always: () => undefined, now: clock.now, byRule: createByRule({ still: () => () => undefined, theirWord: async () => undefined, head: () => 0 }) });
   const added = await conns.add({ url: `${srv.url}/mcp`, name: "Tasks" });
   if (!added.ok) throw new Error("couldn't add the fake server");
   standing.hear("k1", { kind: "grant", action: "connection_write", quote: "往清单里加待办不用问我", conn: { connectionId: added.id, connection: "Tasks", action: "add_task" } }, new Date().toISOString());

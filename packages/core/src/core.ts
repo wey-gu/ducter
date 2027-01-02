@@ -2608,7 +2608,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     standing: () => standing.list().filter((s) => standing.holds(s)),
     someoneElse: elsesPartner,
   };
-  const byRule: ByRule = createByRule({ still: createStill(stillDeps), theirWord: (...a) => theirWord(...a) });
+  const byRule: ByRule = createByRule({
+    still: ((still, late) => (id, afterDone) => (afterDone ? late : still)(id))(createStill(stillDeps), createStill({ ...stillDeps, live: (id) => (tasks.get(id)?.attention === "done" ? !stoppedFor(id, "next") : stillDeps.live(id)) })),
+    theirWord: (...a) => theirWord(...a),
+    head: () => log.head(),
+  });
   const readyGo = createReadyGo({
     log,
     goFor: (keepId, repo) => standing.readyGoes(keepId).find((s) => s.orgs!.includes(repo.toLowerCase())),

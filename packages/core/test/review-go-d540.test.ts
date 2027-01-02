@@ -12,6 +12,7 @@ import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { wordsAlone } from "./ask-words.ts";
+import { SINCE_START } from "../src/ask-gate.ts";
 import type { StandingSaying } from "../src/standing.ts";
 import { goesBrief } from "../../runner/src/brief.ts";
 import { fakeGh, type FakeIssue } from "./fake-gh-issues.ts";
@@ -38,7 +39,7 @@ function boot(earnedAsk?: (p: string) => Promise<{ text: string }>) {
   const t = tempDir();
   const clock = new FakeClock(NOW);
   const gh = fakeGh([pr("nowledge-co/nowledge-labs-website", 551, "fix(labs): restore Inception heading hierarchy in all locales"), pr("nowledge-co/mem", 11041, "fix(codex): sync new messages after history conflicts"), pr("acme/site", 7, "Pricing page")], { login: "wey-gu" });
-  const core: Core = startCore({ ...(earnedAsk ? { earnedAsk } : {}), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, askRead: async (p: string) => wordsAlone(p, true, "先别发") ?? { text: "{}" }, taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
+  const core: Core = startCore({ ...(earnedAsk ? { earnedAsk } : {}), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, askRead: async (p: string) => (seen.push(p), mid.does?.(), mid.down ? { text: "sorry" } : (rounded(p) ?? { text: "{}" })), taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
   stops.push(t.cleanup, () => core.stop());
   core.settings.set({ language: "zh" });
   core.setPartner({ onTrigger: () => {} });
@@ -185,14 +186,32 @@ test("a review task's goes carry the review permission; any other task's don't",
   expect(b.core.goesFor!("other").map((s) => s.action)).not.toContain("pr_review");
 });
 
-const REVIEWED = (ref: string) => ({ ref, head: HEAD, ci: "green", changed: true, body: "Reviewed. Nothing blocking." });
+/** What the reader was asked, what happens while it reads, and whether it answers anything of use. */
+const seen: string[] = [];
+const mid: { does?: () => void; down?: boolean } = {};
+afterEach(() => void ((seen.length = 0), delete mid.does, delete mid.down));
+/** A reader that heeds the prompt's rounds: a line from an earlier one counts only when it names a pull request the step names. */
+const rounded = (p: string) => {
+  const read = wordsAlone(p, true, "先别发", "发吧");
+  if (!read || !p.startsWith(SINCE_START)) return read;
+  const step = p.split("<steps>")[1]!.split("</steps>")[0]!.split("(a line")[0]!;
+  const lines = p.split("<later_lines oldest_first>\n")[1]!.split("\n</later_lines>")[0]!.split(/\n(?=L\d+)/);
+  const j = JSON.parse(read.text) as Record<string, [string, string]>;
+  lines.forEach((l, i) => {
+    const named = l.match(/#\d+/g) ?? [];
+    if (named.length ? !named.some((n) => step.includes(n)) : l.includes("(said in an earlier round)")) j[`L${i + 1}`]![1] = "other";
+  });
+  return { text: JSON.stringify(j) };
+};
+const REVIEWED = (ref: string, head = HEAD) => ({ ref, head, ci: "green", changed: true, body: "Reviewed. Nothing blocking." });
 const types = (b: Boot, text: string) => b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "user", from: "user", text, conversation: true } } as never);
 
 test("D1282: what they said to the round, or a Stop, holds its reviews back though reviews go without asking; nothing said, they go", async () => {
   for (const [name, does, posted] of [
     ["nothing", () => {}, 2],
     ["something else", (b: Boot) => types(b, "CI 那个红的先看看"), 2],
-    ["hold", (b: Boot) => types(b, "这个 #551 的评审先别发，我看过再说"), 0],
+    ["hold", (b: Boot) => types(b, "先别发，我看过再说"), 0],
+    ["hold on one", (b: Boot) => types(b, "这个 #551 的评审先别发，我看过再说"), 1],
     ["stop", (b: Boot) => b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "system", text: "stopped", raw: { stands: true } } } as never), 0],
   ] as const) {
     const b = boot();
@@ -223,5 +242,131 @@ test("D1282: a loop's rounds are one task: words about one round keep nothing, a
     await report(b, { prs: [REVIEWED("nowledge-co/mem#11041")] });
     await flush();
     expect(b.gh.reviews).toHaveLength(posted);
+  }
+});
+
+const A = "nowledge-co/nowledge-labs-website#551", B2 = "nowledge-co/mem#11041";
+const posted = (b: Boot) => b.gh.reviews.map((r) => `#${r.number}`);
+const openCards = (b: Boot) => cards(b).filter((c) => b.core.decisions.openIds().includes(c.decisionId));
+const taps = async (b: Boot, option: "go" | "hold") => (b.clock.advance(1000), b.core.decisions.decide(openCards(b)[0]!.decisionId, option), await flush());
+/** The loop rests, and its next round reports these. */
+const next = async (b: Boot, ...prs: ReturnType<typeof REVIEWED>[]) => {
+  await b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "wait_for", { reason: "45 分钟后复查", afterMinutes: 45 });
+  b.core.tasks.setState("swj3zc4w", "blocked", "warm");
+  b.clock.advance(50 * MIN);
+  await flush();
+  await report(b, { prs });
+  await flush();
+};
+const started = async (kept = true) => {
+  const b = boot();
+  await rounds(b, kept);
+  b.clock.advance(1000);
+  return b;
+};
+const allow = async (b: Boot) => {
+  const e = b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: SAID } } as never);
+  b.core.standing.hear("tool:9", grant, e.ts, e.seq);
+  await flush();
+};
+
+test("D1282: Not now on a round's review holds it at that commit: no later round, permission or card brings it back; a new commit does, and so do words that let it go", async () => {
+  for (const how of ["reader down", "no permission yet"]) {
+    const b = await started(how === "reader down");
+    if (how === "reader down") types(b, "CI 那个红的先看看"), (mid.down = true);
+    await report(b, { prs: [REVIEWED(A)] });
+    await flush();
+    expect([how, posted(b), openCards(b).length]).toEqual([how, [], 1]);
+    await taps(b, "hold");
+    mid.down = false;
+    if (how !== "reader down") await allow(b);
+    await next(b, REVIEWED(B2));
+    expect([how, posted(b), openCards(b).length]).toEqual([how, ["#11041"], 0]);
+  }
+  const b = await started(false);
+  await report(b, { prs: [REVIEWED(A)] });
+  await taps(b, "hold");
+  await allow(b);
+  await next(b, REVIEWED(A, "c".repeat(40)));
+  expect(posted(b)).toEqual(["#551"]);
+  const w = await started(false);
+  await report(w, { prs: [REVIEWED(A)] });
+  await taps(w, "hold");
+  await allow(w);
+  w.clock.advance(1000);
+  types(w, "#551 我看过了，发吧");
+  await next(w, REVIEWED(B2));
+  expect(posted(w).sort()).toEqual(["#11041", "#551"]);
+});
+
+test("D1282: their last word about a review decides: a Go on its card, or words after the hold, let its next commits go", async () => {
+  const b = await started();
+  types(b, "这个 #551 的评审先别发，我看过再说");
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect([posted(b), openCards(b).length]).toEqual([[], 1]);
+  await taps(b, "go");
+  await next(b, REVIEWED(A, "c".repeat(40)));
+  expect([posted(b), openCards(b).length]).toEqual([["#551", "#551"], 0]);
+  b.clock.advance(1000);
+  types(b, "#551 先别发");
+  await next(b, REVIEWED(A, "d".repeat(40)));
+  expect([posted(b).length, openCards(b).length]).toEqual([2, 1]);
+  const w = await started();
+  types(w, "#551 先别发"), w.clock.advance(5000), types(w, "#551 我看过了，发吧");
+  await report(w, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(w)).toEqual(["#551"]);
+});
+
+test("D1282: a comment let go elsewhere says nothing of a review they put off", async () => {
+  const b = await started();
+  types(b, "这个 #551 的评审先别发，我看过再说");
+  b.clock.advance(1000);
+  b.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a1", taskId: "swj3zc4w", question: "在 #12 下回一句？", would: "go", why: "handed", acts: ["progress_comment"], ms: 1 } } as never);
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(b)).toEqual([]);
+});
+
+test("D1282: a hold typed in one round is for that round's reviews, or the pull request it names; a later round's go", async () => {
+  const b = await started();
+  await report(b, { prs: [REVIEWED(B2)] });
+  await flush();
+  b.clock.advance(1000);
+  types(b, "先别发，我看过再说");
+  await next(b, REVIEWED(A));
+  expect([posted(b), openCards(b).length]).toEqual([["#11041"], 1]);
+  await next(b, REVIEWED(B2, "c".repeat(40)));
+  expect(posted(b)).toEqual(["#11041", "#11041"]);
+  expect(openCards(b)[0]!.src!.items!.map((x) => x.item.ref)).toEqual([A]); // its own round's still waits
+});
+
+test("D1282: what they say meanwhile is read, not feared: thanks or another matter stops no review; a hold does", async () => {
+  for (const [text, out] of [["谢谢", 2], ["先别发", 0]] as const) {
+    const b = await started();
+    types(b, "好的");
+    let n = 0;
+    mid.does = () => void (++n === 1 && types(b, text));
+    await report(b, { prs: [REVIEWED(A), REVIEWED(B2)] });
+    await flush();
+    expect([text, posted(b).length]).toEqual([text, out]);
+  }
+});
+
+test("D1282: a finished round's reviews go once reviews are let go; a stopped or dropped one's don't", async () => {
+  for (const [end, out] of [["done", 1], ["dropped", 0], ["stop", 0]] as const) {
+    const b = boot();
+    await b.ts.add("github");
+    await b.ts.look();
+    b.core.log.append({ stream: "task:swj3zc4w", origin: "partner", kind: "task_open", body: { taskId: "swj3zc4w", title: "Review round", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: BRIEF, needs: { reviews: true } } });
+    b.core.tasks.setState("swj3zc4w", "working", "hot");
+    await report(b, { prs: [REVIEWED(A)] });
+    await flush();
+    if (end === "stop") b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "system", text: "stopped", raw: { stands: true } } } as never);
+    else b.core.tasks.setState("swj3zc4w", end, "parked");
+    await flush();
+    await allow(b);
+    expect([end, posted(b).length]).toEqual([end, out]);
   }
 });

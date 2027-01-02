@@ -276,7 +276,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
         const kept = await o.byRule({
           ...(q.taskId ? { taskId: q.taskId } : {}),
           acts: WRITE_ACTS,
-          q: { question: `${what}?`, does: what, step: `${q.action} on the service ${q.connection}` },
+          q: { question: `${what}?`, does: what, step: `${q.action} on the service ${q.connection}`, same: (d) => !!d.write && !d.write.more && d.write.action === q.action && [q.connection, g.facts?.connection].includes(d.write.connection) },
           first: async () => void (g = await check(q)),
           go: () => o.standing.list().find((s) => s.id === g.covered?.id),
         });

@@ -111,7 +111,7 @@ const noMine = (): MySubjects => ({ of: {}, as: {}, gone: [], made: [] });
  * later review_report in the same round replaces the earlier one), `was` the formal requests the
  * round before it ended with, `told` the requests (ref@head) already said once in the conversation.
  */
-type RoundState = ReviewStanding & { decisionId?: string; n?: number; round?: string; was?: string[]; told?: string[] };
+type RoundState = ReviewStanding & { decisionId?: string; n?: number; round?: string; from?: string; was?: string[]; told?: string[] };
 
 /** One pull request as the review task's last round saw it. */
 type RoundPr = { ref: string; title?: string; head?: string; ci?: "passing" | "failing" | "pending" | "none"; changed: boolean; gist?: string; mention?: boolean };
@@ -867,13 +867,16 @@ export function createPile(d: PileDeps): Pile {
     const may = drafts.filter((x) => d.standing!.allows(x.ref, taskId));
     const ask = (xs: typeof may) => {
       const refs = xs.map((x) => x.ref).join(", ");
-      const step = `post the review of ${refs}, and of no other pull request (a line that names another one is about that one)`;
-      return d.standing!.byRule({ taskId, acts: ["progress_comment"], q: { question: `Post the review of ${refs}?`, does: "Post it", step }, go: () => xs.map((x) => d.standing!.allows(x.ref, taskId)).reduce((a, g) => a && g) });
+      const step = `post the review of ${refs}, and of no other pull request (a line that names another one is about that one${xs.length > 1 ? "" : "; one that lets reviews go in general doesn't lift what was put off about this one"})`;
+      const one = xs.length > 1 ? undefined : xs[0]!;
+      const q = { question: `Post the review of ${refs}?`, does: "Post it", step, ...(xs[0]!.from ? { round: xs[0]!.from } : {}), ...(one ? { one: true as const, ...(one.left ? { left: one.left } : {}), ...(one.went ? { went: one.went } : {}) } : {}) };
+      return d.standing!.byRule({ taskId, acts: ["progress_comment"], q, afterDone: true, go: () => xs.map((x) => d.standing!.allows(x.ref, taskId)).reduce((a, g) => a && g) });
     };
     // Looked at together; only when something stands against one of them, one by one.
-    const all = may.length > 1 ? await ask(may) : undefined;
+    const plain = may.filter((x) => !x.left && !x.went && x.from === may[0]!.from);
+    const all = plain.length > 1 ? await ask(plain) : undefined;
     for (const x of may) {
-      const kept = all?.holds() ? all : await ask([x]);
+      const kept = plain.includes(x) && (await all?.yet()) ? all : await ask([x]);
       const s = d.standing.allows(x.ref, taskId);
       if (!kept?.holds() || !s || x.state !== "drafted") continue;
       const w = await d.write(prItem(x), "review", { by: "rule", taskId, standing: s.id, said: s.text, text: reviewText(x) });
@@ -1119,6 +1122,8 @@ export function createPile(d: PileDeps): Pile {
       const r = parseRound(raw);
       if (!r.ok) return { ok: false, error: r.error };
       const at = new Date(d.now()).toISOString();
+      const last = st.rounds?.[taskId];
+      const from = last && (when?.round && last.round === when.round ? last.from : last.at);
       const drafted: string[] = [];
       for (const pr of r.prs) {
         if (!pr.changed || !hasReview(pr)) continue;
@@ -1141,6 +1146,10 @@ export function createPile(d: PileDeps): Pile {
           ...(pr.gist ? { gist: pr.gist } : {}),
           byTask: taskId,
           ...(pr.head ? { head: pr.head } : {}),
+          // D1282: a Not now is for the review at that commit; a Go is their newest word on this pull request.
+          ...(had?.left && (!pr.head || had.head === pr.head) ? { left: had.left } : {}),
+          ...(had?.went ? { went: had.went } : {}),
+          ...(from ? { from } : {}),
         };
         drafted.push(pr.ref);
       }
@@ -1172,10 +1181,11 @@ export function createPile(d: PileDeps): Pile {
         at,
         n: same ? (prev?.n ?? 1) : (prev?.n ?? 0) + 1,
         ...(when?.round ? { round: when.round } : {}),
+        ...(from ? { from } : {}),
         was: formalOf(r.prs),
         told: told.slice(-200),
       };
-      const card = drafted.length || posted.length ? roundCard(taskId, prev?.decisionId, unsent) : prev?.decisionId;
+      const card = drafted.length || posted.length ? roundCard(taskId, prev?.decisionId, drafted.some((x) => unsent.some((u) => u.ref === x)) || unsent.some((x) => !x.left) ? unsent : []) : prev?.decisionId; // D1282: Not now isn't asked again by itself
       if (card) standing.decisionId = card;
       rounds[taskId] = standing;
       save();
@@ -1195,7 +1205,7 @@ export function createPile(d: PileDeps): Pile {
         const text = [reviewed.length ? say(reviewed, true) : "", waiting.length ? say(waiting, false) : ""].filter(Boolean).join("\n");
         d.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text } } as never);
       }
-      const { decisionId: _d, n: _n, round: _r, was: _w, told: _t, ...out } = standing;
+      const { decisionId: _d, n: _n, round: _r, was: _w, told: _t, from: _f, ...out } = standing;
       return { ok: true, drafted: drafted.length, posted, asking: unsent.length, standing: out, ...(same ? { replaced: true } : {}), ...(brought.length ? { told: brought.map((p) => p.ref) } : {}) };
     },
     reviewOrgs() {
@@ -1209,7 +1219,7 @@ export function createPile(d: PileDeps): Pile {
         const posted = await postStanding(taskId, true);
         if (!posted.length) continue;
         const unsent = Object.values(st.reads).filter((x) => x.byTask === taskId && x.state === "drafted");
-        const card = roundCard(taskId, s0.decisionId, unsent);
+        const card = roundCard(taskId, s0.decisionId, unsent.some((x) => !x.left) ? unsent : []);
         if (card) s0.decisionId = card;
         else delete s0.decisionId;
         s0.drafted = unsent.length;
@@ -1224,6 +1234,14 @@ export function createPile(d: PileDeps): Pile {
       if (!src || src.kind !== "reviews") return { done: 0, failed: 0 };
       const open = src.taskId ? st.rounds?.[src.taskId] : undefined;
       if (open?.decisionId === card.decisionId) (open.decisionId = undefined), save();
+      const said = new Date(d.now()).toISOString();
+      if (r.by === "user" && !r.settled && (r.option === "go" || r.option === "hold"))
+        for (const { item } of src.items ?? []) {
+          const read = st.reads[item.ref];
+          if (read && r.option === "hold" && read.state === "drafted") read.left = said;
+          if (read && r.option === "go") (read.went = said), delete read.left;
+        }
+      save();
       if (r.option !== "go" || r.settled) return { done: 0, failed: 0 };
       let done = 0;
       let failed = 0;
@@ -1245,7 +1263,7 @@ export function createPile(d: PileDeps): Pile {
     standing(taskId) {
       const s0 = st.rounds?.[taskId];
       if (!s0) return undefined;
-      const { decisionId: _d, n: _n, round: _r, was: _w, told: _t, ...out } = s0;
+      const { decisionId: _d, n: _n, round: _r, was: _w, told: _t, from: _f, ...out } = s0;
       return out;
     },
     async readNewest(prs) {

@@ -1215,14 +1215,14 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
       // Under the standing go: comment (and close, if the person chose that) without a card.
       const own = { id: `source:${s.id}`, text: "Say on the issue what was done, without asking me first", createdAt: "" };
       const step = `comment on ${item.ref}${close && s.whenDone === "close" ? " and close it" : ""}, saying what was done`;
-      const kept = s.whenDone !== "comment" && s.whenDone !== "close" ? undefined : !d.standing ? { holds: () => true } : await d.standing.byRule({ taskId: c!.taskId, acts: ["progress_comment"], q: { question: `Comment on ${item.ref}?`, does: "Comment", step }, go: () => (s.whenDone === "comment" || s.whenDone === "close" ? own : undefined) });
+      const kept = s.whenDone !== "comment" && s.whenDone !== "close" ? undefined : !d.standing ? { holds: () => true, yet: async () => true } : await d.standing.byRule({ taskId: c!.taskId, acts: ["progress_comment"], q: { question: `Comment on ${item.ref}?`, does: "Comment", step, one: true, same: (b) => b.src?.kind === "write" && b.src.item.ref === item.ref }, afterDone: true, go: () => (s.whenDone === "comment" || s.whenDone === "close" ? own : undefined) });
       if (kept?.holds()) {
         const wrote: { op: SourceOp; link?: string }[] = [];
         const r = await write(item, "comment", { by: "rule", taskId: c!.taskId, text });
         if (!r.ok) return { ok: false, error: r.error ?? "couldn't comment" };
         wrote.push({ op: "comment", ...(r.link ? { link: r.link } : {}) });
-        const shut = s.whenDone === "close" && kept.holds();
-        if (close && shut) {
+        const shut = close && s.whenDone === "close" && (await kept.yet());
+        if (shut) {
           const r2 = await write(item, "close", { by: "rule", taskId: c!.taskId });
           if (r2.ok) wrote.push({ op: "close" });
         }

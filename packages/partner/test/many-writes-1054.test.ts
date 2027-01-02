@@ -32,7 +32,7 @@ const page = (n: number, parent: Record<string, unknown> = { page_id: READING })
 async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script?: (call: Call, turn: number) => Promise<unknown> } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "ducter-1054-"));
   const srv = fakeNotion(o);
-  const core = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
+  const core = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : wordsAlone(p, true, "hold on")) ?? { text: "{}" }, dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
   core.settings.set({ language: "en" });
   const sends: { taskId: string; text: string }[] = [];
   const state = { script: o.script, turns: 0 };
@@ -179,6 +179,20 @@ test("D1282: what they typed to the task, or a Stop, puts a write on a card thou
     expect([name, r.startsWith("Done:"), h.srv.pages.length - had]).toEqual([name, goes, goes ? 1 : 0]);
   }
 }, 20_000);
+test("D1282: Not now on a write's card holds that kind of write in the task, though these go without asking", async () => {
+  const h = await allowed();
+  taskOpen(h.core);
+  typed(h.core, "the covers can come later");
+  reader.down = true;
+  expect(await taskAsk(h.core, 2)).toContain("on a card");
+  const had = h.srv.pages.length;
+  await h.go(h.cards().at(-1)!, "hold");
+  reader.down = false;
+  expect(await taskAsk(h.core, 2)).toContain("on a card");
+  expect(h.srv.pages.length).toBe(had);
+}, 20_000);
+/** Whether the one who reads their words answers. */
+const reader = { down: false };
 type Core1 = Awaited<ReturnType<typeof boot>>["core"];
 const typed = (c: Core1, text: string) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text, conversation: true } } as never);
 
@@ -277,7 +291,7 @@ test("attack: a restart in the middle of a write: it may have gone through, so t
   const input = page(2);
   h.core.log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { callId: "cc_mid", connectionId: h.id, connection: "OOMOL", action: "notion.create_page", op: "write", state: "sending", input: { input }, standing: go.id, said: go.text, run: root.seq } });
   await h.close();
-  const b = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
+  const b = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : wordsAlone(p, true, "hold on")) ?? { text: "{}" }, dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
   stops.push(() => b.stop());
   const ended = b.log.read({ kinds: ["connection_call"], limit: 5000 }).map((e) => e.body as Bodies["connection_call"]).filter((c) => c.callId === "cc_mid");
   expect(ended.map((c) => c.state)).toEqual(["sending", "failed"]);

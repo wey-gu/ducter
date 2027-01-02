@@ -240,11 +240,31 @@ test("GitHub write-back: a Go card the first times, then the standing go offered
   expect(r3.wrote?.map((w) => w.op)).toEqual(["comment"]);
   expect(cards().find((c) => c.decisionId === r3.decisionId)!.question).toBe("Close acme/web#15 “Third”?");
   expect(gh.closes.map((c) => c.number)).toEqual([14]);
+  // The comment comes as the task ends: done is no reason to ask, dropped is.
+  for (const [end, goes] of [["done", true], ["dropped", false]] as const) {
+    open(`e_${end}`);
+    ts.bind(`e_${end}`, { source: ts.view().sources[0]!.id, kind: "github", ref: "acme/web#15", label: "#15", where: "acme/web", title: "Third" }, "partner");
+    core.tasks.setState(`e_${end}`, end, "parked");
+    expect([end, !!(await ts.propose({ taskId: `e_${end}`, text: "Done.", lang: "en" })).wrote]).toEqual([end, goes]);
+  }
   // D1282: they typed to this task that it waits: a card, though comments go by themselves.
   const sent = gh.comments.length;
   core.log.append({ stream: "task:t3", origin: "user", kind: "task_event", body: { taskId: "t3", role: "user", from: "user", text: "hold on with the comment, I want to read it", conversation: true } } as never);
   const r4 = await ts.propose({ taskId: "t3", text: "Done again.", lang: "en" });
   expect([r4.wrote, !!r4.decisionId, gh.comments.length]).toEqual([undefined, true, sent]);
+  // They tapped Not now on that card: it holds, until they let it go.
+  open("t4");
+  ts.bind("t4", { source: ts.view().sources[0]!.id, kind: "github", ref: "acme/web#15", label: "#15", where: "acme/web", title: "Third" }, "partner");
+  ts.set(ts.view().sources[0]!.id, { whenDone: "ask" });
+  const r5 = await ts.propose({ taskId: "t4", text: "Done.", lang: "en" });
+  core.decisions.decide(r5.decisionId!, "hold");
+  await Bun.sleep(10);
+  ts.set(ts.view().sources[0]!.id, { whenDone: "comment" });
+  const r6 = await ts.propose({ taskId: "t4", text: "Done.", lang: "en" });
+  expect([r6.wrote, gh.comments.length]).toEqual([undefined, sent]);
+  core.decisions.decide(r6.decisionId!, "go");
+  await Bun.sleep(20);
+  expect((await ts.propose({ taskId: "t4", text: "Done, again.", lang: "en" })).wrote?.map((w) => w.op)).toEqual(["comment"]);
 });
 
 test("closed by someone else on a running task: no bare card; the partner gets the fact, the task and the person's latest words", async () => {

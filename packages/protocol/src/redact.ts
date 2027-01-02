@@ -143,6 +143,27 @@ export function redact(s: string): string {
   return redactWith(s, (k) => (k.kind === "pem" ? `-----BEGIN PRIVATE KEY-----${HIDDEN}-----END PRIVATE KEY-----` : k.kind === "prefixed" ? k.head + HIDDEN : k.kind === "card" ? HIDDEN + k.key.replace(/\D+/g, "").slice(-4) : HIDDEN));
 }
 
+/**
+ * D1319: `redact`, each text looked through once. An opened task is made again whole at each new step
+ * (transcript.ts), and looking for keys in every step it holds was most of that. Two halves of at most
+ * SEEN_MAX characters each: the older goes when the newer is full.
+ */
+export function redactOnce(s: string): string {
+  if (!s || s.length < 8) return s;
+  let out = newer.get(s);
+  if (out !== undefined) return out;
+  out = older.get(s) ?? (looked.n++, redact(s));
+  if ((newerChars += s.length) > SEEN_MAX) (older = newer), (newer = new Map()), (newerChars = s.length);
+  newer.set(s, out);
+  return out;
+}
+/** How many texts were really looked through (the tests count them). */
+export const looked = { n: 0 };
+const SEEN_MAX = 2_000_000;
+let newer = new Map<string, string>();
+let older = new Map<string, string>();
+let newerChars = 0;
+
 /** A Nowledge Mem connect code ("nmem_ct_…"): the one key a user may hand a task on purpose (D152's scenario, D175). */
 export const isConnectCode = (k: FoundKey) => k.kind === "prefixed" && /^nmem_[a-z]{2,4}_$/.test(k.head);
 

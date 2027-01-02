@@ -558,6 +558,18 @@ function saysLanguage(text: string, tag: LangTag): boolean {
  * held back. Text with no language (a number, a name) is in every language.
  */
 export function inLanguage(text: string, tag: LangTag): boolean {
+  // D1319: a screen asks it of every row's words at every draw: each is read once.
+  const key = `${tag} ${text}`;
+  const had = answered.get(key);
+  if (had !== undefined) return had;
+  if (answered.size >= 500) answered.clear();
+  const is = readsAs(text, tag);
+  answered.set(key, is);
+  return is;
+}
+const answered = new Map<string, boolean>();
+
+function readsAs(text: string, tag: LangTag): boolean {
   const c = count(text);
   const script = scriptOfLang(tag);
   const otherAlpha = (s: Script) => [...c.alpha.entries()].filter(([k]) => k !== s).reduce((n, [, ws]) => n + ws.length, 0);

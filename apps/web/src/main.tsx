@@ -84,7 +84,8 @@ function App() {
   }, []);
   useEffect(askPlacesSoon);
   useEffect(() => {
-    document.documentElement.lang = A.L.style.intl;
+    // D1319: written only when it changes: a write, the same word or not, has the browser work out every element again (:lang).
+    if (document.documentElement.lang !== A.L.style.intl) document.documentElement.lang = A.L.style.intl;
   });
   // The page's language settles after boot (it follows your first words): the app's own screens,
   // an update's card on Android (D181), follow it.

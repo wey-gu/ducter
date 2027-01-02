@@ -757,8 +757,8 @@ when the partner suggests one, and then the steps below are what they copy and p
   caches, and records that and every kill in `<dataDir>/memory-watch.json`, which `ducter doctor`
   reads for its **Server memory (RAM)** row. Since D1315 a task's program in a unit of its own
   counts too, marked and named like a child.
-- Ducter first (D1315, Linux, the home and a worker; `core/src/home-first.ts`): a task's program never
-  keeps Ducter there from answering. A starved home isn't out of memory: a program at its own limit reads
+- Ducter first (D1315, Linux, the home and a worker; `core/src/home-first.ts`): a unit a task made
+  never keeps Ducter there from answering. A starved home isn't out of memory: a program at its own limit reads
   the same files back without end, and Ducter's own pages wait behind it on the one disk. Nothing set in
   advance helps without root (a user's units get no io controller, a disk may have no scheduler, and
   `memory.low` counts only as far as every group above grants it), so the program is paused.
@@ -767,18 +767,25 @@ when the partner suggests one, and then the steps below are what they copy and p
     late. Each alone is something else: Ducter busy, or a fetch of its own.
   - **The cause:** the task's program that did at least half of all disk traffic between the two looks, and
     10 MB a second or more (`/proc/<pid>/io`; for a unit also the file pages it evicted and read back,
-    which count the processes that have ended). Nobody that clear: nobody is touched.
-  - **Whose it is** (`task-programs.ts`) is read from the world, never from a name: it works in a scratch folder or
-    worktree Ducter made, and is under Ducter or its sessions' process (or was left in their control group), or
-    is a unit made on the fly, without a terminal, that began there. In doubt it is the person's. An agent
-    and what shares its process group (its tool links) is never held.
-  - **In turns:** paused 4 s, let go 1 s; a unit by `cgroup.freeze`, a command by SIGSTOP and SIGCONT. A turn that
-    leaves Ducter well (under 10 %, under 0.4 s late) doubles the next, up to 8 s, then it is free; two turns
-    in which it hardly reads free it too. Nothing is ever ended.
-  - **Never left paused:** it is in `<dataDir>/held-back-<home|worker>.json` before it is paused (the next start lets
-    it go), and a small shell on the other end of a pipe lets it go the moment Ducter's process is gone.
-  - **The task** hears it once (`no-room.ts`; a worker says it on its heartbeat): what was measured, and who has room.
-    `checkpoint` with `needs_room` is its way to say that it doesn't fit, also before it tries: `where.md` §24.
+    which count the processes that have ended). What was written and deleted before it reached the disk
+    doesn't count. Nobody that clear: nobody is touched.
+  - **Whose it is** (`task-programs.ts`) is read from the world, never from a command's name: it works in a scratch
+    folder or worktree Ducter made, and is either a command under Ducter or its sessions' process, or a unit made on
+    the fly, started by systemd, without a terminal, that began there. The units a desktop makes for its apps
+    (`app-…`, `dbus-…`), anything in a login session, what only shares Ducter's control group, and every Ducter process
+    (the home's and a worker's in one folder or container) are left out. systemd keeps no word of who asked for a
+    unit, so one the person made by hand in such a folder looks like the task's.
+  - **Only a unit is paused**, in turns, by `cgroup.freeze`: paused 4 s, let go 1 s. A turn that leaves Ducter well
+    (under 10 %, under 0.4 s late) doubles the next, up to 8 s, then it is free; a turn in which it hardly reads
+    frees it too. Nothing is ever ended. A command directly under an agent can't be told from a tool link the
+    agent started in a group of its own: it is named once in the log and the check-up, and not touched.
+  - **Never left paused:** the unit is in `<dataDir>/held-back-<home|worker>.json` before it is paused, and leaves it
+    only once it is seen to run (the next start goes on with that). A small shell on the other end of a pipe lets it go
+    when Ducter's process is gone, or when it has said nothing for 8 s after a pause began. Where the record can't be
+    written (a full disk) nothing is paused; it tries again after a minute.
+  - **The task** hears it once a stay (`no-room.ts`; a worker says it on its heartbeats for ten minutes): what was
+    measured, and who has room. `checkpoint` with `needs_room` is its way to say that it doesn't fit, also before it
+    tries: `where.md` §24.
   - Not on macOS and Windows, and not where the kernel has no pressure figures.
 - Binds **127.0.0.1 only** unless `--host` / `DUCTER_HOST` says otherwise. A public bind prints
   a warning: no TLS, paired devices only.

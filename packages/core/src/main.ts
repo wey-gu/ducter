@@ -8,8 +8,8 @@ import { DEFAULT_IDENTITY, loadPersona, readBundle } from "./persona.ts";
 import { bindMemIdentity, nmemRunner, readMemIdentity, refreshLane, renameMemIdentity } from "./mem-identity.ts";
 import { homedir } from "node:os";
 import { startHomeFirst } from "./home-first.ts";
-import { realFs, startMemoryWatch } from "./memory-watch.ts";
-import { holderPids, outsidePrograms } from "./task-programs.ts";
+import { startMemoryWatch } from "./memory-watch.ts";
+import { unitProcs } from "./task-programs.ts";
 import { refreshOnStart } from "./unit-refresh.ts";
 import { mkdirSync } from "node:fs";
 
@@ -273,9 +273,9 @@ export async function main(mods: BootModules = {}) {
   }, 3000).unref?.();
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
-  const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches(), outside: outsidePrograms(core.dataDir, () => [process.pid, ...holderPids(realFs, core.dataDir, "home")]) });
-  // D1315: a task's program that keeps Ducter from answering is paused in turns until there is room again.
-  const homeFirst = startHomeFirst({ dataDir: core.dataDir, role: "home", onChange: (list) => core.slowed(list) });
+  const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches(), outside: unitProcs({ dataDir: core.dataDir, role: "home" }) });
+  // D1315: a task's unit that keeps Ducter from answering is paused in turns until there is room again.
+  const homeFirst = startHomeFirst({ dataDir: core.dataDir, role: "home", onFound: (p) => core.slowed(p) });
   process.on("exit", () => homeFirst?.stop());
   // D524: a unit from an older Ducter gets today's settings now (daemon-reload, never a restart).
   refreshOnStart(core.dataDir);

@@ -446,7 +446,7 @@ async function memoryCheck(host: Host, c: Mk, opts: DoctorOptions): Promise<Chec
   const recent = records.filter((r) => Date.parse(r.at) >= since);
   const watched = recent.filter((r) => r.kind === "oom_kill").reduce((n, r) => n + (r.kills ?? 1), 0);
   const n = Math.max(kills.length, watched);
-  const last = [...recent].reverse().find((r) => r.kind !== "slowed" && r.top?.some((p) => !p.home));
+  const last = [...recent].reverse().find((r) => r.kind !== "starved" && r.top?.some((p) => !p.home));
   const big = last?.top.find((p) => !p.home);
   const at = kills.length ? /\d{4}-\d\d-\d\dT(\d\d:\d\d)/.exec(kills[kills.length - 1]!)?.[1] : last?.at.slice(11, 16);
   const vars = { n, at: at ?? "", who: big ? whoRan(big.cmd) || big.name : "", mb: big?.rssMb ?? 0 };
@@ -455,10 +455,10 @@ async function memoryCheck(host: Host, c: Mk, opts: DoctorOptions): Promise<Chec
     return c("memory", "check.memory", "warn", false, key, vars, oldUnit ? SERVER_FIX.service : undefined);
   }
   if (oldUnit) return c("memory", "check.memory", "warn", false, "check.memory.oldUnit", vars, SERVER_FIX.service);
-  // D1315: nothing was stopped, but a task's program kept Ducter from answering and was held back.
-  const slow = recent.filter((r) => r.kind === "slowed");
+  // D1315: nothing was stopped, but a task's program kept Ducter from answering; one in a unit of its own was held back.
+  const slow = recent.filter((r) => r.kind === "starved");
   const s = slow.at(-1);
-  if (s?.top?.[0]) return c("memory", "check.memory", "warn", false, "check.memory.slowed", { n: slow.length, at: s.at.slice(11, 16), who: whoRan(s.top[0].cmd) || s.top[0].name });
+  if (s?.top?.[0]) return c("memory", "check.memory", "warn", false, s.unit ? "check.memory.slowed" : "check.memory.starved", { n: slow.length, at: s.at.slice(11, 16), who: whoRan(s.top[0].cmd) || s.top[0].name });
   return c("memory", "check.memory", "ok", false, "check.memory.ok");
 }
 

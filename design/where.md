@@ -1106,10 +1106,12 @@ preference (label `computer-placement`), so their other agents know it; Mem's la
 home didn't write are offered to the partner once each (memory.md, "Computer rules in Mem").
 
 **A task that turns out too heavy (D1315).** What a task needs is judged when it opens, and a light one may
-start a full build an hour later. When its computer has to hold its program back (`system.md`, "Ducter first"), or when
-the task says so with its saved progress (`checkpoint`, `needs_room`), Ducter looks at who has room, by the same
-measure and the person's same rules as for heavy work. It moves the task by itself only when all of this holds: the
-task has no folder and no branch (pushing one is the person's Go, #371), uses no browser, app or phone, the computer wasn't the person's
-pick or a rule's, the task didn't begin from somebody else's words, no program of its own still runs there, and the same agent and model can take it where there is
-room. Its reason is then **room**, and it counts as heavy work from there on. Otherwise the partner gets one fact, once
-a task, and `task_switch` moves it the usual way. A computer that has room as measured is no reason to move.
+start a full build an hour later. When the task says so with its saved progress (`checkpoint`, `needs_room`), or one of
+its programs kept Ducter from answering (`system.md`, "Ducter first") and nobody is at work in the task to hear it,
+the partner gets one fact: which of the person's computers have room, by the same measure and the same rules as for
+heavy work, and whether its agent is ready there; what stands against a move (the person's pick or rule, a place it was
+signed in to, a browser or app, a folder, a branch to push, a clone with work that isn't committed or pushed, files over
+what is carried); and where it was too heavy before. **Nothing moves by itself:** the partner decides, and `task_switch`
+moves it the usual way with the usual questions. It is one fact for each stay on a computer. The task is told that its
+partner knows and decides, and to go on with what is light or end its turn; asking again on the same stay, it is
+told that nobody was told again. With no computer that has room there is nothing to decide, and the task hears that.

@@ -2,7 +2,6 @@
 // while Ducter itself comes and goes. `ducter hold <folder>` is started by Ducter, never by a person.
 import { createAgentPlugins } from "@ducter/core/src/plugins/agent.ts";
 import { startMemoryWatch } from "@ducter/core/src/memory-watch.ts";
-import { outsidePrograms } from "@ducter/core/src/task-programs.ts";
 import * as runnerMod from "@ducter/runner";
 import { spawn } from "node:child_process";
 import { closeSync, linkSync, mkdirSync, openSync, rmSync } from "node:fs";
@@ -45,7 +44,7 @@ export async function cmdHold(dir: string, dataDir: string): Promise<number> {
   process.on("SIGHUP", () => {});
   process.on("SIGINT", () => {});
   void runnerMod.startLoginEnv();
-  startMemoryWatch({ dataDir, outside: outsidePrograms(dataDir, () => [process.pid]) });
+  startMemoryWatch({ dataDir });
   const oar = process.env.DUCTER_SCRIPTED_MODEL === "1" ? scriptedHarness(runnerMod) : runnerMod.createOarHarnessPort({ dataDir });
   return new Promise<number>((done) => {
     const holder = runnerMod.startHolder({

@@ -5,9 +5,10 @@
 // them on this disk with this machine's harnesses (design/system.md "Workers").
 import { createPartJoiner, createPartSender, PARTS } from "@ducter/protocol/src/frame-parts.ts";
 import { openLinkStore, type LinkStore } from "@ducter/protocol/src/link-store.ts";
+import type { SlowedProgram } from "@ducter/protocol/src/internal.ts";
 import { startHomeFirst } from "@ducter/core/src/home-first.ts";
-import { realFs, startMemoryWatch } from "@ducter/core/src/memory-watch.ts";
-import { holderPids, outsidePrograms } from "@ducter/core/src/task-programs.ts";
+import { startMemoryWatch } from "@ducter/core/src/memory-watch.ts";
+import { unitProcs } from "@ducter/core/src/task-programs.ts";
 import { refreshOnStart } from "@ducter/core/src/unit-refresh.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { arch, homedir, hostname, platform } from "node:os";
@@ -404,8 +405,8 @@ export async function cmdWorker(o: {
     // D538: what this computer has and has free now (memory, cores, disk, the kernel's stops), also
     // on every heartbeat (the ping), so placement sees it without asking anyone.
     resources: undefined as unknown,
-    // D1315: a task's program held back here so that Ducter can answer, on every heartbeat too.
-    slowed: undefined as unknown[] | undefined,
+    // D1315: the tasks' programs that kept Ducter here from answering in the last minutes, on every heartbeat too.
+    slowed: [] as SlowedProgram[],
   };
   const probe = createResourceProbe({ dir: o.dataDir });
   const lookRes = () => probe.look().then((r) => void (hello.resources = r)).catch(() => {});
@@ -437,9 +438,10 @@ export async function cmdWorker(o: {
   });
   await agentUpdater.leftovers().catch(() => {});
   // D524: a worker runs tasks too: its children go before it when memory runs out, and an older unit gets today's settings.
-  startMemoryWatch({ dataDir, outside: outsidePrograms(dataDir, () => [process.pid, ...holderPids(realFs, dataDir, "worker")]) });
-  // D1315: a task's program that keeps this process from answering is paused in turns; the home hears it with the heartbeat.
-  const homeFirst = startHomeFirst({ dataDir, role: "worker", onChange: (list) => void (hello.slowed = list.length ? list : undefined) });
+  startMemoryWatch({ dataDir, outside: unitProcs({ dataDir, role: "worker" }) });
+  // D1315: a task's unit that keeps this process from answering is paused in turns. The home hears of it for ten minutes:
+  // the link drops just then, and it says each to the task once.
+  const homeFirst = startHomeFirst({ dataDir, role: "worker", onFound: (p) => void hello.slowed.push(p) });
   process.on("exit", () => homeFirst?.stop());
   refreshOnStart(dataDir);
   // D539: the keys Ducter keeps on this computer for its tasks here (copied with the person's Go).
@@ -663,7 +665,11 @@ async function stayConnected(
       const pinger = createPinger({
         clock: realClock,
         // D538: the computer's own look rides on the heartbeat (an older home ignores it).
-        ping: () => up({ t: "ping", ...(hello.resources ? { res: hello.resources } : {}), ...(hello.slowed ? { slowed: hello.slowed } : {}) }),
+        ping: () => {
+          const slowed = (hello.slowed as SlowedProgram[]).filter((p) => Date.now() - Date.parse(p.since) < 600_000);
+          hello.slowed = slowed;
+          up({ t: "ping", ...(hello.resources ? { res: hello.resources } : {}), ...(slowed.length ? { slowed } : {}) });
+        },
         // A half-open socket after a network change, or a wake from sleep: drop it and dial again.
         kill: (why) => {
           if (why === "woke") backoff = 1000;

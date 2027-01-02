@@ -35,16 +35,30 @@ const CHROME_AGENTS = ["codex", "claude-code"];
 
 /** A hidden channel note of a switch (clients skip job_status ids with this prefix). */
 export const BODY_NOTE_PREFIX = "body_";
-/** D1315: the note that a task is too heavy for its computer (no-room.ts): the partner wakes for it, once a task. */
+
+/** D1315: the partner's one fact that a task is too heavy for its computer (no-room.ts): it wakes for it. */
 export const NO_ROOM_SUFFIX = "_noroom";
 
-/** D1315: a task's computer and the person's others with room for heavy work that may take it. */
+/** D1315: what the partner decides with when a task is too heavy for its computer. */
 export interface RoomElsewhere {
-  here: { id: string; name: string; memTotal?: number; memFree?: number; /** It has the memory and the disk for heavy work now, and its cores aren't far over. */ room: boolean };
-  free: { id: string; name: string; memFree?: number }[];
-  /** Where Ducter may move it by itself; absent: why it may not. */
-  to?: { id: string; name: string; memFree?: number };
-  why?: "folder" | "branch" | "browser" | "chosen" | "outside" | "bound" | "agent" | "none";
+  here: { name: string; memTotal?: number; memFree?: number };
+  /** The person's other computers with room for heavy work now, where this task may go. */
+  free: { name: string; memFree: number; /** Its agent isn't ready there. */ without?: string }[];
+  /** What stands against moving it. */
+  against: string[];
+  /** It began from somebody else's words, which aren't told of the other computers. */
+  outside: boolean;
+  nameOf(device: string): string;
+}
+
+/** D1315: each time a task came to a computer ("local": the home), by its place in the Log; the last is where it is. */
+export function staysOf(log: Pick<LogStore, "read">, taskId: string): { seq: number; device: string }[] {
+  const out: { seq: number; device: string }[] = [];
+  for (const e of log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 })) {
+    const device = (e.body as Bodies["task_open"]).place?.device || "local";
+    if (out.at(-1)?.device !== device) out.push({ seq: e.seq, device });
+  }
+  return out;
 }
 /** The note that wakes the partner to offer a rule (core.ts triggersPartner). */
 export const RULE_HINT_SUFFIX = "_rule_hint";
@@ -73,12 +87,12 @@ export interface Loadout {
   /** Who does a new task: the pick and why, "none" with a reason when nobody can, undefined without device info. */
   choose(work: { title: string; brief?: string; place?: Place; harness?: TaskAgentId; model?: string; effort?: string; by?: "you"; needs?: TaskNeeds; workKind?: WorkKind; /** D476: the person's word on where it runs */ bound?: TaskBound; /** D770: whose task it is (its own task default) */ persona?: string; /** D770: a run nobody asked for in the moment (a routine's, a Keep's) */ unattended?: true }): Promise<BodyChoice | { none: string } | undefined>;
   /** every (#371): every row, not the sheet's first few per computer (a move checks the one it names). */
-  candidates(taskId: string, opts?: { every?: true; /** D1315: as heavy work, whatever it was opened as. */ heavy?: true }): Promise<Candidate[]>;
+  candidates(taskId: string, opts?: { every?: true }): Promise<Candidate[]>;
   /** D538: whether that computer ("local" the home) has room for heavy work now (a task waiting for room asks). */
   room(device: string): Promise<boolean>;
   /** D1216: this computer while it is overloaded, and which others are free for this task (BodyChooser.load). */
   load(taskId: string, device: string): Promise<ComputerLoad | undefined>;
-  /** D1315: who has room for this task's heavy work, and whether Ducter may move it there by itself. undefined: no other computer, or nothing known. */
+  /** D1315: who has room for this task's heavy work, and what stands against moving it. undefined: no other computer, or nothing known. */
   elsewhere(taskId: string): Promise<RoomElsewhere | undefined>;
   /** D538: heavy tasks at work or starting now, per computer ("local" the home). */
   heavyNow(): Map<string, number>;
@@ -91,7 +105,7 @@ export interface Loadout {
   // effort (D282): the same agent with another model or effort keeps its native session.
   // by (D376): the partner moved it for the person's follow-up (the note says so); D503 "limit": Ducter moved it, same agent and model, off a used-up account; else the person did.
   // fromPushed (#371): the person's Go to move a repo task from its branch as origin has it (the computer it leaves can't push); `behind` asks for it.
-  switchTask(taskId: string, harness: TaskAgentId, model: string | undefined, runner: Runner | undefined, device?: string, effort?: string, by?: "partner" | "limit" | "room", move?: { fromPushed?: boolean; /** The person started this move themselves: only their own doors say it (D1277). */ byPerson?: true }): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: MoveRefused; /** D1159: the no as a code with its ways on. */ refusal?: Refusal }>;
+  switchTask(taskId: string, harness: TaskAgentId, model: string | undefined, runner: Runner | undefined, device?: string, effort?: string, by?: "partner" | "limit", move?: { fromPushed?: boolean; /** The person started this move themselves: only their own doors say it (D1277). */ byPerson?: true }): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: MoveRefused; /** D1159: the no as a code with its ways on. */ refusal?: Refusal }>;
   /**
    * D505: a task's browser asked for the person's sign-in to a site on a computer they don't sit at
    * (a server home). `to`: an awake computer already has that sign-in (Ducter's browser signed in
@@ -287,6 +301,7 @@ export function createLoadout(o: {
       if (!comps || !c || c.state !== "awake" || !loadOver(c.cpu)) return undefined;
       const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
       const look = (x: Computer) => ({ name: x.name, load: Math.round(x.cpu!.load5!), cores: x.cpu!.cores });
+      // Only a computer the person lets this work run on; work that came from outside isn't told of the others.
       const { may } = heavyPlaces(open);
       const free = open?.untrusted ? [] : comps.filter((x) => x.id !== c.id && x.state === "awake" && x.cpu?.load5 !== undefined && !loadFull(x.cpu) && roomFor(x) && may(x)).map(look);
       return { ...look(c), free: free.sort((x, y) => y.cores - y.load - (x.cores - x.load)).slice(0, 3) };
@@ -295,29 +310,35 @@ export function createLoadout(o: {
     async elsewhere(taskId) {
       const card = o.tasks.get(taskId);
       const comps = await computers();
-      const on = (card?.place as { device?: string } | undefined)?.device;
-      const c = comps?.find((x) => (on && on !== "local" ? x.id === on || x.name === on : x.home));
+      const on = card?.place.device || "local";
+      const c = comps?.find((x) => (on === "local" ? x.home : x.id === on || x.name === on));
       if (!card || !comps || comps.length < 2 || !c) return undefined;
       const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
-      const sel = o.log.read({ stream: taskStream(taskId), kinds: ["body_selected"], limit: 1000 }).at(-1)?.body as Bodies["body_selected"] | undefined;
+      // Why it is on this computer: the last word on that since it came, past a later change of model.
+      const stays = staysOf(o.log, taskId);
+      const came = stays.length > 1 ? stays.at(-1)!.seq - 1 : 0; // its first choice comes beside it
+      const where = o.log.read({ stream: taskStream(taskId), kinds: ["body_selected"], limit: 1000 }).filter((e) => e.seq >= came).map((e) => (e.body as Bodies["body_selected"]).why.where).findLast((w) => w);
       const { rules, may, names } = heavyPlaces(open);
-      const look = (x: Computer) => ({ id: x.id, name: x.name, ...(x.mem ? { memFree: x.mem.free } : {}) });
-      // Its own heavy work is no reason against its computer: memory, disk and load are.
-      const here = { ...look(c), ...(c.mem ? { memTotal: c.mem.total } : {}), room: roomFor({ ...c, heavyNow: 0 }) && !loadOver(c.cpu) };
-      // Measured, never guessed: a computer whose memory isn't known isn't offered.
-      const others = open?.untrusted ? [] : comps.filter((x) => x.id !== c.id && x.state === "awake" && x.mem && roomFor(x) && !loadFull(x.cpu) && may(x));
-      const out = (why: NonNullable<RoomElsewhere["why"]>): RoomElsewhere => ({ here, free: others.map(look), why });
-      if (open?.untrusted) return out("outside");
-      if (card.place.kind === "folder") return out("folder");
-      if (!others.length) return out("none");
-      if (card.place.kind === "repo") return out("branch"); // its branch leaves the computer: the person's Go (#371)
-      if (card.place.kind === "browser" || open?.needs?.browse || open?.needs?.signedIn || open?.needs?.app || open?.needs?.phone || open?.needs?.buy) return out("browser");
-      if (open?.bound) return out("bound");
-      if (sel?.why.where?.kind === "you" || rules.some((r) => !r.where?.avoid && names(r, c))) return out("chosen");
-      const rows = await api.candidates(taskId, { every: true, heavy: true });
-      const row = rows.find((x) => x.harness === card.harness && (x.model ?? "") === (card.model ?? "") && !x.account && !x.blocked && !x.waits && !x.widens && others.some((y) => y.id === x.device));
-      const to = row && others.find((x) => x.id === row.device);
-      return to ? { here, free: others.map(look), to: look(to) } : out("agent");
+      const ready = (x: Computer) => x.harnesses.some((h) => h.harness === card.harness && h.installed && h.loggedIn !== false);
+      const n = open?.needs;
+      const against: [unknown, string][] = [
+        [card.place.kind === "folder", `it works in a folder that is only on ${c.name}, so it can't move`],
+        [card.place.kind === "repo", "moving a code task pushes its branch, which can need the user's Go"],
+        [card.place.kind === "browser" || n?.browse || n?.signedIn || n?.app || n?.phone || n?.buy, "it uses a browser, an app or a phone, and what is signed in may differ elsewhere"],
+        [where?.kind === "you", `the user chose ${c.name}, or it was moved there on purpose`],
+        [where?.kind === "signed_in", `it was put on ${c.name} for what the user is signed in to there`],
+        [rules.some((r) => !r.where?.avoid && names(r, c)), `a rule of the user's puts such work on ${c.name}`],
+        [open?.bound, "the user said where it may run"],
+        [open?.untrusted, "it began from somebody else's words"],
+      ];
+      return {
+        here: { name: c.name, ...(c.mem ? { memTotal: c.mem.total, memFree: c.mem.free } : {}) },
+        // Measured, never guessed: a computer whose memory isn't known isn't offered.
+        free: comps.filter((x) => x.id !== c.id && x.state === "awake" && x.mem && roomFor(x) && !loadFull(x.cpu) && may(x)).map((x) => ({ name: x.name, memFree: x.mem!.free, ...(ready(x) ? {} : { without: card.harness }) })),
+        against: against.filter(([is]) => is).map(([, why]) => why),
+        outside: !!open?.untrusted,
+        nameOf: (d) => comps.find((x) => (d === "local" ? x.home : x.id === d || x.name === d))?.name ?? d,
+      };
     },
 
     stop() {
@@ -477,7 +498,7 @@ export function createLoadout(o: {
           // #371: a task already on a repo moves through its pushed branch; only a folder stays.
           moves: true,
           ...(opts?.every ? { every: true as const } : {}),
-          ...(open?.needs || opts?.heavy ? { needs: { ...open?.needs, ...(opts?.heavy ? { heavy: true } : {}) } } : {}),
+          ...(open?.needs ? { needs: open.needs } : {}),
           settings: o.settings.get(),
           rules: rulesWith(kind),
           current: { ...current, device, ...(sel?.why.where?.uses === "chrome" || sel?.why.where?.uses === "ducter" ? { uses: sel.why.where.uses } : {}) },
@@ -573,7 +594,7 @@ export function createLoadout(o: {
           if (c.waits) return refuse("device_away", { device: to.name });
           if (!runner?.moveTask) return { ok: false, message: "Moving a task to another computer isn't available here." };
           const home = comps.find((x) => x.home)?.name;
-          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}), ...(move?.byPerson ? { byPerson: true } : {}), ...(by === "room" ? { heavy: true } : {}) }, harness, model);
+          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}), ...(move?.byPerson ? { byPerson: true } : {}) }, harness, model);
           if (!r.ok) return r.refused ? { ...r, refusal: moveRefusal(r.refused, to.home ? undefined : to.id, card.place.kind === "repo" ? card.place.branch : undefined) } : r;
           o.log.append({
             stream: "channel",
@@ -587,8 +608,6 @@ export function createLoadout(o: {
                 by === "limit"
                   ? // D503: said once, in the task's own line (its limit, then 换到 {computer} 接着做); the partner only knows.
                     `${harnessName(harness)}'s usage limit ran out on ${here.name}, so Ducter moved this task to ${to.name}, where ${harnessName(harness)} is signed in to another account (the same model); it continues there from its saved progress. The task's own line already says so: mention it only if the user asks why it moved.`
-                  : by === "room"
-                    ? `this task turned out too heavy for ${here.name}, so Ducter moved it to ${to.name}, where there is room; ${harnessName(harness)} continues there with its files and its conversation. The task's own line already says so: mention it only if the user asks why it moved.`
                   : `${by === "partner" ? "you moved this task, for the user's follow-up," : "the user moved this task"} from ${here.name} to ${to.name} (${harnessName(harness)}); it continues there from its saved progress.`,
             } as Bodies["job_status"],
           });
@@ -890,7 +909,7 @@ export function computerNamed(comps: Computer[], named: string): Computer | unde
 export function isRuleHint(e: LogEvent): boolean {
   if (e.kind !== "job_status" || e.origin !== "user") return false;
   const id = (e.body as Bodies["job_status"]).jobId;
-  return id.startsWith(BODY_NOTE_PREFIX) && (id.includes(RULE_HINT_SUFFIX) || id.endsWith(NO_ROOM_SUFFIX));
+  return id.startsWith(BODY_NOTE_PREFIX) && (id.includes(RULE_HINT_SUFFIX) || id.includes(NO_ROOM_SUFFIX));
 }
 
 /**

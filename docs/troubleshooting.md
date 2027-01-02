@@ -72,12 +72,12 @@ memory and no swap runs out sooner; adding swap, or running heavy tasks on anoth
 
 ### A task's heavy work made a small server slow
 
-On a Linux computer, when a program a task started keeps the disk so busy that Ducter there can't answer, Ducter
-pauses that program for a few seconds at a time until there is room again. It goes on more slowly, and nothing
-it did is lost. Programs you started yourself are never paused. `ducter doctor` names the program under
-**Server memory (RAM)**. The task is told, and can ask to go on at another of your computers that has room. Ducter moves
-it there by itself when it works in no folder or project of yours and you didn't choose the computer; otherwise
-your partner sees to it, and asks you where it has to.
+On a Linux computer, a task's build can keep the disk so busy that Ducter there can't answer. When the build runs
+as a systemd unit of its own, Ducter pauses it for a few seconds at a time until there is room again. It goes on more
+slowly, and nothing it did is lost. Any other program is left alone; `ducter doctor` names the one that did it under
+**Server memory (RAM)** either way. The task is told, so it can work in smaller parts. It can also say that it needs a
+computer with more room: your partner then decides whether to move it to another of your computers, and asks you
+where it has to.
 
 ### A task says "Couldn't start"
 

@@ -10,13 +10,13 @@ import type { DeviceVia, ReachWay } from "@ducter/protocol/src/reach.ts";
 import { READS } from "@ducter/protocol/src/link-store.ts";
 import { parseResources, resourcesMoved } from "@ducter/protocol/src/resources.ts";
 
-/** D1315: what a worker's heartbeat says it holds back; anything malformed is left out. */
+/** D1315: what a worker's heartbeat says kept it from answering; anything malformed is left out. */
 export function slowedOf(raw: unknown): SlowedProgram[] {
   if (!Array.isArray(raw)) return [];
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
   return raw.slice(0, 8).flatMap((x: Partial<SlowedProgram> | null) =>
     x && typeof x.cwd === "string" && x.cwd && typeof x.what === "string" && typeof x.since === "string" && !Number.isNaN(Date.parse(x.since))
-      ? [{ cwd: x.cwd.slice(0, 4096), what: x.what.slice(0, 80), since: x.since, movedB: n(x.movedB), perS: n(x.perS), memTotal: n(x.memTotal), ...(typeof x.unit === "string" ? { unit: x.unit.slice(0, 120) } : {}) }]
+      ? [{ cwd: x.cwd.slice(0, 4096), what: x.what.slice(0, 80), since: x.since, perS: n(x.perS), memTotal: n(x.memTotal), ...(typeof x.unit === "string" ? { unit: x.unit.slice(0, 120) } : {}) }]
       : [],
   );
 }
@@ -283,7 +283,7 @@ export function createWorkers(opts: {
   holdMs?: number;
   /** D809: what a worker sees of the conversations handed to Ducter there (its hello, then a `handovers` frame per change). */
   onHandovers?: (deviceId: string, items: unknown) => void;
-  /** D1315: what that computer holds back so that Ducter there can answer, with every heartbeat. */
+  /** D1315: the tasks' programs that kept Ducter there from answering, with every heartbeat. */
   onSlowed?: (deviceId: string, list: SlowedProgram[]) => void;
   /** D1100: how long a home just started waits before it closes a session it doesn't know. */
   orphanMs?: number;
@@ -636,7 +636,7 @@ export function createWorkers(opts: {
           // D538: the computer's own look on its heartbeat: kept for placement on every beat, told
           // to the clients only when it moved enough to show.
           const entry = live.get(ws.data.device.id);
-          opts.onSlowed?.(ws.data.device.id, slowedOf(f.slowed));
+          if (f.slowed) opts.onSlowed?.(ws.data.device.id, slowedOf(f.slowed));
           const res = f.res ? parseResources(f.res) : undefined;
           if (entry?.hello && res) {
             entry.hello.resources = res;

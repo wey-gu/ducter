@@ -31,8 +31,7 @@ export interface Proc {
   name: string;
   rssKb: number;
   cmd: string;
-  /** From /proc/<pid>/stat (D1315): R, S, D, T…; its process group; its terminal (0: none); when it started, in ticks since boot. */
-  state?: string;
+  /** From /proc/<pid>/stat (D1315): its process group; its terminal (0: none); when it started, in ticks since boot. */
   pgrp?: number;
   tty?: number;
   start?: number;
@@ -47,13 +46,13 @@ export interface MemSample {
 
 export interface MemRecord {
   at: string;
-  /** slowed (D1315): a task's program kept Ducter from answering and is held back in turns; it is `top`'s only line. */
-  kind: "low" | "oom_kill" | "slowed";
+  /** starved (D1315): a task's program kept Ducter from answering, and with a unit it is held back in turns; it is `top`'s only line. */
+  kind: "low" | "oom_kill" | "starved";
   availableMb: number;
   totalMb: number;
   /** For oom_kill: how many kills the cgroup counted since the last look. */
   kills?: number;
-  /** slowed: what it had read and written when it was first held back, and its systemd unit when it has one. */
+  /** starved: what it had read and written by then, and its systemd unit when it has one. */
   movedMb?: number;
   unit?: string;
   top: { pid: number; name: string; rssMb: number; cmd: string; home?: true }[];
@@ -157,7 +156,7 @@ export function readProc(fs: WatchFs, pid: number, pageKb = 4): Proc | undefined
   const at = (i: number) => (f[i] !== undefined && Number.isFinite(Number(f[i])) ? Number(f[i]) : undefined);
   const pages = Number(fs.read(`/proc/${pid}/statm`)?.split(" ")[1] ?? 0);
   const cmd = (fs.read(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean).join(" ");
-  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd, state: f[0], pgrp: at(2), tty: at(4), start: at(19) } : undefined;
+  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd, pgrp: at(2), tty: at(4), start: at(19) } : undefined;
 }
 
 /** Every process on this computer that can be read. */
@@ -204,7 +203,7 @@ export function topOf(home: Proc | undefined, kids: Proc[], n = 5): MemRecord["t
 
 export function describe(r: MemRecord): string {
   const top = r.top.map((p) => `${p.home ? "home" : p.name} ${p.rssMb} MB (pid ${p.pid}${p.home ? "" : `: ${p.cmd}`})`).join("; ");
-  if (r.kind === "slowed") return `[memory] a task's program keeps Ducter from answering and is held back in turns: ${top}${r.unit ? `, in its own unit ${r.unit}` : ""}; it read and wrote ${r.movedMb ?? 0} MB meanwhile; ${r.availableMb} MB of ${r.totalMb} MB memory left`;
+  if (r.kind === "starved") return `[memory] a task's program keeps Ducter from answering and ${r.unit ? "is held back in turns" : "isn't paused, having no unit of its own"}: ${top}${r.unit ? `, in ${r.unit}` : ""}; it read and wrote ${r.movedMb ?? 0} MB meanwhile; ${r.availableMb} MB of ${r.totalMb} MB memory left`;
   const head = r.kind === "oom_kill" ? `the kernel stopped ${r.kills ?? 1} process(es) under the home for lack of memory` : `memory is low: ${r.availableMb} MB of ${r.totalMb} MB left`;
   return `[memory] ${head}; biggest: ${top}`;
 }
@@ -240,7 +239,7 @@ export interface WatchOptions {
   log?: (line: string) => void;
   gc?: () => void;
   pageKb?: number;
-  /** D1315: tasks' programs outside the home's own tree, among all of them. */
+  /** D1315: tasks' programs in units of their own, among all of them. */
   outside?: (all: Proc[]) => Proc[];
   /** How often it looks; 0: never by itself (tests call tick). */
   everyMs?: number;

@@ -878,15 +878,14 @@ export interface BodyChooser {
   load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
 }
 
-/** D1315: a task's program a computer holds back, so that Ducter there can answer. */
+/** D1315: a task's program that kept Ducter on its computer from answering. */
 export interface SlowedProgram {
   /** The folder it works in there: whose task it is. */
   cwd: string;
-  /** Its biggest process, and its systemd unit when it has one of its own. */
+  /** Its busiest process, and its systemd unit when it has one of its own: only then it is held back. */
   what: string;
   unit?: string;
-  /** What it read and wrote since Ducter looked, and how fast when it was first held back, in bytes. */
-  movedB: number;
+  /** How fast it read and wrote while Ducter looked, in bytes. */
   perS: number;
   since: string;
   memTotal: number;
@@ -1733,7 +1732,13 @@ export interface Runner {
    * #371: fromPushed: the person's Go to move a repo task from its branch as origin has it, when the
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
-  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean; /** D1315: Ducter moved it because it is too heavy for the computer it was on: heavy work from now on. */ heavy?: true }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  /** D1315: the task that works in this folder of a computer ("local": the home), or under it. */
+  taskAt?(device: string, cwd: string): string | undefined;
+  /** D1315: words of Ducter's where the task reads next, which begin no turn. Whether it is at work and reads them soon. */
+  tellNext?(taskId: string, text: string): boolean;
+  /** D1315: what of the task's wouldn't go along if it moved, each in words; none: nothing known. */
+  staysBehind?(taskId: string): Promise<string[]>;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once
@@ -1745,10 +1750,6 @@ export interface Runner {
    * D1161: the session a task would go on in, as whoever holds the task has it: its agent, id, account
    * and folder there. undefined: none yet. The Log is not asked: it says what was, on other computers and accounts too.
    */
-  /** D1315: the task that works in this folder of a computer ("local": the home), or under it. */
-  taskAt?(device: string, cwd: string): string | undefined;
-  /** D1315: words of Ducter's where the task reads next, which begin no turn. Whether it is at work and reads them soon. */
-  tellNext?(taskId: string, text: string): boolean;
   sessionOf?(taskId: string): { harness: string; id: string; cwd: string; account?: number; device: string } | undefined;
   /** D1161: the task whose session this is, now or before it changed agents. */
   taskOfSession?(id: string): string | undefined;

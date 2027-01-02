@@ -764,8 +764,8 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
-  /** D1315: what this computer holds back now, so that Ducter can answer. */
-  slowed(list: import("@ducter/protocol/src/internal.ts").SlowedProgram[]): void;
+  /** D1315: a task's program kept Ducter here from answering. */
+  slowed(p: import("@ducter/protocol/src/internal.ts").SlowedProgram): void;
   /** D1242: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
   started(): void;
   /** D1210: how this process stops when it is sent to another computer, and (D1300) when a newer one starts in its place (main.ts). */
@@ -2495,8 +2495,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     limitsNow: () => agentLimits.now(),
   });
-  // D1315: a task too heavy for its computer hears it, and goes on where there is room.
-  const noRoom = createNoRoom({ log, tasks, loadout, runner: () => runner });
+  // D1315: a task too heavy for its computer hears it, and its partner decides where it goes on.
+  const noRoom = createNoRoom({ log, loadout, runner: () => runner });
   // D157: 我要合电脑了 / Move before closing: one decision for a computer.
   const closing = createClosing({ log, tasks, loadout, runner: () => runner });
   registerClosingTool(mcp, closing, langNow);
@@ -6525,7 +6525,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     removePartner: (id) => removeOther(id),
     partnerSessions: () => sessions,
     started: () => log.started(),
-    slowed: (list) => void noRoom.report("local", list).catch((err) => console.warn("[no-room]", (err as Error).message)),
+    slowed: (p) => void noRoom.report("local", [p]).catch((err) => console.warn("[no-room]", (err as Error).message)),
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();

@@ -423,40 +423,34 @@ test("D157 (E3): the user moves a running task to another computer: it carries o
   await runner.dispose();
 });
 
-test("D1315: checkpoint's needs_room moves a task too heavy for its computer: Ducter's move, heavy work from then on", async () => {
-  const inputs: string[] = [];
-  const w = fakeWorker(async (t) => {
-    inputs.push(t.input);
-    await t.tool("mcp__ducter__report_to_main", "{}", () => core.call("report_to_main", { state: "done", summary: "built on vps-2" }, "tskmove05"));
-  }, { options: [] });
-  core.workers = { link: (d) => (d === "vps-2" || d === "w1" ? w.link : undefined), list: () => [] };
-  const asked: string[] = [];
+test("D1315: checkpoint's needs_room answers with what its partner knows; the task moves nowhere, and what would stay behind is looked up", async () => {
   const answers: unknown[] = [];
-  core.needsRoom = async (id) => (asked.push(id), "Ducter moves this task to vps-2 now.");
+  const asked: string[] = [];
+  core.needsRoom = async (id) => (asked.push(id), "Your partner knows now.");
   const port = createOarHarnessPort({
     loadRuntime: async () =>
       scriptedRuntime({
         id: "claude",
         turn: async (t) => {
-          await t.tool("mcp__ducter__checkpoint", "{}", async () => void answers.push(await core.call("checkpoint", { text: "the build doesn't fit here", needs_room: true }, "tskmove05")));
+          await t.tool("mcp__ducter__checkpoint", "{}", async () => void answers.push(await core.call("checkpoint", { text: "the build doesn't fit here", needs_room: true }, "tskroom01")));
           await new Promise((r) => t.signal.addEventListener("abort", r));
         },
       }),
   });
-  const runner = createRunner(core, { harness: port, newId: () => "tskmove05" });
-  const card = await runner.openTask({ persona: "p1", title: "Build it", brief: "build and test the crate" });
-  await runner.whenStarted(card.taskId);
+  const runner = createRunner(core, { harness: port, newId: () => "tskroom01" });
+  const { taskId } = await runner.openTask({ persona: "p1", title: "Build it", brief: "build and test the crate" });
+  await runner.whenStarted(taskId);
   await waitFor(() => answers.length === 1, "the checkpoint answered");
-  expect(asked).toEqual(["tskmove05"]);
-  expect(JSON.stringify(answers[0])).toContain("Checkpoint saved. Ducter moves this task to vps-2 now.");
-  const cwd = (core.tasks.get(card.taskId) && runner.sessionOf?.(card.taskId)?.cwd) ?? `/x/scratch/${card.taskId}`;
-  expect([runner.taskAt!("local", `${cwd}/repo/target`), runner.taskAt!("w1", cwd), runner.taskAt!("local", `${cwd}x`)]).toEqual([card.taskId, undefined, undefined]);
-  expect(await runner.moveTask!(card.taskId, { device: "vps-2", name: "vps-2", homeName: "small", heavy: true })).toEqual({ ok: true });
-  await waitFor(() => core.tasks.get(card.taskId)?.attention === "done_claimed", "done on vps-2");
-  expect(inputs[0]).toContain("Ducter moved this task from small to vps-2: it was too heavy for small");
-  expect(inputs[0]).not.toContain("The user moved this task");
-  expect((core.events.filter((e) => e.kind === "task_open").at(-1)!.body as Bodies["task_open"]).needs).toEqual({ heavy: true });
-  expect((core.events.filter((e) => e.kind === "body_selected").at(-1)!.body as Bodies["body_selected"]).why).toMatchObject({ where: { device: "vps-2", kind: "room", other: "small" } });
+  expect(asked).toEqual([taskId]);
+  expect(JSON.stringify(answers[0])).toContain("Checkpoint saved. Your partner knows now.");
+  const { cwd } = runner.sessionOf!(taskId)!;
+  expect([runner.taskAt!("local", `${cwd}/repo/target`), runner.taskAt!("w1", cwd), runner.taskAt!("local", `${cwd}x`)]).toEqual([taskId, undefined, undefined]);
+  expect(await runner.staysBehind!(taskId)).toEqual([]);
+  const git = (...a: string[]) => Bun.spawnSync(["git", "-C", `${cwd}/app`, "-c", "user.name=a", "-c", "user.email=a@example.invalid", ...a]);
+  await Bun.write(`${cwd}/app/a.txt`, "1");
+  for (const a of [["init", "-q", "-b", "main"], ["add", "a.txt"], ["commit", "-qm", "x"]]) git(...a);
+  await Bun.write(`${cwd}/app/b.txt`, "2");
+  expect(await runner.staysBehind!(taskId)).toEqual(["its clone app (on main) stays behind with 1 file not committed and 1 commit not pushed"]);
   await runner.dispose();
 });
 

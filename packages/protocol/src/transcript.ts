@@ -6,6 +6,7 @@
 // Go port (apps/desktop/internal/views/transcript.go) passes the same cases
 // (fixtures/transcript.json). Every text in a block has its keys hidden (redact.ts): the home
 // already hides them in what it sends, this is the second wall.
+import { isStop } from "./stands.ts";
 import { defaultTold } from "./by-default.ts";
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
@@ -684,8 +685,8 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
     prevTs = Date.parse(ev.ts);
     // A retry is said only while it is the latest thing: whatever comes next takes its place.
     const sys = ev.kind === "task_event" ? (ev.body as Bodies["task_event"]) : undefined;
-    const raw = sys?.role === "system" ? (sys.raw as { open?: unknown; stands?: unknown } | undefined) : undefined;
-    const begun = !!raw?.open || raw?.stands === true; // it has started, or couldn't; or the person stopped it
+    const raw = sys?.role === "system" ? (sys.raw as { open?: unknown } | undefined) : undefined;
+    const begun = !!raw?.open || isStop(raw); // it has started, or couldn't; or the person stopped it
     const was = out.at(-1);
     if (was?.k === "note" && isPassing(was) && ((was.say === "starting" && begun) || !(sys?.role === "system" && !noteOf((sys.text ?? "").trim(), sys.raw)))) out.pop();
     switch (ev.kind) {

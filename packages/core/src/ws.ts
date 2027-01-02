@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { StepsFor } from "@ducter/protocol/src/steps-for.ts";
 import { actOf } from "./said-since.ts";
 import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
@@ -105,6 +106,8 @@ export interface WsData {
   /** D1095: the client reads On hand as changes (hello.changes), and On hand as it was last sent it. */
   changes?: boolean;
   onHandWas?: OnHandParts;
+  /** D1319: the tasks whose steps it shows; absent: a client that never said, so all of them. */
+  steps?: StepsFor;
   /** D1288: it shows the land, so its On hand has it. */
   land?: boolean;
   /** D1183: the last conversation event sent to this socket in order (hello's replay, then live). */
@@ -505,6 +508,14 @@ export function createWsHandler(deps: WsDeps) {
     for (const e of events) if (e.stream === "channel") ws.data.sentTo = Math.max(ws.data.sentTo ?? 0, e.seq);
     if (events.some((e) => e.kind === "decision")) ws.data.spoke = true;
     send(ws, { t: "events", events, prev });
+  };
+
+  /** D1319: what this page shows from now on, and the newest step of each task it now shows and wasn't sent. */
+  const showSteps = (ws: ServerWebSocket<WsData>, tasks: unknown) => {
+    const back = (ws.data.steps ??= new StepsFor()).show(Array.isArray(tasks) ? tasks : undefined);
+    if (!back.length) return;
+    if (ws.data.buf.length) sendBuf(ws);
+    send(ws, { t: "events", events: back, missed: true });
   };
 
   /** D285, D966, D1099: a task's marks changed (a window's menu, D1105: an app's act): kept, and every window told. */
@@ -980,7 +991,7 @@ export function createWsHandler(deps: WsDeps) {
       // Channel events and live task events (task_event/task_state/...) for every task.
       // D309: a conversation only to the sockets showing that partner, as its "channel".
       const shown = forSocket(ws, e);
-      if (shown) ws.data.buf.push(shown), (any = true);
+      if (shown && !ws.data.steps?.holds(shown)) ws.data.buf.push(shown), (any = true);
       if (ON_HAND_KINDS.has(e.kind)) (ws.data.onHandDirty = true), (any = true);
     }
     if (any && !flushTimer) flushTimer = setTimeout(flush, batchMs);
@@ -1213,7 +1224,7 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened", "land"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened", "land", "steps_for"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
         if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });
@@ -1242,6 +1253,7 @@ export function createWsHandler(deps: WsDeps) {
         if (deps.apps && !ws.data.partner) send(ws, appsFrame());
         const doing = activityOf(ws);
         if (doing) send(ws, { t: "activity", activity: doing });
+        if (Array.isArray(f.steps)) showSteps(ws, f.steps);
         ws.data.live = true; // synchronous since the read: no event can be missed in between
         if (f.client === "desktop" || f.client === "web" || f.client === "cli") ws.data.client = f.client;
         if (f.client !== "cli") deps.opened?.();
@@ -4334,6 +4346,8 @@ export function createWsHandler(deps: WsDeps) {
         send(ws, { t: "browser_sites", ready, sites, ...(f.t !== "browser_sites" ? { ok } : {}), ...(message ? { message } : {}) });
         return;
       }
+      case "steps_for":
+        return showSteps(ws, f.tasks);
       // D293: liveness, and the Mac app's "going to sleep" (its socket closes right after).
       case "tasks_opened":
         if (ws.data.client !== "cli" && f.face === "list") deps.tasksOpened?.(f.face);

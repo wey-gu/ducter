@@ -509,13 +509,9 @@ export class Store {
         this.asksWanted.length = 0;
         // D284: a new socket: what a task's history missed meanwhile is asked again when it opens.
         for (const t of this.tasks.values()) {
-          t.histStale = t.histStale || t.historyLoaded;
           t.histPending = false;
           t.histAsk = 0;
-          // D320: live events reached only the old socket: what is held runs to its last event, no further.
-          const last = t.events.at(-1)?.seq ?? 0;
-          t.spans = t.spans.map((s) => (s.to === Infinity ? { from: s.from, to: last } : s)).filter((s) => s.from <= s.to);
-          if (t.index) t.indexStale = true;
+          this.missedSome(t);
           t.indexPending = false;
         }
         return;
@@ -550,6 +546,8 @@ export class Store {
       }
       case "events":
         if (f.prev != null) this.numbered = true;
+        // D1319: steps of these weren't sent while nothing showed them: as after a dropped socket.
+        if (f.missed) for (const ev of f.events) ((t) => t && this.missedSome(t))(this.tasks.get(taskOf(ev)));
         for (const ev of f.events) {
           if (ev.stream === "channel" && (f.prev != null || !this.numbered)) {
             this.heldTo = Math.max(this.heldTo, ev.seq);
@@ -1353,6 +1351,15 @@ export class Store {
       const keep = t.index ? keepFor(t.index, t.events, undefined) : [{ from: t.events[t.events.length - 2000]!.seq, to: Infinity }];
       if (keep) this.evict(t.id, keep);
     }
+  }
+
+  /** What came after the task's last event here may be missing: asked again when it opens (D284, D1319). */
+  private missedSome(t: Task) {
+    t.histStale = t.histStale || t.historyLoaded;
+    // D320: what is held runs to its last event, no further.
+    const last = t.events.at(-1)?.seq ?? 0;
+    t.spans = t.spans.map((s) => (s.to === Infinity ? { from: s.from, to: last } : s)).filter((s) => s.from <= s.to);
+    if (t.index) t.indexStale = true;
   }
 
   /** D320: the tasks open on a screen of this client (their window is kept by what is on screen). */

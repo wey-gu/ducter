@@ -1,4 +1,5 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
+import { stepOf } from "@ducter/protocol/src/steps-for.ts";
 import { bringCode } from "./named-code.ts";
 import { awayOwn, lastOf, wasAway, type AwayAt } from "@ducter/protocol/src/away.ts";
 import type { TabTo } from "./desk-model.ts";
@@ -831,6 +832,9 @@ class AppState {
   /** D306: after each frame, the glances the app shows are kept true (ambient.tsx). */
   onAmbient?: () => void;
   changed() {
+    clearTimeout(this.soon);
+    this.soon = undefined;
+    this.drewAt = Date.now();
     // D715 (tapnow): a tap core never answered is released at the wait, with a gentle line.
     if (this.L) for (const key of this.acts.sweep(Date.now(), this.L.t("act.timeout"))) this.neverLate(key);
     // A listener that throws must not keep the read receipts or the stale reload from running
@@ -841,6 +845,33 @@ class AppState {
       this.scheduleRead();
       this.reloadIfStale();
     }
+  }
+
+  /** D1319: the tasks whose steps are on screen: none on the conversation alone, one on a task's page,
+   *  every one (undefined) wherever a list of them stands. */
+  stepsShown(): string[] | undefined {
+    const r = this.route;
+    if (this.sheet || this.live?.id || r.name === "onhand" || wideNow() || (r.name === "task" && r.land)) return undefined;
+    return r.name === "task" ? [r.id] : [];
+  }
+  private stepsSaid?: string;
+  /** Says it to the home whenever it changed (main.tsx, after every draw). */
+  saySteps() {
+    if (!this.S.welcomed || !this.homeCan?.includes("steps_for")) return;
+    const tasks = this.stepsShown();
+    const said = tasks?.join() ?? "all";
+    if (said === this.stepsSaid) return;
+    this.stepsSaid = said;
+    this.send({ t: "steps_for", ...(tasks ? { tasks } : {}) });
+  }
+
+  private drewAt = 0;
+  private soon?: ReturnType<typeof setTimeout>;
+  /** D1319: steps of tasks nobody has open: drawn at once when nothing was for a second, else together (as the Mac, D1317). */
+  private changedSoon() {
+    const wait = Math.min(1000, this.drewAt + 1000 - Date.now()); // a clock set back never holds it longer
+    if (wait <= 0) this.changed();
+    else this.soon ??= setTimeout(() => this.changed(), wait);
   }
 
   /** The home's version, when it isn't the one this page was built with (welcome.version). */
@@ -920,7 +951,7 @@ class AppState {
     this.conn = new Connection(
       wsUrl(base),
       token,
-      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
+      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { steps: s } : {}))(this.stepsShown()), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
       (f) => this.receive(f),
       (s) => {
         this.status = s;
@@ -1651,6 +1682,7 @@ class AppState {
       if (f.fp) pinFp(f.fp);
       if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
+      this.stepsSaid = undefined;
       this.noteOpened();
       heard(this.linkMemo);
       this.onLinkHeard?.();
@@ -1733,6 +1765,7 @@ class AppState {
     if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
+    if (f.t === "events" && f.events.length && f.events.every((e) => ((id) => id && !this.S.open.has(id))(stepOf(e)))) return this.changedSoon();
     this.changed();
   }
 

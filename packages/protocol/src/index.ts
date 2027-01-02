@@ -1093,6 +1093,10 @@ export interface Bodies {
     said?: string;
     /** comment: the words that went out (cut to 600). */
     text?: string;
+    /** D1282: a hash of the whole words of a comment or a review: another one has other words. */
+    words?: string;
+    /** failed, with no clear answer: it may be there. */
+    lost?: true;
     /** What the app gave back (the comment's address). */
     link?: string;
     error?: string;

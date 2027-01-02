@@ -769,6 +769,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
     }
     case "source_write": {
       const b = e.body as Bodies["source_write"];
+      if (b.lost) return `[a write-back nobody can confirm] ${b.op} on ${b.item.kind === "github" ? `${b.item.where}${b.item.label}` : `"${b.item.title}"`}: ${clip(b.error ?? "", 200)}. It may be there or not. Tell the user so in one plain line, and that they can look there; never write it again yourself.`;
       return `[write-back didn't go through] ${b.op} on ${b.item.kind === "github" ? `${b.item.where}${b.item.label}` : `"${b.item.title}"`}: ${clip(b.error ?? "", 200)}. Tell the user in one plain line; don't retry another way.`;
     }
     case "decision_resolved": {

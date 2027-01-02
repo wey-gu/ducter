@@ -285,7 +285,7 @@ export function createGitHub(o: GitHubOpts): SourceAdapter & { login(): string |
         const body = `${(text ?? "").trim()}${SIGNATURE}`;
         if (!text?.trim()) return { ok: false, error: "an empty comment" };
         const r = await gh(["api", "-X", "POST", `/repos/${m[1]}/issues/${m[2]}/comments`, "--input", "-"], JSON.stringify({ body }));
-        if (r.code !== 0) return { ok: false, error: (r.err || r.out).trim().slice(0, 200) || `gh exited ${r.code}` };
+        if (r.code !== 0) return notPosted(r);
         return posted(r.out);
       }
       if (op === "close") {
@@ -321,7 +321,7 @@ export function createGitHub(o: GitHubOpts): SourceAdapter & { login(): string |
         const send = (payload: unknown) => gh(["api", "-X", "POST", `/repos/${m[1]}/pulls/${m[2]}/reviews`, "--input", "-"], JSON.stringify(payload));
         let r = await send({ event: "COMMENT", body: bodyOf(loose), comments: placed.map((n) => ({ path: n.path, line: n.line, side: "RIGHT", body: n.text.trim() })) });
         if (r.code !== 0 && placed.length && /422|Unprocessable|line/i.test(r.err + r.out)) r = await send({ event: "COMMENT", body: bodyOf(notes) });
-        if (r.code !== 0) return { ok: false, error: (r.err || r.out).trim().slice(0, 200) || `gh exited ${r.code}` };
+        if (r.code !== 0) return notPosted(r);
         return posted(r.out);
       }
       return { ok: false, error: `GitHub can't ${op}` };
@@ -410,5 +410,14 @@ function posted(out: string): WriteResult {
   try {
     url = readBack((JSON.parse(out) as { html_url?: string }).html_url);
   } catch {}
-  return url ? { ok: true, link: url } : { ok: false, error: "GitHub's answer didn't give the posted link back, so Ducter can't say it went" };
+  return url ? { ok: true, link: url } : { ok: false, unsure: true, error: "GitHub's answer didn't give the posted link back, so Ducter can't say it went" };
+}
+/**
+ * D1282: gh came back without an answer that says it is there. It isn't only when GitHub said no (4xx), gh had no
+ * sign-in, or nothing was ever reached; a timeout, a dropped connection or a 5xx may have come after it was written.
+ */
+function notPosted(r: { code: number; out: string; err: string; missing?: true; timedOut?: true }): WriteResult {
+  const said = (r.err || r.out).trim();
+  const no = r.missing || (!r.timedOut && (r.code === 4 || /\bHTTP 4(?!08)\d\d\b|dial tcp|no such host|error connecting to/i.test(said)));
+  return { ok: false, ...(no ? {} : { unsure: true as const }), error: said.slice(0, 200) || (r.timedOut ? "GitHub didn't answer in time" : `gh exited ${r.code}`) };
 }

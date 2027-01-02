@@ -9,7 +9,7 @@ import { stableJson } from "./connections.ts";
 
 export type Step =
   | { on: "connection"; connectionId: string; action: string; input: unknown; account?: string; taskId?: string }
-  /** text: a review, which is another one with other words; a comment for a task is the one comment, however it is worded. */
+  /** A comment or a review with other words is another one. */
   | { on: "source"; op: Bodies["source_write"]["op"]; ref: string; taskId?: string; text?: string };
 /** lost: it began, and no answer says what came of it. */
 export interface Went {
@@ -22,8 +22,10 @@ export interface Steps {
   /** Takes the step, unless it went (or may have) after `since`: a card's own place in the Log, or where its asker began. */
   once<R>(s: Step, since: number, run: () => Promise<R>): Promise<{ ran: R } | { went: Went }>;
   went(s: Step, since: number): Went | undefined;
-  /** The newest try of a comment or a review began and never ended: it may be there. */
+  /** The newest try of a comment or a review got no clear answer, or never ended: it may be there. */
   cut(s: Step): boolean;
+  /** A comment's or a review's whole words, as its record names them. */
+  words(text: string): string;
 }
 
 const ALL = Number.MAX_SAFE_INTEGER;
@@ -31,23 +33,25 @@ const ALL = Number.MAX_SAFE_INTEGER;
 export const KEPT_TEXT = 600;
 const KIND: Record<Step["on"], EventKind> = { connection: "connection_call", source: "source_write" };
 
-/** A comment nobody's task makes is told apart by its words too. */
-const byText = (s: Extract<Step, { on: "source" }>) => s.op === "review" || !s.taskId;
+const sha = (x: string) => createHash("sha256").update(x).digest("hex");
 
-export function createSteps(o: { log: Pick<LogStore, "read"> }): Steps {
+/** shown: what the Log keeps of something (no key's value is ever in it), so the same words are the same from a task and from their card. */
+export function createSteps(o: { log: Pick<LogStore, "read">; shown?: <T>(x: T) => T }): Steps {
+  const shown = o.shown ?? (<T,>(x: T) => x);
+  const words = (text: string) => sha(shown({ text }).text);
   const going = new Map<string, Promise<unknown>>();
-  const nameOf = (s: Step) => createHash("sha256").update(s.on === "connection" ? stableJson([s.connectionId, s.action, s.input, s.account ?? "", s.taskId ?? ""]) : stableJson([s.op, s.ref, byText(s) ? (s.text ?? "") : (s.taskId ?? "")])).digest("hex");
+  const nameOf = (s: Step) => sha(s.on === "connection" ? stableJson([s.connectionId, s.action, shown(s.input), s.account ?? "", s.taskId ?? ""]) : stableJson([s.op, s.ref, words(s.text ?? ""), s.op === "comment" ? (s.taskId ?? "") : ""]));
 
   const inputOf = (b: Bodies["connection_call"]) => (b.input ?? o.log.read({ kinds: ["connection_call"], text: b.callId, fromSeq: 0, limit: 20 }).map((e) => e.body as Bodies["connection_call"]).find((x) => x.callId === b.callId && x.input !== undefined)?.input) as { input?: unknown; account?: string } | undefined;
   const isIt = (s: Step, e: LogEvent): boolean => {
     if (s.on === "source") {
       const b = e.body as Bodies["source_write"];
-      return b.op === s.op && b.item.ref === s.ref && (byText(s) ? (b.text ?? "") === (s.text ?? "").slice(0, KEPT_TEXT) : b.taskId === s.taskId);
+      return b.op === s.op && b.item.ref === s.ref && (b.words ? b.words === words(s.text ?? "") : (b.text ?? "") === (s.text ?? "").slice(0, KEPT_TEXT)) && (s.op === "review" || b.taskId === s.taskId);
     }
     const b = e.body as Bodies["connection_call"];
     if (b.op !== "write" || b.list || b.undoOf || b.words || b.already || b.connectionId !== s.connectionId || b.action !== s.action || b.taskId !== s.taskId || !["sending", "done", "failed"].includes(b.state)) return false;
     const kept = inputOf(b);
-    return !!kept && (kept.account ?? "") === (s.account ?? "") && stableJson(kept.input) === stableJson(s.input);
+    return !!kept && (kept.account ?? "") === (s.account ?? "") && stableJson(kept.input) === stableJson(shown(s.input));
   };
   /** Its tries after `since`, each as it stands now, oldest first. */
   const tries = (s: Step, since: number): LogEvent[] => {
@@ -63,7 +67,8 @@ export function createSteps(o: { log: Pick<LogStore, "read"> }): Steps {
       const b = e.body as { state: string; link?: string; summary?: string; unsure?: true };
       return { state: b.state === "done" ? "done" : "lost", ...(b.link ? { link: b.link } : {}), ...(b.summary ? { summary: b.summary } : {}), ...(b.unsure ? { unsure: true } : {}) };
     },
-    cut: (s) => !going.has(nameOf(s)) && (tries(s, -1).at(-1)?.body as { state?: string } | undefined)?.state === "sending",
+    cut: (s) => !going.has(nameOf(s)) && ((b) => b?.state === "sending" || !!b?.lost)(tries(s, -1).at(-1)?.body as { state: string; lost?: true } | undefined),
+    words,
     async once(s, since, run) {
       const name = nameOf(s);
       while (going.has(name)) await going.get(name);

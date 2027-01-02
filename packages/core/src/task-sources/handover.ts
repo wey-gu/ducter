@@ -71,7 +71,7 @@ const W = {
     commentHold: "只开始，不留言",
     commentDefault: "我的 Ducter agent 开始做这个了。",
     commented: "按你说的，先在 {labels} 下留了言：「{text}」，然后开始做。",
-    notCommented: "{labels} 下没留上。",
+    notCommented: "{labels} 下没留上，或者没等到明确的回应。",
     gap: "",
     failed: "没交出去：{error}。待办回到列表了，可以再交一次。",
     heldAway: "「{title}」还没开始：{computer} 连不上。它先排着，那台电脑回来就开始。",
@@ -110,7 +110,7 @@ const W = {
     commentHold: "Start without commenting",
     commentDefault: "My Ducter agent is starting on this.",
     commented: "As you said, I commented on {labels} first (\u201c{text}\u201d), then started.",
-    notCommented: "The comment didn't go through on {labels}.",
+    notCommented: "The comment didn't go through on {labels}, or got no clear answer.",
     gap: " ",
     failed: "Couldn't hand it over: {error}. The to-dos are back on your list; hand them over again.",
     heldAway: "“{title}” hasn't started: {computer} can't be reached. It's held, and starts when that computer is back.",
@@ -310,7 +310,7 @@ export function commentFirst(note: string | undefined): { text?: string } | unde
 type Commented = NonNullable<GroupHandView["commented"]>;
 /** What came of the comment their note asked for, in the brief: where it is, and where it isn't. */
 const commentedLine = (c: Commented | undefined): string =>
-  `${c?.refs.length ? `Ducter already left the comment the person's note asked for, on ${c.refs.join(", ")}: "${c.text}". Don't comment again.\n\n` : ""}${c?.left?.length ? `The comment the person's note asked for is not on ${c.left.join(", ")}: it wasn't sent. Don't send it yourself; say so in your report.\n\n` : ""}`;
+  `${c?.refs.length ? `Ducter already left the comment the person's note asked for, on ${c.refs.join(", ")}: "${c.text}". Don't comment again.\n\n` : ""}${c?.left?.length ? `The comment the person's note asked for is not on ${c.left.join(", ")} as far as Ducter knows: it wasn't sent, or no clear answer came. Don't send it yourself; say so in your report.\n\n` : ""}`;
 /** D415: an issue's to-do (never a PR, never a vault line) can be commented on before the work. */
 const commentable = (i: SourceItemRef) => i.kind === "github" && !i.pr;
 

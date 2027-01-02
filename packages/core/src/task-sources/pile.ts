@@ -116,7 +116,7 @@ type RoundState = ReviewStanding & { decisionId?: string; n?: number; round?: st
 /** One pull request as the review task's last round saw it. */
 type RoundPr = { ref: string; title?: string; head?: string; ci?: "passing" | "failing" | "pending" | "none"; changed: boolean; gist?: string; mention?: boolean };
 /** D540: what a review sends: its body (when it has one) and its notes. */
-const reviewText = (x: { body?: string; notes: PreReadNote[] }) => JSON.stringify({ ...(x.body ? { body: x.body } : {}), notes: x.notes });
+const reviewText = (x: { body?: string; notes: PreReadNote[]; head?: string }) => JSON.stringify({ ...(x.head ? { at: x.head.slice(0, 7) } : {}), ...(x.body ? { body: x.body } : {}), notes: x.notes }); // the same words at another commit are another review
 /** D540: a draft with anything to post: notes, or a body alone (a review that found nothing to change). */
 const hasReview = (x: { body?: string; notes: PreReadNote[] }) => x.notes.length > 0 || !!x.body;
 
@@ -193,7 +193,7 @@ const W = {
     closeGo: "关掉",
     closeHold: "先不关",
     roundQ: "{n} 个 PR 的评审写好了，发到 GitHub？",
-    maybe: "上次发到一半 Ducter 停了，可能有的已经发出去了。",
+    maybe: "上次没等到明确的回应，可能有的已经发出去了。",
     roundQ1: "1 个 PR 的评审写好了，发到 GitHub？",
     roundGo: "发到 GitHub",
     roundHold: "先不发",
@@ -241,7 +241,7 @@ const W = {
     closeGo: "Close them",
     closeHold: "Not now",
     roundQ: "{n} PR reviews are written. Post them to GitHub?",
-    maybe: "Ducter stopped partway last time, so some of this may already be there. ",
+    maybe: "There was no clear answer last time, so some of this may already be there. ",
     roundQ1: "1 PR review is written. Post it to GitHub?",
     roundGo: "Post to GitHub",
     roundHold: "Not now",

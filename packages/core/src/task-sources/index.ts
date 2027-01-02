@@ -275,7 +275,7 @@ const newId = () => `src_${randomBytes(4).toString("hex")}`;
 const SAID = {
   zh: {
     // research/244 rule 4: every card names its to-do in words, its title before any number.
-    maybe: "上次写到一半 Ducter 停了，可能已经发出去了。",
+    maybe: "上次没等到明确的回应，可能已经发出去了。",
     commentQ: "在 {where}{label}「{title}」下留言？",
     closeQ: "在 {where}{label}「{title}」下留言并关掉它？",
     commentGo: "留言",
@@ -305,7 +305,7 @@ const SAID = {
     reviewGoMany: "去 review",
   },
   en: {
-    maybe: "Ducter stopped partway last time, so this may already be there. ",
+    maybe: "There was no clear answer last time, so this may already be there. ",
     commentQ: "Comment on {where}{label} “{title}”?",
     closeQ: "Comment on {where}{label} “{title}” and close it?",
     commentGo: "Comment",
@@ -478,10 +478,17 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
   const closeWent = (item: SourceItemRef, taskId: string) => {
     for (const e of d.log.read({ kinds: ["decision"], text: item.ref, limit: 200 })) {
       const b = e.body as Bodies["decision"];
-      if (b.src?.kind !== "write" || b.src.taskId !== taskId || b.src.item.ref !== item.ref || b.src.close || !steps.went({ on: "source", op: "comment", ref: item.ref, taskId }, e.seq)) continue;
+      if (b.src?.kind !== "write" || b.src.taskId !== taskId || b.src.item.ref !== item.ref || b.src.close || !steps.went({ on: "source", op: "comment", ref: item.ref, taskId, text: b.src.text }, e.seq)) continue;
       if (!d.log.read({ kinds: ["decision_resolved"], text: b.decisionId, limit: 20 }).some((x) => (x.body as Bodies["decision_resolved"]).decisionId === b.decisionId)) d.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.decisionId, option: "hold", by: "ended", settled: true, posted: true } });
     }
   };
+
+  // At a start: a comment or a review that was on its way when Ducter stopped may be there; who asked hears it, as of one that failed.
+  for (const e of d.log.read({ kinds: ["source_write"], text: '"state":"sending"', fromSeq: 0, limit: 5000 })) {
+    const b = e.body as Bodies["source_write"];
+    if (b.state !== "sending" || !b.callId || d.log.read({ kinds: ["source_write"], text: b.callId, fromSeq: e.seq + 1, limit: 1 }).length) continue;
+    d.log.append({ stream: e.stream, origin: "system", kind: "source_write", body: { ...b, state: "failed", lost: true, error: "Ducter stopped while it was being sent" } });
+  }
 
   // ---------- writes: the only path out ----------
   async function write(item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string; /** Where in the Log its asker began, when no card asked. */ since?: number }): Promise<WriteResult> {
@@ -490,7 +497,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
     // from a try that was cut, it isn't written again by itself. A close or a tick changes nothing the second time.
     const twice = op === "comment" || op === "review";
     const step: Step = { on: "source", op, ref: item.ref, ...(how.taskId ? { taskId: how.taskId } : {}), ...(how.text ? { text: how.text } : {}) };
-    if (twice && how.by === "rule" && steps.cut(step)) return { ok: false, unsure: true, error: "Ducter stopped while it was writing this, so it may be there already" };
+    if (twice && how.by === "rule" && steps.cut(step)) return { ok: false, unsure: true, error: "it was tried before and no clear answer came back, so it may be there already" };
     const from = (how.decisionId ? srcCardAt(how.decisionId)?.seq : undefined) ?? how.since ?? d.log.head();
     if (!twice) return writeNow(s, item, op, how);
     const got = await steps.once(step, from, () => writeNow(s, item, op, how, `sw_${randomBytes(6).toString("hex")}`));
@@ -503,7 +510,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
       try {
         return await adapterOf(s).write(item.ref, op, how.text);
       } catch (err) {
-        return { ok: false, error: (err as Error).message.slice(0, 200) };
+        return { ok: false, ...(callId ? { unsure: true as const } : {}), error: (err as Error).message.slice(0, 200) };
       }
     };
     const line = (state: Bodies["source_write"]["state"], r?: WriteResult) => d.log.append({
@@ -522,7 +529,9 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
         ...(how.standing ? { standing: how.standing } : {}),
         ...(how.said ? { said: how.said.slice(0, 120) } : {}),
         ...(how.text ? { text: how.text.slice(0, KEPT_TEXT) } : {}),
+        ...(callId ? { words: steps.words(how.text ?? "") } : {}),
         ...(r?.link ? { link: r.link } : {}),
+        ...(r?.unsure ? { lost: true as const } : {}),
         ...(r?.error ? { error: r.refused ? `${r.refused}: ${r.error}` : r.error } : {}),
       },
     });
@@ -956,7 +965,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
         d.tell?.(
           src.taskId,
           r.option === "go"
-            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} couldn't be posted` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
+            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} not confirmed as posted` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
             : "[Ducter] The person held the drafted reviews: nothing was posted. They stay drafted on those pull requests; don't post them yourself.",
         );
       return;

@@ -1318,7 +1318,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D830: installed source plugins reach the partner and tasks through the same connection tools.
   const sources = openSources({ dataDir, ...(opts.sourceFetch ? { fetch: opts.sourceFetch } : {}) });
   let connectorsRef: ConnectorsStore | undefined;
-  const outward = createSteps({ log }); // D1282: one record of every step that leaves
+  let logged = <T,>(x: T): T => x; // what the Log keeps of it: set once the keys are here
+  const outward = createSteps({ log, shown: (x) => logged(x) }); // D1282: one record of every step that leaves
   const connections = withSources(openConnections({ dataDir, log, linker: (url, token) => connectorsRef?.link(url, token) ?? (opts.connectionLinker ?? httpLinker)(url, token), oo: opts.ooSource, fetcher: opts.work?.connectionFetch, oauthFetch: opts.oauthFetch, signInMsPerSec: opts.signInMsPerSec, files: { get: (id) => mediaRef.store?.get(id), path: (id) => mediaRef.store?.path(id) }, steps: outward, stopped: (id, since) => tasks.stoppedAt(id) > since || tasks.get(id)?.attention === "dropped", close: (id) => void decisions.close(id, { posted: true }), clientName: "Ducter", knownName: (ts) => providerOf(ts)?.name, clock, ...(opts.wordsUndoMs !== undefined ? { undoMs: opts.wordsUndoMs } : {}) }), sources, log);
   // D941: a connector plugin is a connection the broker adds with the plugin's id on it; a local
   // one's server (phase 2) is linked by the store itself, over stdio in the plugin sandbox.
@@ -2349,6 +2350,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   void connections.recoverLists?.().catch((err) => console.warn(`[connections] batches after a start: ${(err as Error).message}`));
   const keys = createKeys({ dataDir, mcp, log, decisions, store: autofill.store, tasks, copy: keyCopy, ...(opts.keyWaitMs !== undefined ? { waitMs: () => opts.keyWaitMs! } : {}) });
   autofill.keys = keys;
+  logged = (x) => keys.scrub(x);
   // D599: 用一次性码登录 / a sign-in with a one-time code: the card with Open and Copy, settled by the CLI's own check.
   const deviceSignIn = createDeviceSignIn({ log, mcp, decisions, tasks, look: (spec, taskId) => work.look(spec, taskId), ...(opts.keyWaitMs !== undefined ? { waitMs: () => opts.keyWaitMs! } : {}), ...(opts.deviceCheckMs !== undefined ? { everyMs: opts.deviceCheckMs } : {}) });
   {

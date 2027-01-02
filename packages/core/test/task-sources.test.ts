@@ -7,6 +7,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies, Runner, SourceItem } from "@ducter/protocol";
+import { createSteps } from "../src/steps.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { createDid } from "../src/did.ts";
 import { createGitHub, splitResponse } from "../src/task-sources/github.ts";
@@ -180,12 +181,15 @@ test("a bound task's brief fences the outside text; what a task is told when its
 
 /** Whether the one who reads their words answers. */
 const reader = { down: false };
-function boot(issues = [{ repo: "acme/web", number: 12, title: "Fix the login redirect" }], o: { quietGap?: () => boolean } = {}) {
-  const t = tempDir();
+/** What comes back of a write GitHub has done. */
+const net: { after?: (r: unknown) => Promise<never> } = {};
+afterEach(() => void delete net.after);
+function boot(issues = [{ repo: "acme/web", number: 12, title: "Fix the login redirect" }], o: { quietGap?: () => boolean; /** Ducter back on the same home. */ dir?: string } = {}) {
+  const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const gh = fakeGh(issues);
   const home = join(t.dir, "home");
-  mkdirSync(home);
-  const core = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : (wordsAlone(p, true, "hold on") ?? { text: "{}" })), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
+  mkdirSync(home, { recursive: true });
+  const core = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : (wordsAlone(p, true, "hold on") ?? { text: "{}" })), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: (async (args, x) => { const r = await gh.run(args, x); return net.after && args.includes("POST") ? net.after(r) : r; }) as typeof gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
   stops.push(t.cleanup, () => core.stop());
   const open = (taskId: string, language = "en") => core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: "Fix the login redirect", project: "web", place: { kind: "none" }, harness: "codex", brief: "x", language } });
   const cards = () => core.log.read({ stream: "channel", kinds: ["decision"] }).map((e) => e.body as Bodies["decision"]);
@@ -565,19 +569,20 @@ test("research/244 rules 5 and 6: new to-dos wait while a subject is live, then 
   expect(cards().filter((c) => c.src?.kind === "offer")).toHaveLength(1);
 });
 
+/** A task that is done, its issue bound to it. */
+const finished = async (whenDone: "comment" | "ask" = "comment") => {
+  const b = boot();
+  const ts = b.core.taskSources;
+  await ts.add("github");
+  const { items } = await ts.items();
+  b.open("t1");
+  ts.bind("t1", items[0]!, "partner");
+  ts.set(ts.view().sources[0]!.id, { whenDone });
+  b.core.tasks.setState("t1", "done", "parked");
+  return { ...b, ts, item: items[0]! };
+};
 test("D1282: the comment that went by itself closes the card that asked for it; one that was cut is asked about, and says it may be there", async () => {
-  const done = async () => {
-    const b = boot();
-    const ts = b.core.taskSources;
-    await ts.add("github");
-    const { items } = await ts.items();
-    b.open("t1");
-    ts.bind("t1", items[0]!, "partner");
-    ts.set(ts.view().sources[0]!.id, { whenDone: "comment" });
-    b.core.tasks.setState("t1", "done", "parked");
-    return { ...b, ts, item: items[0]! };
-  };
-  const b = await done();
+  const b = await finished();
   b.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "make it short", conversation: true } } as never);
   reader.down = true;
   const first = await b.ts.propose({ taskId: "t1", text: "Fixed in #13.", lang: "en" });
@@ -587,7 +592,7 @@ test("D1282: the comment that went by itself closes the card that asked for it; 
   expect(b.core.decisions.openIds()).not.toContain(first.decisionId!);
   expect(b.gh.comments).toHaveLength(1);
 
-  const c = await done();
+  const c = await finished();
   c.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: c.item.source, item: c.item, op: "comment", state: "sending", callId: "sw_cut", by: "rule", taskId: "t1", text: "Fixed in #13." } } as never);
   const r = await c.ts.propose({ taskId: "t1", text: "Fixed in #13.", lang: "en" });
   expect(c.gh.comments).toHaveLength(0);
@@ -595,4 +600,69 @@ test("D1282: the comment that went by itself closes the card that asked for it; 
   c.core.decisions.decide(r.decisionId!, "go");
   for (let i = 0; i < 50 && !c.gh.comments.length; i++) await Bun.sleep(10);
   expect(c.gh.comments).toHaveLength(1);
+});
+
+const comments = (b: ReturnType<typeof boot>) => b.gh.comments.map((c) => c.body.split("\n")[0]);
+const posts = (b: ReturnType<typeof boot>) => b.core.log.read({ kinds: ["source_write"] }).map((e) => e.body as Bodies["source_write"]);
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 200 && !ok(); i++) await Bun.sleep(10);
+  expect(ok()).toBe(true);
+};
+test("D1282: a comment with other words is another one: each Go writes its own, and a card with other words stays open; long words that part late, and words a key is taken out of, are told apart or matched whole", async () => {
+  const b = await finished("ask");
+  const long = "x".repeat(700);
+  const asks = [];
+  for (const text of ["Fixed in #13.", "Also: the docs are updated, see #14.", `${long} one`, `${long} two`]) asks.push((await b.ts.propose({ taskId: "t1", text, lang: "en" })).decisionId!);
+  for (const [i, id] of asks.slice(0, 2).entries()) {
+    b.core.decisions.decide(id, "go");
+    await until(() => b.gh.comments.length === i + 1);
+  }
+  expect(comments(b)).toEqual(["Fixed in #13.", "Also: the docs are updated, see #14."]);
+  b.ts.set(b.ts.view().sources[0]!.id, { whenDone: "comment" });
+  await b.ts.propose({ taskId: "t1", text: `${long} one`, lang: "en" });
+  expect(b.core.decisions.openIds()).not.toContain(asks[2]!);
+  expect(b.core.decisions.openIds()).toContain(asks[3]!);
+  // What the Log hides of the words is hidden on both sides.
+  const shown = <T,>(x: T) => JSON.parse(JSON.stringify(x).replaceAll("made-up-key", "••••")) as T;
+  const steps = createSteps({ log: b.core.log, shown });
+  expect(steps.words("uses made-up-key")).toBe(steps.words("uses ••••"));
+  expect(steps.words("uses made-up-key here")).not.toBe(steps.words("uses made-up-key"));
+});
+
+test("D1282: GitHub wrote the comment and never answered: it may be there, so it isn't written again by itself; a clear no is a plain failure", async () => {
+  for (const r of [{ code: 143, out: "", err: "", timedOut: true }, { code: 1, out: "", err: "gh: Bad Gateway (HTTP 502)" }, { code: 1, out: "", err: 'Post "https://api.github.com/x": read: connection reset by peer' }]) {
+    const b = await finished();
+    net.after = async () => r as never;
+    const first = await b.ts.propose({ taskId: "t1", text: "Fixed.", lang: "en" });
+    delete net.after;
+    expect(posts(b).at(-1)).toMatchObject({ state: "failed", lost: true });
+    expect(b.cards().find((x) => x.decisionId === first.decisionId)!.question).toContain("may already be there");
+    expect((await b.ts.propose({ taskId: "t1", text: "Fixed.", lang: "en" })).wrote).toBeUndefined();
+    expect(b.gh.comments).toHaveLength(1);
+  }
+  for (const r of [{ code: 1, out: "", err: "gh: Not Found (HTTP 404)" }, { code: 4, out: "", err: "To get started with GitHub CLI, please run:  gh auth login" }]) {
+    const b = await finished();
+    net.after = async () => r as never;
+    expect((await b.ts.propose({ taskId: "t1", text: "Fixed.", lang: "en" })).ok).toBe(false);
+    expect(posts(b).at(-1)!.lost).toBeUndefined();
+  }
+});
+
+test("D1282: their Go on a comment, and Ducter stops before GitHub answers: at the start it is said that it may be there, once, and nothing is written", async () => {
+  const b = await finished("ask");
+  const r = await b.ts.propose({ taskId: "t1", text: "Fixed.", lang: "en" });
+  net.after = () => new Promise(() => {});
+  b.core.decisions.decide(r.decisionId!, "go");
+  await until(() => b.gh.comments.length === 1);
+  await b.core.stop();
+  delete net.after;
+  for (const times of [1, 1]) {
+    const c = boot(undefined, { dir: b.dir });
+    const lost = c.core.log.read({ kinds: ["source_write"] }).filter((e) => (e.body as Bodies["source_write"]).state !== "sending");
+    expect(lost).toHaveLength(times);
+    expect(lost[0]!.body).toMatchObject({ by: "go", state: "failed", lost: true, decisionId: r.decisionId });
+    expect(triggersPartner(lost[0]!)).toBe(true);
+    expect(c.gh.comments).toEqual([]);
+    await c.core.stop();
+  }
 });

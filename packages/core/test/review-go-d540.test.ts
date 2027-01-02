@@ -414,11 +414,26 @@ test("D1282: a Go on a review's card while the next round is being read posts it
 test("D1282: a review that was being posted when Ducter stopped isn't posted again by itself: its card says it may be there", async () => {
   const b = await started();
   const item = { source: b.ts.view().sources[0]!.id, kind: "github" as const, ref: A, label: "#551", title: "x" };
-  b.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: item.source, item, op: "review", state: "sending", callId: "sw_cut", by: "rule", taskId: "swj3zc4w", text: JSON.stringify({ body: "Reviewed. Nothing blocking.", notes: [] }) } } as never);
+  b.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: item.source, item, op: "review", state: "sending", callId: "sw_cut", by: "rule", taskId: "swj3zc4w", text: JSON.stringify({ at: HEAD.slice(0, 7), body: "Reviewed. Nothing blocking.", notes: [] }) } } as never);
   await report(b, { prs: [REVIEWED(A)] });
   await flush();
   expect(posted(b)).toEqual([]);
   expect(openCards(b)[0]!.question).toContain("可能有的已经发出去了");
   await taps(b, "go");
   expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a Go still being posted at one commit doesn't swallow the next round's review, in the same words, at another", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  mid.down = false;
+  mid.slow = 60;
+  b.core.decisions.decide(openCards(b)[0]!.decisionId, "go");
+  await next(b, REVIEWED(A, C("c")));
+  await Bun.sleep(200);
+  await flush();
+  expect(posted(b)).toEqual(["#551", "#551"]);
 });

@@ -259,7 +259,12 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 connection, a comment or a review through the one function (`once`), which looks there first. So:
 - a step that went by itself while its card stood open closes that card, and a Go that came at the same moment finds it there;
 - a Go on a review while the next round is being read posts it once;
-- a step cut by a stop of Ducter isn't taken again by itself: it goes on a card that says it may be there already. A list that was
+- a comment or a review in other words, or at another commit, is another step; the whole words count (a hash, taken of what the Log
+  may show);
+- one with no clear answer (a timeout, a dropped connection, a 5xx) may be there: it is treated as one that was cut, and a clear no is
+  a plain failure;
+- a step cut by a stop of Ducter isn't taken again by itself: it goes on a card that says it may be there already, and at the start
+  whoever said Go to it hears so. A list that was
   cut doesn't go on by itself: at the start who asked hears what is there, and the same list asked again is a card that names it.
 
 | Door | What they said about this very work | Looked at again right before | Otherwise |

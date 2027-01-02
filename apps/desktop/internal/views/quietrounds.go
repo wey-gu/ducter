@@ -137,7 +137,7 @@ var quietCache = map[*store.Task]struct {
 var quietOpen = map[string]bool{}
 
 func quietOf(task *store.Task) map[int64]quietMember {
-	if c, ok := quietCache[task]; ok && c.n == len(task.Events) {
+	if c, ok := quietCache[task]; ok && c.n == task.Version {
 		return c.m
 	}
 	m := map[int64]quietMember{}
@@ -149,7 +149,7 @@ func quietOf(task *store.Task) map[int64]quietMember {
 	quietCache[task] = struct {
 		n int
 		m map[int64]quietMember
-	}{len(task.Events), m}
+	}{task.Version, m}
 	return m
 }
 

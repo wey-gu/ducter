@@ -1431,6 +1431,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	if d.Form != nil && d.GoLabel != "" {
 		return d.GoLabel // D1077: its send, as the card named it
 	}
+	if listOf(d) != nil && d.GoLabel != "" {
+		return d.GoLabel // D1311: 加这 12 条 / Add all 12, whole, on the button and in the answer
+	}
 	return a.shortGo(d.GoLabel)
 }
 

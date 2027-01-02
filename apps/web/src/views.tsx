@@ -411,6 +411,7 @@ export function goLabel(d: DecisionState): string {
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   if (d.form) return d.goLabel; // D1077: its send, as the card named it
+  if (d.write?.list && d.goLabel) return d.goLabel; // D1311: 加这 12 条 / Add all 12, whole, on the button and in the answer
   return shortGo(d.goLabel);
 }
 

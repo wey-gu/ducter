@@ -72,6 +72,7 @@ const W = {
     commentDefault: "我的 Ducter agent 开始做这个了。",
     commented: "按你说的，先在 {labels} 下留了言：「{text}」，然后开始做。",
     notCommented: "{labels} 下没留上。",
+    gap: "",
     failed: "没交出去：{error}。待办回到列表了，可以再交一次。",
     heldAway: "「{title}」还没开始：{computer} 连不上。它先排着，那台电脑回来就开始。",
     heldWaits: "「{title}」还没开始：{error}。它先排着，能开始了就会开始。",
@@ -110,6 +111,7 @@ const W = {
     commentDefault: "My Ducter agent is starting on this.",
     commented: "As you said, I commented on {labels} first (\u201c{text}\u201d), then started.",
     notCommented: "The comment didn't go through on {labels}.",
+    gap: " ",
     failed: "Couldn't hand it over: {error}. The to-dos are back on your list; hand them over again.",
     heldAway: "“{title}” hasn't started: {computer} can't be reached. It's held, and starts when that computer is back.",
     heldWaits: "“{title}” hasn't started: {error}. It's held, and starts as soon as it can.",
@@ -868,7 +870,7 @@ export function createHandover(d: HandoverDeps): Handover {
   const tellCommented = (taskId: string, c: Commented, items: readonly SourceItemRef[]) => {
     const w = W[d.lang()];
     const names = (refs: readonly string[] | undefined) => items.filter((i) => refs?.includes(i.ref)).map((i) => i.label).join(w.sep);
-    const text = [c.refs.length ? fill(w.commented, { labels: names(c.refs), text: c.text }) : "", c.left?.length ? fill(w.notCommented, { labels: names(c.left) }) : ""].filter(Boolean).join(d.lang() === "zh" ? "" : " ");
+    const text = [c.refs.length ? fill(w.commented, { labels: names(c.refs), text: c.text }) : "", c.left?.length ? fill(w.notCommented, { labels: names(c.left) }) : ""].filter(Boolean).join(w.gap);
     if (text) d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "subject_info", body: { taskId, text } });
   };
   /** D415: the comment the note asked for, on each, through the one audited write (Done for you). */

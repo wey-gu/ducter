@@ -701,7 +701,7 @@ describe("resuming paints the last bar and partner list, then re-syncs", () => {
     A.partners = [];
     A.resume("pageshow");
     expect(sent.rehello).toBe(1);
-    expect(sent.probe).toBe(1);
+    expect(sent.probe).toBe(0); // D1324: conn.ts has asked the socket already, ahead of this hello's long answer
     // The hello's own frames, as a fresh open gets them.
     A.receive({ t: "welcome", persona: "default", personaName: "Ducter", headSeq: 9 } as unknown as ServerFrame);
     A.receive({ t: "partners", partners: people, shown: "default" } as unknown as ServerFrame);

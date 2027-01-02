@@ -15,9 +15,9 @@ test("a call whose sender left during a hold never runs; one still waiting runs 
   const ran: string[] = [];
   core.mcp.register("task", "note_it", "test", { type: "object", properties: { x: { type: "string" } } }, async (a) => (ran.push(String((a as { x?: string }).x)), { ok: true }));
   const at = core.mcp.configFor({ taskId: "t1" }) as { url: string; headers: Record<string, string> };
-  const call = (x: string, patience: string) =>
-    Bun.spawn(["/usr/bin/curl", "-s", "-o", "/dev/null", "-m", patience, "-X", "POST", "-H", `Authorization: ${at.headers.Authorization}`, "-H", "Content-Type: application/json", "-H", "Accept: application/json, text/event-stream", "-d", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "note_it", arguments: { x } } }), at.url]);
-  const calls = [call("left", "0.3"), call("stayed", "20")];
+  const call = (x: string, patience: string, more = "") =>
+    Bun.spawn(["/usr/bin/curl", "-s", "-o", "/dev/null", "-m", patience, "-X", "POST", "-H", `Authorization: ${at.headers.Authorization}`, "-H", "Content-Type: application/json", "-H", "Accept: application/json, text/event-stream", "-d", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "note_it", arguments: { x, more } } }), at.url]);
+  const calls = [call("left", "0.3"), call("left, with much to say", "0.3", "y".repeat(100_000)), call("stayed", "20")];
   Bun.sleepSync(1000); // nothing here answers
   await Promise.all(calls.map((p) => p.exited));
   for (let i = 0; i < 200 && !ran.includes("stayed"); i++) await Bun.sleep(10);

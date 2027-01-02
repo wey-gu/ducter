@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.416 - 2027-01-02
+
+<!-- whats-new
+zh: 任务的编译占满硬盘时，Ducter 照样能回应你
+en: Ducter keeps answering while a task's build fills the disk
+-->
+
+**Ducter stays reachable under a heavy build**
+
+- On a Linux computer, a task's build could keep the disk so busy that Ducter there stopped answering. Ducter now pauses that build a few seconds at a time until there is room again. The build takes longer and loses nothing; a test with a time limit may fail because of the pauses.
+- This covers builds a task runs as a systemd unit of its own. Other programs are left alone. `ducter doctor` names the build that was slowed.
+
 ## 0.1.415 - 2027-01-02
 
 <!-- whats-new

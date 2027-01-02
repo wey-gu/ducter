@@ -902,6 +902,15 @@ export interface BodyChooser {
   load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
 }
 
+/** D1315: a task's unit that kept Ducter on its computer from answering and is paused in turns (core/src/home-first.ts). */
+export interface SlowedUnit {
+  cwd: string;
+  unit: string;
+  /** Its busiest process; the bytes the unit read and wrote a second. */
+  what: string;
+  perS: number;
+}
+
 /** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
 export interface ComputerLoad {
   name: string;
@@ -1766,6 +1775,8 @@ export interface Runner {
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
   moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  /** D1315: the task that works in this folder of a computer ("local": the home) hears this before its next input, once on each computer; no turn begins. */
+  tellAt?(device: string, cwd: string, text: string): void;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once

@@ -12,7 +12,7 @@
 //  - when memory runs low, logs the biggest processes under the home, sheds the home's caches and
 //    writes one line to <dataDir>/memory-watch.json, which `ducter doctor` reads;
 //  - when the cgroup counts a kill, records it with the biggest processes seen just before.
-import { existsSync, readFileSync, readdirSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, readlinkSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 /** Higher than the home's (systemd's user manager starts units at 100): children go first. */
@@ -29,6 +29,8 @@ export interface Proc {
   name: string;
   rssKb: number;
   cmd: string;
+  /** Its terminal; 0: none. */
+  tty?: number;
 }
 
 export interface MemSample {
@@ -40,11 +42,14 @@ export interface MemSample {
 
 export interface MemRecord {
   at: string;
-  kind: "low" | "oom_kill";
+  /** starved (D1315): a task's unit kept Ducter from answering; what it moved by then, its busiest process in `top`. */
+  kind: "low" | "oom_kill" | "starved";
   availableMb: number;
   totalMb: number;
   /** For oom_kill: how many kills the cgroup counted since the last look. */
   kills?: number;
+  unit?: string;
+  movedMb?: number;
   top: { pid: number; name: string; rssMb: number; cmd: string; home?: true }[];
 }
 
@@ -53,6 +58,8 @@ export interface WatchFs {
   read(path: string): string | undefined;
   write(path: string, text: string): boolean;
   list(dir: string): string[];
+  /** Where a link points (/proc/<pid>/cwd). */
+  link?(path: string): string | undefined;
 }
 
 export const realFs: WatchFs = {
@@ -76,6 +83,13 @@ export const realFs: WatchFs = {
       return readdirSync(d);
     } catch {
       return [];
+    }
+  },
+  link(p) {
+    try {
+      return readlinkSync(p);
+    } catch {
+      return undefined;
     }
   },
 };
@@ -132,10 +146,11 @@ export function readProc(fs: WatchFs, pid: number, pageKb = 4): Proc | undefined
   if (!stat) return undefined;
   const close = stat.lastIndexOf(")");
   const name = stat.slice(stat.indexOf("(") + 1, close);
-  const ppid = Number(stat.slice(close + 2).split(" ")[1]);
+  const f = stat.slice(close + 2).split(" ");
+  const ppid = Number(f[1]);
   const pages = Number(fs.read(`/proc/${pid}/statm`)?.split(" ")[1] ?? 0);
   const cmd = (fs.read(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean).join(" ");
-  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd } : undefined;
+  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd, tty: Number(f[4]) || 0 } : undefined;
 }
 
 /** Every process under `root` (not `root` itself), by walking /proc's parent links. */
@@ -179,6 +194,7 @@ export function topOf(home: Proc | undefined, kids: Proc[], n = 5): MemRecord["t
 
 export function describe(r: MemRecord): string {
   const top = r.top.map((p) => `${p.home ? "home" : p.name} ${p.rssMb} MB (pid ${p.pid}${p.home ? "" : `: ${p.cmd}`})`).join("; ");
+  if (r.kind === "starved") return `[memory] ${r.unit} keeps Ducter from answering and is held back in turns: it read and wrote ${r.movedMb} MB meanwhile, most of it ${top}`;
   const head = r.kind === "oom_kill" ? `the kernel stopped ${r.kills ?? 1} process(es) under the home for lack of memory` : `memory is low: ${r.availableMb} MB of ${r.totalMb} MB left`;
   return `[memory] ${head}; biggest: ${top}`;
 }
@@ -192,16 +208,18 @@ export function readRecords(dataDir: string, fs: WatchFs = realFs): MemRecord[] 
   }
 }
 
-function appendRecord(dataDir: string, r: MemRecord, fs: WatchFs) {
-  const all = [...readRecords(dataDir, fs), r].slice(-KEEP_RECORDS);
-  const file = join(dataDir, RECORD_FILE);
-  if (fs === realFs) {
-    // Whole or not at all: a half-written file would hide every earlier line from doctor.
-    try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 1));
-      renameSync(`${file}.tmp`, file);
-    } catch {}
-  } else fs.write(file, JSON.stringify(all));
+export const appendRecord = (dataDir: string, r: MemRecord, fs: WatchFs) => void writeWhole(fs, join(dataDir, RECORD_FILE), [...readRecords(dataDir, fs), r].slice(-KEEP_RECORDS));
+
+/** Whole or not at all: a half-written file would hide every earlier line from doctor. */
+export function writeWhole(fs: WatchFs, file: string, value: unknown): boolean {
+  if (fs !== realFs) return fs.write(file, JSON.stringify(value));
+  try {
+    writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 1));
+    renameSync(`${file}.tmp`, file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface WatchOptions {

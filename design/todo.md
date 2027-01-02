@@ -4995,6 +4995,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 ## A task's heavy child and the server's memory (D524)
 
+- [x] **A task's unit that starves Ducter is held back (D1315).**
+- **Ducter first, after D1315.** Left out on purpose; the code of the first two is on the branch `ducter/needs-room`.
+  - **A task says that it doesn't fit its computer** (`needs_room` on `checkpoint`), and its partner hears who has room and what stands against a move. *Trigger:* a task held back whose report asked for a bigger computer and nobody moved it.
+  - **Commands directly under an agent** are neither named nor paused: one can't be told from a tool link the agent started in a process group of its own. A control group per command, made where Ducter starts the agent's shell, would answer it. *Trigger:* a home that couldn't answer with such a build running and no `starved` line.
+  - **A service that began outside the task's folder** is left alone; a word of who asked for it (an `Environment=` the agent's shell always passes) would tell. *Trigger:* the same, with such a unit running.
+  - **The memory watch marks a task's units** (`oom_score_adj`) as it does children. *Trigger:* a unit of a task outlives Ducter at an out-of-memory stop.
+  - **A watcher that doesn't starve with Ducter.** It notices by its own lateness, at the end of the first stall; a small process apart, with its pages locked, would notice within seconds. *Trigger:* a `starved` line whose first pause came over a minute after the home stopped answering.
+  - **A program in a container** runs as somebody else and is never found. *Trigger:* one that starves a home.
 - **A memory scope per task.** Run each task's harness in its own `systemd-run --user --scope` (or cgroup) with a share of `MemoryMax`, so one task's builds can't starve another's. Needs a wrapper around OAR's spawn per harness. *Trigger:* two tasks on one server starving each other in `memory-watch.json`, or a kill that took a harness rather than its child.
 - **Tell the task why its command died.** When the watch records a kill, a one-line runner note to the task whose child it was ("the server ran out of memory; run heavy checks one at a time"), instead of the harness guessing from exit 137. *Trigger:* a task that re-runs the same parallel checks after a kill (hel 2026-11-24 did, three times, before D524).
 

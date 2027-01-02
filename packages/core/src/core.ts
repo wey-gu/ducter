@@ -217,6 +217,7 @@ import { autoWhere } from "./auto-where.ts";
 import { createAutoTake } from "./auto-take.ts";
 import { computerBy } from "@ducter/protocol/src/where.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
+import { slowedNote } from "./home-first.ts";
 import { createLoadout, isRuleHint, registerRuleTools, registerSwitchTool, registerBrainSwitchTool, registerNewTasksTool, type Loadout } from "./loadout.ts";
 import { createKindRetry, type KindRetry } from "./kind-retry.ts";
 import { createMender } from "./mend.ts";
@@ -5007,6 +5008,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     onUpdate: (id, name, f) => updatesRef?.fromWorker(id, name, f),
     onAgentUpdate: (id, name, f) => agentsRef?.fromWorker(id, name, f),
     // D809: the conversations handed to Ducter on that computer, as it sees them.
+    onHeld: (id, u) => runner?.tellAt?.(id, u.cwd, slowedNote(u)),
     onHandovers: (id, items) => void handovers.fromWorker(id, items).catch(() => undefined),
     // D227: a worker back after its Ducter restarted: an agent update it no longer runs died with it.
     // Its own Ducter's update is judged by the version it came back on, outcome said or not (D167).

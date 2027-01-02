@@ -298,3 +298,16 @@ test("D1100: a tool call from another computer asked again under its id gets the
   for (const r of [...both, later]) expect(r.result.content[0].text).toBe('{"runs":1}');
   expect((await call("two")).result.content[0].text).toBe('{"runs":2}');
 });
+
+test("D1315: a unit a worker holds back is heard from its heartbeat, whole or not at all", async () => {
+  const { createWorkers } = await import("../src/workers.ts");
+  const heard: unknown[] = [];
+  const workers = createWorkers({ personaName: () => "Ducter", onHeld: (id, u) => heard.push([id, u]) });
+  const ws = { data: { worker: true, device: { id: "w1", name: "box", kind: "worker" }, since: new Date().toISOString() }, send: () => {}, close: () => {} } as any;
+  const u = { cwd: "/d/scratch/t1", unit: "build-x.service", what: "rustc", perS: 5e8 };
+  workers.websocket.open(ws);
+  workers.websocket.message(ws, JSON.stringify({ t: "hello", name: "box", held: [] }));
+  for (const slowed of [undefined, u, { ...u, cwd: 1 }, { ...u, perS: "much" }, "x"]) workers.websocket.message(ws, JSON.stringify({ t: "ping", slowed }));
+  workers.websocket.close(ws);
+  expect(heard).toEqual([["w1", u]]);
+});

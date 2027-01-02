@@ -15,6 +15,7 @@ import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
 import { createMcpHub } from "../src/mcp.ts";
 import { createRegistry } from "../src/registry.ts";
+import { folderInfo } from "@ducter/protocol/src/folder-info.ts";
 import { createRepoWhere, createRoundPlaces, type WhereComputer } from "../src/repo-where.ts";
 import { triggersPartner } from "../src/core.ts";
 import { createWork, placeOfCheck } from "../src/work.ts";
@@ -22,6 +23,8 @@ import { tempDir, tick } from "./helpers.ts";
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
+/** While it is pending, the look for where a round works isn't over. */
+let looking: Promise<void> | undefined;
 let cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const c of cleanups.reverse()) c();
@@ -87,7 +90,7 @@ function world(disk: Disk, dir = tempDir()) {
       },
       async interrupt() {},
     } as unknown as Runner;
-    const work = createWork({ log, tasks, mcp: createMcpHub({ secret: "s" }), runner: () => runner, clock, persona: "default", minEveryMs: 1000, restartLookMs: 10, defaultZone: "UTC", roundPlaces: places });
+    const work = createWork({ log, tasks, mcp: createMcpHub({ secret: "s" }), runner: () => runner, clock, persona: "default", minEveryMs: 1000, restartLookMs: 10, defaultZone: "UTC", roundPlaces: { ...places, settle: async (...a) => (await looking, places.settle(...a)) } });
     const bodies = <K extends "routine_run" | "decision" | "decision_resolved" | "routine">(k: K) => log.read({ kinds: [k], limit: 1000 }).map((e) => e.body as Bodies[K]);
     const asks = () => {
       const done = new Set(bodies("decision_resolved").map((d) => d.decisionId));
@@ -396,4 +399,52 @@ test("rounds that fail the same way stop at three, and the partner hears what th
   expect(s.failed().length).toBeLessThanOrEqual(6);
   const paused = s.bodies("routine").at(-1)!;
   expect(paused).toMatchObject({ state: "paused", pauseReason: "failures", lastError: "the engine is gone" });
+});
+
+for (const how of ["pause", "end"] as const)
+  test(`${how} while a round's place is being looked for: no round opens after, and nothing is asked`, async () => {
+    for (const there of [true, false]) {
+      const w = world({ local: {}, dev_a: { folders: there ? { "/code/app": "repo" } : {} } });
+      const s = old(w, { kind: "repo", device: "dev_a", repoPath: "/code/app" });
+      let found = () => {};
+      looking = new Promise((r) => (found = r));
+      await hours(w, 1);
+      if (how === "pause") s.work.routines.pause("rt1", "user");
+      else s.work.routines.end("rt1");
+      found();
+      looking = undefined;
+      await flush();
+      expect(s.opened).toEqual([]);
+      expect(s.failed()).toEqual([]);
+      expect(s.asks()).toEqual([]);
+      expect(s.work.routines.get("rt1")).toMatchObject({ state: how === "pause" ? "paused" : "ended" });
+    }
+  });
+
+test("another repository in the recorded folder isn't its code; a fork of it is", async () => {
+  const comps = (): WhereComputer[] => [{ id: "h", name: "home", home: true, online: true, build: 1 }, { id: "dev_a", name: "studio", home: false, online: true, build: 1 }];
+  const settle = async (info: object, more: object) => {
+    const folder = async () => ({ exists: true, kind: "repo", ...info }) as never;
+    const where = createRepoWhere({ computers: comps, clones: async () => ({ clones: [{ path: "/code/widget", name: "widget" }], canRead: true }) as never, folder, now: () => 0, keepMs: 0 } as never);
+    const r = await createRoundPlaces({ where, computers: comps, folder }).settle({ kind: "repo", device: "dev_a", repoPath: "/code/app", ...more });
+    return r.ok && r.place.kind === "repo" ? r.place.repoPath : r;
+  };
+  for (const said of [{ clone: "acme/widget" }, { remote: "acme/widget" }]) {
+    expect(await settle({ remote: "github.com/acme/other" }, said)).toBe("/code/widget");
+    expect(await settle({ remote: "github.com/acme/widget" }, said)).toBe("/code/app");
+    expect(await settle({ remote: "github.com/me/widget", remotes: ["github.com/me/widget", "github.com/acme/widget"] }, said)).toBe("/code/app");
+    expect(await settle({}, said)).toBe("/code/app"); // one that names none can't be told apart
+  }
+  expect(await settle({ remote: "github.com/acme/other" }, {})).toBe("/code/app");
+});
+
+test("a folder says every remote it has", async () => {
+  const dir = tempDir();
+  cleanups.push(() => dir.cleanup());
+  const git = (...a: string[]) => expect(Bun.spawnSync(["git", "-C", dir.dir, ...a]).exitCode).toBe(0);
+  git("init", "-q");
+  git("remote", "add", "origin", "git@github.com:me/widget.git");
+  expect((await folderInfo(dir.dir)).remotes).toBeUndefined();
+  git("remote", "add", "upstream", "https://github.com/acme/widget");
+  expect(await folderInfo(dir.dir)).toMatchObject({ remote: "github.com/me/widget", remotes: ["github.com/me/widget", "github.com/acme/widget"] });
 });

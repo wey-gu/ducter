@@ -102,6 +102,8 @@ export interface FolderInfo {
   branches?: string[];
   /** D202: the repo's origin, normalized. */
   remote?: string;
+  /** D1283: every remote it has, normalized, when there are more than its origin: a fork names the repository it came from. */
+  remotes?: string[];
 }
 
 /** What the folder at `path` is here: missing, a plain folder, or a repo with its branches. */
@@ -116,6 +118,7 @@ export async function folderInfo(path: string, git: GitRun = realGit): Promise<F
   }
   const top = await repoTop(dir, git);
   if (!top) return { exists: true, kind: "folder", root: dir, name: basename(dir) };
-  const [b, remote] = await Promise.all([repoBranches(top, git), repoRemote(top, git)]);
-  return { exists: true, kind: "repo", root: top, name: basename(top), ...(b.defaultBranch ? { defaultBranch: b.defaultBranch } : {}), ...(b.branches.length ? { branches: b.branches } : {}), ...(remote ? { remote } : {}) };
+  const [b, remote, urls] = await Promise.all([repoBranches(top, git), repoRemote(top, git), git(top, ["config", "--get-regexp", "^remote\\..*\\.url$"])]);
+  const remotes = [...new Set(urls.ok ? urls.out.split("\n").map((l) => normalizeRemote(l.replace(/^\S+\s*/, ""))).filter(Boolean) : [])];
+  return { exists: true, kind: "repo", root: top, name: basename(top), ...(b.defaultBranch ? { defaultBranch: b.defaultBranch } : {}), ...(b.branches.length ? { branches: b.branches } : {}), ...(remote ? { remote } : {}), ...(remotes.some((r) => r !== remote) ? { remotes } : {}) };
 }

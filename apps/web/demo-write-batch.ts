@@ -3,7 +3,7 @@
 // frozen list are core's); no model and no account. What came of it is put in the Log as core writes it.
 //   DUCTER_PORT=7997 DEMO_LANG=zh DEMO_N=12 DEMO_STATE=open bun apps/web/demo-write-batch.ts
 //   DEMO_STATE: open; writing (5 done so far); all; some (one refused); unclear (one refused, one unclear, two never begun);
-//   DEMO_TASK=1: a task's card. DEMO_PLACE=id: the place's name isn't known.
+//   DEMO_TASK=1: a task's card. DEMO_PLACE=id: the place's name isn't known; long: it is too long for the question.
 // then open http://127.0.0.1:7997/app
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +27,7 @@ const notion = fakeNotion();
 if (!(await core.connections.add({ url: notion.url, token: "oct_test", name: "Notion" })).ok) throw new Error("the demo's catalog didn't connect");
 // A look that brings the place's name, as the partner's first step does.
 if (process.env.DEMO_PLACE !== "id") await core.connections.read({ role: "partner" }, "Notion", "notion.search", { query: "x" });
+if (process.env.DEMO_PLACE === "long") core.connections.nameOf = () => (zh ? "读书清单「2027 上半年」：朋友推荐的、读书会要读的、自己想读的，还有没决定要不要读的，都先放在这里，月底再一起整理" : "Reading list “first half of 2027”: from friends, for the book club, for myself, and the ones I can't decide on yet");
 
 const BOOKS: [string, string, string][] = zh
   ? [["百年孤独", "加西亚·马尔克斯", "朋友推荐，先读前三章看看节奏。"], ["活着", "余华", "春节在家读。"], ["边城", "沈从文", "中学读过一半，这次读完。"], ["看不见的城市", "伊塔洛·卡尔维诺", "每天一座城市。"], ["三体", "刘慈欣", "重读第二部，重点看黑暗森林那几章，顺便把里面提到的几个假设记下来，周末和读书会的人聊。"], ["围城", "钱锺书", "在图书馆预约了。"], ["呐喊", "鲁迅", ""], ["小王子", "圣埃克苏佩里", "给孩子读。"], ["城南旧事", "林海音", "借的，月底前还。"], ["人类群星闪耀时：十四篇历史特写，附译后记与年表", "斯特凡·茨威格", "通勤路上听。"], ["平凡的世界", "路遥", "三卷一起买。"], ["我与地坛", "史铁生", ""], ["长安的荔枝", "马伯庸", "一个下午能读完。"], ["瓦尔登湖", "梭罗", ""], ["月亮与六便士", "毛姆", ""], ["解忧杂货店", "东野圭吾", ""], ["文城", "余华", ""], ["额尔古纳河右岸", "迟子建", ""], ["白鹿原", "陈忠实", ""], ["棋王", "阿城", ""]]

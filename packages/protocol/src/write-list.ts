@@ -27,7 +27,7 @@ export interface WriteListAsk {
   /** The place by its name; absent: only its id is known, and `facts` says it. */
   where?: string;
   items: WriteListItem[];
-  /** The place's id when it has no name, and the account. */
+  /** The place's id when it has no name, its whole name when the question cut it, and the account. */
   facts?: GoesOut["facts"];
   /** What the service doesn't say of them (D1301), in words. */
   note?: string;
@@ -104,12 +104,12 @@ const WORDS = {
 };
 
 /** The card's own words: the question, its Go, and the facts a name can't carry. */
-export function listAsk(lang: LangTag | undefined, v: { n: number; where?: string; connection: string; place: string; account?: string }): { ask: string; goLabel: string; facts: GoesOut["facts"] } {
+export function listAsk(lang: LangTag | undefined, v: { n: number; where?: string; connection: string; place: string; /** `where` isn't all of its name. */ cut?: boolean; account?: string }): { ask: string; goLabel: string; facts: GoesOut["facts"] } {
   const w = words(WORDS, lang);
   return {
     ask: fill(v.where ? w.ask : w.askAt, { n: v.n, where: v.where ?? "", connection: v.connection }),
     goLabel: fill(w.go, { n: v.n }),
-    facts: [...(v.where ? [] : [{ label: w.place, value: v.place }]), ...(v.account ? [{ label: w.account, value: v.account }] : [])],
+    facts: [...(v.where && !v.cut ? [] : [{ label: w.place, value: v.place }]), ...(v.account ? [{ label: w.account, value: v.account }] : [])],
   };
 }
 

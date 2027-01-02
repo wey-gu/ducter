@@ -284,7 +284,8 @@ export function createRepoWhere(d: RepoWhereDeps): RepoWhereApi {
       if (!info.exists) return "missing";
       if (info.kind !== "repo") return "not_repo";
       const want = remote ? remoteKey(remote) : "";
-      if (want && info.remote && info.remote !== want) return "other_remote";
+      const its = [...(info.remote ? [info.remote] : []), ...(info.remotes ?? [])];
+      if (want && its.length && !its.includes(want)) return "other_remote"; // a fork of it, by any of its remotes, is it
       return "ok";
     },
     async copies(device, remote) {
@@ -784,7 +785,9 @@ export function createRoundPlaces(d: { where: RepoWhereApi; computers(): WhereCo
         return info === "offline" || info.exists ? { ok: true, place: { ...(rest as typeof place), device: idOf(c) } } : lack("missing", path);
       }
       if (c && path) {
-        const r = await d.where.check({ ...place, device: idOf(c) });
+        // What the record says is there: another repository in that folder by now isn't its code.
+        const recorded = [how.remote, named, place.clone].find((x): x is string => typeof x === "string" && !!x.trim());
+        const r = await d.where.check({ ...place, device: idOf(c) }, recorded);
         if (r === "ok" || r === "offline") return { ok: true, place: { ...(rest as typeof place), device: idOf(c) } };
       }
       const said = [how.remote, named, place.clone, path ? d.remoteOf?.(place) : undefined].find((x): x is string => typeof x === "string" && !!x.trim());

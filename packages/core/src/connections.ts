@@ -598,7 +598,7 @@ export function summarize(data: unknown): string {
 /** Fields that are the message, not the thing acted on: two drafts for the same thread are one target. */
 const WRITE_CONTENT_KEYS = new Set(["body", "text", "message", "content", "html", "description", "note", "draft", "comment", "snippet", "markdown"]);
 
-const stableJson = (v: unknown): string => {
+export const stableJson = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
   if (v && typeof v === "object") return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);

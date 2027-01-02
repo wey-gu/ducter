@@ -19,6 +19,12 @@ var batchBooks = map[i18n.Lang][][3]string{
 	i18n.EN: {{"Piranesi", "Susanna Clarke", "Recommended by a friend. Try the first three chapters."}, {"Stoner", "John Williams", ""}, {"Middlemarch", "George Eliot", ""}, {"Invisible Cities", "Italo Calvino", ""}, {"The Left Hand of Darkness", "Ursula K. Le Guin", "For the book club. Bring two questions to the meeting on Saturday."}, {"Gilead", "Marilynne Robinson", ""}, {"Dune", "Frank Herbert", ""}, {"Emma", "Jane Austen", ""}, {"Austerlitz", "W. G. Sebald", ""}, {"The Library Book: A Story of Books, Fire and the People Who Look After Them", "Susan Orlean", ""}, {"Beloved", "Toni Morrison", ""}, {"Kindred", "Octavia E. Butler", ""}},
 }
 
+// A long name as the question cuts it (write-list.ts's quotable), and whole.
+var batchLong = map[i18n.Lang][2]string{
+	i18n.ZH: {"读书清单'2027 上半年'：朋友推荐的、读书会要读的、自己想读…", "读书清单「2027 上半年」：朋友推荐的、读书会要读的、自己想读的，还有没决定要不要读的，都先放在这里，月底再一起整理"},
+	i18n.EN: {"Reading list 'first half of 2027': from friends, for the…", "Reading list “first half of 2027”: from friends, for the book club, for myself, and the ones I can't decide on yet"},
+}
+
 func batchCard(lang i18n.Lang, n int) protocol.Decision {
 	w := func(zh, en string) string { return pastWord(lang, zh, en) }
 	l := &protocol.WriteList{N: n, Where: w("读书清单", "Reading list"), Note: w("OOMOL 没说谁能看到，也没说能不能撤回。", "OOMOL doesn't say who can see it or whether it can be undone.")}
@@ -70,6 +76,7 @@ func TestWriteBatchCard(t *testing.T) {
 		}{
 			{name: "open2", n: 2, want: []string{L.T("wl.n", 2)}},
 			{name: "open12", n: 12, want: []string{L.T("wl.n", 12)}, not: []string{L.T("always.do"), L.T("ask.rest.open")}},
+			{name: "cut", n: 2, want: []string{batchLong[lang][0], batchLong[lang][1]}},
 			{name: "open20", n: 20, want: []string{L.T("wl.n", 20)}},
 			{name: "item", n: 12, open: 5, want: []string{batchBooks[lang][4][1], L.T("wl.n", 12)}},
 			{name: "writing", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, nil, 5)}, want: []string{L.T("wl.going", 5, 12)}, not: []string{L.T("wl.all", 12)}},
@@ -82,6 +89,11 @@ func TestWriteBatchCard(t *testing.T) {
 				app.Status = client.Connected
 				now := time.Now().UTC().Format(time.RFC3339Nano)
 				d := batchCard(lang, k.n)
+				if k.name == "cut" { // a place whose name is too long for the question
+					d.Write.Ask = strings.ReplaceAll(d.Write.Ask, d.Write.List.Where, batchLong[lang][0])
+					d.Question, d.Write.List.Where = "1. …\n\n"+d.Write.Ask, batchLong[lang][0]
+					d.Write.List.Facts = []protocol.GoesFact{{Label: pastWord(lang, "地方", "Place"), Value: batchLong[lang][1]}}
+				}
 				evs := []protocol.LogEvent{
 					protocol.NewEvent(1, now, "default", "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: pastWord(lang, "把这些书都加到我的读书清单里", "Add these books to my reading list")}),
 					protocol.NewEvent(2, now, "default", "channel", protocol.OriginPartner, protocol.KindDecision, d),

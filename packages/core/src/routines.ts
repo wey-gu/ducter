@@ -929,9 +929,13 @@ export function createRoutines(opts: {
   async function whereNow(s: State, place: Place | undefined, cur: Omit<Running, "taskId">): Promise<Place | undefined | "nowhere"> {
     const places = opts.places?.();
     if (!places || !place) return place;
+    const { state, place: had } = s.r;
+    // Paused, ended or set aside while it was looked for: no round opens, and nothing is asked about it.
+    const over = () => s.r.state !== state && s.r.state !== "active";
     const r = await places.settle(place);
+    if (over()) return "nowhere";
     if (r.ok) {
-      if (s.r.place && s.r.place.kind === r.place.kind && !samePlace(s.r.place, r.place)) setState(s, { place: r.place });
+      if (s.r.place && s.r.place === had && s.r.place.kind === r.place.kind && !samePlace(s.r.place, r.place)) setState(s, { place: r.place });
       return r.place;
     }
     // Its computer or the network is away: it passes by itself, so the round is tried again and the Auto never pauses for it.
@@ -940,6 +944,7 @@ export function createRoutines(opts: {
       return "nowhere";
     }
     const ways = await places.ways(r.lack);
+    if (over()) return "nowhere";
     afterFailure(s, cur, lackWords(s, r.lack, ways), { noRetry: true, counts: false });
     pause(s.r.routineId, "system", "place");
     s.missed = { ...(cur.observed ? { observed: cur.observed } : {}), ...(cur.detail ? { detail: cur.detail } : {}) };

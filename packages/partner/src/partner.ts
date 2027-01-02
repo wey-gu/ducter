@@ -5110,12 +5110,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       const { text, mark } = takeRecallMark(takeLaterMark(unmarked(a.text)).text);
       t.unshown = t.unshown?.filter((u) => u !== text.trim()); // called again by its right name
-      // D1284: unasked words with their reason. What was written before the call is the same again: said as this, once.
+      // D1284: unasked words with their reason. What was written before the call isn't shown beside them; unless these
+      // hold it, they are asked whether the person still needs any of it, as any line that wasn't shown.
       const why = t.unasked && !t.owes ? SAY_WHYS.find((w) => w === a.why) : undefined;
       if (why) {
         if (!text.trim()) return { ok: false, error: "text is empty: nothing was said." };
-        t.pending = null;
+        const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+        const wrote = t.pending?.trim();
+        (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
         withWhy(t, a, () => appendAiMsg(text, undefined, mark));
+        if (wrote && !flat(text).includes(flat(wrote))) notShown(t, wrote);
         t.toldAt = t.lookedUp ?? 0; // D1266: with nothing learnt since, a line after it ("Noted.") is the same told again
         return { ok: true, note: "They have it: never again in other words. End the turn without another line." };
       }

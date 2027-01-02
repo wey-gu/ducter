@@ -39,7 +39,7 @@ import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChec
 import type { Always } from "./always.ts";
 import { standable, writeTarget } from "./connections.ts";
 import type { StandingStore } from "./standing.ts";
-import { listItem, namedPlace, whyNotList } from "./write-list.ts";
+import { listItem, namedPlace, quotable, whyNotList } from "./write-list.ts";
 import { itemsIn, placeOf, reachesByInput, shapeOf } from "./write-reach.ts";
 
 /** A covered call recorded with one of these (the link's own reasons) got no answer: it may have happened. */
@@ -301,12 +301,14 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
         const account = q.account ?? (typeof inInput === "string" && inInput.trim() ? inInput.trim() : undefined);
         const now = await c.accountNow?.(q.connection, q.action, account);
         const unsaid = facts.reach === "unsaid";
-        if (unsaid && !now) return { refused: "nobody can say which account it goes to" };
+        // An account they or the model named is on the card only when the write is known to go there.
+        if ((unsaid || account) && !now) return { refused: account ? `this connection doesn't show an account "${account}" that it would go to; leave the account out, or name one it lists` : "nobody can say which account it goes to" };
         const seen: WriteChecked[] = [];
         for (const [ahead, input] of inputs.entries()) seen.push(await check({ ...asks, ...(account ? { account } : {}), input }, { facts, ...(now ? { now } : {}), ahead }));
         if (seen.some((g) => g.held === "stopped")) return { stopped: true };
-        const name = c.nameOf?.(facts.connectionId, place) ?? namedPlace(place);
-        const items = inputs.map((x) => listItem(x, [place], lang));
+        const whole = c.nameOf?.(facts.connectionId, place) ?? namedPlace(place);
+        const name = whole && (quotable(whole) || undefined);
+        const items = inputs.map((x) => listItem(x, lang));
         const run = seen.find((g) => g.run !== undefined)?.run;
         const go = seen[0]!.covered;
         if (go && c.runCovered && seen.every((g) => g.covered?.id === go.id)) {
@@ -339,7 +341,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
           if (!facts.inverse && !go.conn?.inverse) c.listEnded?.(q.connection, q.action, body, { id: list, standing: go.id, said: go.text, ...(go.by === "tap" ? { tapped: true } : {}), ...(q.taskId ? { taskId: q.taskId } : {}), ...(run !== undefined ? { run } : {}) });
           return { ran: body, go, ...(revoked ? { revoked } : {}) };
         }
-        const words = listAsk(lang, { n: inputs.length, ...(name ? { where: name } : {}), connection: facts.connection, place, ...(account ? { account } : {}) });
+        const words = listAsk(lang, { n: inputs.length, ...(name ? { where: name } : {}), connection: facts.connection, place: whole ?? place, ...(name && name !== whole ? { cut: true } : {}), ...(account ? { account } : {}) });
         const failedBefore = seen.find((g) => g.held === "lost") ?? seen.find((g) => g.held === "failed");
         const note = [failedBefore ? heldWords(lang, failedBefore.held as "lost" | "failed", facts.connection).trim() : "", unsaid ? unsaidNote(lang, facts.connection) : ""].filter(Boolean).join("\n");
         const list: WriteListAsk = { n: inputs.length, ...(name ? { where: name } : {}), items, ...(words.facts.length ? { facts: words.facts } : {}), ...(note ? { note } : {}) };

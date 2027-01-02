@@ -1,6 +1,7 @@
 // D1311 (#1054): an entry on a batch's card is drawn from what will be written: nothing in it is left out.
 import { expect, test } from "bun:test";
-import { listItem, namedPlace } from "../src/write-list.ts";
+import { listItem, namedPlace, quotable, whyNotList } from "../src/write-list.ts";
+import { addsSeveral } from "../src/write-reach.ts";
 import { listAsk, listTold, tallyOf } from "@ducter/protocol/src/write-list.ts";
 
 const PLACE = "7b2e4c1a-9d3f-4e5b-8a6c-1f2d3e4b5a60";
@@ -47,4 +48,32 @@ test("only every one of them written reads as all", () => {
   }
   expect(listTold({ n: 2, titles: ["A", "B"] })).toStartWith("NOT all done: 0 of 2");
   expect(tallyOf([{ s: "done" }], 3)).toMatchObject({ went: 1, left: 2, not: 2 });
+});
+
+test("nothing in an entry is left out because it looks like the place or isn't a word", () => {
+  const all = (x: object) => JSON.stringify(listItem({ folder: "Work", title: "A", ...x }));
+  expect(all({})).not.toContain("Work");
+  expect(all({ template: "Work" })).toContain('"Template","value":"Work"');
+  expect(all({ data: { rich_text: [{ text: { content: 512 } }, " pages"] } })).toContain("512 pages");
+});
+
+const facts = { connectionId: "c", connection: "Notes", action: "notes.create_page", reach: "unsaid", adds: true, destructive: false, floor: false } as never;
+const two = (x: object, y: object = { title: "B" }) => whyNotList(facts, [{ folder: "Work", ...x }, { folder: "Work", ...y }]);
+
+test("a title nobody can see is no title; one sent twice is refused", () => {
+  expect(two({ title: "A" })).toBeUndefined();
+  for (const title of ["\u200b\u202e", "\u3164", "\u2800"]) expect(two({ title })).toContain("nothing in it to show");
+  expect(listItem({ folder: "Work", title: "\u200b", text: "Buy milk" }).title).toBe("Buy milk");
+  expect(two({ title: "B" })).toContain("same as number 1");
+});
+
+test("one entry that adds several by itself is no entry of a list, as far as its input shows", () => {
+  for (const x of [{ titles: ["A", "C"] }, { title: ["A", "C"] }, { title: "A", children: [{ title: "C" }] }, { title: "A", items: [{ text: "x" }, { text: "y" }] }]) expect(addsSeveral(x)).toBe(true);
+  for (const x of [{ title: "A", tags: ["sf", "classic"] }, { title: "A", children: [{ type: "paragraph", paragraph: { rich_text: [{ text: { content: "x" } }] } }, { type: "divider", divider: {} }] }, { properties: { Shelves: ["a", "b"] } }]) expect(addsSeveral(x)).toBe(false);
+});
+
+test("a name is quoted on one short line", () => {
+  expect(quotable("读「完」\n的书")).toBe("读'完' 的书");
+  expect([...quotable("书".repeat(200))].length).toBeLessThanOrEqual(60);
+  expect(quotable("for the book club ".repeat(9))).toMatch(/(book|club|for|the)…$/); // never inside a word
 });

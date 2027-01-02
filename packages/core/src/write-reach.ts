@@ -131,24 +131,36 @@ export const plainId = (v: string | number): string => {
   return /^[0-9a-f]{32}$/i.test(bare) ? bare.toLowerCase() : s;
 };
 
+/** One field that says where a write goes: which field (`at`, its keys from the top), and what it says. */
+export interface WritePlace {
+  at: string;
+  value: string;
+}
+export const fieldAt = (path: readonly string[]): string => path.join("\0");
+
 /** Where a write goes, read from its own input: every field that says which thing, but for what the item itself holds. */
-export function placeOf(input: unknown): string[] {
-  const out = new Set<string>();
-  const walk = (v: unknown, holds: boolean, depth: number) => {
+export function placesOf(input: unknown): WritePlace[] {
+  const out = new Map<string, WritePlace>();
+  const walk = (v: unknown, holds: boolean, path: readonly string[], depth: number) => {
     if (depth > DEPTH) return;
-    if ((typeof v === "string" && v.trim()) || typeof v === "number") return void (holds && out.add(plainId(v)));
-    if (Array.isArray(v)) return v.forEach((x) => walk(x, holds, depth + 1));
+    if ((typeof v === "string" && v.trim()) || typeof v === "number") {
+      const p = { at: fieldAt(path), value: plainId(v) };
+      return void (holds && out.set(JSON.stringify(p), p));
+    }
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, holds, path, depth + 1));
     if (!isObj(v)) return;
     for (const [k, x] of Object.entries(v)) {
       const key = k.toLowerCase();
       if (OWN_KEYS.has(key) || LISTS.has(key) || LOOKS.has(key) || (key === "type" && typeof x === "string")) continue;
       const last = wordsOf(k).at(-1) ?? "";
-      walk(x, holds || CONTAINERS.has(last) || WHICH.has(last) || /.id$/.test(last), depth + 1);
+      walk(x, holds || CONTAINERS.has(last) || WHICH.has(last) || /.id$/.test(last), [...path, k], depth + 1);
     }
   };
-  walk(input, false, 0);
-  return [...out].sort();
+  walk(input, false, [], 0);
+  return [...out.values()];
 }
+/** The same, by what the fields say alone. */
+export const placeOf = (input: unknown): string[] => [...new Set(placesOf(input).map((p) => p.value))].sort();
 
 /** Whether its place is said by an id. Without one, its title may be what picks the thing it goes to. */
 const byId = (v: unknown, depth = 0): boolean =>
@@ -161,6 +173,24 @@ const byId = (v: unknown, depth = 0): boolean =>
         if (OWN_KEYS.has(key) || LISTS.has(key) || LOOKS.has(key)) return false;
         return (/id$/.test(wordsOf(k).at(-1) ?? "") && (typeof x === "string" ? !!x.trim() : typeof x === "number")) || byId(x, depth + 1);
       }));
+
+/** Lists of plain words that are still one thing: what it says, and how it is filed. */
+const ONE_THINGS = set("text body content markdown rich_text richtext children child block blocks cell cells tag tags label labels");
+/**
+ * Whether one call adds several things by itself, as far as its input shows: a list of things (`itemsIn`), a list of
+ * plain words in any field but those an item is known to have several of (`titles`, `names`), or what it holds having
+ * names of its own. A text its service cuts into several pages can't be told here.
+ */
+export function addsSeveral(input: unknown): boolean {
+  const walk = (v: unknown, key: string, inside: boolean): boolean => {
+    if (Array.isArray(v)) return (!ONE_THINGS.has(key) && v.filter((x) => !isObj(x) && !Array.isArray(x)).length > 1) || v.some((x) => (inside && isObj(x) && Object.keys(x).some((k) => NAMES.has(k.toLowerCase()))) || walk(x, key, inside));
+    return isObj(v) && Object.entries(v).some(([k, x]) => !OWN_KEYS.has(k.toLowerCase()) && walk(x, k.toLowerCase(), ["children", "blocks"].includes(k.toLowerCase())));
+  };
+  return itemsIn(input) > 1 || walk(input, "", false);
+}
+
+/** Whether there is anything in it to see: a letter, a digit, a mark or a sign, not only what no screen draws. */
+export const canBeSeen = (s: string): boolean => /[\p{L}\p{N}\p{P}\p{S}]/u.test(s.replace(/[\p{DI}\u2800]/gu, ""));
 
 // What an entry is drawn by on a card that holds several (write-list.ts).
 export const holdsWords = (key: string): boolean => TEXTS.has(key);

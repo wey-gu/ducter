@@ -202,7 +202,8 @@ card:
   which of the two it would be.
 - **An Auto with nowhere to work** (D1283) never gets as far as a task: before each round `routines.ts` reads its
   place (`createRoundPlaces`, `repo-where.ts`). Its repository is found again by its address on the same computer,
-  or cloned there, and kept. Otherwise every computer of the home is looked at (a copy, or whether its git can
+  or cloned there, and kept. Another repository in the recorded folder isn't it; a fork of it is, by any of its
+  remotes. Paused or ended while that is looked for, no round opens. Otherwise every computer of the home is looked at (a copy, or whether its git can
   read the repository; an offline one by what it last had), the Auto stops, and one card says why, from git's
   own answer, with the ways that would work: the computers that have or can fetch it, a sign-in to GitHub there
   (the code's card of `device-signin.md`, with no task behind it), or a folder among the projects known there.

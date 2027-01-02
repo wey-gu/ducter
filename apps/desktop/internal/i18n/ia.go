@@ -206,6 +206,7 @@ var zhIA = Table{
 	"tray.hide":        "不在菜单栏显示",
 	"tray.go":          "好：%s",
 	"tray.hold":        "先不用",
+	"tray.read":        "打开 Ducter，看过再定",
 	"tray.reply":       "回复…",
 	"tray.state.quiet": "没有待你处理的",
 
@@ -417,6 +418,7 @@ var enIA = Table{
 	"tray.hide":        "Don't Show in the Menu Bar",
 	"tray.go":          "Go: %s",
 	"tray.hold":        "Not now",
+	"tray.read":        "Open Ducter to read it all and decide",
 	"tray.reply":       "Reply…",
 	"tray.state.quiet": "Nothing needs you",
 

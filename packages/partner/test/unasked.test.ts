@@ -30,7 +30,7 @@ function setup(script: Script, nextRead?: ReturnType<typeof fakeCore>["core"]["n
 
 test("words of a turn the work opened are read with their reason, and still shown", async () => {
   const x = setup(async (_i, s) => {
-    s.say("The photos are being checked."); // written before the call: the same again, never a second message
+    s.say("The photos are being checked."); // written before the call: asked about after, never a second message by itself
     expect(await x.fc.callTool("say", { text: "All 3,412 photos are on the NAS.", why: "result" })).toMatchObject({ ok: true });
     s.end();
   });
@@ -39,6 +39,24 @@ test("words of a turn the work opened are read with their reason, and still show
   expect(x.said()).toEqual(["All 3,412 photos are on the NAS."]);
   expect(x.read).toMatchObject([{ text: "All 3,412 photos are on the NAS.", why: "result", tasks: ["t1"] }]);
   expect(x.inputs[0]).toContain(UNASKED_NOTE);
+});
+
+test("another thing written before say is not lost: it is asked about, unless say holds it", async () => {
+  const other = "All 3,412 photos are on the NAS, and 12 of them are damaged: the list is in damaged.txt.";
+  for (const [text, turns] of [["The NAS needs a new password: only you can set it.", 2], [`${other} The NAS needs a new password.`, 1]] as const) {
+    const x = setup(async (_i, s) => {
+      if (x.inputs.length === 1) {
+        s.say(other);
+        await x.fc.callTool("say", { text, why: "needs" });
+      }
+      s.end();
+    });
+    x.report("done", "copied; the NAS password expires today");
+    await x.partner.idle();
+    expect(x.said()).toEqual([text]);
+    expect(x.inputs).toHaveLength(turns);
+    if (turns === 2) expect(x.inputs[1]).toContain(other);
+  }
 });
 
 test("a line written after say, with nothing learnt since, is not said again (D1266)", async () => {

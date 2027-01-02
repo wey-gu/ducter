@@ -246,7 +246,9 @@ Auto (`packages/partner/src/unasked.ts`). Anything of the person's in the batch,
 asked for makes it an ordinary turn. The turn's input says so and names the three reasons; `say` carries the one that holds.
 At the turn's end each message is judged once (`packages/core/src/fold.ts`) and a `folded` event on the stream `fold`
 records it, with no words in it: shown by *card, files, question, why, look* or *no_look*; folded by *same* or *look*;
-`lines` is how many unread lines its subject would have. **Phase 1 is a shadow: nothing is held back.** A blocked report waits
+`lines` is how many unread lines its subject would have. **Phase 1 is a shadow: nothing is held back.** A line
+written before `say` isn't shown beside it; unless `say` holds the same words, the partner is asked whether the person still
+needs it (D1250's question). A blocked report waits
 in the partner's queue, up to 120 s, for the reading of whose step is next (`nextRead`); a newer report takes its place, and it
 survives a restart. What the card says is the one truth's to say (D1266, D1286, D1289), never this reading's.
 

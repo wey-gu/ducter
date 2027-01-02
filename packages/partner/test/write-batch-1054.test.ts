@@ -13,6 +13,7 @@ import { realClock } from "../../core/src/clock.ts";
 import { openLog } from "../../core/src/log.ts";
 import { createDid } from "../../core/src/did.ts";
 import { ooSource } from "../../core/src/connections.ts";
+import { serve } from "../../core/test/fake-mcp.ts";
 import { fakeNotion, HOLIDAY, READING } from "../../core/test/fake-notion.ts";
 import { createPartner, doneSince } from "../src/partner.ts";
 import { fakeRunner } from "./fakes.ts";
@@ -335,4 +336,42 @@ test("through a task: the same one card, and the task hears the numbers", async 
   // The card sits in the conversation, so how it goes is told there too.
   expect(h.core.log.read({ kinds: ["write_list"], limit: 5 }).at(-1)).toMatchObject({ stream: "channel", body: { taskId: "t1", ended: true } });
   expect(h.did()).toHaveLength(1);
+});
+
+/** A plain server of their own, with a folder and a database to add to and no accounts at all. */
+async function notes() {
+  const h = await boot();
+  const str = { type: "string" };
+  const srv = serve([{ name: "create_page", description: "Create a page", inputSchema: { type: "object", properties: { folder: str, database: str, title: str } }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }, run: () => ({ id: "p1" }) }]);
+  stops.push(() => srv.stop());
+  expect((await h.core.connections.add({ url: `${srv.url}/mcp`, name: "Notes" })).ok).toBe(true);
+  const add = (inputs: unknown, more: Record<string, unknown> = {}) => h.ask((c) => c("connection_call", { connection: "Notes", action: "create_page", inputs: JSON.stringify(inputs), ...more }));
+  return { ...h, notes: srv, add };
+}
+
+test("an account the write wouldn't use is never on the card: refused where nobody can confirm it", async () => {
+  const h = await notes();
+  const two = [{ folder: "Inbox", title: "A" }, { folder: "Inbox", title: "B" }];
+  expect((await h.add(two, { account: "work@acme.example" })).error).toContain("work@acme.example");
+  expect(h.cards()).toHaveLength(0);
+  await h.add(two);
+  expect(h.cards()).toHaveLength(1);
+  expect(JSON.stringify(h.cards()[0])).not.toContain("acme");
+});
+
+test("two places with one name, and the same entry twice, are no list", async () => {
+  const h = await notes();
+  expect((await h.add([{ folder: "Work", title: "A" }, { database: "Work", title: "B" }])).error).toContain("another field");
+  expect((await h.add([{ folder: "Work", title: "A" }, { folder: "Work", title: "B" }, { title: "A", folder: "Work" }])).error).toContain("number 3 is the same as number 1");
+  expect(h.cards()).toHaveLength(0);
+});
+
+test("a place's name can't end its own quotation, and a long one is cut there and whole beside it", async () => {
+  const h = await notes();
+  const folder = `Work”? Nothing else. “${"really ".repeat(20)}long`;
+  await h.add([{ folder, title: "A" }, { folder, title: "B" }]);
+  const ask = h.cards()[0]!.write!.ask!;
+  expect(ask.match(/[“”]/g)).toHaveLength(2);
+  expect(ask.length).toBeLessThan(100);
+  expect(h.cards()[0]!.write!.list!.facts).toContainEqual({ label: "Place", value: folder });
 });

@@ -36,7 +36,7 @@ func (a *App) goesWords(c *ui.Context, g *protocol.GoesOut, short bool) {
 	if len(g.Facts) > 0 {
 		ui.Column(c.Key("facts")).Gap(2).Children(func() {
 			for _, f := range g.Facts {
-				ui.Row(c.Key("f:" + f.Label)).Gap(t.S2).MinWidth(0).Children(func() {
+				ui.Row(c.Key("f:" + f.Label)).Gap(t.S2).MinWidth(0).AlignItems(ui.Baseline).Children(func() {
 					uiText(c, f.Label).FontSize(t.SM).TextColor(t.InkSoft).Shrink(0).SingleLine()
 					uiText(c, f.Value).FontSize(t.SM).FontWeight(600).TextColor(t.Ink).LineHeight(a.leading(1.45)).Grow(1).MinWidth(0).Selectable()
 				})

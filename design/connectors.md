@@ -1259,7 +1259,9 @@ A connection write is one object from staging to outcome, for every connection a
    with `of: {list, i, n}`, and a `write_list` event after each says how it goes (the clients' one
    source for it, the latest wins). The batch's own record ends with `came` and is the one wake.
    `recoverLists` at a start goes on with those that never began, never with one that did.
-   `writeGoes.attemptList` decides first whether a kept go covers them all.
+   `writeGoes.attemptList` decides first whether a kept go covers them all, and refuses an account it can't confirm.
+   Outside a window there is no Go for it (`push.ts` `goReads`, the Mac's `tray.go`): an iPhone's alert goes without the
+   decision's id there, since its buttons come with the id.
 
 *The calendar is an instance, not a special case:* its `propose` stages through the same
 `connections.stage` with `quietDone`; its old subscriber is gone. The zone, all-day, title/where/

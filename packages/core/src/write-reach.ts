@@ -107,8 +107,19 @@ const bare = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
 const MENTION = /@(?=\S)|\[~|<(!|at\b|mention|user)/i;
 const ADDRESS = /[\w.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+/gi;
 
-/** Whether this very input holds a field the screen doesn't know, or mentions someone, whatever its schema said. */
-export function reachesByInput(input: unknown): boolean {
+/** A column for somebody: what stands in it names them. */
+const SOMEBODY = /^(assign|attendee|participant|recipient|guest|invit|member|collaborat|contact|watcher|follower|subscriber|reviewer|approver)/;
+const namesOne = (k: string, x: unknown): boolean => {
+  const said = (Array.isArray(x) ? x : [x]).filter((v) => typeof v === "string");
+  return said.some((v) => v.match(ADDRESS)) || (said.length > 0 && wordsOf(k).some((w) => SOMEBODY.test(w)));
+};
+
+/**
+ * Whether this very input holds a field the screen doesn't know, or mentions someone, whatever its schema said.
+ * `read`: the person reads all of it on a card first, so a column's name is their own word (Published, Review) and
+ * only what stands in it is judged.
+ */
+export function reachesByInput(input: unknown, read = false): boolean {
   const walk = (v: unknown, inside: boolean, own: boolean, depth: number): boolean => {
     if (depth > DEPTH) return true; // too deep to read: can't tell
     if (typeof v === "string") return MENTION.test(bare(v).replace(ADDRESS, ""));
@@ -116,7 +127,7 @@ export function reachesByInput(input: unknown): boolean {
     if (!isObj(v)) return false;
     return Object.entries(v).some(([k, x]) => {
       // `own`: the person's own names for an item's fields; one with a bare value may still be the service's.
-      if (own ? !isObj(x) && wordsOf(k).some((w) => TELLS.test(w)) : !knownField(k, inside)) return true;
+      if (own ? !isObj(x) && wordsOf(k).some((w) => TELLS.test(w)) && (!read || namesOne(k, x)) : !knownField(k, inside)) return true;
       const key = k.toLowerCase();
       return walk(x, inside || own || LISTS.has(key) || OWN_KEYS.has(key), OWN_KEYS.has(key), depth + 1);
     });
@@ -125,30 +136,42 @@ export function reachesByInput(input: unknown): boolean {
 }
 
 /** The same id written two ways (Notion's with and without dashes) is one. */
-const plainId = (v: string | number): string => {
+export const plainId = (v: string | number): string => {
   const s = String(v).trim();
   const bare = s.replace(/-/g, "");
   return /^[0-9a-f]{32}$/i.test(bare) ? bare.toLowerCase() : s;
 };
 
+/** One field that says where a write goes: which field (`at`, its keys from the top), and what it says. */
+export interface WritePlace {
+  at: string;
+  value: string;
+}
+export const fieldAt = (path: readonly string[]): string => path.join("\0");
+
 /** Where a write goes, read from its own input: every field that says which thing, but for what the item itself holds. */
-export function placeOf(input: unknown): string[] {
-  const out = new Set<string>();
-  const walk = (v: unknown, holds: boolean, depth: number) => {
+export function placesOf(input: unknown): WritePlace[] {
+  const out = new Map<string, WritePlace>();
+  const walk = (v: unknown, holds: boolean, path: readonly string[], depth: number) => {
     if (depth > DEPTH) return;
-    if ((typeof v === "string" && v.trim()) || typeof v === "number") return void (holds && out.add(plainId(v)));
-    if (Array.isArray(v)) return v.forEach((x) => walk(x, holds, depth + 1));
+    if ((typeof v === "string" && v.trim()) || typeof v === "number") {
+      const p = { at: fieldAt(path), value: plainId(v) };
+      return void (holds && out.set(JSON.stringify(p), p));
+    }
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, holds, path, depth + 1));
     if (!isObj(v)) return;
     for (const [k, x] of Object.entries(v)) {
       const key = k.toLowerCase();
       if (OWN_KEYS.has(key) || LISTS.has(key) || LOOKS.has(key) || (key === "type" && typeof x === "string")) continue;
       const last = wordsOf(k).at(-1) ?? "";
-      walk(x, holds || CONTAINERS.has(last) || WHICH.has(last) || /.id$/.test(last), depth + 1);
+      walk(x, holds || CONTAINERS.has(last) || WHICH.has(last) || /.id$/.test(last), [...path, k], depth + 1);
     }
   };
-  walk(input, false, 0);
-  return [...out].sort();
+  walk(input, false, [], 0);
+  return [...out.values()];
 }
+/** The same, by what the fields say alone. */
+export const placeOf = (input: unknown): string[] => [...new Set(placesOf(input).map((p) => p.value))].sort();
 
 /** Whether its place is said by an id. Without one, its title may be what picks the thing it goes to. */
 const byId = (v: unknown, depth = 0): boolean =>
@@ -161,6 +184,58 @@ const byId = (v: unknown, depth = 0): boolean =>
         if (OWN_KEYS.has(key) || LISTS.has(key) || LOOKS.has(key)) return false;
         return (/id$/.test(wordsOf(k).at(-1) ?? "") && (typeof x === "string" ? !!x.trim() : typeof x === "number")) || byId(x, depth + 1);
       }));
+
+/** Lists of plain words that are still one thing: what it says, and how it is filed. */
+const ONE_THINGS = set("text body content markdown rich_text richtext children child block blocks cell cells tag tags label labels");
+/** A column's own kinds that hold several values. */
+const VALUES = set("multi_select relation files");
+/** One value of a column, whole on the card: a bare one, or a name or an id and nothing beside it. What a relation points at is there already, so it is an id. */
+const isValue = (x: unknown, kind?: string): boolean => {
+  // A file already on the web: its name and its address, both shown.
+  if (kind === "files") return isObj(x) && Object.entries(x).every(([k, v]) => (k === "external" && isObj(v) ? Object.keys(v).join() === "url" && isValue(v.url) : ["name", "url", "type"].includes(k) && isValue(v))) && isValue(x.name);
+  const es = isObj(x) ? Object.entries(x) : [];
+  const v = isObj(x) ? (es.length === 1 && (es[0]![0] === "id" || (es[0]![0] === "name" && kind !== "relation")) ? es[0]![1] : undefined) : x;
+  return typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && canBeSeen(v));
+};
+/** What a piece of rich text is made of: its words and how they look. */
+const PIECE = set("type text plain_text content href link url annotations bold italic strikethrough underline code color equation expression");
+const isPiece = (x: unknown): boolean => !Array.isArray(x) && (!isObj(x) || Object.entries(x).every(([k, v]) => PIECE.has(k) && isPiece(v)));
+/** A column's own kinds that hold one value with parts of its own. */
+const PARTS = set("select status date");
+/** Whether one column of an entry holds more than values of its own (`isValue`) or its words: a list or a thing of any other kind. */
+function columnAdds(v: unknown): boolean {
+  if (Array.isArray(v)) return !v.every((x) => isValue(x));
+  if (!isObj(v)) return false;
+  const ks = Object.keys(v);
+  return Object.entries(v).some(([k, x]) => {
+    if (Array.isArray(x)) return ["rich_text", "richtext", "title"].includes(k) ? !x.every(isPiece) || x.filter((y) => !isObj(y)).length > 1 : !VALUES.has(k) || !x.every((y) => isValue(y, k));
+    if (isObj(x)) return !PARTS.has(k) || Object.values(x).some((y) => !!y && typeof y === "object");
+    return NAMES.has(k) && ks.some((o) => TEXTS.has(o)); // a title and a text of its own: a page
+  });
+}
+/**
+ * Whether one call adds several things by itself, as far as its input shows: a list of things (`itemsIn`), a list of
+ * plain words in any field but those an item is known to have several of (`titles`, `names`), or what it holds having
+ * names of its own. Several values of one of its own columns (two tags, two authors) are values. A text its service cuts into several pages can't be told here.
+ */
+export function addsSeveral(input: unknown): boolean {
+  const walk = (v: unknown, key: string, inside: boolean): boolean => {
+    if (Array.isArray(v)) return (!ONE_THINGS.has(key) && v.filter((x) => !isObj(x) && !Array.isArray(x)).length > 1) || v.some((x) => (inside && isObj(x) && Object.keys(x).some((k) => NAMES.has(k.toLowerCase()))) || walk(x, key, inside));
+    return isObj(v) && Object.entries(v).some(([k, x]) => OWN_KEYS.has(k.toLowerCase()) && isObj(x) ? Object.values(x).some((c) => columnAdds(c)) : walk(x, k.toLowerCase(), ["children", "blocks"].includes(k.toLowerCase())));
+  };
+  return itemsIn(input, false) > 1 || walk(input, "", false);
+}
+
+/** Whether there is anything in it to see: a letter, a digit, a mark or a sign, not only what no screen draws. */
+export const canBeSeen = (s: string): boolean => /[\p{L}\p{N}\p{P}\p{S}]/u.test(s.replace(/[\p{DI}\u2800]/gu, ""));
+
+// What an entry is drawn by on a card that holds several (write-list.ts).
+export const holdsWords = (key: string): boolean => TEXTS.has(key);
+export const isName = (key: string): boolean => NAMES.has(key);
+export const isItemList = (key: string): boolean => LISTS.has(key);
+export const isOwnKeys = (key: string): boolean => OWN_KEYS.has(key);
+/** A word of the service's own that only says what kind the next field is. */
+export const aboutShape = (key: string, v: unknown): boolean => (key === "type" || key === "object") && typeof v === "string" && knownField(v, true);
 
 /** One call with its own words taken out: 0 plain words, w words with more in them (by their mark), v a value, o an object, l a list, b a list that is part of the words (each kind of item once). */
 type Shape = 0 | { w: string } | { v: unknown } | { o: Record<string, Shape> } | { l: Shape[] } | { b: Shape[] };
@@ -239,12 +314,12 @@ const fits = (was: Shape, now: Shape): boolean => {
 /** Whether a call is one they let go, with other words in it: the same fields or fewer words, every other value the same. */
 export const sameCall = (was: string, now: string): boolean => fits(JSON.parse(was) as Shape, JSON.parse(now) as Shape);
 
-/** How many things one call writes: its longest list of things, what each says aside. */
-export function itemsIn(input: unknown): number {
+/** How many things one call writes: its longest list of things, what each says aside (`own` false: nor what its own columns hold). */
+export function itemsIn(input: unknown, own = true): number {
   let most = 1;
   const walk = (v: unknown) => {
     if (Array.isArray(v)) (most = Math.max(most, v.filter(isObj).length)), v.forEach(walk);
-    else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (!LISTS.has(k.toLowerCase())) walk(x);
+    else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (!LISTS.has(k.toLowerCase()) && (own || !OWN_KEYS.has(k.toLowerCase()) || !isObj(x))) walk(x);
   };
   walk(input);
   return most;
@@ -326,7 +401,7 @@ export function namesById(data: unknown): Map<string, string> {
     if (idLike(v.id)) {
       const titled = isObj(v.properties) ? Object.values(v.properties).find((p) => isObj(p) && Array.isArray(p.title)) : undefined;
       const name = [v.title, v.name, v.displayName, titled].map((x) => textOf(x)?.trim()).find(Boolean);
-      if (name) out.set(plainId(v.id), [...name.replace(/\s+/g, " ")].slice(0, 60).join(""));
+      if (name) out.set(plainId(v.id), [...name.replace(/\s+/g, " ")].slice(0, 120).join("")); // longer than any name namesOnly lets by: a card never says half of one
     }
     for (const x of Object.values(v)) walk(x, depth + 1);
   };

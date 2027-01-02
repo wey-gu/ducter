@@ -26,6 +26,8 @@ export interface DeviceSignInAsk {
   until: string;
   /** The CLI whose own status command Ducter runs to see the person signed in; absent: the task says so. */
   cli?: DeviceCli;
+  /** D1283: the computer it signs in, by name, where no task says it. */
+  on?: string;
 }
 
 export type DeviceCli = "gh" | "codex" | "claude" | "az" | "gcloud" | "wrangler";

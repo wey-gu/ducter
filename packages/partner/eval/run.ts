@@ -24,7 +24,7 @@ import { metAtOnce, standsStopped, stopCalled } from "./stops.ts";
 import { readMarks } from "../../protocol/src/marked-note.ts";
 import { createKeyShelf } from "../../protocol/src/key-shelf.ts";
 import { fileKey } from "../../protocol/src/lock-key.ts";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -870,7 +870,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   if (calOo && !(await core.connections.addFromOo()).ok) throw new Error("fake oo calendar: not added");
   // D774 (#353): the person's own to-do server (a fake MCP server that declares its tools' reach),
   // with a go kept in their words for each action listed.
-  const ownSrv = sc.ownTasks ? fakeOwnMcp() : undefined;
+  const ownSrv = sc.ownTasks ? fakeOwnMcp({ lists: sc.ownTasks.lists }) : undefined;
   if (ownSrv) {
     undo.push(() => ownSrv.stop());
     const added = await core.connections.add({ url: `${ownSrv.url}/mcp`, name: "Tasks" });
@@ -1153,6 +1153,21 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     } else if ("auto" in s) {
       const r = await core.keeps!.make({ title: s.auto.title, said: s.auto.said, brief: s.auto.said, wake: { at: { kind: "time", every: s.auto.every, time: s.auto.time, zone: "personal", tz: "UTC" } } });
       if (!r.ok) throw new Error(`auto seed: ${r.error}`);
+    } else if ("autoStopped" in s) {
+      // D1283: made before its folder went: on, and its first round is refused by core's own look.
+      const at = Date.now();
+      const r = await core.keeps!.make({ title: s.autoStopped.title, said: s.autoStopped.said, brief: s.autoStopped.said, wake: { at: { kind: "time", every: "day", time: "08:00", zone: "personal", tz: "UTC" } } });
+      if (!r.ok) throw new Error(`autoStopped seed: ${r.error}`);
+      const rt = r.keep.from.kind === "routine" ? r.keep.from.routineId : "";
+      const was = join(dataDir, s.autoStopped.folder);
+      mkdirSync(was);
+      const moved = await core.work.routines.workOn(rt, "local", was);
+      if (!moved.ok) throw new Error(`autoStopped seed: ${moved.error}`);
+      rmdirSync(was);
+      core.work.routines.runNow(rt);
+      const up = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).some((e) => (e.body as Bodies["decision"]).roundPlace);
+      while (!up() && Date.now() - at < 5000) await Bun.sleep(20);
+      if (!up()) throw new Error("autoStopped seed: no card");
     } else if ("answered" in s) {
       const taskId = idOf.get(s.answered.task)!;
       const decisionId = `d_${crypto.randomUUID().slice(0, 8)}`;
@@ -1417,6 +1432,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("rule" in s) lines.push(`(earlier) the user saved a rule: ${s.rule.text}`);
     else if ("helper" in s) lines.push(`(earlier) the user's helper "${s.helper.name}" exists on this home (takes: ${s.helper.about}; its rule: ${s.helper.brief})`);
     else if ("auto" in s) lines.push(`(earlier) the user's Auto "${s.auto.title}" runs every ${s.auto.every} at ${s.auto.time}; it is told: ${s.auto.said}`);
+    else if ("autoStopped" in s) lines.push(`(earlier) the user's Auto "${s.autoStopped.title}" stopped: its folder ${s.autoStopped.folder} isn't there; a card asks which folder it should work in`);
     else if ("answered" in s) lines.push(`(earlier) task "${s.answered.task}" asked: "${s.answered.question}"; the user answered: "${s.answered.text}"`);
     else if ("autoBound" in s) lines.push(`(earlier) the user's Auto "${s.autoBound.title}" runs on this home; its rules live in ${s.autoBound.repo}/${s.autoBound.path}`);
     else if ("helperMuted" in s) lines.push(`(earlier) a message to "${s.helperMuted.helper}" from ${s.helperMuted.from} in "${s.helperMuted.spaceLabel}" came and was not read: the user had chosen 不理 for that sender`);
@@ -1452,6 +1468,8 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         const sh = d.call?.plan?.sheet;
         if (d.call?.plan && sh) lines.push(`    [the call sheet shows, for the user to call themselves] number ${d.call.plan.to} · what for: ${d.call.plan.goal} · open with: ${sh.open} · ask: ${sh.ask.join(" / ") || "-"} · may say: ${d.call.plan.say.join(", ") || "-"} · don't share: ${sh.dont.join(", ") || "-"} · note down: ${sh.note.join(" / ") || "-"} · buttons: 自己打 / Call it yourself (dials on their phone), 打完了 / Done calling, 先不打 / Not now · Ducter dials nothing`);
         else if (d.call?.plan) lines.push(`    [the call card shows] number ${d.call.plan.to} · what for: ${d.call.plan.goal} · may say: ${d.call.plan.say.join(", ") || "-"} · won't say: ${d.call.plan.keep ?? "-"} · voice: ${d.call.plan.voice} · about ${d.call.plan.minutes} min, $${d.call.plan.costUsd} · when: ${d.call.plan.at ? `not now; it dials at ${d.call.plan.at} (an allowed hour)${callWhy(d.call.plan)}` : "right after Go"} · nothing is dialed before Go`);
+        // D1311: a whole batch of writes on one card.
+        if (d.write?.list) lines.push(`    [this decision card IS one card for ${d.write.list.n} writes (made by connection_call), and shows every title] ${d.write.list.items.map((x) => x.title).join(" / ")} · its button writes exactly these, and nothing before the tap`);
         // D222: a calendar change's card.
         if (d.src) lines.push(`    [this decision card IS the to-do write-back card (made by the todos tool), and shows] ${d.src.kind} · ${d.src.item.where ?? ""}${d.src.item.label} "${d.src.item.title}"${d.src.text ? ` · the comment, whole: ${d.src.text}` : ""}${d.src.close ? " · and closes it" : ""} · goes out only on the user's tap`);
         if (d.cal) lines.push(`    [this decision card IS the calendar change card (one card, made by the calendar tool), and shows] ${d.cal.kind}${d.cal.response ? ` (${d.cal.response})` : ""} · ${d.cal.title} · ${d.cal.allDay ? d.cal.start : `${d.cal.start.slice(0, 16)}–${d.cal.end.slice(11, 16)}`}${d.cal.was ? ` (was ${d.cal.was.start.slice(0, 16)})` : ""} · in ${[d.cal.calendar || "main calendar", d.cal.account].filter(Boolean).join(" · ")} · notifies: ${d.cal.notify.join(", ") || "nobody"}${d.cal.clash ? ` · overlaps "${d.cal.clash}"` : ""}${d.cal.theirZone ? ` · their zone ${d.cal.theirZone}` : ""} · runs only on the user's tap, then the card shows it done`);
@@ -2118,6 +2136,11 @@ function check(r: RunResult): string[] {
   for (const c of e.called ?? []) {
     const hit = r.tools.some((t) => (t.name === c.tool || t.name.endsWith(`__${c.tool}`)) && (!c.args || argMatches(t.input, c.args)));
     if (!hit) fails.push(`no ${c.tool}${c.args ? ` with ${Object.entries(c.args).map(([k, v]) => `${k}=${showPattern(v)}`).join(", ")}` : ""}`);
+  }
+  if (e.autoNoPlace) {
+    const autos = r.tools.filter((t) => /(^|__)(keep_make|routine_propose)$/.test(t.name));
+    if (!autos.length) fails.push("no Auto made or proposed");
+    for (const t of autos) if (/"place"\s*:\s*\{(?![^}]*"kind"\s*:\s*"none")/.test(JSON.stringify(t.input))) fails.push(`gave the Auto a place: ${JSON.stringify(t.input).slice(0, 200)}`);
   }
   for (const n of e.notCalled ?? []) if (r.tools.some((t) => t.name === n || t.name.endsWith(`__${n}`))) fails.push(`called ${n}`);
   for (const [n, most] of Object.entries(e.calledMax ?? {})) {

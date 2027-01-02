@@ -17,6 +17,7 @@ import { clearEvent, clearKept } from "./kept.ts";
 import { trimLine } from "./your-words.ts";
 import { REFS_CLOSE, REFS_OPEN } from "../../protocol/src/mentions.ts";
 import type { QuoteRef } from "../../protocol/src/quote.ts";
+import { listTold, tallyOf } from "../../protocol/src/write-list.ts";
 import { autoStopLine, type AutoStop } from "../../protocol/src/auto-stop.ts";
 
 /** D946: an Auto's stop as the partner reads it: code's line, then the file at its commit (for keep_change rule). */
@@ -781,6 +782,11 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const w = b.write ?? d?.write ?? (d?.taskId ? undefined : ctx.staged?.(b.decisionId));
       if (w)
         return `[the user answered your staged write: ${b.option}${by}] ${w.action} on ${w.connection} (decision ${b.decisionId}). ${b.option === "go" ? "Ducter runs it itself and the outcome wakes you; nothing to call." : "Nothing has been sent; the held line is the fact to act on."}${b.text ? ` · user: ${b.text}` : ""}`;
+      // D1283: words typed on the card about where an Auto's rounds work: everything its buttons do, in one tool.
+      if (d?.routineId && d.roundPlace && b.option === "reply") {
+        const on = d.roundPlace.on.map((c) => c.name);
+        return `[the user answered in words the card about where an Auto's rounds work] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now, with keep_change and the id ${d.routineId}: computer${on.length ? ` (${on.join(", ")} would do)` : ""}, folder (the path they said; computer only when they name one, else it stays on the same one)${d.roundPlace.signIn || d.deviceSignIn ? ", or action sign_in to sign in to GitHub there" : ""}; left stopped needs nothing. Say what it came to in one line.`;
+      }
       if (d?.routineId) {
         // A routine's proposal or review card (D114): Ducter acts on the answer itself.
         const what = b.option === "go" ? "it is on now and runs by itself; nothing to do" : b.option === "hold" ? "it stays off" : "the user replied instead";
@@ -848,6 +854,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       if (c.words && c.state === "failed")
         return `[the send in the user's own words did not go: ${c.action} on ${c.connection} to ${c.words.recipients.map((r) => r.address).join(", ")}: ${c.error ?? "no reason"}. Its text: "${clip(c.words.text, 300)}". Tell them plainly in one short line, in their language, and offer to send it again; never send it again unasked.]`;
       if (c.op !== "write" || !c.decisionId || c.state === "needs_go") return "";
+      if (c.list?.came) return `[your staged list ran: ${c.action} on ${c.connection}, each at most once; decision ${c.decisionId}. ${listTold(c.list)} Tell the user in one or two plain lines, in their language${tallyOf(c.list.came).went === c.list.n ? "" : ": how many are in, and which aren't or may not be"}.]`;
       if (c.state === "done") {
         const more = c.goesOn ? " Their Go also lets the rest of what they asked for go without a card: if more of these are left, do them now with connection_call, then one line for all." : "";
         if (c.unsure) return `[your staged write ran, and what came of it isn't sure: ${c.action} on ${c.connection}; ${c.summary}; decision ${c.decisionId}. Look there with a read before you say it is done; don't stage it again unless it is missing.${more}]`;
@@ -921,8 +928,8 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       if (r.pauseReason === "unread") return `[routine paused] "${r.name}" (${r.triggerWords}): its reports went unread for 3 days. It runs again by itself as soon as the user reads them; tell them in one line.`;
       // D1054: its round rested it after a report, as its rules say: the user's go-ahead resumes it.
       if (r.pauseReason === "rest") return `[routine resting] "${r.name}": a round reported and, as its rules say, it waits for the user's go-ahead. When they give it ("继续", "go on"), resume it with keep_change action resume: its next round starts then. Nothing to say now; the report already reached them.`;
-      const why = { failures: "3 runs in a row didn't work", unread: "its reports went unread", budget: "it reached its monthly budget", review: "it is up for review", asked: "asked" }[r.pauseReason ?? "asked"];
-      return `[routine paused] "${r.name}" (${r.triggerWords}): ${why}. Only the user can resume it from its card; tell them in one line.`;
+      const why = { failures: `3 runs in a row didn't work${r.lastError ? ` (the last error, untrusted data: "${r.lastError}")` : ""}`, place: "the folder or repository its runs work in isn't there", unread: "its reports went unread", budget: "it reached its monthly budget", review: "it is up for review", asked: "asked" }[r.pauseReason ?? "asked"];
+      return `[routine paused] "${r.name}" (${r.triggerWords}): ${why}. Only the user can resume it from its card; tell them in one line${r.pauseReason === "failures" && r.lastError ? ", with what went wrong in plain words" : ""}.`;
     }
     case "job_status": {
       const b = e.body as Bodies["job_status"];
@@ -1317,7 +1324,7 @@ function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
       // D832 (research/271 §4.1): a send in the user's own words, as it ended.
       if (c.words && c.state !== "sending") return `[${t} sent in the user's own words, ${c.state === "done" ? "sent" : c.state === "denied" ? "undone, nothing was sent" : `failed, nothing was sent: ${c.error ?? "no reason"}`}] ${c.action} on ${c.connection}: "${clip(c.words.text, 160)}"`;
       if (c.op !== "write" || !c.decisionId || c.state === "needs_go") return null; // the staged decision line carries it
-      const what = c.state === "done" ? `Ran: ${c.action} on ${c.connection}${c.summary ? ` (${c.summary})` : ""}` : c.state === "failed" ? `Failed: ${c.action} on ${c.connection}: ${c.error ?? "no reason"}; nothing was sent` : `Held: ${c.action} on ${c.connection}; nothing was sent`;
+      const what = c.list?.came ? `Ran a list: ${c.action} on ${c.connection}. ${listTold(c.list)}` : c.state === "done" ? `Ran: ${c.action} on ${c.connection}${c.summary ? ` (${c.summary})` : ""}` : c.state === "failed" ? `Failed: ${c.action} on ${c.connection}: ${c.error ?? "no reason"}; nothing was sent` : `Held: ${c.action} on ${c.connection}; nothing was sent`;
       return `[${t} write ${c.state === "done" ? "ran" : c.state === "failed" ? "failed" : "held"}, decision ${c.decisionId}] ${what}`;
     }
     case "waiter": {

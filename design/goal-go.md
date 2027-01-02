@@ -262,6 +262,7 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 | A review posted after a round, or as the permission is given | yes, `byRule` | yes | |
 | Files brought, or handed on with files | yes, `byRule` | yes, also while they travel | |
 | A write in a connection, asked by a task | yes, `byRule` | yes | |
+| A list of writes that goes as one (D1311) | yes, `byRule` | yes, before each of them; the rest are left, and named to who asked | |
 | The same in the partner's own turn | no | yes | there is no task; that turn's words are what it acts on |
 | The comment (and close) on an issue when its task is done | yes, `byRule` | yes, before each of the two | |
 | The comment before a hand-over | what they say meanwhile, `byRule` | yes, before each comment | no task exists yet; handing over is their own act of that moment |
@@ -282,7 +283,7 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 | A review after a round | that draft waits at that commit, in every later round, and no card brings it back by itself | that round's reviews wait, or the pull request it names, in any round | a Go on its card, or the last words about it, also for its next commits | waits | waits |
 | The comment when a task is done | a card | a card | a Go on that card, or the last words about it | a card | a card |
 | Files | a card, for these files | a card | a Go on that card, or the last words about them | nothing comes | nothing comes |
-| A task's write in a connection | a card, for that kind of write in this task | a card | a Go on such a card; typed words lift nothing (they may be about another one) | a card | a card |
+| A task's write in a connection, or a list of them (D1311) | a card, for that kind of write in this task | a card; while a list goes, the rest of it stays unwritten | a Go on such a card; typed words lift nothing (they may be about another one) | a card | a card |
 | The comments before a hand-over | (no card of its own) | the rest aren't written; the brief and the card of the work name them | | a take-back does the same | no task yet |
 | `pr_finish` | holds | holds, by its own reading | read with everything since | looks anew at whatever they did | the same |
 

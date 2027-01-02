@@ -243,6 +243,12 @@ async function cloneSpot(p: { repoPath: string; clone?: string; worktree?: strin
   return target ?? at;
 }
 
+/** D1283: a place recorded with no folder in it, said plainly wherever it reaches a start. */
+const NO_FOLDER_NAMED = "this place names no folder to work in";
+const NO_REPO_NAMED = "this place names no repository folder to work in";
+/** Why a place can't be planned on any computer (an older worker would die on it in a type error). */
+export const placeNamesNothing = (p: Place | undefined): string | undefined => (p?.kind === "folder" && !p.path ? NO_FOLDER_NAMED : p?.kind === "repo" && !p.repoPath ? NO_REPO_NAMED : undefined);
+
 /** Decide paths and names without touching the disk (used for task_open). */
 export async function planPlace(place: Place | undefined, taskId: string, title: string, dataDir: string): Promise<ResolvedPlace> {
   const p = place ?? { kind: "none" };
@@ -250,11 +256,13 @@ export async function planPlace(place: Place | undefined, taskId: string, title:
     case "none":
       return { place: p, cwd: join(dataDir, "scratch", taskId), dataDir };
     case "folder": {
+      if (!p.path) throw new PlaceError("no_folder", "", NO_FOLDER_NAMED);
       const path = resolve(expandHome(p.path));
       if (isDucterData(path, dataDir)) throw new DucterDataError(path);
       return { place: { ...p, path }, cwd: path, dataDir };
     }
     case "repo": {
+      if (!p.repoPath) throw new PlaceError("no_repo", "", NO_REPO_NAMED);
       // D395: cloned here first: the folder the clone makes (or this computer's copy already there).
       const repoPath = await cloneSpot(p, dataDir);
       if (isDucterData(repoPath, dataDir)) throw new DucterDataError(repoPath);

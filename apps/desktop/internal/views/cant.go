@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
 // cantLine (D415, D472) is the line, each why with the words it takes.
@@ -238,6 +239,17 @@ func (a *App) openFolderFor(id, device string) {
 		a.addf.device = dv.ID
 	}
 	a.addf.forTask = id
+	a.afWay("choose")
+}
+
+// openFolderForAsk (D1283) opens D455's sheet from an Auto's card: the
+// projects known on the computer it was on first, any other folder behind them.
+func (a *App) openFolderForAsk(d *store.DecisionState) {
+	a.OpenAddFolder()
+	if dv := a.computerOf(d.RoundPlace.At); dv != nil {
+		a.addf.device = dv.ID
+	}
+	a.addf.forAsk, a.addf.known = d.DecisionID, true
 	a.afWay("choose")
 }
 

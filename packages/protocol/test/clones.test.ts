@@ -54,12 +54,12 @@ test("the Ducter folder's projects count; a computer with none answers none", as
 test("canRead: git ls-remote with no prompt, its own sign-in; a failure is no, a stop is unknown", async () => {
   const seen: { args: string[]; env: Record<string, string> }[] = [];
   const ok = await canReadRemote("nowledge-co/mem", { spawn: async (args, o) => (seen.push({ args, env: o.env }), { code: 0, err: "" }) });
-  expect(ok).toBe(true);
+  expect(ok).toEqual({ canRead: true });
   expect(seen[0]!.args).toEqual(["ls-remote", "--quiet", "--", "https://github.com/nowledge-co/mem.git", "HEAD"]);
   expect(seen[0]!.env.GIT_TERMINAL_PROMPT).toBe("0");
-  expect(await canReadRemote("nowledge-co/mem", { spawn: async () => ({ code: 128, err: "fatal: repository not found" }) })).toBe(false);
-  expect(await canReadRemote("nowledge-co/mem", { spawn: async () => ({ code: 1, err: "", timedOut: true }) })).toBeUndefined();
-  expect(await canReadRemote("--upload-pack=x", { spawn: async () => ({ code: 0, err: "" }) })).toBe(false);
+  expect(await canReadRemote("nowledge-co/mem", { spawn: async () => ({ code: 128, err: "fatal: repository not found" }) })).toEqual({ canRead: false, why: "not_found" });
+  expect(await canReadRemote("nowledge-co/mem", { spawn: async () => ({ code: 1, err: "", timedOut: true }) })).toEqual({});
+  expect(await canReadRemote("--upload-pack=x", { spawn: async () => ({ code: 0, err: "" }) })).toEqual({ canRead: false, why: "invalid" });
   // Asked with probe and no copy here: the answer says whether it can read it.
   expect(await answerClones({ remote: "nowledge-co/mem", probe: true }, { home: home(), spawn: async () => ({ code: 0, err: "" }) })).toEqual({ clones: [], canRead: true });
 });

@@ -113,7 +113,8 @@ const (
 	KindDecisionLater    = "decision_later"
 	KindDecisionBack     = "decision_back"
 	KindDecisionSeen     = "decision_seen"
-	KindKeyCopy          = "key_copy" // D539: a key copied between the person's computers (names only)
+	KindWriteList        = "write_list" // D1311: how a batch of writes on one card goes
+	KindKeyCopy          = "key_copy"   // D539: a key copied between the person's computers (names only)
 	KindReadReceipt      = "read_receipt"
 	KindTaskOpen         = "task_open"
 	KindTaskState        = "task_state"
@@ -336,6 +337,10 @@ type WriteAsk struct {
 	Action     string   `json:"action"`
 	Ask        string   `json:"ask,omitempty"`
 	Goes       *GoesOut `json:"goes,omitempty"`
+	// List (D1311): a whole batch on one card, each entry whole; Go writes exactly these.
+	List *WriteList `json:"list,omitempty"`
+	// Full is the question as the Log has it, every title in it, for a chat app (Asked).
+	Full string `json:"-"`
 	// More (D1301): the card lets this run of writes go on, up to UpTo more.
 	More *WriteMore `json:"more,omitempty"`
 }
@@ -353,6 +358,10 @@ type WriteMore struct {
 
 // Asked is the decision with its question apart from what goes out.
 func (d Decision) Asked() Decision {
+	if d.Write != nil && d.Write.List != nil && d.Write.Ask != "" && d.Question != d.Write.Ask {
+		w := *d.Write
+		w.Full, d.Write, d.Question = d.Question, &w, w.Ask
+	}
 	if d.Write != nil && d.Write.Goes != nil && d.Write.Ask != "" {
 		d.Question = d.Write.Ask
 	}
@@ -404,6 +413,8 @@ type Decision struct {
 	Keep *KeepAsk `json:"keep,omitempty"`
 	// D650: a routine paused by Ducter for the month's budget: Go raises it.
 	Budget *BudgetAsk `json:"budget,omitempty"`
+	// RoundPlace (D1283): an Auto with nowhere to work: the ways on from here.
+	RoundPlace *RoundPlace `json:"roundPlace,omitempty"`
 	// SignIn marks a sign-in card (D151): Go is 好了 / Done in the live view of
 	// Ducter's browser.
 	SignIn *SignInAsk `json:"signIn,omitempty"`
@@ -807,6 +818,28 @@ type AlwaysAsk struct {
 	Conn *ConnGo `json:"conn,omitempty"`
 }
 
+// RoundPlace (D1283): what an Auto's card about where its rounds work offers.
+// Go does Act: move (to On's first), sign_in (GitHub on At) or pick (a folder,
+// in the sheet). SignIn and Pick are those buttons' words, where they are offered.
+type RoundPlace struct {
+	Act string `json:"act"`
+	On  []struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Label string `json:"label"`
+	} `json:"on"`
+	At     string `json:"at,omitempty"`
+	SignIn string `json:"signIn,omitempty"`
+	Pick   string `json:"pick,omitempty"`
+}
+
+// RoundPlacePick (D1283) is the way chosen on that card.
+type RoundPlacePick struct {
+	Device string `json:"device,omitempty"`
+	Path   string `json:"path,omitempty"`
+	SignIn bool   `json:"signIn,omitempty"`
+}
+
 // DeviceSignInAsk (D599, packages/protocol/src/device-signin.ts): a
 // sign-in with a one-time code typed on a page.
 type DeviceSignInAsk struct {
@@ -815,6 +848,8 @@ type DeviceSignInAsk struct {
 	Code    string `json:"code,omitempty"`
 	Until   string `json:"until"`
 	CLI     string `json:"cli,omitempty"`
+	// On (D1283): the computer it signs in, where no task says it: the card's question is its title.
+	On string `json:"on,omitempty"`
 }
 
 type ReadReceipt struct {
@@ -1432,6 +1467,8 @@ func (e LogEvent) Typed() (any, error) {
 		v = &LivingMsg{}
 	case KindSubjectCard:
 		v = &SubjectCardBody{}
+	case KindAwayLine:
+		v = &AwayLine{}
 	case KindDecision:
 		v = &Decision{}
 	case KindDecisionResolved:
@@ -1442,6 +1479,8 @@ func (e LogEvent) Typed() (any, error) {
 		v = &DecisionBack{}
 	case KindDecisionSeen:
 		v = &DecisionSeen{}
+	case KindWriteList:
+		v = &WriteListRun{}
 	case KindKeyCopy:
 		v = &KeyCopy{}
 	case KindMoveIn:
@@ -2267,6 +2306,8 @@ type Decide struct {
 	// Form (D1077): a form's values, by field id (string, []string or bool); a
 	// pointer, so the frame stays comparable.
 	Form *map[string]any `json:"form,omitempty"`
+	// Place (D1283): another way than its first, on a card with RoundPlace.
+	Place *RoundPlacePick `json:"place,omitempty"`
 }
 
 // Later (D382) puts a question off to Until (RFC 3339); a nil Until brings

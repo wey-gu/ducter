@@ -31,6 +31,12 @@ type PingGroup struct {
 	Told     bool // the partner said it in a line of its own
 }
 
+// Away is a block of 你不在的时候 / While you were away: its lines, oldest first, and when it was read.
+type Away struct {
+	Lines  []protocol.AwayAt
+	ReadAt string
+}
+
 type Entry struct {
 	Event protocol.LogEvent
 	// One of these is set, by Event.Kind.
@@ -38,6 +44,7 @@ type Entry struct {
 	AI       *protocol.AIMsg
 	Job      *Job // for ack and orphan job_status entries
 	Living   *protocol.LivingMsg
+	Away     *Away // D1284: a block of what came by itself, one line each
 	Decision *protocol.Decision
 	Noted    *protocol.MemoryNoted // something the partner remembered
 	// Finds is a note the partner said by itself (D165); a fold-in or an
@@ -744,6 +751,8 @@ type Store struct {
 	// DecisionCalls are the latest connection_call of each decision's Go,
 	// by decision id (D222: a calendar change settles from it).
 	DecisionCalls map[string]*protocol.ConnectionCall
+	// WriteLists (D1311): how the batch on a card goes, by decision.
+	WriteLists map[string]*protocol.WriteListRun
 	// WordsSends are each send in the person's own words, its latest record
 	// by call id (D832); WordsAt is when its sending began.
 	WordsSends map[string]*protocol.ConnectionCall
@@ -758,6 +767,7 @@ type Store struct {
 	// cardsWaiting holds cards that came before their message was loaded
 	// (history paging), kept until it is.
 	cardsWaiting map[int64][]protocol.SubjectCard
+	awayOpen     *Entry // D1284: the block nobody has read yet
 	// cardsGone holds cards that left a message not loaded yet (D1266: a row
 	// stands in one place): its older page must not bring them back.
 	cardsGone map[int64][]protocol.SubjectCard
@@ -1805,6 +1815,13 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 		s.bySeq[ev.Seq] = nil
 		return
 	}
+	if wl, ok := body.(*protocol.WriteListRun); ok { // D1311: the latest wins
+		if s.WriteLists == nil {
+			s.WriteLists = map[string]*protocol.WriteListRun{}
+		}
+		s.WriteLists[wl.DecisionID] = wl
+		return
+	}
 	if kc, ok := body.(*protocol.KeyCopy); ok {
 		if kc.DecisionID != "" {
 			if s.KeyCopies == nil {
@@ -2040,6 +2057,16 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 			return
 		}
 		s.add(&Entry{Event: ev, Living: b})
+	case *protocol.AwayLine:
+		l := protocol.AwayAt{Seq: ev.Seq, TS: ev.TS, Body: *b}
+		if o := s.awayOpen; o != nil {
+			o.Away.Lines = append(o.Away.Lines, l)
+			o.Revision++
+			s.bySeq[ev.Seq] = o
+			return
+		}
+		s.awayOpen = &Entry{Event: ev, Away: &Away{Lines: []protocol.AwayAt{l}}}
+		s.add(s.awayOpen)
 	case *protocol.Decision:
 		s.addDecision(ev, b)
 		if b.FindID != "" {
@@ -2063,6 +2090,9 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 	case *protocol.ReadReceipt:
 		s.ReadUpTo = max(s.ReadUpTo, b.UpToSeq)
 		s.bySeq[ev.Seq] = nil
+		if o := s.awayOpen; o != nil && o.Away.Lines[0].Seq <= s.ReadUpTo {
+			o.Away.ReadAt, s.awayOpen = ev.TS, nil
+		}
 	case *protocol.MemoryRecalled:
 		// D304: not an entry: a quiet line under the message it names.
 		if s.Recalled == nil {

@@ -6,6 +6,7 @@
 import { everMade, fill, isOpen, words, type Bodies, type LangTag, type LogEvent, type Piece, type Residency } from "@ducter/protocol";
 import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
+import type { Kept } from "./kept.ts";
 import { langOfText } from "./lang.ts";
 import { eachOf, theirWords, type GiveWay, type Pieces } from "./pieces.ts";
 import type { CoreRegistry } from "./registry.ts";
@@ -55,6 +56,7 @@ const W = {
 };
 
 export interface PieceCheckDeps {
+  kept?: Kept;
   log: LogStore;
   /** An until set on it: what all of it works toward. */
   goal?: (taskId: string) => string | undefined;
@@ -147,7 +149,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
    * The words a turn of it was last opened with, or that were said into it, and what it wrote once it had heard them:
    * words that waited are on the Log before the last ones of the turn they waited for. failed: that turn did not get through.
    */
-  const turn = (taskId: string) => {
+  const readTurn = (taskId: string) => {
     const read = (text: string, fromSeq = 0, limit = 20) => log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text, ...(fromSeq ? { fromSeq } : {}), limit });
     const body = (e: LogEvent) => e.body as Bodies["task_event"];
     const raw = (e: LogEvent) => body(e).raw as { cause?: unknown; settled?: number[]; read?: number[]; kind?: string; outcome?: string } | undefined;
@@ -160,6 +162,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const wrote = read('"role":"assistant"').findLast((e) => e.seq > since && body(e).role === "assistant" && !!body(e).text?.trim());
     return { since, wrote, failed: ((e) => !!e && raw(e)?.outcome === "failed")(ends.at(-1)) };
   };
+  const turn = o.kept?.view("where a work's turn stands", readTurn) ?? readTurn; // D1316: asked at every drawing
   const closing: PieceCheck["closing"] = (taskId) => ((w) => (w && w.seq > (report(taskId)?.seq ?? 0) ? { seq: w.seq, text: (w.body as Bodies["task_event"]).text! } : undefined))(turn(taskId).wrote);
 
   /** The last thing of its own on record, once it had heard what was last said to it: a report, or the words its turn ended with. */

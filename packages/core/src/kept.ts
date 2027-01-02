@@ -78,6 +78,8 @@ function told(what: string): void {
 
 /** Which views read what of one Log. */
 export interface ReadLog {
+  /** Asked before anything kept is handed out: another program may have written to the Log's file, and nobody here heard of it. */
+  look(): void;
   /** A view read this. `got` left out: whoever answers from memory instead says what it would have read. */
   read(q: Query, got?: LogEvent[]): void;
   /** Before anybody hears of it: whoever asks because of it is told what is so now. */
@@ -90,11 +92,24 @@ export interface ReadLog {
 /** Of a task's events, only what `lines` reads (log-lines.ts, the same words). */
 const isLine = (json: string) => json.includes('"role":"user"') || json.includes('"role":"system"') || json.includes(REVIEW);
 const holdsText = (q: NonNullable<Query>, json: string) => (!q.has?.length || q.has.some((k) => json.includes(JSON.stringify(k)))) && (!q.text || json.includes(q.text));
-export function createReadLog(): ReadLog {
+/** `version`: another number once another program wrote to the Log. */
+export function createReadLog(version?: () => number): ReadLog {
   const by = new Map<string, Map<Cell, Query[]>>(); // stream ("" for every stream)
+  let at = version?.();
   const it: ReadLog = {
+    look() {
+      let now = at;
+      try {
+        now = version?.();
+      } catch {} // closed
+      if (now === at) return;
+      at = now;
+      it.redone();
+    },
     read(q, got) {
       if (!making) return;
+      // Read forward and full: what is written from now on comes after its last one, so only a change of the Log itself is news.
+      if (got?.length && q?.fromSeq != null && got.length >= (q.limit ?? 1000)) q = { ...q, beforeSeq: got.at(-1)!.seq + 1 };
       making.deps.push({ of: "log", at: it, q, saw: got ? `${got.length}:${got[0]?.seq ?? 0}:${got.at(-1)?.seq ?? 0}` : "" });
     },
     wrote(e, json) {
@@ -213,6 +228,7 @@ export function keptMap<V>(name: string, from?: Iterable<[string, V]>): Map<stri
 
 /** What was asked in the moment under way (`moment`), so twenty views ask the same thing once. */
 let asked: Map<string, unknown> | undefined;
+const LOOKED = "\0the Logs were looked at";
 const ask = (name: string, fn: () => unknown): unknown => {
   if (asked?.has(name)) return asked.get(name);
   const v = unnoted(fn); // asked again each time
@@ -337,6 +353,13 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
   const cells = new Map<string, Cell>(); // the one wanted longest ago first
   const untrusted = new Set<string>();
   const wrong = new Set<string>();
+  const logs = new Set<ReadLog>();
+  /** Once for all that is asked in one moment. */
+  const lookAtLogs = () => {
+    if (asked?.has(LOOKED)) return;
+    for (const l of logs) l.look();
+    asked?.set(LOOKED, true);
+  };
   let bytes = 0;
   let made = 0;
 
@@ -388,7 +411,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     const asked = cell.asks;
     cell.asks = false;
     for (const d of got.deps) {
-      if (d.of === "log") d.at.link(d.q, cell);
+      if (d.of === "log") d.at.link(d.q, cell), logs.add(d.at);
       else if (d.of === "source") d.at.link(d.key, cell);
       else if (d.of === "look") cell.asks = true;
       else {
@@ -512,6 +535,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     view(name, make, how = {}) {
       return (key) => {
         if (making?.bare) return make(key);
+        if (!making) lookAtLogs();
         const id = `${name}\0${key}`;
         let cell = cells.get(id);
         if (cell) cells.delete(id);
@@ -535,6 +559,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     stop() {
       for (const c of cells.values()) unlink(c);
       cells.clear();
+      logs.clear();
       bytes = 0;
     },
   };

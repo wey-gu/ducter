@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.413 - 2027-01-02
+
+<!-- whats-new
+zh: 任务多、记录多的时候，Ducter 反应更快，也更少卡住
+en: With many tasks and a long history, Ducter answers faster and stalls less
+-->
+
+**Quicker with a lot going on**
+
+- Each time something changed, Ducter read through its whole history to draw *Tasks* again. It now keeps what it has read and reads only what is new. In our test with 1,000 tasks, one drawing went from about a third of a second to about a hundredth.
+- With many events coming in, the longest pause went from about half a second to about a tenth.
+
 ## 0.1.412 - 2027-01-02
 
 <!-- whats-new

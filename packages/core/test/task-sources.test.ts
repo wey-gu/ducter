@@ -340,8 +340,11 @@ test("a closed card's reply, Hold and Go reach the task; the note is in the task
   const it2 = await ts.item("acme/web#14");
   ts.bind("t2", it2!, "you");
   const src = core.tasks.get("t2")!.source!;
-  const closedCard = (decisionId: string) =>
+  const closedCard = (decisionId: string) => {
     core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: "acme/web#14 在 GitHub 上关掉了。这个任务停下吗？", goLabel: "停下", holdLabel: "接着做", defaultOption: "go", reversible: true, src: { kind: "closed", item: src, taskId: "t2" } } });
+    // D1316: a later card that names that one inside it is not taken for it.
+    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: `${decisionId}-later`, question: "q", goLabel: "g", defaultOption: "hold", reversible: true, backstory: { steps: [{ decisionId }] } } as never });
+  };
 
   closedCard("d_reply");
   const reply = core.decisions.decide("d_reply", "reply", "如果没做完，就重新打开 issue 接着做。");

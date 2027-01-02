@@ -448,7 +448,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   });
 
   // D1279: which views read what, so an event makes only those again that would have read it.
-  const reads = createReadLog();
+  const reads = createReadLog(() => (dataVersion.get() as { data_version: number }).data_version);
 
   const read: LogStore["read"] = (q = {}) => {
     const held = start?.read(q);
@@ -499,7 +499,16 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     // D1273: a mark few lines carry, in every task: only the lines that have it are gone through.
     const few = ofLines && !stream ? (has?.length ? has.map((k) => JSON.stringify(k)) : text ? [text] : []) : [];
     const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
+    // D1316: the newest of several kinds in one stream: each kind's own newest by the index alone, then those rows. SQLite by
+    // itself walks the stream back through everything else in it (10 ms to find that a long task has no waits, and 0.03 so).
+    const each = stream && fromSeq == null && !origin && !has?.length && !text && !own && !facts && limit > 0 ? [...new Set(kinds)] : [];
+    const newest = () => {
+      const one = `SELECT seq FROM (SELECT seq FROM events INDEXED BY events_stream_kind WHERE stream = ? AND kind = ?${beforeSeq != null ? " AND seq < ?" : ""} ORDER BY seq DESC LIMIT ?)`;
+      const sql = `SELECT * FROM (SELECT * FROM events WHERE seq IN (${each.map(() => one).join(" UNION ALL ")}) ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
+      return db.query(sql).all(...each.flatMap((k) => [stream!, k, ...(beforeSeq != null ? [beforeSeq] : []), limit]), limit) as Row[];
+    };
     const rows =
+      (each.length > 1 ? newest() : undefined) ??
       (few.length ? lines.read(() => (lines.marked(few) ? ask(fromMarks(few), []) : undefined)) : undefined) ??
       (ofLines && !marked ? lines.read(() => ask(text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
       ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);

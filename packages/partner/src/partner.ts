@@ -5070,6 +5070,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     f();
     if (u) u.why = u.before = undefined;
   };
+  /** D1284: what a turn nobody asked for wrote before `say` isn't shown beside it. Unless `say` holds it, the partner is
+   *  asked whether the person still needs any of it, as of any line that wasn't shown: nothing is lost. */
+  const notBeside = (v: TurnState, wrote: string | undefined, said: string) => {
+    const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+    if (wrote && !flat(said).includes(flat(wrote))) notShown(v, wrote);
+  };
   // D1250: the one way words reach the person once theirs were handed to a task.
   tools.register(
     "partner",
@@ -5104,22 +5110,26 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             continue;
           }
           if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) seenAs(v, () => withWhy(t, a, () => appendAiMsg(text, undefined, mark)));
+          // Only a line about the same thing: one about another is shown as its own.
+          if (t.unasked && !t.owes && t.pending?.trim() && p.ids.length === 1 && (t.pendingFor ?? []).join(" ") === p.ids[0]) {
+            const wrote = t.pending.trim();
+            (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
+            notBeside(v, wrote, text);
+          }
           for (const f of [v, ...p.ids.map((id): TurnState => faceOf(t, [id]))] as TurnState[]) if (f !== t) f.toldAt = t.lookedUp ?? 0;
         }
         return { ok: true, note: "They have it: never again in other words." };
       }
       const { text, mark } = takeRecallMark(takeLaterMark(unmarked(a.text)).text);
       t.unshown = t.unshown?.filter((u) => u !== text.trim()); // called again by its right name
-      // D1284: unasked words with their reason. What was written before the call isn't shown beside them; unless these
-      // hold it, they are asked whether the person still needs any of it, as any line that wasn't shown.
+      // D1284: unasked words with their reason.
       const why = t.unasked && !t.owes ? SAY_WHYS.find((w) => w === a.why) : undefined;
       if (why) {
         if (!text.trim()) return { ok: false, error: "text is empty: nothing was said." };
-        const flat = (s: string) => s.replace(/\s+/g, " ").trim();
         const wrote = t.pending?.trim();
-        (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
+        t.pending = null;
         withWhy(t, a, () => appendAiMsg(text, undefined, mark));
-        if (wrote && !flat(text).includes(flat(wrote))) notShown(t, wrote);
+        notBeside(t, wrote, text);
         t.toldAt = t.lookedUp ?? 0; // D1266: with nothing learnt since, a line after it ("Noted.") is the same told again
         return { ok: true, note: "They have it: never again in other words. End the turn without another line." };
       }

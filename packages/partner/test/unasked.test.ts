@@ -59,6 +59,22 @@ test("another thing written before say is not lost: it is asked about, unless sa
   }
 });
 
+test("the same in a turn about several things: a line about the one say told of is asked about", async () => {
+  const x = setup(async (i, s) => {
+    if (x.inputs.length === 1) {
+      const a = /\[\[(\w+)\]\]/.exec(i)![1];
+      s.say(`[[${a}]] 12 photos are damaged.`);
+      expect(await x.fc.callTool("say", { text: `[[${a}]] The NAS needs a new password.`, why: "needs" })).toMatchObject({ ok: true });
+    }
+    s.end();
+  });
+  x.report("done", "photos copied", "t1");
+  x.report("done", "blog built", "t2");
+  await x.partner.idle();
+  expect(x.said()).toEqual(["The NAS needs a new password."]);
+  expect(x.inputs.slice(1).join("\n")).toContain("12 photos are damaged.");
+});
+
 test("a line written after say, with nothing learnt since, is not said again (D1266)", async () => {
   const x = setup(async (i, s) => {
     if (!i.includes("[whose step") && i.includes("copied")) {

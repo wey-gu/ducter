@@ -176,17 +176,36 @@ const byId = (v: unknown, depth = 0): boolean =>
 
 /** Lists of plain words that are still one thing: what it says, and how it is filed. */
 const ONE_THINGS = set("text body content markdown rich_text richtext children child block blocks cell cells tag tags label labels");
+/** A column's own kinds that hold several values. */
+const VALUES = set("multi_select relation files");
+/** One value of a column, whole on the card: a bare one, or a name or an id and nothing beside it. What a relation points at is there already, so it is an id. */
+const isValue = (x: unknown, kind?: string): boolean => {
+  // A file already on the web: its name and its address, both shown.
+  if (kind === "files") return isObj(x) && Object.entries(x).every(([k, v]) => (k === "external" && isObj(v) ? Object.keys(v).join() === "url" && isValue(v.url) : ["name", "url", "type"].includes(k) && isValue(v))) && isValue(x.name);
+  const es = isObj(x) ? Object.entries(x) : [];
+  const v = isObj(x) ? (es.length === 1 && (es[0]![0] === "id" || (es[0]![0] === "name" && kind !== "relation")) ? es[0]![1] : undefined) : x;
+  return typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && canBeSeen(v));
+};
+/** Whether one column of an entry holds more than values of its own: any list but of values (`isValue`) or of its words. */
+function columnAdds(v: unknown, kind?: string): boolean {
+  if (Array.isArray(v)) return (kind !== undefined && !VALUES.has(kind)) || !v.every((x) => isValue(x, kind));
+  return isObj(v) && Object.entries(v).some(([k, x]) => {
+    const key = k.toLowerCase();
+    if (["rich_text", "richtext", "title"].includes(key) && Array.isArray(x)) return x.filter((y) => !isObj(y)).length > 1;
+    return columnAdds(x, key);
+  });
+}
 /**
  * Whether one call adds several things by itself, as far as its input shows: a list of things (`itemsIn`), a list of
  * plain words in any field but those an item is known to have several of (`titles`, `names`), or what it holds having
- * names of its own. A text its service cuts into several pages can't be told here.
+ * names of its own. Several values of one of its own columns (two tags, two authors) are values. A text its service cuts into several pages can't be told here.
  */
 export function addsSeveral(input: unknown): boolean {
   const walk = (v: unknown, key: string, inside: boolean): boolean => {
     if (Array.isArray(v)) return (!ONE_THINGS.has(key) && v.filter((x) => !isObj(x) && !Array.isArray(x)).length > 1) || v.some((x) => (inside && isObj(x) && Object.keys(x).some((k) => NAMES.has(k.toLowerCase()))) || walk(x, key, inside));
-    return isObj(v) && Object.entries(v).some(([k, x]) => !OWN_KEYS.has(k.toLowerCase()) && walk(x, k.toLowerCase(), ["children", "blocks"].includes(k.toLowerCase())));
+    return isObj(v) && Object.entries(v).some(([k, x]) => OWN_KEYS.has(k.toLowerCase()) && isObj(x) ? Object.values(x).some((c) => columnAdds(c)) : walk(x, k.toLowerCase(), ["children", "blocks"].includes(k.toLowerCase())));
   };
-  return itemsIn(input) > 1 || walk(input, "", false);
+  return itemsIn(input, false) > 1 || walk(input, "", false);
 }
 
 /** Whether there is anything in it to see: a letter, a digit, a mark or a sign, not only what no screen draws. */
@@ -277,12 +296,12 @@ const fits = (was: Shape, now: Shape): boolean => {
 /** Whether a call is one they let go, with other words in it: the same fields or fewer words, every other value the same. */
 export const sameCall = (was: string, now: string): boolean => fits(JSON.parse(was) as Shape, JSON.parse(now) as Shape);
 
-/** How many things one call writes: its longest list of things, what each says aside. */
-export function itemsIn(input: unknown): number {
+/** How many things one call writes: its longest list of things, what each says aside (`own` false: nor what its own columns hold). */
+export function itemsIn(input: unknown, own = true): number {
   let most = 1;
   const walk = (v: unknown) => {
     if (Array.isArray(v)) (most = Math.max(most, v.filter(isObj).length)), v.forEach(walk);
-    else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (!LISTS.has(k.toLowerCase())) walk(x);
+    else if (isObj(v)) for (const [k, x] of Object.entries(v)) if (!LISTS.has(k.toLowerCase()) && (own || !OWN_KEYS.has(k.toLowerCase()) || !isObj(x))) walk(x);
   };
   walk(input);
   return most;

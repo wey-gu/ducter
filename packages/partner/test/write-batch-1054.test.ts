@@ -338,6 +338,17 @@ test("through a task: the same one card, and the task hears the numbers", async 
   expect(h.did()).toHaveLength(1);
 });
 
+test("a book with two tags and two authors is one entry of the list, and is written as it was shown", async () => {
+  const h = await boot();
+  const book = (n: number) => ({ ...page(n), properties: { ...page(n).properties, Tags: { multi_select: [{ name: "sf" }, { name: "classic" }] }, Author: { multi_select: [{ name: "Terry Pratchett" }, { name: "Neil Gaiman" }] } } });
+  await h.ask((c) => list(c, [book(1), book(2)]));
+  expect(h.cards()).toHaveLength(1);
+  const goes = h.cards()[0]!.write!.list!.items[1]!.goes;
+  expect(goes.facts).toEqual([{ label: "Tags", value: "sf, classic" }, { label: "Author", value: "Terry Pratchett, Neil Gaiman" }]);
+  await h.decide("go");
+  expect(h.srv.pages.map((x) => x.input)).toMatchObject([book(1), book(2)]);
+});
+
 /** A plain server of their own, with a folder and a database to add to and no accounts at all. */
 async function notes() {
   const h = await boot();

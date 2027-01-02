@@ -72,6 +72,37 @@ test("one entry that adds several by itself is no entry of a list, as far as its
   for (const x of [{ title: "A", tags: ["sf", "classic"] }, { title: "A", children: [{ type: "paragraph", paragraph: { rich_text: [{ text: { content: "x" } }] } }, { type: "divider", divider: {} }] }, { properties: { Shelves: ["a", "b"] } }]) expect(addsSeveral(x)).toBe(false);
 });
 
+test("several values of one property are values: each on the card, and the book is one entry", () => {
+  const P = { parent: { page_id: PLACE } };
+  const T = (s: string) => ({ title: [{ text: { content: s } }] });
+  const book = (s: string, more: object) => ({ ...P, properties: { Name: T(s), ...more } });
+  const both = (more: object) => whyNotList(facts, [book("Good Omens", more), book("Emma", {})]);
+  const notion = { Tags: { multi_select: [{ name: "sf" }, { name: "classic" }] }, Author: { type: "multi_select", multi_select: [{ name: "Terry Pratchett" }, { name: "Neil Gaiman" }] } };
+  expect(both(notion)).toBeUndefined();
+  expect(listItem(book("Good Omens", notion)).goes.facts).toEqual([{ label: "Tags", value: "sf, classic" }, { label: "Author", value: "Terry Pratchett, Neil Gaiman" }]);
+  expect(listItem(book("Good Omens", notion), "zh").goes.facts[1]!.value).toBe("Terry Pratchett、Neil Gaiman");
+  // As words, by id, and as plain text in one column.
+  const flat = { folder: "Books", fields: { Name: "Good Omens", Author: ["Terry Pratchett", "Neil Gaiman"] } };
+  expect(whyNotList(facts, [flat, { folder: "Books", fields: { Name: "Emma" } }])).toBeUndefined();
+  expect(listItem(flat).goes.facts).toEqual([{ label: "Author", value: "Terry Pratchett, Neil Gaiman" }]);
+  expect(both({ Series: { relation: [{ id: "r1" }, { id: "r2" }] } })).toBeUndefined();
+  const files = { Covers: { files: [{ name: "front", type: "external", external: { url: "https://example.com/f.jpg" } }, { name: "back", type: "external", external: { url: "https://example.com/b.jpg" } }] } };
+  expect(both(files)).toBeUndefined();
+  for (const said of ["front", "back", "https://example.com/f.jpg", "https://example.com/b.jpg"]) expect(JSON.stringify(listItem(book("Good Omens", files)).goes)).toContain(said);
+  for (const more of [
+    { Chapters: { pages: [{ title: "A" }, { title: "B" }] } }, // makes pages, whatever column it sits in
+    { Chapters: { pages: [{ title: "A" }] } },
+    { Chapters: { pages: ["A", "B"] } },
+    { Chapters: [{ title: "A" }, { title: "B" }] },
+    { Chapters: { children: [{ paragraph: { rich_text: [{ text: { content: "x" } }] } }] } },
+    { Series: { relation: [{ title: "A" }, { title: "B" }] } }, // a relation points at what is there
+    { Tags: { multi_select: [{ name: "sf", value: "x" }, { name: "classic" }] } }, // more than a name
+    { Tags: { multi_select: [{ name: "sf" }, { name: "\u200b" }] } }, // one nobody can see
+    { Owner: { people: [{ id: "u1" }, { id: "u2" }] } }, // somebody may hear of it
+    { Tags: { multi_select: [{ name: "sf" }, { name: "@lina" }] } },
+  ]) expect([JSON.stringify(more), both(more)]).toEqual([JSON.stringify(more), expect.stringContaining("number 1")]);
+});
+
 test("a name is quoted on one short line", () => {
   expect(quotable("读「完」\n的书")).toBe("读'完' 的书");
   expect([...quotable("书".repeat(200))].length).toBeLessThanOrEqual(60);

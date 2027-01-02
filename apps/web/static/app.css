@@ -33103,7 +33103,8 @@ button.lc-name span {
 .wlist-head .spin { flex: none; margin-inline-end: calc(var(--s1) * -1); }
 .wlist-head .bad { color: var(--failed-ink); }
 .wlist-head .unsure { color: var(--needs-ink); }
-.wlist > .goes { margin: 0; padding-bottom: 0; background: none; }
+.wlist > .goes { margin: 0; padding-bottom: var(--s3); background: none; }
+.wlist > .goes + .wlist-rows { border-top: 1px solid var(--line-soft); }
 .wlist > .wlist-rows { position: relative; list-style: none; margin: 0; padding: 0; max-height: clamp(160px, 36vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .wlist-rows.fades { -webkit-mask-image: linear-gradient(black calc(100% - 36px), transparent); mask-image: linear-gradient(black calc(100% - 36px), transparent); }
 .wlist-rows > li { margin: 0; }

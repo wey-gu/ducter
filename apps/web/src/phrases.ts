@@ -181,16 +181,23 @@ function inRun(cps: string[], i: number, j: number, starts: Set<number>, tail: n
   return at.slice(1, -1).filter((k) => !end || k <= j - tail);
 }
 
+/**
+ * A long name in quotes (more than twelve characters) may break after its opening words where nothing else lets it
+ * (「读书清单'2027 上半年'…」): else all of it up to its first mark moves down, and 往 stands alone on the line above.
+ */
+export const openQuotes = (s: string): string =>
+  s.replace(/「[^」]*」/g, (q) => ([...unbreak(q)].length <= 14 ? q : q.replace(/^(「(?:\p{Script=Han}[\u200b\u2060]?){2,8})(?=[^\p{Script=Han}\s\u200b\u2060，。；：？！、）」』】》〉])/u, `$1${ZWSP}`)));
+
 /** s with a zero-width space at each break chance runBreaks finds; text without Chinese as it is. */
 export function phraseBreaks(s: string, prose = false): string {
   if (!HAN.test(s)) return s;
   // A count keeps its measure word (D675, as keepClauses' keepCounts): 「等 1 秒」 never 「等 1 / 秒」.
   s = s.replace(/(\d)[ \t](?=\p{Script=Han})/gu, "$1\u00a0");
   const at = runBreaks(s, prose);
-  if (!at.size) return s;
+  if (!at.size) return openQuotes(s);
   let out = "";
   [...s].forEach((c, k) => (out += (at.has(k) ? ZWSP : "") + c));
-  return out;
+  return openQuotes(out);
 }
 
 /** What the person gets when copying: the text without the breaks and joiners line breaking put in,

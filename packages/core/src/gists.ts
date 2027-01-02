@@ -226,7 +226,7 @@ export function createGists(o: { log: LogStore; ask?: TaskGistAsk; lang?: () => 
         const e = o.log.read({ stream: `task:${id}`, kinds: ["report"], limit: 1 })[0];
         const s = (e?.body as Bodies["report"] | undefined)?.state;
         const g = o.log.read({ stream: `task:${id}`, kinds: ["task_gist"], limit: 1 })[0]?.body as Bodies["task_gist"] | undefined;
-        const read = g && g.reportSeq >= e!.seq;
+        const read = g && g.reportSeq >= (e?.seq ?? 0);
         if (e && ((s === "blocked" || s === "progress") ? !(read && g.waits !== undefined) : s === "needs_input" && longAsks(e.body as Bodies["report"]).length > 0 && !(read && g.asks))) onEvent(e);
       }
     },

@@ -630,6 +630,10 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   - *Never ask what time it is.* `past(clock, at)` says whether a moment is over, and the view is made again when it is.
   - *Something in memory* is a `source` (or a `keptMap`) whose owner says when it moves, or a `look`, which is asked at every drawing: small, and never the Log.
     A new function of `tasks`, `routines` and the like fails in the tests until it goes one of these ways.
+  - *One view for each thing that changes by itself (D1316).* A task's words, its turns, its Auto's words and the cards each stand alone, and what is shown is
+    made of them, so news of one never reads another's past. Read forward from a `fromSeq` with a `limit` where the first ones are enough: once full, it stays.
+  - What is given out is shared: copy it before changing it.
+  - `bun scripts/draw-lab.ts` makes a big Log and says what a drawing costs, how long the home is held, and how much is kept.
   - *What a view gives is shared*: copy it before changing it (frozen in tests).
   - A line `[kept] … wasn't as it is when made anew` in Ducter's own log names the view and the input it missed.
 - **What a start reads (D1242).** Every part rebuilds its state from the Log when Ducter starts, so what the parts read

@@ -37,7 +37,7 @@ export function createHolds(o: {
   /** Tasks under way: one from before this whose words no longer fit is read from its start. Any other is never read. */
   live: () => string[];
   /** What was said to it, newest first (said-so-far.ts). */
-  said: (taskId: string) => SaidWord[];
+  said: (taskId: string) => readonly SaidWord[];
   backOffMs?: number;
 }): Holds {
   const { log } = o;
@@ -61,11 +61,11 @@ export function createHolds(o: {
    * Read before is read again only when it was said again since. What they said to their own agent elsewhere
    * (outside Ducter, in their terminal) is on the record whole, and is read only once that no longer fits.
    */
-  function unread(said: SaidWord[]) {
+  function unread(said: readonly SaidWord[]) {
     const all = said.filter((w) => !w.note && !w.keep && !w.held && w.text.length <= READ_MAX && !w.once && !w.pieces);
     return all.some((w) => w.outside) && whatHolds(said).reduce((n, w) => n + tokensOf(w.text), 0) <= OLDER_ROOM ? all.filter((w) => !w.outside) : all;
   }
-  const next = (taskId: string, said: SaidWord[]) => unread(said).reverse().find((x) => (tries.get(`${taskId} ${wordId(x.text)}`) ?? 0) < TRIES && ((x.seq > began && !x.outside) || caughtUp < CATCH_UP));
+  const next = (taskId: string, said: readonly SaidWord[]) => unread(said).reverse().find((x) => (tries.get(`${taskId} ${wordId(x.text)}`) ?? 0) < TRIES && ((x.seq > began && !x.outside) || caughtUp < CATCH_UP));
 
   /** One message of this task. True: there may be more. */
   async function readOne(taskId: string, passed: Set<string>): Promise<boolean> {

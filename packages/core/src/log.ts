@@ -11,7 +11,7 @@
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
@@ -20,8 +20,9 @@ import { createReadLog } from "./kept.ts";
 import { indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
-import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
+import { FROM_LINES, FROM_TYPED, fromMarks, LINES, LINES_AFTER, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { openOver } from "./log-over.ts";
+import { LINES_SHAPE, openStartPacks, packsIn } from "./start-packs.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { took } from "./hold-watch.ts";
 import { openReader, readerOn } from "./log-reader.ts";
@@ -29,6 +30,8 @@ import { createSearch } from "./log-search.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
+  /** D1329: packs what the next start reads, now (tests, the lab); while Ducter runs it does so by itself. */
+  pack(): Promise<void>;
   /** Frozen digests of the channel, in this database. */
   spine: SpineStore;
   /** D1242: Ducter is up: what its start held of the Log (`log-start.ts`) is let go. */
@@ -208,14 +211,21 @@ export function readAhead(path: string, ms = 40_000, now: () => number = Date.no
     db = new Database(path, { readonly: true });
     const end = now() + ms;
     const step = (sql: string, ...args: (string | number)[]) => (db!.query(sql).get(...args), steps++, now() < end);
-    const kinds = (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
+    // D1329: with the whole histories packed, those, and the newest rows one by one. More would only push them out of memory again.
+    const packed = packsIn(db);
+    if (packed) {
+      const ids = (db.query("SELECT rowid AS id FROM events_packs ORDER BY shape, upto").all() as { id: number }[]).map((r) => r.id);
+      for (const id of ids) if (!step("SELECT bytes FROM events_packs WHERE rowid = ?", id)) return { steps, all: false };
+    }
+    const kinds = packed ? [] : (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
     for (const k of kinds) if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ?`, k)) return { steps, all: false };
     // D1242: the tasks' own lines, together; a Log that has none yet has only their marks.
     const lines = db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_fill'").get() && (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left === 0;
-    if (!step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
+    if (!packed && !step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
     // One task's own reads go row by row: the rows themselves, newest first.
     const by = 5000;
-    for (let h = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h; h > 0; h -= by)
+    const head = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h;
+    for (let h = head; h > (packed ? Math.max(0, head - 20_000) : 0); h -= by)
       if (!step(`SELECT sum(length(body)) FROM events WHERE seq > ? AND seq <= ? AND ${FACTS}`, h - by, h)) return { steps, all: false };
     return { steps, all: true };
   } catch {
@@ -278,6 +288,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       }
   };
   if (opts.path !== ":memory:") ownerOnly();
+  // D1329: the last one couldn't empty its write-ahead file when it closed: a thread still read. Words forgotten just before may be in it.
+  const walLeft = !!opts.starting && existsSync(`${opts.path}-wal`) && statSync(`${opts.path}-wal`).size > 0;
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   db.exec(`PRAGMA cache_size = -${logCacheKb(memoryHere())}`);
   const came = schemaOf(db); // D1273: as the last start left it, before this one adds anything
@@ -335,12 +347,14 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     }
   /** Words were forgotten, and the write-ahead file may still hold them. */
   let toWash = false;
+  let freed = false; // and the pages they were in are still to be overwritten: once, however often the rest is tried
   /** The files forget too: the pages freed before secure_delete was on, then the write-ahead file. Never waits for another reader. */
   const wash = () => {
     try {
       db.exec("PRAGMA busy_timeout = 0");
       const free = (db.query("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count * (db.query("PRAGMA page_size").get() as { page_size: number }).page_size;
-      if (free && free <= WASH_MAX) lines.through(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`));
+      if (freed && free && free <= WASH_MAX) lines.through(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`));
+      freed = false;
       toWash = !!(db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy;
     } catch {
       /* somebody else is at the Log: tried again in a while, and at the close */
@@ -350,17 +364,17 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   };
 
   let washing: ReturnType<typeof setTimeout> | undefined;
-  /** Once for all that is forgotten together, then every 30 s while somebody is in the way. */
+  /** Once for all that is forgotten together, in a second again, then every 30 s while somebody is in the way. */
   const washLater = (ms: number) => {
     clearTimeout(washing);
     washing = setTimeout(() => {
       wash();
-      if (toWash) washLater(30_000);
+      if (toWash) washLater(ms < 1_000 ? 1_000 : 30_000); // mostly a search that ends in a moment
     }, ms);
     washing.unref?.();
   };
 
-  const washSoon = () => ((toWash = true), washLater(0));
+  const washSoon = () => ((toWash = freed = true), washLater(0));
 
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
@@ -443,9 +457,26 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     return lo;
   };
 
+  // D1329: what a start reads whole, kept together in this same database.
+  const packs =
+    opts.starting && opts.path !== ":memory:" && hasFacts
+      ? openStartPacks({
+          db,
+          path: opts.path,
+          came,
+          head: () => headSeq,
+          through: lines.through,
+          sql: (shape) =>
+            shape === LINES_SHAPE
+              ? lines.whole() ? { sql: LINES_AFTER, args: [], rule: LINES } : undefined
+              : { sql: `SELECT * FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ? AND seq > ? ORDER BY seq LIMIT ?`, args: [shape], rule: "a kind, whole" },
+        })
+      : undefined;
+
   const dataVersion = db.query("PRAGMA data_version");
   let start: StartReads | undefined = opts.starting
     ? createStartReads({
+        ...(packs ? { packs } : {}),
         load: (kind, newest) => {
           const all = `SELECT * FROM ${hasFacts ? "events INDEXED BY events_facts" : "events"} WHERE ${FACTS} AND kind = ? ORDER BY seq`;
           return (newest === undefined ? db.query(all).all(kind) : (db.query(`${all} DESC LIMIT ?`).all(kind, newest) as Row[]).reverse()) as Row[];
@@ -641,9 +672,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), wasRedone(), lies(), washSoon();
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), packs?.forget(), start?.forget(), wasRedone(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
+      packs?.forget();
       start?.forget();
       wasRedone(), lies(), washSoon();
     },
@@ -655,8 +687,12 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       return () => listeners.delete(fn);
     },
 
+    pack: async () => packs?.now(),
+
     started() {
       start = undefined;
+      packs?.begin();
+      if (walLeft && !toWash) (toWash = true), washLater(1_000);
       if (!filling) fillLines();
     },
 
@@ -664,6 +700,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       clearTimeout(filling);
       clearTimeout(washing);
       reader.close();
+      packs?.close();
       if (toWash) wash();
       db.close();
     },

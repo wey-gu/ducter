@@ -12,7 +12,11 @@ import type { Database } from "bun:sqlite";
 export const REVIEW = "review_report";
 /** Roughly: said to the task or noted by Ducter, and a review's report. A step that quotes one of these comes along; a reader looks again. */
 export const LINES = `kind = 'task_event' AND (instr(body, '"role":"user"') > 0 OR instr(body, '"role":"system"') > 0 OR instr(body, '${REVIEW}') > 0)`;
-const COLUMNS = "seq, ts, persona, stream, origin, body, supersedes";
+/** The same of one body. */
+export const isLine = (body: string) => body.includes('"role":"user"') || body.includes('"role":"system"') || body.includes(REVIEW);
+const COLUMNS = "seq, ts, persona, stream, origin, body, supersedes"; // as LINES_AFTER reads them too
+/** D1329: the lines after a place, so many: what is added to the pack of them. */
+export const LINES_AFTER = `SELECT ${COLUMNS} FROM task_lines WHERE seq > ? ORDER BY seq LIMIT ?`;
 const newer = (cond: string) => cond.replace(/\b(kind|body)\b/g, "NEW.$1");
 const PUT = `INSERT OR REPLACE INTO task_lines (${COLUMNS}) VALUES (${COLUMNS.split(", ").map((c) => `NEW.${c}`).join(", ")});`;
 const SCHEMA: Record<string, string> = {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.419 - 2027-01-03
+
+<!-- whats-new
+zh: 手机断线更少；断一两秒，页面也不再跳动
+en: The phone loses its connection less, and a short drop no longer moves the page
+-->
+
+**A steadier connection on the phone and the web**
+
+- The page no longer drops a working connection because it was quiet, because the phone had just been asleep, or because the line was slow.
+- When the connection drops for a second or two, nothing on the page changes. Before, the conversation could jump, and "Reconnecting" could flash up.
+- Coming back to the page, a dead connection is noticed and replaced sooner.
+
 ## 0.1.418 - 2027-01-02
 
 <!-- whats-new

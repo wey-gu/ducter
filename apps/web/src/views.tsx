@@ -1611,7 +1611,7 @@ const WORDS_MS = 120_000;
  *  partner is putting its result into words, the place shows its waiting presence instead. Zero
  *  once it is late (or offline): then the line says it plainly. */
 function wordsDueIn(task: Task): number {
-  if (A.status === "offline") return 0;
+  if (A.link() !== "up") return 0;
   const at = finalAt(task);
   return Number.isNaN(at) ? 0 : Math.max(0, at + WORDS_MS - Date.now());
 }
@@ -2176,7 +2176,7 @@ const RELAY_MS = 60_000;
 function relayDueIn(d: DecisionState): number {
   // D587: a direct done's ask is never relayed: its own words show at once.
   // research/244 rule 5: a question of three or more points is the card's own, never relayed.
-  if (!d.taskId || d.said || d.direct || pointCount(d.question) >= 3 || A.status === "offline" || !d.askedAt) return 0;
+  if (!d.taskId || d.said || d.direct || pointCount(d.question) >= 3 || A.link() !== "up" || !d.askedAt) return 0;
   const at = Date.parse(d.askedAt);
   return Number.isNaN(at) ? 0 : Math.max(0, at + RELAY_MS - Date.now());
 }

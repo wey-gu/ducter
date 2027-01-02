@@ -929,8 +929,8 @@ window as it was.
   only after 5 such answers, the first and last at least 15 minutes apart with no welcome
   between; a home that has ever answered a standing never is (the page asks once after a welcome
   to learn that). A restart behind a proxy lasts seconds to minutes; a revoke lasts. Retrying is
-  the Mac's (500 ms doubling to 5 s, 15 s after a minute, ±20%), at once on `online` (a socket
-  silent for 5 s is dropped first), on `visibilitychange` and on `ducterresume`, which the iPhone
+  the Mac's (500 ms doubling to 5 s, 15 s after a minute, ±20%; the web tries twice at 500 ms), at once on
+  `online` (an open socket is asked first, D1324), on `visibilitychange` and on `ducterresume`, which the iPhone
   app (`scenePhase` active) and the Android app (`onResume`) send. The header line and, from 30 s,
   the notice above the composer (`Notice`, `controls.tsx`) use the Mac's words; **用连接码连接…**
   opens the pair screen over the app with **返回 / Back**, keeping the token. *Where:*

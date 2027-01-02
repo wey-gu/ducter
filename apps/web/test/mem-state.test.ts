@@ -174,8 +174,13 @@ describe("Overview says the same states (D646)", () => {
     expect(h.homeLead([])).toBe("我在这儿。");
     A.mem = { state: "connected", noted: [], health: {} } as never;
     const was = A.status;
+    const conn = A.conn;
     A.status = "offline";
+    A.conn = { downSince: Date.now(), backSoon: 0 } as never;
+    expect(h.homeLead([])).toBe("都好好的，我在这儿。"); // D1324: a blip is not said
+    A.conn = { downSince: Date.now() - 3_000, backSoon: 0 } as never;
     expect(h.homeLead([])).toBe("连不上 hel，正在重试");
+    A.conn = conn;
     A.status = was;
     expect(h.homeLead([])).toBe("都好好的，我在这儿。");
   });

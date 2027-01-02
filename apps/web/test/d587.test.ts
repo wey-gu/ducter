@@ -46,10 +46,13 @@ describe("one waiting line", () => {
     expect(living.length).toBe(2);
     expect([...w.hidden].sort()).toEqual(living.sort());
     // Past the wait (offline counts as late): nothing waits, both messages say their results.
+    const conn = A.conn;
+    A.conn = { downSince: Date.now() - 3_000, backSoon: 0 } as never; // D1324: a blip isn't late yet
     A.status = "offline";
     const late = conversationWait(rows, livingItems);
     expect(late.kind).toBeUndefined();
     expect(late.hidden.size).toBe(0);
+    A.conn = conn;
     A.status = "connected";
   });
 

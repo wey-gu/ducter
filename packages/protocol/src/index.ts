@@ -2514,6 +2514,11 @@ export interface MoveControl {
   still(): MoveState;
 }
 
+/** D1324: why a client's last socket went, in its next hello: how the page began; closed by the network or the home under a
+ *  page in front (dropped) or one put away; or let go by the client itself, and for what. */
+export const LET_GO = ["opened", "reloaded", "dropped", "put away", "no answer", "no answer on return", "no welcome", "silent", "came back", "bad frame"] as const;
+export type LetGo = (typeof LET_GO)[number];
+
 export type ClientFrame =
   // D651 (private research, 2026-11-28): `ducter import` hands a reader's stream to the running home in
   // chunks (begin, chunks, end), so the home's Log is the one that writes it and every client
@@ -2536,7 +2541,7 @@ export type ClientFrame =
   // D327: the person tapped the first words' look start: the home reads their agents' records and
   // answers with the partner's offers (an ai_msg with first.look). Nothing happens with looking off.
   | { t: "local_agents_look"; tz?: string }
-  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string }
+  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string; /** D1324: why this client's last socket went, for the home's log. */ why?: LetGo }
   // media (D206): ids from POST /api/media; the home turns them into refs. text may be empty then.
   // reply (D236): the one message this answers (core fills in its quote from the Log).
   // via (D277): the Mac app's iMessage bridge relays words the person wrote in iMessage.

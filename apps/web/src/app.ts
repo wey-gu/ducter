@@ -964,6 +964,7 @@ class AppState {
    *  first (never an empty shell), then ask the home for the same frames a fresh open gets when
    *  the state is not all there; the hello carries the cursor, so nothing is applied twice. */
   resume(why: "visible" | "pageshow" | "focus" = "visible") {
+    this.linkTick(); // D1324: a link lost while away is counted from now
     this.changed();
     const bare = !this.S.welcomed || !this.S.persona || !this.partners?.length || !this.S.onHand;
     if (bare && this.glanceDevice) {
@@ -971,8 +972,8 @@ class AppState {
       if (g) this.restore(g);
     }
     if (why !== "focus" || bare) {
+      // The socket has been asked already (conn.ts wake): a ping behind this hello would wait for its whole answer.
       this.conn?.rehello();
-      this.conn?.probe();
     }
     if (bare) this.changed();
     // The page came back with no bar at all (iOS dropped what it drew while suspended): draw the

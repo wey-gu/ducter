@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.1.409 - 2027-01-02
+
+<!-- whats-new
+zh: Mac 上打开任务后，「回到地图」又能点了
+en: Back to the map works again from a task's page on the Mac
+-->
+
+**Back to the map works again on the Mac**
+
+- With a task open as a whole page, *Back to the map* did nothing. It now always takes you to the map.
+- A task with a list opens as a whole page right away. One press now takes you straight back to the map.
+- The map is there at once when you come back to it from another page.
+
+## 0.1.408 - 2027-01-02
+
+<!-- whats-new
+zh: Ducter 重启后，做完的任务不再占着内存
+en: After a restart, finished tasks no longer hold on to memory
+-->
+
+**Finished tasks let go of memory after a restart**
+
+- A task that had just finished when Ducter restarted could keep its AI agent running for days. It now closes after 15 quiet minutes, like any other, and picks up where it was when you write to it.
+
+**`ducter update` waits for a busy Ducter**
+
+- When Ducter was too busy to answer, `ducter update` could put the new version in place and leave the old one running. It now waits for an answer, and if none comes it says so and changes nothing.
+
+## 0.1.407 - 2027-01-02
+
+<!-- whats-new
+zh: 任务存下来的工作，占的地方小多了
+en: Saved work from tasks takes much less room
+zh: 一个读不了的文件夹，不再让整台电脑停止清理
+en: One odd folder no longer stops a computer's clean-up
+-->
+
+**Saved work takes much less room**
+
+- When Ducter saves a working copy before clearing it, the project's history is now kept once for all its copies. Before, many copies each kept their own.
+- Two Ducters that share one data folder can no longer undo each other's saves. While one is saving or clearing, the other waits or leaves things as they are.
+- A copy that came back to its place stays there with whatever its task wrote in it, even when another copy beside it couldn't come back.
+- If one save can't be read, only that project's saved history stays as it is, and the log says which save it is.
+
+**Clearing no longer stops because of one odd folder**
+
+- Since 0.1.404, a single leftover folder that looked unreadable could keep Ducter from clearing any task's copies on that computer. Such folders are now read right, and the others are cleared again.
+- If a folder really can't be read, only the copies it may depend on stay. The log says which folder it is and why, and after a day your partner sees to it.
+
+**Less work for a computer where Claude Code is in use**
+
+- Ducter asked every agent on a computer whether it is signed in each time Claude Code wrote in its own settings file, which is every few seconds while it is used. It now asks when a sign-in really changed, and at most once a minute.
+
+**A task has its own place on other computers too**
+
+- A task that works on another of your computers over ssh is told which folder there is its own, so what it leaves is cleared like the rest.
+- Folders a task made beside that one are counted in the disk account. Nothing in them is deleted.
+
 ## 0.1.406 - 2027-01-01
 
 <!-- whats-new

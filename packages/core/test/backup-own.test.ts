@@ -301,13 +301,17 @@ test("a new passphrase that nobody has written down yet doesn't keep the one bef
   expect([await opens(first), await opens(second), await opens(third)]).toEqual([false, true, true]);
 }, 60_000);
 
-test("what the Log keeps twice for a quick start isn't sent every night", () => {
+test("what the Log keeps twice for a quick start isn't sent every night", async () => {
   const d = join(dir, "home");
   mkdirSync(d);
   const l = openLog({ path: join(d, "ducter.db"), persona: "p", starting: true });
   l.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", item: { role: "user", text: "blue door" } } } as never);
-  l.close();
+  l.started();
+  const over = () => was.query("SELECT 1 FROM sqlite_master WHERE name = 'events_over'").get();
   using was = new Database(join(d, "ducter.db"));
+  for (let i = 0; i < 400 && !over(); i++) await Bun.sleep(5);
+  expect(over()).toBeTruthy();
+  l.close();
   expect(was.query("SELECT count(*) AS n FROM task_lines").get()).toEqual({ n: 1 });
   copyTables(join(d, "ducter.db"), join(dir, "tables.db"));
   using db = new Database(join(dir, "tables.db"));

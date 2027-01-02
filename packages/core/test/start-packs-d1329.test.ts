@@ -51,7 +51,7 @@ const live = (log: SqliteLog, n: number, from = 0, r?: () => number) => {
 };
 const db = <T>(dir: string, f: (d: Database) => T): T => {
   using d = new Database(join(dir, "ducter.db"));
-  d.exec("PRAGMA busy_timeout = 5000");
+  d.exec("PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON"); // as every connection of Ducter's that changes the past: Linux's SQLite doesn't by itself
   return f(d);
 };
 const one = (dir: string, sql: string) => db(dir, (d) => Object.values((d.query(sql).get() as object | null) ?? {})[0]) as number;

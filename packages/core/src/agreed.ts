@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { AGREED_LINE_MAX, AGREED_MOST, fill, words, type AgreedAsk, type AgreedEvent, type AgreedLine, type AgreedMark, type AgreedPage, type Bodies, type LangTag, type LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import type { Kept } from "./kept.ts";
 import { wordId, type Rule, type SaidWord } from "./said-so-far.ts";
 
 const ALL = Number.MAX_SAFE_INTEGER;
@@ -95,7 +96,8 @@ export const onPage = (said: readonly SaidWord[]): Set<number> => new Set(said.f
 export const pageNews = (lang: LangTag) => words(W, lang).news;
 
 export interface Agreed {
-  lines(taskId: string): AgreedLine[];
+  /** Shared (kept.ts): copied before it is changed. */
+  lines(taskId: string): readonly AgreedLine[];
   view(taskId: string): AgreedPage;
   /** The person's change on the page. `id`: the line it replaces; without `text` that line comes off. */
   edit(taskId: string, o: { id?: string; text?: string; clientId?: string }): { ok: boolean };
@@ -116,8 +118,9 @@ export interface Agreed {
 
 export function createAgreed(o: {
   log: LogStore;
+  kept: Kept;
   /** What the person said about this work since and with its opening, newest first (said-so-far.ts). */
-  said: (taskId: string) => SaidWord[];
+  said: (taskId: string) => readonly SaidWord[];
   shown: (taskId: string) => boolean;
   /** The sessions at work on it now, its own among them. */
   atWork: (taskId: string) => string[];
@@ -164,7 +167,7 @@ export function createAgreed(o: {
   };
   const asksOf = (taskId: string) => (load(taskId), asks.get(taskId) ?? []);
 
-  const lines = (taskId: string) => agreedLines(o.said(taskId));
+  const lines: Agreed["lines"] = o.kept.view("the lines agreed for a work", (taskId) => agreedLines(o.said(taskId)));
   const hasRead = (taskId: string, whole: string) => readBy(taskId) === pageOf(lines(whole));
   /** Every line there is or was, so that a device behind the others still changes the one it saw. */
   const known = (taskId: string): Map<string, string> =>
@@ -188,12 +191,12 @@ export function createAgreed(o: {
     heldAt,
     view(taskId) {
       const said = o.said(taskId);
-      const all = agreedLines(said);
+      const all = lines(taskId);
       const there = new Set(all.map((l) => l.id));
       const at = all.length ? o.atWork(taskId) : [];
       const unread = said.filter((w) => w.own && !w.note && !w.once && !w.pieces).length;
       return {
-        lines: all,
+        lines: [...all],
         ...((xs) => (xs.length ? { asks: xs.map((a) => ((over) => ({ id: a.id, text: a.text, at: a.at, ...(over?.length ? { over } : {}) }))(a.over?.filter((id) => there.has(id)))) } : {}))(asksOf(taskId)),
         ...(at.length ? { readers: { at: at.length, read: at.filter((id) => readBy(id) === pageOf(all)).length } } : {}),
         ...(unread ? { unread } : {}),

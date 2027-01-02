@@ -23,12 +23,49 @@ export function seqAt(log: Pick<LogStore, "read" | "head">, iso: string): number
   return a;
 }
 
-/** Every event of these kinds from there to the Log's end, oldest first. */
+const STEP = 500;
+const PAGE = 100;
+/**
+ * Every event of these kinds from there to the Log's end, oldest first, and what is written meanwhile. What it costs goes by
+ * what it finds, not by how long the Log is (D1316): each kind is read by its own index, a page at a time, and a task's own
+ * events from one to the next.
+ */
 export async function* inPieces(log: Pick<LogStore, "read" | "head">, q: { stream?: string; kinds: LogEvent["kind"][]; text?: string; from: number }, pause = pauses()): AsyncGenerator<LogEvent> {
-  const step = 500;
-  for (let at = q.from; at <= log.head(); at += step) {
-    const { from: _, ...how } = q;
-    yield* log.read({ ...how, fromSeq: at, beforeSeq: at + step, limit: step });
-    await pause();
+  const { from, ...how } = q;
+  if (how.stream || how.text || how.kinds.includes("task_event")) {
+    let step = STEP;
+    for (let at = from; at <= log.head(); ) {
+      const end = log.head() + 1;
+      const next = how.stream ? log.read({ stream: how.stream, kinds: how.kinds, fromSeq: at, limit: 1 })[0]?.seq : at;
+      at = Math.min((next ?? end) + step, end);
+      const t = performance.now();
+      const got = next === undefined ? [] : log.read({ ...how, fromSeq: next, beforeSeq: at, limit: step });
+      const ms = performance.now() - t;
+      step = ms > 4 ? Math.max(STEP, step >> 1) : ms < 1 ? Math.min(100 * STEP, step * 2) : step; // a stretch with little in it is passed in few reads
+      yield* got;
+      await pause();
+    }
+    return;
+  }
+  for (let at = from; at <= log.head(); ) {
+    const end = log.head() + 1;
+    const lanes = [...new Set(how.kinds)].map((kind) => ({ kind, at, rows: [] as LogEvent[], i: 0, over: false }));
+    for (let n = 1; ; n++) {
+      let first: (typeof lanes)[0] | undefined;
+      for (const l of lanes) {
+        if (l.i === l.rows.length && !l.over) {
+          l.rows = log.read({ kinds: [l.kind], fromSeq: l.at, beforeSeq: end, limit: PAGE });
+          l.i = 0;
+          l.over = l.rows.length < PAGE;
+          l.at = (l.rows.at(-1)?.seq ?? end) + 1;
+          await pause();
+        }
+        if (l.i < l.rows.length && (!first || l.rows[l.i]!.seq < first.rows[first.i]!.seq)) first = l;
+      }
+      if (!first) break;
+      yield first.rows[first.i++]!;
+      if (n % PAGE === 0) await pause();
+    }
+    at = end;
   }
 }

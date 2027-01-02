@@ -459,7 +459,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
 
   const decision = (body: Bodies["decision"]) => d.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
   const srcCard = (decisionId: string): Bodies["decision"] | undefined => {
-    const e = d.log.read({ kinds: ["decision"], text: decisionId, beforeSeq: d.log.head() + 1, limit: 2000 }).find((x) => (x.body as Bodies["decision"]).decisionId === decisionId);
+    const e = d.log.read({ kinds: ["decision"], text: `"decisionId":${JSON.stringify(decisionId)}`, limit: 1 })[0]; // the newest alone: asked at every answer, and a read that looks for more goes through every card (D1316)
     const b = e?.body as Bodies["decision"] | undefined;
     return b?.src ? b : undefined;
   };

@@ -160,7 +160,9 @@ export function createStandIn(d: StandInDeps): StandIn {
   function history(): { decisionId: string; at: string; undone: boolean; kind: string }[] {
     const out: { decisionId: string; at: string; undone: boolean; kind: string }[] = [];
     const again = new Set<string>();
-    for (const e of d.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved"] })) {
+    // D1316: only the cards that say so are made into events: this is asked at every card, and a home has thousands.
+    const all = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
+    for (const e of [...d.log.read({ ...all, kinds: ["decision"], has: ["again"] }), ...d.log.read({ ...all, kinds: ["decision_resolved"], text: '"standin"' })]) {
       if (e.kind === "decision") {
         const a = (e.body as Bodies["decision"]).again;
         if (a) again.add(a);

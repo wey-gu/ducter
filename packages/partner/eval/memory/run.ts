@@ -100,7 +100,7 @@ async function main() {
     console.log(`memory eval · writer ${writer.name} · answerer ${ANSWERER} · conditions ${CONDS.join(",")}`);
     const spine = await runSpine(w, writer);
     const tries = w.log.spine.attempts(500);
-    const fake = fakeReport(w, spine);
+    const fake = await fakeReport(w, spine);
     console.log(`digests: ${fake.digests.segments} segments, ${fake.digests.epochs} epochs, degraded ${fake.digests.degraded}, rewrites ${spine.stats.rewrites}, repaired ${spine.stats.repaired}; ${(Date.now() - t0) / 1000}s`);
     const head = w.log.head();
     const rows: Graded[] = [];
@@ -113,7 +113,7 @@ async function main() {
       for (let round = 0; round < 2 && r.search?.length; round++) {
         const qs = r.search.slice(0, 3).map(String);
         searches.push(...qs);
-        const res = qs.map((q) => `query: ${q}\n${searchLines(w, q).join("\n") || "(no results)"}`).join("\n\n");
+        const res = (await Promise.all(qs.map(async (q) => `query: ${q}\n${(await searchLines(w, q)).join("\n") || "(no results)"}`))).join("\n\n");
         r = parse(await ask(prompt(bg[c], p.q, res), scratch));
       }
       const answer = String(r.answer ?? "");

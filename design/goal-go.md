@@ -261,6 +261,7 @@ connection, a comment or a review through the one function (`once`), which looks
 - a Go on a review while the next round is being read posts it once;
 - a comment or a review in other words, or at another commit, is another step; the whole words count (a hash, taken of what the Log
   may show);
+- a Go covers what its card showed (D1323): a review rewritten since isn't posted, it is said, and the new one comes on its own;
 - one with no clear answer (a timeout, a dropped connection, a 5xx) may be there: it is treated as one that was cut, and a clear no is
   a plain failure;
 - a step cut by a stop of Ducter isn't taken again by itself: it goes on a card that says it may be there already, and at the start

@@ -300,3 +300,15 @@ test("the morning: three picks inside the note with one Go; Go hands them over; 
   advance(86_400_000);
   expect(ts.pile.morning("n5", "f5")).toBeDefined();
 });
+
+test("D1323: Ducter's own look ahead never takes the place of a review a task's round drafted and asked about", async () => {
+  const issues: FakeIssue[] = [{ repo: "acme/web", number: 377, title: "Make the sign-in page keyboard friendly", pr: true, assigned: false, review: true, author: "mei-chen", updated: new Date(NOW - 600_000).toISOString(), diff: "diff --git a/x b/x\n+x\n" }];
+  const { core, ts } = boot({ issues, ask: fakeAsk() });
+  await ts.add("github");
+  await ts.look();
+  core.log.append({ stream: "task:r1", origin: "partner", kind: "task_open", body: { taskId: "r1", title: "Review round", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: "Review what waits." } });
+  await ts.pile.round("r1", { prs: [{ ref: "acme/web#377", head: "a".repeat(40), ci: "green", changed: true, body: "Nothing blocking." }] });
+  expect(ts.pile.read("acme/web#377")).toMatchObject({ byTask: "r1", state: "drafted" });
+  await ts.pile.readNewest([{ ref: "acme/web#377", updatedAt: new Date(NOW).toISOString() } as never]);
+  expect(ts.pile.read("acme/web#377")).toMatchObject({ byTask: "r1", body: "Nothing blocking." });
+});

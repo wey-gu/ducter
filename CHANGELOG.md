@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.412 - 2027-01-02
+
+<!-- whats-new
+zh: 手机回到 Ducter 马上连上，不用再杀掉重开；Mac 应用更省内存
+en: Your phone connects the moment you come back; the Mac app uses less memory
+-->
+
+**Back on your phone, connected at once**
+
+- After the phone had been away or without a network, Ducter could stay on *Reconnecting* for up to a minute, and closing and opening the app was the quick way out. It now makes a fresh connection the moment you come back.
+- While you are looking at it, it tries again every few seconds, however long it has been down.
+
+**A lighter Mac app**
+
+- It keeps only what it shows and draws only when something changed. With a large set of tasks it used 250 MB instead of 1.5 GB in our test.
+
+**Running tasks aren't cut off**
+
+- When the partner changed its mind about where a new task should run while it was still starting, Ducter itself could stop and start again. Thanks to @kikko-me for finding and fixing it.
+
 ## 0.1.411 - 2027-01-02
 
 <!-- whats-new

@@ -71,7 +71,7 @@ test("a home slower to welcome than the first wait is kept, and a late pong does
 
 test("a home that never welcomes is still let go and dialled again (D543 holds)", async () => {
   const { home, url } = slowHome({ welcomeMs: 60_000, pongMs: 0 });
-  const c = new Connection(url, () => undefined, () => ({ t: "hello", client: "web" }) as never, () => {}, () => {}, { welcome: 60, probe: 30 });
+  const c = new Connection(url, () => undefined, () => ({ t: "hello", client: "web" }) as never, () => {}, () => {}, { welcome: 200, probe: 30 });
   stop.push(() => c.stop(), () => home.stop());
   c.start();
   await until(() => home.dials >= 3);

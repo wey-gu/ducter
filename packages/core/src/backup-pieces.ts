@@ -626,6 +626,7 @@ export async function forget(o: Work & { later?: Later; /** The place may show l
   const { key } = shelf;
   const now = new Date(shelf.now()).toISOString();
   const own = new Map(apartOf(key, c).map(([x]) => [x.split("/")[1]!, namesOf(key, x)]));
+  const bodies = new Map([...c.now, ...c.told].map((a) => [entryOf(key, a.entry), a.body]));
   const after = afterOf(key, c.forgets.map((f) => f.id));
   // What goes is maybe the last good one: the other counts once it was read back tonight. That it was sent, or its size, says nothing.
   const isThere = async (names: string[]): Promise<string | undefined> => {
@@ -646,7 +647,9 @@ export async function forget(o: Work & { later?: Later; /** The place may show l
       // One that can't be read here is not known to have anything forgotten in it, and in the cloud it may be the only one that is whole.
       let shut = false; // nor can one with bad bytes be told to hold nothing forgotten: whole elsewhere, it opens there
       const was = to ? await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = true) : Promise.reject(e))) : undefined;
-      const forgotten = !to || (was !== undefined && leftOf(was, by.length ? c.forgets.filter((f) => f.until !== UNREAD) : c.forgets, now)?.body !== was.body); // a note nobody can read may be about any words but this home's own
+      // Whose reason isn't always known: a home can come back without words that are in this one, while the note that says why isn't shown here yet.
+      const less = by.length > 0 && was !== undefined && was.body.length > (bodies.get(x.split("/")[1]!)?.length ?? 0);
+      const forgotten = !to || less || (was !== undefined && leftOf(was, by.length ? c.forgets.filter((f) => f.until !== UNREAD) : c.forgets, now)?.body !== was.body); // a note nobody can read may be about any words but this home's own
       if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut && !forgotten); // what was forgotten is in it, or may be
     }
     if (!shelf.own.has(x)) shelf.own.drop(...(to ? [to] : []), ...by);

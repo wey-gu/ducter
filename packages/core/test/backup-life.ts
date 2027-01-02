@@ -1158,8 +1158,11 @@ export class Life {
     const words = new Set([...all.keys()].flatMap((n) => (n.startsWith("f/") ? [n.split("/")[1]!] : [])));
     // Of one that something was forgotten in, the rest is there: only where nobody could see what left may it still be on its way. One nothing is left of is gone.
     const part = new Set(h.rows.filter((r) => this.slow.has(is(r)) || ((f.blind || !r.starts?.length) && this.first.get(is(r))?.some((x) => this.everForgot.has(x)))).map((r) => r.seq));
+    // So also of one this home's Log hasn't, as it came back from a backup of before it, or of another way it went.
+    const mine = new Set(h.rows.map(is));
+    const gone = (name: string) => new Set((this.truths.get(`${f.id} ${name}`)?.rows ?? []).filter((r) => !mine.has(is(r)) && ((x) => x?.length && (f.blind ? x.some((y) => this.everForgot.has(y)) : x.every((y) => this.everForgot.has(y))))(this.first.get(is(r)))).map((r) => r.seq));
     const there = ([seq, e]: [number, string]) => words.has(e) || part.has(seq);
-    const good = lists.filter(({ b }) => allOf(b).every((p) => all.has(p)) && (b.words ?? []).every(there));
+    const good = lists.filter(({ name, b }) => allOf(b).every((p) => all.has(p)) && ((its) => (b.words ?? []).every((x) => there(x) || its.has(x[0])))(gone(name)));
     const hurt = f.touched.size || f.split || f.out;
     if (opens && good.length) f.safe = true, this.count("whole in the cloud");
     else if (f.safe && !hurt) must(false, 8, `the cloud had a whole backup and has none now (${good.length} of ${lists.length} whole, ${opens ? "it opens" : "nothing opens it"})`);
@@ -1630,6 +1633,9 @@ export class Life {
     const began = [...f.all.keys()].flatMap((n) => c?.began?.[/^place-(.*)$/.exec(n)?.[1] ?? ""] ?? [])[0];
     if (top && Number(top.slice(2, 10)) <= (began?.n ?? 0)) return false;
     if (top && began && h.renamed && h.renamed <= this.t && Date.parse(this.truths.get(`${f.id} ${top}`)!.first.at) <= h.renamed) return false;
+    // It began in a copy of this folder that somebody made by hand, and the two call themselves the same: what was made here before that day is no sign that anybody goes on here. Whoever does says so the next night.
+    const same = [...this.folders.values()].some((x) => x !== f && [...x.all.keys()].some((n) => n.startsWith("place-") && f.all.has(n)));
+    if (top && began && same && this.at(h) !== f && Date.parse(this.truths.get(`${f.id} ${top}`)!.first.at) <= began.at) return false;
     return Boolean(top && this.truths.get(`${f.id} ${top}`)!.by !== h.id && !h.begun.get(f.id)?.has(top) && !this.isPast(h, f, top));
   }
   /** The newest number is there twice, and one of them is its own (also when only its own copy of that can be read): that night neither saw the other's. */
@@ -1694,8 +1700,10 @@ export class Life {
     const [c, marks] = [readConfig(h.dir), [...f.all.keys()].flatMap((n) => /^place-(.*)$/.exec(n)?.[1] ?? [])];
     return marks.length > 0 && !marks.some((m) => m === c?.on?.mark || c?.began?.[m]);
   }
-  /** None of its key files and newest lists can be read: to a Ducter that is a place that doesn't answer, whatever some piece would do. What somebody invented may answer (`forge`: numbers from 1000). */
-  private down = (f: Folder) => f.shut.size > 0 && [...f.all.keys()].filter((n) => /^key-\w+-\d{1,3}-/.test(n)).concat([...f.all.keys()].filter((n) => LIST.test(n)).sort().slice(-3)).every((n) => f.shut.has(n) || !f.all.get(n)!.bytes.length);
+  /** None of its key files, newest lists and last pieces can be read: to a Ducter that is a place that doesn't answer, whatever some other piece would do. What somebody invented may answer (`forge`: numbers from 1000). */
+  private down = (f: Folder) =>
+    f.shut.size > 0 &&
+    [[...f.all.keys()].filter((n) => /^key-\w+-\d{1,3}-/.test(n)), ...[LIST, /^p\//].map((is) => [...f.all.keys()].filter((n) => is.test(n)).sort().slice(-3))].flat().every((n) => f.shut.has(n) || !f.all.get(n)!.bytes.length);
   private keyIsHere = (h: Home) => ((k, c) => typeof k !== "string" && (!c || isLockOf(k, c.ways.lock)))(readKey(h.dir), readConfig(h.dir));
   /** What opens the backups isn't here: said as what it is, with nothing changed anywhere; and with it gone it begins again. True: it is here. */
   private async keyless(h: Home): Promise<boolean> {
@@ -2243,11 +2251,12 @@ export class Life {
       f.known.set(h.id, is);
     }
     // Nobody's night lets a passphrase in that opened nothing before it.
+    // One that was shown and waits to be written down is in as well: spoilt there, the night makes its files again.
     // But where the old computer still goes on, as the new one has made no backup there, the place is its own: its passphrase opens it.
     const old = this.ghost;
     const owns = (f: Folder, x: string) => Boolean(old && f === this.at(old) && f.turns.at(-1) === old.id && old.words === x) && s.do === "ghost";
     if ((s.do === "night" && !s.busy && this.at(this.home)?.root === stood) || (s.do === "ghost" && !s.picks))
-      for (const f of this.folders.values()) for (const x of this.shown) must(!f.open || f.open.has(x) || before.has(`${f.id} ${x}`) || this.home.words === x || owns(f, x) || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+      for (const f of this.folders.values()) for (const x of this.shown) must(!f.open || f.open.has(x) || before.has(`${f.id} ${x}`) || this.home.words === x || this.home.waits === x || owns(f, x) || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
     this.check(clean);
     if (s.do === "night" && clean && s.look !== undefined) await this.offered(s.look);
   }

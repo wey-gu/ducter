@@ -3335,17 +3335,20 @@ export function createKeeps(given: {
   }
 
   /** The Keep a task belongs to: the one it is, or whose round or item it is. The latest made wins. Asked for every task at a start. */
-  function ofTask(taskId: string): { id: string; name: string } | undefined {
+  function ofTask(taskId: string): { id: string; name: string; rounds?: "one task" | "a task each" } | undefined {
     let helper: string | undefined;
     for (const [t, h] of o.helperTasks()) if (t === taskId) helper = h;
     let out: KeepBody | undefined;
+    let rounds: "one task" | "a task each" | undefined;
     for (const k of byId.values()) {
       const f = k.from;
       // D892: a helper's own clock's rounds are its too.
-      const its = f.kind === "loop" ? f.taskId === taskId : f.kind === "routine" ? routineTasks(f.routineId, 20).includes(taskId) : helper === f.helperId || (!!k.clock && routineTasks(k.clock.routineId, 20).includes(taskId));
-      if (its) out = k;
+      const loop = f.kind === "loop" && f.taskId === taskId;
+      const clock = f.kind === "routine" ? f.routineId : f.kind === "helper" ? k.clock?.routineId : undefined;
+      const round = !!clock && routineTasks(clock, 20).includes(taskId);
+      if (loop || round || (f.kind === "helper" && helper === f.helperId)) (out = k), (rounds = loop ? "one task" : round ? "a task each" : undefined);
     }
-    return out && { id: out.keepId, name: out.title };
+    return out && { id: out.keepId, name: out.title, ...(rounds ? { rounds } : {}) };
   }
 
   function sayOf(id: string): string {

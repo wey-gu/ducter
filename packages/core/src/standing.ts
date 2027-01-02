@@ -254,6 +254,8 @@ export function openStanding(o: {
   taskOwners?: () => string[];
   /** The Auto (or routine) whose round this task is: what was said for all its rounds holds in each. */
   autoOf?: (taskId: string) => string | undefined;
+  /** The Auto this task is a round of: said there, a take-back is for all its rounds. A task it only looks after is not one. */
+  roundOf?: (taskId: string) => string | undefined;
 }): StandingStore {
   const now = o.now ?? (() => new Date());
   const path = join(o.dataDir, STANDING_FILE);
@@ -469,8 +471,8 @@ export function openStanding(o: {
       if (!STANDING_ACTIONS.includes(s.action)) return undefined;
       if (s.kind === "grant" && s.action === "pr_finish") return undefined; // only its own card's Go (keepFinish)
       if (s.kind === "revoke") {
-        // Said in a round of an Auto, it is for every round of it, whatever the permission was kept for: a take-back is never narrower than its words.
-        const auto = s.taskId && !s.conn && s.action !== "ask_first" ? o.autoOf?.(s.taskId) : undefined;
+        // Said in a round of an Auto, it is for every round of it, whatever the permission was kept for; said to one task it looks after, for that one.
+        const auto = s.taskId && !s.conn && s.action !== "ask_first" ? o.roundOf?.(s.taskId) : undefined;
         const gone = end({ action: s.action, at, said: s.quote, ...(auto ? { keepId: auto } : placeOf(s)) });
         st.heard[key] = { kind: "revoked", text: gone[0]?.text ?? s.quote };
         changed();

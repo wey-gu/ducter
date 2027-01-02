@@ -2,6 +2,7 @@
 // and swap, never another line), the GitHub adapter over a fake gh (ETag'd looks, a comment with its
 // signature, a close), and the service's rails: a write only behind a Go or a standing go, the task
 // told when its to-do changes there, "closed there; stop?" asked, the tick on done, Done for you.
+import { wordsAlone } from "./ask-words.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -182,7 +183,7 @@ function boot(issues = [{ repo: "acme/web", number: 12, title: "Fix the login re
   const gh = fakeGh(issues);
   const home = join(t.dir, "home");
   mkdirSync(home);
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
+  const core = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
   stops.push(t.cleanup, () => core.stop());
   const open = (taskId: string, language = "en") => core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: "Fix the login redirect", project: "web", place: { kind: "none" }, harness: "codex", brief: "x", language } });
   const cards = () => core.log.read({ stream: "channel", kinds: ["decision"] }).map((e) => e.body as Bodies["decision"]);
@@ -239,6 +240,11 @@ test("GitHub write-back: a Go card the first times, then the standing go offered
   expect(r3.wrote?.map((w) => w.op)).toEqual(["comment"]);
   expect(cards().find((c) => c.decisionId === r3.decisionId)!.question).toBe("Close acme/web#15 “Third”?");
   expect(gh.closes.map((c) => c.number)).toEqual([14]);
+  // D1282: they typed to this task that it waits: a card, though comments go by themselves.
+  const sent = gh.comments.length;
+  core.log.append({ stream: "task:t3", origin: "user", kind: "task_event", body: { taskId: "t3", role: "user", from: "user", text: "hold on with the comment, I want to read it", conversation: true } } as never);
+  const r4 = await ts.propose({ taskId: "t3", text: "Done again.", lang: "en" });
+  expect([r4.wrote, !!r4.decisionId, gh.comments.length]).toEqual([undefined, true, sent]);
 });
 
 test("closed by someone else on a running task: no bare card; the partner gets the fact, the task and the person's latest words", async () => {

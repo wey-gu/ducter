@@ -457,6 +457,17 @@ test("a permission for everything, taken back in an Auto's round: the next round
   expect(!!h.core.standing.covers("branch_push", { taskId: "r9", owner: "acme", repo: "acme/lamp" })).toBe(true);
 });
 
+test("words read as this one round of a loop: nothing is kept, and the partner is told that later rounds ask", async () => {
+  const h = home("understands");
+  h.open("r1", "看台灯");
+  h.core.earns = async () => "this_round";
+  await h.say("这一轮直接发吧");
+  const r = await h.tool({ do: "keep", action: "pr_review", said: "这一轮直接发吧", task: "r1" });
+  expect(r.ok).toBe(false);
+  expect(r.error).toContain("Later rounds ask as before");
+  expect(h.core.standing.list()).toHaveLength(0);
+});
+
 // ---------- A typed answer nobody could read ----------
 
 test("their typed answer, the reader down until Ducter restarted: read at the start, its card closes; one that answers none stays", async () => {

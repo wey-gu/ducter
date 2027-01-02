@@ -25,6 +25,7 @@ import { ruleFor } from "../rules.ts";
 import { briefOf, placeForRepo } from "./index.ts";
 import { langOfItem, subjectKey, type Ask, type Pile } from "./pile.ts";
 import type { WriteResult } from "./adapter.ts";
+import type { ByRule } from "../their-word.ts";
 import { aboutTokens, assignedByStandIn, chips, chipText, codeBecause, filterBy, keyOf, labelHit, meaningPrompt, meaningRows, mergeFacets, parseMeaning, parseRead, pileFacts, readFacets, readPrompt, titleHas, type Facet } from "./find.ts";
 
 export const HANDOVER_FILE = "task-sources-handover.json";
@@ -156,10 +157,12 @@ export interface HandoverDeps {
   /** Binds a task to its to-dos (the first is its chip; all are its own). */
   bind: (taskId: string, items: SourceItemRef[]) => void;
   write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
+  /** The one way through for a step nobody is asked about; without it, it asks. */
+  byRule?: ByRule;
   /** D415: a standing permission (D413) that lets a comment on this issue go without asking. */
   commentSettled?: (ref: string) => Promise<void>;
   commentDoubt?: (ref: string) => string;
-  commentAllowed?: (ref: string) => { id: string; text: string } | undefined;
+  commentAllowed?: (ref: string) => import("@ducter/protocol").StandingView | undefined;
   /** A PR's checks (GitHub's), when they can be read. */
   checks?: (prRef: string) => Promise<ReviewRow["checks"]>;
   /**
@@ -856,9 +859,10 @@ export function createHandover(d: HandoverDeps): Handover {
   };
 
   /** D415: the comment the note asked for, on each, through the one audited write (Done for you). */
-  async function commentOn(targets: SourceItemRef[], text: string, how: { by: "go" | "rule"; decisionId?: string; standing?: { id: string; text: string } }): Promise<{ refs: string[]; text: string }> {
+  async function commentOn(targets: SourceItemRef[], text: string, how: { by: "go" | "rule"; decisionId?: string; standing?: { id: string; text: string }; holds?: () => boolean }): Promise<{ refs: string[]; text: string }> {
     const refs: string[] = [];
     for (const i of targets) {
+      if (how.holds && !how.holds()) break; // they said something between two of them: the rest aren't written
       const r = await d.write(refOfItem(i), "comment", { by: how.by, text, ...(how.decisionId ? { decisionId: how.decisionId } : {}), ...(how.standing ? { standing: how.standing.id, said: how.standing.text } : {}) }).catch(() => ({ ok: false }) as WriteResult);
       if (r.ok) refs.push(i.ref);
     }
@@ -897,13 +901,14 @@ export function createHandover(d: HandoverDeps): Handover {
     // else one card asks (留言并开始 / 只开始，不留言) and nothing starts until it is answered.
     const ask = o.commented === undefined ? commentFirst(note) : undefined;
     const targets = ask ? items.filter(commentable) : [];
-    let standing: { text: string; covered: { id: string; text: string }[] } | undefined;
+    let standing: Job["standing"];
     if (ask && targets.length) {
       const lang0 = d.lang();
       const text = (ask.text ?? W[lang0].commentDefault).slice(0, 300);
-      for (const i of targets) await d.commentSettled?.(i.ref); // D1282
-      const covered = d.commentAllowed ? targets.map((i) => d.commentAllowed!(i.ref)) : [];
-      if (covered.length === targets.length && covered.every(Boolean)) standing = { text, covered: covered as { id: string; text: string }[] };
+      // No task of its own yet: what they say to their partner meanwhile is about it.
+      const goes = () => targets.map((i) => d.commentAllowed?.(i.ref)).reduce((a, s) => a && s);
+      const kept = await d.byRule?.({ acts: ["progress_comment"], q: { question: text, does: "Comment" }, first: async () => void (await Promise.all(targets.map((i) => d.commentSettled?.(i.ref)))), go: goes });
+      if (kept) standing = { text, go: kept.go, holds: kept.holds };
       else {
         const decisionId = newId("d_");
         const w = W[lang0];
@@ -1000,7 +1005,7 @@ export function createHandover(d: HandoverDeps): Handover {
     refBlock?: string;
     notes: Record<string, string>;
     commented?: { refs: string[]; text: string };
-    standing?: { text: string; covered: { id: string; text: string }[] };
+    standing?: { text: string; go: import("@ducter/protocol").StandingView; holds: () => boolean };
     targets?: SourceItem[];
     setId?: string;
     bySubject?: boolean;
@@ -1036,7 +1041,7 @@ export function createHandover(d: HandoverDeps): Handover {
       };
       if (job.standing && job.targets) {
         const t = nowMs();
-        commented = await commentOn(job.targets, job.standing.text, { by: "rule", standing: job.standing.covered[0]! });
+        commented = await commentOn(job.targets, job.standing.text, { by: "rule", standing: job.standing.go, holds: job.standing.holds });
         job.times.comment = took(t);
       }
       // The full to-dos and the how are read side by side; neither has to finish before the other.

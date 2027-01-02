@@ -32,6 +32,7 @@ import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChec
 import type { Always } from "./always.ts";
 import { standable, writeTarget } from "./connections.ts";
 import type { StandingStore } from "./standing.ts";
+import type { ByRule } from "./their-word.ts";
 import { itemsIn, placeOf, reachesByInput, shapeOf } from "./write-reach.ts";
 
 /** A covered call recorded with one of these (the link's own reasons) got no answer: it may have happened. */
@@ -70,7 +71,9 @@ interface Wrote {
 const serviceOf = (action: string) => /^([a-z0-9_-]+)\./i.exec(action)?.[1]?.toLowerCase();
 const lookOf = (b: Call): WriteLook => ({ connectionId: b.connectionId, ...(serviceOf(b.action) ? { service: serviceOf(b.action)! } : {}), ...(b.who ? { who: b.who } : {}), ...(b.names ? { names: true as const } : {}) });
 
-export function createWriteGoes(o: { log: LogStore; standing: StandingStore; connections: () => ConnectionsApi | undefined; always: () => Always | undefined; now: () => number }): WriteGoes {
+/** What a question may set going that is this kind of step: one of them open or refused, the write waits. */
+const WRITE_ACTS = ["message_person", "create_or_close_issue", "delete", "publish_or_deploy"];
+export function createWriteGoes(o: { log: LogStore; standing: StandingStore; connections: () => ConnectionsApi | undefined; always: () => Always | undefined; now: () => number; byRule: ByRule }): WriteGoes {
   /** This action's writes on this connection, oldest first. */
   const writes = (facts: Pick<WriteFacts, "connectionId" | "action">): Wrote[] => {
     const by = new Map<string, Wrote>();
@@ -269,9 +272,17 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
       line.set(key, tail);
       try {
         await prev;
-        const g = await check(q);
+        let g: WriteChecked = {};
+        const kept = await o.byRule({
+          ...(q.taskId ? { taskId: q.taskId } : {}),
+          acts: WRITE_ACTS,
+          q: { question: `${what}?`, does: what, step: `${q.action} on the service ${q.connection}` },
+          first: async () => void (g = await check(q)),
+          go: () => o.standing.list().find((s) => s.id === g.covered?.id),
+        });
         const c = o.connections();
         if (!g.covered || !c?.runCovered) return g;
+        if (!kept) return { ...g, covered: undefined }; // they said something about it: it goes on a card
         const go = g.covered;
         const r = await c.runCovered(q.connection, q.action, q.input, q.account, {
           standing: go.id,

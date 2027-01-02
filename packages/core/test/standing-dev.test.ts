@@ -178,6 +178,50 @@ const types = (core: ReturnType<typeof startCore>, text: string) => core.log.app
 /** Reads each later line of theirs: one that says 看一眼 holds, any other doesn't. */
 const sinceReader = async (p: string) => wordsAlone(p, true, "看一眼") ?? { text: "{}" };
 
+const readAs = (core: ReturnType<typeof startCore>, id: string, acts: string[], would = "ask") => core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, taskId: TASK, question: "推上去？", would, why: "handed", acts, ms: 1 } } as never);
+const cardOf = (core: ReturnType<typeof startCore>, id: string, question: string, askRead?: string) => core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: id, taskId: TASK, question, goLabel: "好", defaultOption: "hold", reversible: false, ...(askRead ? { askRead } : {}) } } as never);
+
+test("what lets a part of the step go settles nothing they held about the rest of it: open_pr opens nothing", async () => {
+  const held: Record<string, (c: ReturnType<typeof startCore>) => void> = {
+    "typed, then a mere push that went": (c) => (types(c, "分支可以推，开 PR 之前先给我看一眼"), readAs(c, "a1", ["push_own_branch"], "go")),
+    "Not now, then Go on a mere push": (c) => (readAs(c, "a1", ["push_own_branch", "open_pr"]), cardOf(c, "d1", "开 PR？", "a1"), c.decisions.decide("d1", "hold"), readAs(c, "a2", ["push_own_branch"]), cardOf(c, "d2", "推到分支？", "a2"), c.decisions.decide("d2", "go")),
+    "Not now, then Go on a question nobody read": (c) => (cardOf(c, "d1", "推上去并开 PR？"), c.decisions.decide("d1", "hold"), cardOf(c, "d2", "灯罩用蓝色？"), c.decisions.decide("d2", "go")),
+  };
+  for (const [name, does] of Object.entries(held)) {
+    const { core, opened, call } = boot({ askRead: sinceReader });
+    grant(core);
+    await Bun.sleep(5);
+    does(core);
+    await Bun.sleep(5);
+    expect([name, (await call(GO)).ok, opened.length]).toEqual([name, false, 0]);
+  }
+});
+
+test("after a restart a message answers only what it could when it came, and is read once: news of the partner's from before they said anything closes nothing", async () => {
+  for (const before of [true, false]) {
+    const t = tempDir();
+    stops.push(t.cleanup);
+    let asked = 0;
+    const up = (read: () => Promise<{ text: string }>) => startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 1, earnedAsk: async () => (asked++, read()) } as never);
+    const a = up(async () => Promise.reject(new Error("down")));
+    a.log.append({ stream: "task:r1", origin: "system", kind: "task_open", body: { taskId: "r1", title: "订位子", project: "", place: { kind: "none" }, harness: "codex", brief: "b" } } as never);
+    a.log.append({ stream: "task:r1", origin: "task", kind: "report", body: { taskId: "r1", state: "needs_input", summary: "好了。", evidence: [], questions: [{ id: "q", text: "六点半可以吗？", default: "六点半", blocking: true, reversible: false }] } } as never);
+    await Bun.sleep(20);
+    const says = () => a.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "今天冷吗？" } } as never);
+    const news = () => a.log.append({ stream: "task:r1", origin: "partner", kind: "task_event", body: { taskId: "r1", role: "user", from: "partner", text: "路上有点堵", conversation: true } } as never);
+    before ? (news(), says()) : (says(), news());
+    await Bun.sleep(30);
+    await a.stop();
+    for (const reads of [before ? 0 : 1, 0]) {
+      asked = 0;
+      const b = up(async () => ({ text: '{"answers":[]}' }));
+      await Bun.sleep(120);
+      expect([before, b.decisions.openIds().length, asked]).toEqual([before, 1, reads]);
+      await b.stop();
+    }
+  }
+});
+
 test("they tapped Not now on this PR's own question: open_pr opens nothing, until they say Go", async () => {
   const { core, opened, call } = boot();
   grant(core);
@@ -185,7 +229,11 @@ test("they tapped Not now on this PR's own question: open_pr opens nothing, unti
   await Bun.sleep(20);
   expect(await call(GO)).toMatchObject({ ok: false, error: expect.stringContaining("Not now") });
   expect(opened).toHaveLength(0);
+  // Their Go on a question nobody read may have been about anything; read to be for all of it, it settles that.
   core.decisions.decide(asksPr(core, "pr_open"), "go");
+  await Bun.sleep(20);
+  expect((await call(GO)).ok).toBe(false);
+  readAs(core, "a_all", ["push_own_branch", "open_pr"]), cardOf(core, "d_all", "推上去并开 PR？", "a_all"), core.decisions.decide("d_all", "go");
   await Bun.sleep(20);
   expect((await call(GO)).ok).toBe(true);
 });

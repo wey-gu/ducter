@@ -3,6 +3,8 @@
 // service says nothing about who sees a write, and that was read as "it reaches people"). Through the
 // partner and through a task, on the real core; then the ways someone could abuse it. A fake catalog, a
 // scripted session, no model.
+import { wordsAlone } from "../../core/test/ask-words.ts";
+import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +32,7 @@ const page = (n: number, parent: Record<string, unknown> = { page_id: READING })
 async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script?: (call: Call, turn: number) => Promise<unknown> } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "ducter-1054-"));
   const srv = fakeNotion(o);
-  const core = startCore({ dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
+  const core = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
   core.settings.set({ language: "en" });
   const sends: { taskId: string; text: string }[] = [];
   const state = { script: o.script, turns: 0 };
@@ -42,7 +44,7 @@ async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script
     s.end();
     state.turns++;
   });
-  core.setRunner({ ...fr.runner, send: async (taskId: string, text: string) => (sends.push({ taskId, text }), { delivered: "steered" }) } as never);
+  core.setRunner({ ...fr.runner, atDoor: (id: string, cause: TurnCause) => heldAtDoor(cause, { part: core.stoppedByThem(id) }), send: async (taskId: string, text: string) => (sends.push({ taskId, text }), { delivered: "steered" }) } as never);
   const p = createPartner(core as never, fr.runner, { prewarm: false, spine: false, persistState: false, settleMs: 0, onError: () => {} });
   core.setPartner(p as never);
   let closed = false;
@@ -163,6 +165,23 @@ test("#1054 through a task: the same answer from the same function: two cards, n
   expect(did.every((x) => x.taskId === "t1")).toBe(true);
 });
 
+test("D1282: what they typed to the task, or a Stop, puts a write on a card though these go without asking; other words don't", async () => {
+  for (const [name, does, goes] of [
+    ["other words", (c: Core1) => typed(c, "the covers can come later"), true],
+    ["hold", (c: Core1) => typed(c, "hold on with the list, I want to look first"), false],
+    ["stop", (c: Core1) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "system", text: "stopped", raw: { stands: true } } } as never), false],
+  ] as const) {
+    const h = await allowed();
+    taskOpen(h.core);
+    const had = h.srv.pages.length;
+    does(h.core);
+    const r = await taskAsk(h.core, 2);
+    expect([name, r.startsWith("Done:"), h.srv.pages.length - had]).toEqual([name, goes, goes ? 1 : 0]);
+  }
+}, 20_000);
+type Core1 = Awaited<ReturnType<typeof boot>>["core"];
+const typed = (c: Core1, text: string) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text, conversation: true } } as never);
+
 /** A go for Reading list, kept by the person's tap on a card in a run of its own. */
 async function allowed(o: Parameters<typeof boot>[0] = {}) {
   const h = await boot(o);
@@ -258,7 +277,7 @@ test("attack: a restart in the middle of a write: it may have gone through, so t
   const input = page(2);
   h.core.log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { callId: "cc_mid", connectionId: h.id, connection: "OOMOL", action: "notion.create_page", op: "write", state: "sending", input: { input }, standing: go.id, said: go.text, run: root.seq } });
   await h.close();
-  const b = startCore({ dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
+  const b = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
   stops.push(() => b.stop());
   const ended = b.log.read({ kinds: ["connection_call"], limit: 5000 }).map((e) => e.body as Bodies["connection_call"]).filter((c) => c.callId === "cc_mid");
   expect(ended.map((c) => c.state)).toEqual(["sending", "failed"]);

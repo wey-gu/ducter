@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Bodies, ServerFrame } from "@ducter/protocol";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { bringLook, bringPack } from "@ducter/runner/src/bring-files.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { plainShape } from "../src/decisions.ts";
 import { cardPolicy } from "../src/channels/hub.ts";
@@ -61,6 +62,7 @@ const start = () => {
     push: false,
     browser: false,
     bringAgainMs: 20,
+    askRead: async (p: string) => wordsAlone(p, true, "先别拿") ?? { text: "{}" },
     ...(clock ? { clock } : {}),
     newTaskComputers: { homeName: () => "hel", nameOf: (d: string) => workers.find((w) => w.id === d)?.name, workers: () => workers, folderInfo: async () => ({ exists: false }) } as never,
     async bringCall(device, op, args) {
@@ -500,6 +502,14 @@ describe("D1282: what the person does while files are looked at or on their way"
         sends = [];
         wire = [];
       }
+    });
+    test(`${id}: words of theirs to this task that put the files off: a card, though files go without asking`, async () => {
+      await ready();
+      types(id, "那台电脑上的先别拿，我整理一下");
+      await Bun.sleep(5);
+      await asks();
+      await Bun.sleep(40);
+      expect([cards().length, went()]).toEqual([1, false]);
     });
     test(`${id}: taken back while a file is on its way, it isn't handed over; the task hears why`, async () => {
       await ready();

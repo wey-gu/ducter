@@ -218,7 +218,11 @@ row is split once at the first start (`standing.json.before-split` keeps the old
 the Log. Under the reply, one line says what was kept and how far it reaches, in the words Settings uses, with Take back.
 
 **A take-back keeps its time and place** (`back`): nothing said before it lets that effect go there again, not a row, not an
-older sentence. Words after it can. Said in a round of an Auto, it holds for every round of it, and the rest of their work keeps the permission.
+older sentence. Words after it can. Said in a round of an Auto, or to the partner about it, it holds for every round of it, and the rest of their work
+keeps the permission. Said to one task the Auto only looks after (one pull request of several), it holds for that task alone.
+
+**A loop's rounds are one task,** so "this round" keeps nothing there: a row for that task would hold in every later round. The words
+still cover the step they name, in that turn, and the partner is told that nothing was kept and that later rounds ask.
 
 **It narrows before it asks.** Kept everywhere on words about acme, it becomes acme's, once, with no card. The reading picks
 only from places the words name and what the row already holds; code makes the row. In a round, words with an end of their own
@@ -246,12 +250,34 @@ that stopped the run. Each field of a question and a report is placed in one tab
 one doesn't compile until it is. A card without the record is the person's.
 
 **Every door that waits looks again after each wait**, by one function (`createStill`): stopped, ended, taken back, or said
-something since. The question's door, `open_pr`, bringing files and handing them on all use it. What they said about this very
-pull request (Not now, its question still open, "show me before you open it") also stands at `open_pr` and at the ready door
-(`createTheirWord`).
+something since. What they said about this very work (Not now, its question still open, "show me before you open it") stands at each
+of them too (`createTheirWord`). A step that goes with nobody asked passes one function that does both, `byRule` (`their-word.ts`);
+the two older doors, `open_pr` and ready, call the same two functions beside checks of their own.
+
+| Door | What they said about this very work | Looked at again right before | Otherwise |
+|---|---|---|---|
+| A task's question closed with no card (push, pull request, comment, checks) | yes, its own reading | yes | |
+| `open_pr` | yes | yes | |
+| A draft leaves draft | yes, in the task and in the round that handed it over | yes | |
+| A review posted after a round, or as the permission is given | yes, `byRule` | yes | |
+| Files brought, or handed on with files | yes, `byRule` | yes, also while they travel | |
+| A write in a connection, asked by a task | yes, `byRule` | yes | |
+| The same in the partner's own turn | no | yes | there is no task; that turn's words are what it acts on |
+| The comment (and close) on an issue when its task is done | yes, `byRule` | yes, before each of the two | |
+| The comment before a hand-over | no | yes, before each comment | no task exists yet; handing over is their own act of that moment |
+| `pr_finish` | its own, wider: every line and question about the pull request, read twice | yes | |
+| A later push on their Go for that branch (D1004) | stricter: any word or tap of theirs to the task ends it | yes | |
+| An Auto's own file written back (`auto_write`) | no | the permission itself, at the write | it belongs to no task, and writes only the file of that Auto |
+| A line ticked in their own notes | no | no | their own file, by their own setting; nothing leaves their computer |
+| Words from one task to another | no | stopped or over | between their own tasks; it uses no permission |
+| One message sent on this turn's own words (D832) | no | its own check, and Undo | no kept permission: the words are the Go |
+
+**What settles a hold covers the whole step.** A Go, or words read as one, for the push alone settles nothing they held about the
+pull request; a Go on a question nobody could read settles nothing. Against a step, any part in common counts.
 
 **A typed answer that couldn't be read is read again**, five times within about an hour and a quarter, and once more for each
-card still open when Ducter starts.
+card still open when Ducter starts: against the questions, and the words of theirs, that stood there when it came. Once read, that is
+noted in the Log (`message_read`), and no later start reads it again.
 
 **A permission lifts one thing only: that no words hand the step over.** A question read as theirs, held, past a limit, somebody
 else's wish, found wrong, or not read whole stays a question, and so does a "no" whose words weren't found. A permission the

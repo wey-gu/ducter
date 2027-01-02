@@ -1519,6 +1519,8 @@ export interface Bodies {
   goal: import("./goal.ts").GoalBody;
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
+  /** D1282: a message to a task (by its place in the Log) was read against the questions open then; a start doesn't read it again. */
+  message_read: { taskId: string; seq: number };
   ask_reading: import("./ask-read.ts").AskReadingBody;
   // D1227: a pull request Ducter finishes on the person's kept permission, one step of it at a time.
   pr_finish: import("./ask-read.ts").PrFinishBody;

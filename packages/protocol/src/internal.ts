@@ -444,7 +444,7 @@ export interface CoreApi {
   /** D1282: when they said these words (their latest such line), or undefined: no line of theirs. */
   lineOf?(said: string, persona: string): { at: string; seq?: number } | undefined;
   /** D1282: how far their words let this permission go: all of it, only so far (one reading, chosen once, never wider than the row but for the Auto whose round it was said in), or why nothing is kept: nobody (they never said it), newer (they wrote while it was read), one_task (the model in use may keep it for one task only). */
-  earns?(a: { said: string; persona: string; row: Omit<import("./standing.ts").StandingView, "id" | "createdAt" | "text"> }): Promise<"fits" | "not" | "unread" | "nobody" | "newer" | "one_task" | Pick<import("./standing.ts").StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">>;
+  earns?(a: { said: string; persona: string; row: Omit<import("./standing.ts").StandingView, "id" | "createdAt" | "text"> }): Promise<"fits" | "not" | "unread" | "nobody" | "newer" | "one_task" | "this_round" | Pick<import("./standing.ts").StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">>;
   /**
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.

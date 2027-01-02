@@ -21,6 +21,7 @@ import type { CoreRegistry } from "./registry.ts";
 import { createStill } from "./still-true.ts";
 import type { SomeoneElse } from "./person-lines.ts";
 import type { StandingStore } from "./standing.ts";
+import type { ByRule } from "./their-word.ts";
 import type { Talk } from "./talk.ts";
 
 /** Calls an op on a computer ("local" = the home itself). */
@@ -92,6 +93,8 @@ export function createBringFiles(o: {
   stopped: (taskId: string) => boolean;
   /** D1175: what the person let go without asking (standing.ts). */
   standing?: StandingStore;
+  /** D1282: the one way through for what goes by it (their-word.ts); without it, it asks. */
+  byRule?: ByRule;
   someoneElse?: SomeoneElse;
   now?: () => number;
   /** Test seam: how often an unfinished delivery is tried again. */
@@ -142,6 +145,11 @@ export function createBringFiles(o: {
     standing: () => (o.standing?.list() ?? []).filter((s) => o.standing!.holds(s)),
     ...(o.someoneElse ? { someoneElse: o.someoneElse } : {}),
   });
+  /** By a permission of theirs, and nothing they said or left open about this work stands against it. */
+  const byWord = (taskId: string, from: KeyComputer, names: string) => {
+    const step = `take these files from ${from.name}: ${names}`;
+    return o.byRule?.({ taskId, acts: ["bring_files"], q: { question: `Bring ${names} from ${from.name}?`, does: "Bring them", step }, first: async () => o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }), go: () => allowed(taskId, from) });
+  };
   const overNow = "The person stopped this task, or it is over. Nothing was brought or handed over, and nobody was asked.";
 
   // ---------- deliveries (D1175) ----------
@@ -420,10 +428,10 @@ export function createBringFiles(o: {
       // D1175: on their way already: the person's Go stands until they are here.
       const way = [...coming.values()].filter((d) => d.taskId === taskId && d.ask.from.device === from.device).flatMap((d) => d.ask.items.map((i) => i.path));
       if (seen.ok.every((i) => way.includes(i.path))) return `The person let these go already, and Ducter is bringing them: ${names}. They come as a new message as soon as ${from.name} can send them. Don't ask again; carry on with what doesn't need them, or end your turn.`;
-      await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) }); // D1282
+      const kept = card.untrusted ? undefined : await byWord(taskId, from, names);
       if (since() === "ended") return overNow;
       // Something they said meanwhile may be about this: then the card, unless their Go was for these very files.
-      if (!card.untrusted && ((!since() && allowed(taskId, from)) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
+      if (!card.untrusted && ((!since() && kept?.holds()) || sameFiles(taskId, ask).every((k) => okayed.has(k)))) {
         void letGo(newId(), taskId, ask, undefined, asGiven(taskId, ask));
         return `On their way from ${from.name}, no need to ask the person: ${names}.${left} They come as a new message naming where they are on this computer. Until then carry on with what doesn't need them, or end your turn.`;
       }
@@ -522,8 +530,8 @@ export function createBringFiles(o: {
       const ask: BringFilesAsk = { from, to: { device: there, name: nameOf(there) }, items: seen.ok, pass, labels: { go: w.go, hold: w.hold } };
       const names = seen.ok.map((i) => i.name).join(", ");
       const left = seen.refused ? ` Left out: ${seen.refused}.` : "";
-      await o.standing?.settled("bring_files", { taskId, owner: nameKey(from.name) });
-      const goes = () => since() !== "ended" && ((!since() && !!allowed(taskId, from)) || sameFiles(to.taskId, ask).every((k) => okayed.has(k)));
+      const word = await byWord(taskId, from, names);
+      const goes = () => since() !== "ended" && ((!since() && !!word?.holds()) || sameFiles(to.taskId, ask).every((k) => okayed.has(k)));
       const made = goes() ? await showing(taskId, seen.ok) : undefined;
       if (since() === "ended") return overNow;
       if (made && goes()) {

@@ -102,7 +102,7 @@ export interface Decisions {
    * own words (by "user") came in the task itself: resolved `inTask`, so they wake nobody (the
    * partner answered "都有哪些 space?" in the conversation while the task answered it too, hel 11-22).
    */
-  answeredByMessage(taskId: string, text: string, by: "user" | "partner"): void;
+  answeredByMessage(taskId: string, text: string, by: "user" | "partner", /** Where it stands in the Log, when it does already. */ seq?: number): void;
   /**
    * D499: Go for the person, under what they said (a kept 不用问我的 covering this step): only a
    * task's plain question (plainAsk), open; forwarded to the task as their go, with the words.
@@ -1029,7 +1029,7 @@ export function createDecisions(opts: {
       const b = e.body as Bodies["task_event"];
       // D1282: and only once the person has said something since it was asked. Before that a message of the
       // partner's is news for the task: the question stays theirs, and open.
-      if (b.role === "user" && b.from === "partner" && b.conversation === true && b.text) api.answeredByMessage(b.taskId, plainWords(b.text), "partner");
+      if (b.role === "user" && b.from === "partner" && b.conversation === true && b.text) api.answeredByMessage(b.taskId, plainWords(b.text), "partner", e.seq);
     }
   });
 
@@ -1064,11 +1064,11 @@ export function createDecisions(opts: {
   tasks.onStop((taskId) => later(() => restUnderStop(taskId)));
 
   /** D1282: whether the person said anything, to this partner or in this task, since the question was asked. */
-  const saidSince = (id: string, taskId: string): boolean => {
+  const saidSince = (id: string, taskId: string, /** Only what stood there by then. */ before = Infinity): boolean => {
     const from = askedAt.get(id);
     if (from === undefined) return false;
     // Their own lines (person-lines.ts), or their words through the CLI (D943): never what was forwarded, passed on or asked by an app.
-    const theirs = (e: LogEvent) => !!personLine(e) || (e.kind === "user_msg" && !!(e.body as Bodies["user_msg"]).relayed);
+    const theirs = (e: LogEvent) => e.seq < before && (!!personLine(e) || (e.kind === "user_msg" && !!(e.body as Bodies["user_msg"]).relayed));
     return (
       log.read({ stream: channelOf(personaOf.get(id)), kinds: ["user_msg", "decision_resolved"], fromSeq: from + 1, limit: 500 }).some(theirs) ||
       log.read({ stream: `task:${taskId}`, kinds: ["task_event"], lines: true, text: TYPED_TEXT, fromSeq: from + 1, limit: 200 }).some(theirs)
@@ -1082,21 +1082,25 @@ export function createDecisions(opts: {
    */
   const trying = new Set<ReturnType<Clock["setTimeout"]>>();
   let line: Promise<number[] | undefined> = Promise.resolve(undefined);
-  const settle = (taskId: string, ids: readonly string[], text: string, by: "user" | "partner", atStart = false, tries = 0): void => {
+  const settle = (taskId: string, ids: readonly string[], text: string, by: "user" | "partner", at: { seq?: number; from?: number; start?: true } = {}, tries = 0): void => {
     const open = ids.filter((id) => all.has(id) && !resolved.has(id));
     if (!open.length || !opts.settles) return;
+    const said = at.from ?? log.head(); // one they typed is logged right after this
     const read = async () => opts.settles!(open.map((id) => askedText(all.get(id)!)), text, by);
     // What a start finds is read one after the other, so that a start isn't many agents at once.
-    (atStart ? (line = line.catch(() => undefined).then(read)) : read())
+    (at.start ? (line = line.catch(() => undefined).then(read)) : read())
       .catch((err: Error) => void console.warn(`[decisions] a message's answer couldn't be read: ${err.message}`))
       .then((ns) => {
         if (stopped) return;
         if (!ns) {
           const wait = SETTLE_AGAIN_MS[tries];
           if (wait === undefined) return;
-          const t = clock.setTimeout(() => (trying.delete(t), settle(taskId, open, text, by, atStart, tries + 1)), wait);
+          const t = clock.setTimeout(() => (trying.delete(t), settle(taskId, open, text, by, { ...at, from: said }, tries + 1)), wait);
           return void trying.add(t);
         }
+        // Read, whatever it answered: no later start reads it again.
+        const seq = at.seq ?? log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', fromSeq: said + 1, limit: 50 }).find((e) => ((b) => b.from === "user" && b.text === text)(e.body as Bodies["task_event"]))?.seq;
+        if (seq !== undefined) log.append({ stream: "asks", origin: "system", kind: "message_read", body: { taskId, seq } });
         for (const id of ns.flatMap((n) => open[n] ?? [])) {
           if (resolved.has(id)) continue;
           silent.add(id);
@@ -1117,7 +1121,9 @@ export function createDecisions(opts: {
     for (const d of all.values()) if (d.taskId && !resolved.has(d.decisionId)) byTask.set(d.taskId, [...(byTask.get(d.taskId) ?? []), d.decisionId]);
     for (const [taskId, ids] of byTask) {
       const from = Math.min(...ids.map((id) => askedAt.get(id) ?? Infinity));
+      const read = new Set(log.read({ stream: "asks", kinds: ["message_read"], text: taskId, fromSeq: from + 1, limit: Number.MAX_SAFE_INTEGER }).map((e) => ((b) => (b.taskId === taskId ? b.seq : -1))(e.body as Bodies["message_read"])));
       const said = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', fromSeq: from + 1, limit: Number.MAX_SAFE_INTEGER }).filter((e) => {
+        if (read.has(e.seq)) return false;
         const b = e.body as Bodies["task_event"];
         // What Ducter carried in for an answer on a card is no message of its own.
         return !!b.text && (b.raw as { answer?: unknown } | undefined)?.answer !== true && (b.from === "user" || (b.from === "partner" && b.conversation === true));
@@ -1125,15 +1131,15 @@ export function createDecisions(opts: {
       for (const e of said.slice(-SETTLE_LEFT)) {
         const b = e.body as Bodies["task_event"];
         const by = b.from === "user" ? "user" : "partner";
-        const mine = answerable(taskId, by).filter((id) => (askedAt.get(id) ?? Infinity) < e.seq);
-        settle(taskId, mine, by === "user" ? b.text! : plainWords(b.text!), by, true);
+        const mine = answerable(taskId, by, e.seq).filter((id) => (askedAt.get(id) ?? Infinity) < e.seq);
+        settle(taskId, mine, by === "user" ? b.text! : plainWords(b.text!), by, { seq: e.seq, start: true });
       }
     }
   };
   queueMicrotask(settleLeft);
 
   /** The open questions of this task a message may answer at all. */
-  const answerable = (taskId: string, by: "user" | "partner") =>
+  const answerable = (taskId: string, by: "user" | "partner", before?: number) =>
     tasks.pendingDecisions(taskId).filter((id) => {
       const d = resolved.has(id) ? undefined : all.get(id);
       // D233: a key is never answered by a message (a key never goes through the conversation):
@@ -1144,14 +1150,14 @@ export function createDecisions(opts: {
       // never settles it. Settled as "reply", it pushed nothing and left the person no card to tap
       // (hel 2026-12-15: the 0.10.139 website PR card, closed twice that way).
       if (d.untrusted?.step) return false;
-      return by === "user" || saidSince(id, taskId);
+      return by === "user" || saidSince(id, taskId, before);
     });
 
   const api: Decisions = {
     stillTheirs: (taskId) => tasks.pendingDecisions(taskId).filter((id) => all.has(id) && !resolved.has(id) && !saidSince(id, taskId)),
-    answeredByMessage(taskId, text, by) {
+    answeredByMessage(taskId, text, by, seq) {
       const open = answerable(taskId, by);
-      if (open.length) settle(taskId, open, text, by);
+      if (open.length) settle(taskId, open, text, by, seq === undefined ? {} : { seq });
     },
     goOnTheirWord(decisionId, w) {
       const d = all.get(decisionId);

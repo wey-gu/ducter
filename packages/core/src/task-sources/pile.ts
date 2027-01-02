@@ -18,6 +18,7 @@ const SUBJECTS_KEPT = 60;
 import { redact } from "@ducter/protocol/src/redact.ts";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import { isActive } from "../registry.ts";
+import type { ByRule } from "../their-word.ts";
 import type { SourceAdapter, WriteResult } from "./adapter.ts";
 
 export const PILE_FILE = "task-sources-pile.json";
@@ -149,7 +150,7 @@ export interface PileDeps {
   /** The service's one path out: a write, logged as source_write (Done for you). */
   write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
   /** D413: what the person said may go without asking (不用问我的): the review posting it covers. */
-  standing?: { allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
+  standing?: { /** The one way through for a step nobody is asked about (their-word.ts). */ byRule: ByRule; allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
   /** Open a task for a to-do and bind it (the person handed it over). */
   openTask?: (item: SourceItem, brief: string) => Promise<{ ok: boolean; taskId?: string; error?: string }>;
   /** The repository's own review guide, when its folder is on this computer (a review skill, REVIEW.md). */
@@ -859,13 +860,22 @@ export function createPile(d: PileDeps): Pile {
   const postStanding = async (taskId: string, justSaid = false): Promise<{ ref: string; link?: string }[]> => {
     if (!d.standing) return [];
     const went: { ref: string; link?: string; standing: string }[] = [];
-    for (const x of Object.values(st.reads)) {
-      if (x.byTask !== taskId || x.state !== "drafted" || !hasReview(x)) continue;
-      // D495: every draft the round made where the permission holds, a mention too: the routine
-      // reviews what the person asked it to, and code never narrows what they said.
-      await d.standing.settled?.(x.ref, taskId);
+    // D495: every draft the round made where the permission holds, a mention too: the routine
+    // reviews what the person asked it to, and code never narrows what they said.
+    const drafts = Object.values(st.reads).filter((x) => x.byTask === taskId && x.state === "drafted" && hasReview(x));
+    for (const x of drafts) await d.standing.settled?.(x.ref, taskId);
+    const may = drafts.filter((x) => d.standing!.allows(x.ref, taskId));
+    const ask = (xs: typeof may) => {
+      const refs = xs.map((x) => x.ref).join(", ");
+      const step = `post the review of ${refs}, and of no other pull request (a line that names another one is about that one)`;
+      return d.standing!.byRule({ taskId, acts: ["progress_comment"], q: { question: `Post the review of ${refs}?`, does: "Post it", step }, go: () => xs.map((x) => d.standing!.allows(x.ref, taskId)).reduce((a, g) => a && g) });
+    };
+    // Looked at together; only when something stands against one of them, one by one.
+    const all = may.length > 1 ? await ask(may) : undefined;
+    for (const x of may) {
+      const kept = all?.holds() ? all : await ask([x]);
       const s = d.standing.allows(x.ref, taskId);
-      if (!s) continue;
+      if (!kept?.holds() || !s || x.state !== "drafted") continue;
       const w = await d.write(prItem(x), "review", { by: "rule", taskId, standing: s.id, said: s.text, text: reviewText(x) });
       if (!w.ok) continue; // it stays drafted: the card asks for it
       x.state = "sent";

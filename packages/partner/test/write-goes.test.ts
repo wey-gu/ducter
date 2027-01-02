@@ -10,6 +10,7 @@ import type { Bodies, LogEvent } from "../../protocol/src/index.ts";
 import { openConnections, ooSource } from "../../core/src/connections.ts";
 import { openStanding } from "../../core/src/standing.ts";
 import { createWriteGoes } from "../../core/src/write-goes.ts";
+import { createByRule } from "../../core/src/their-word.ts";
 import { fakeMailMcp, fakeOwnMcp } from "../../core/test/fake-mcp.ts";
 import { createOwnWords } from "../../core/src/own-words.ts";
 import { createPartner } from "../src/index.ts";
@@ -34,7 +35,7 @@ async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession, tur
   const standing = openStanding({ log: fc.core.log, dataDir: dir });
   fc.core.connections = conns;
   (fc.core as { standing?: unknown }).standing = standing;
-  fc.core.writeGoes = createWriteGoes({ log: fc.core.log, standing, connections: () => conns, always: () => undefined, now: clock.now });
+  fc.core.writeGoes = createWriteGoes({ log: fc.core.log, standing, connections: () => conns, always: () => undefined, now: clock.now, byRule: createByRule({ still: () => () => undefined, theirWord: async () => undefined }) });
   const added = await conns.add({ url: `${srv.url}/mcp`, name: "Tasks" });
   if (!added.ok) throw new Error("couldn't add the fake server");
   standing.hear("k1", { kind: "grant", action: "connection_write", quote: "往清单里加待办不用问我", conn: { connectionId: added.id, connection: "Tasks", action: "add_task" } }, new Date().toISOString());

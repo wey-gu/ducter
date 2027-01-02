@@ -5,6 +5,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
+import { wordsAlone } from "./ask-words.ts";
 import { startCore } from "../src/core.ts";
 import { openStanding, type StandingSaying } from "../src/standing.ts";
 import { createDid } from "../src/did.ts";
@@ -59,7 +60,7 @@ const note = (text: string, line = 12) => ({ kind: "problem", path: "src/distill
 function boot() {
   const t = tempDir();
   const gh = fakeGh([pr("nowledge-co/mem", 10288, "Re-push messages in pages"), pr("nowledge-co/mem", 10591, "Bump rustls verifier"), pr("acme/site", 7, "Pricing page"), pr("nowledge-co/mem", 10641, "Mention only")], { login: "lin-dev" });
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-20", now: () => NOW } });
+  const core = startCore({ askRead: async (p: string) => wordsAlone(p) ?? { text: "{}" }, dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-20", now: () => NOW } });
   stops.push(t.cleanup, () => core.stop());
   core.settings.set({ language: "zh" });
   core.setPartner({ onTrigger: () => {} });
@@ -173,11 +174,15 @@ async function until(ok: () => unknown, ms = 3000) {
 
 test("D1282: said in an Auto's round, a take-back is for every round of it, whatever the permission was kept for; the rest of their work goes as before", () => {
   const t = tempDir();
-  const s = openStanding({ dataDir: t.dir, autoOf: (id) => (id.startsWith("r") ? "kp" : undefined) });
+  const s = openStanding({ dataDir: t.dir, autoOf: (id) => (/^[rp]/.test(id) ? "kp" : undefined), roundOf: (id) => (id.startsWith("r") ? "kp" : undefined) });
   const goes = (id: string) => !!s.covers("branch_push", { taskId: id, owner: "acme", repo: "acme/lamp" });
   s.hear("a", { kind: "grant", action: "branch_push", quote: "推送不用问" }, "2027-01-01T00:00:00Z");
   expect(s.hear("b", { kind: "revoke", action: "branch_push", quote: "这个 Auto 以后推送都先问我", taskId: "r1" }, "2027-01-01T01:00:00Z")?.auto).toBe("kp");
   expect([goes("r1"), goes("r2"), goes("t1")]).toEqual([false, false, true]);
+  // Said to one task that Auto only looks after, it is for that one.
+  s.hear("a2", { kind: "grant", action: "branch_push", quote: "推送不用问" }, "2027-01-01T01:10:00Z");
+  expect(s.hear("b2", { kind: "revoke", action: "branch_push", quote: "这个推送先问我", taskId: "p1" }, "2027-01-01T01:20:00Z")?.auto).toBeUndefined();
+  expect([goes("p1"), goes("p2"), goes("r1"), goes("t1")]).toEqual([false, true, true, true]);
   // “Ask me first” ended in one round ends no other task's.
   s.hear("c", { kind: "grant", action: "ask_first", quote: "这个先问我", taskId: "t1" }, "2027-01-01T02:00:00Z");
   s.hear("d", { kind: "revoke", action: "ask_first", quote: "不用先问了", taskId: "r1" }, "2027-01-01T03:00:00Z");

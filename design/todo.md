@@ -815,6 +815,10 @@ What the partner can still only answer with "open it and press". Each needs a do
   marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
   what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
   reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
+- **A line written before `say`, said again with other marks, costs a turn (D1284).** The same sentence with other
+  punctuation counts as not shown, so the partner is asked about it. Trigger: seen more than now and then in the Log.
+- **A relation given by bare names on a batch card (D1311)** is taken as values, and a service may make a new
+  linked entry of each. Trigger: a catalog whose relation field is found to do that.
 - **A batch card (D1311) is checked with fakes only.** Trigger: the first live walk on a real Notion: twelve
   entries, one tap, and one refused on purpose. Also left: telling a list's kept-go case which account answers when the
   service declares its reach (single writes don't check it either).

@@ -1,8 +1,8 @@
 // D1311 (#1054): an entry on a batch's card is drawn from what will be written: nothing in it is left out.
 import { expect, test } from "bun:test";
 import { listItem, namedPlace, quotable, whyNotList } from "../src/write-list.ts";
-import { addsSeveral } from "../src/write-reach.ts";
-import { listAsk, listTold, tallyOf } from "@ducter/protocol/src/write-list.ts";
+import { addsSeveral, reachesByInput } from "../src/write-reach.ts";
+import { listAsk, listText, listTold, tallyOf } from "@ducter/protocol/src/write-list.ts";
 
 const PLACE = "7b2e4c1a-9d3f-4e5b-8a6c-1f2d3e4b5a60";
 
@@ -93,6 +93,11 @@ test("several values of one property are values: each on the card, and the book 
     { Chapters: { pages: [{ title: "A" }, { title: "B" }] } }, // makes pages, whatever column it sits in
     { Chapters: { pages: [{ title: "A" }] } },
     { Chapters: { pages: ["A", "B"] } },
+    { Chapters: { page: { title: "A", markdown: "x" } } },
+    { Chapters: { title: "A", markdown: "x" } },
+    { Chapters: { rich_text: [{ title: "A" }, { title: "B" }] } }, // no words, whatever the column calls itself
+    { Chapters: { rich_text: [{ pages: [{ title: "A" }] }] } },
+    { Chapters: { title: [{ children: [{ title: "A" }] }] } },
     { Chapters: [{ title: "A" }, { title: "B" }] },
     { Chapters: { children: [{ paragraph: { rich_text: [{ text: { content: "x" } }] } }] } },
     { Series: { relation: [{ title: "A" }, { title: "B" }] } }, // a relation points at what is there
@@ -101,6 +106,30 @@ test("several values of one property are values: each on the card, and the book 
     { Owner: { people: [{ id: "u1" }, { id: "u2" }] } }, // somebody may hear of it
     { Tags: { multi_select: [{ name: "sf" }, { name: "@lina" }] } },
   ]) expect([JSON.stringify(more), both(more)]).toEqual([JSON.stringify(more), expect.stringContaining("number 1")]);
+});
+
+test("a page inside a list of one is headed by its own title, on the card and in its text", () => {
+  const page = (title: string) => ({ parent: { data_source_id: PLACE }, pages: [{ content: "Why I want to read it.", properties: { title, Authors: ["Terry Pratchett", "Neil Gaiman"] } }] });
+  expect(whyNotList(facts, [page("Good Omens"), page("Emma")])).toBeUndefined();
+  const items = [listItem(page("Good Omens")), listItem(page("Emma"))];
+  expect(items[0]).toEqual({ title: "Good Omens", goes: { facts: [{ label: "Authors", value: "Terry Pratchett, Neil Gaiman" }], text: "Why I want to read it." } });
+  expect(listText("en", { list: { n: 2, items }, ask: "?", connection: "Notion" })).toContain("1. Good Omens\n2. Emma");
+});
+
+test("a column's name is the person's own word: its value's shape is what is read, and somebody named is still a no", () => {
+  const say = (column: object) => two({ title: "A", properties: column });
+  for (const name of ["Published", "Publisher", "Review", "Comments", "Shared", "date:Published:start"]) expect([name, say({ [name]: "1990" })]).toEqual([name, undefined]);
+  expect(say({ Shared: true })).toBeUndefined();
+  expect(listItem({ folder: "Work", title: "A", properties: { Shared: true } }).goes.facts).toEqual([{ label: "Shared", value: "Yes" }]);
+  for (const column of [{ Review: { people: [{ id: "u" }] } }, { Review: "@lina" }, { Shared: "lina@home.example" }, { Assignees: ["u1", "u2"] }, { Review: { share_with: "x" } }]) expect([column, say(column)]).toEqual([column, expect.stringContaining("number 1")]);
+  expect(two({ title: "A", shared: true })).toContain("number 1"); // the service's own field, not a column
+  expect(reachesByInput({ properties: { Shared: true } })).toBe(true); // with no card to read, as before
+});
+
+test("bold is how a word looks, not a value of its own", () => {
+  expect(listItem({ folder: "Work", title: "A", properties: { Notes: { rich_text: [{ text: { content: "hi" }, annotations: { bold: true } }] } } }).goes.facts).toEqual([{ label: "Notes", value: "hi" }]);
+  // Words put there are still shown.
+  expect(JSON.stringify(listItem({ title: "A", properties: { Notes: { rich_text: [{ text: { content: "hi" }, annotations: { bold: true, text: "more" } }] } } }))).toContain("more");
 });
 
 test("a name is quoted on one short line", () => {

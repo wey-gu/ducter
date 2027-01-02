@@ -125,8 +125,8 @@ export function remoteIn(text: string): string | undefined {
 
 export interface RepoWhereApi {
   resolve(a: RepoAsk): Promise<RepoWhere>;
-  /** A place as given, checked where it is: a repository there (with that origin when remote is said). */
-  check(place: RepoPlace, remote?: string): Promise<"ok" | "missing" | "not_repo" | "other_remote" | "offline">;
+  /** A place as given, checked where it is: a repository there (with that origin when remote is said). same_name: an older Ducter there names only its origin, and that is another owner's of this name, so it may be a fork. */
+  check(place: RepoPlace, remote?: string): Promise<"ok" | "missing" | "not_repo" | "other_remote" | "same_name" | "offline">;
   /** D1127: that computer's own copies, the one to use first; undefined when it couldn't say (away, too old). */
   copies(device: string, remote: string): Promise<RepoHint[] | undefined>;
   /** D1283: what that computer says of a repository: its copies, else whether its git can fetch it and why not. Away: the copies last known there; undefined: it can't say. */
@@ -285,7 +285,7 @@ export function createRepoWhere(d: RepoWhereDeps): RepoWhereApi {
       if (info.kind !== "repo") return "not_repo";
       const want = remote ? remoteKey(remote) : "";
       const its = [...(info.remote ? [info.remote] : []), ...(info.remotes ?? [])];
-      if (want && its.length && !its.includes(want)) return "other_remote"; // a fork of it, by any of its remotes, is it
+      if (want && its.length && !its.includes(want)) return !info.remotes && repoName(info.remote!) === repoName(want) ? "same_name" : "other_remote"; // a fork of it, by any of its remotes, is it
       return "ok";
     },
     async copies(device, remote) {
@@ -788,7 +788,7 @@ export function createRoundPlaces(d: { where: RepoWhereApi; computers(): WhereCo
         // What the record says is there: another repository in that folder by now isn't its code.
         const recorded = [how.remote, named, place.clone].find((x): x is string => typeof x === "string" && !!x.trim());
         const r = await d.where.check({ ...place, device: idOf(c) }, recorded);
-        if (r === "ok" || r === "offline") return { ok: true, place: { ...(rest as typeof place), device: idOf(c) } };
+        if (r === "ok" || r === "same_name" || r === "offline") return { ok: true, place: { ...(rest as typeof place), device: idOf(c) } };
       }
       const said = [how.remote, named, place.clone, path ? d.remoteOf?.(place) : undefined].find((x): x is string => typeof x === "string" && !!x.trim());
       const remote = said && remoteKey(said) ? said.trim() : undefined;

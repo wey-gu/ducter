@@ -26,7 +26,7 @@ export function whyNotList(facts: WriteFacts, inputs: readonly unknown[]): strin
   for (const [i, x] of inputs.entries()) {
     if (!isObj(x)) return no(i, "isn't a JSON object");
     if (fileSpots(x).length) return no(i, "carries a file, and a file goes out only on its own card");
-    if (reachesByInput(x)) return no(i, "mentions someone or has a field Ducter doesn't know");
+    if (reachesByInput(x, true)) return no(i, "mentions someone or has a field Ducter doesn't know");
     if (addsSeveral(x)) return no(i, "adds several things by itself, so nobody could count them");
     const at = placesOf(x);
     if (at.length !== 1) return no(i, at.length ? "names more than one place" : "names no place Ducter can read");
@@ -61,7 +61,7 @@ export function listItem(input: unknown, lang?: LangTag): WriteListItem {
     else facts.push({ label, value });
   };
   const say = (v: string | number | boolean) => (v === true ? L.yes : v === false ? L.no : String(v));
-  /** The words of rich text, in order, and apart from them whatever else its pieces hold (a link, bold). */
+  /** The words of rich text, in order, and apart from them whatever else its pieces hold (a link), but for bold and its like. */
   const rich = (v: unknown, path: string[], own: string | undefined): string => {
     if (typeof v === "string") return v;
     if (typeof v === "number" || typeof v === "boolean") return say(v);
@@ -70,6 +70,7 @@ export function listItem(input: unknown, lang?: LangTag): WriteListItem {
     let out = "";
     for (const [k, x] of Object.entries(v)) {
       if (["text", "content", "plain_text"].includes(k.toLowerCase())) out += rich(x, path, own);
+      else if (k.toLowerCase() === "annotations" && isObj(x)) walk(Object.fromEntries(Object.entries(x).filter(([, on]) => typeof on !== "boolean")), [...path, k], own);
       else walk(x, [...path, k], own);
     }
     return out;
@@ -93,7 +94,7 @@ export function listItem(input: unknown, lang?: LangTag): WriteListItem {
     if (!inOwn && typeof val !== "boolean" && places.some((p) => p.at === fieldAt(path) && p.value === plainId(val))) return;
     if (aboutShape(low, val)) return; // `type: paragraph`: what kind of field the next one is
     if (!inOwn && typeof val === "string" && holdsWords(low)) return void text.push(val);
-    if (!name && typeof val === "string" && ((path.length === 1 && isName(low)) || (inOwn && path.length === 2 && (isName(low) || low === "title")))) return void (name = val);
+    if (!name && typeof val === "string" && ((path.length === 1 && isName(low)) || (inOwn && isOwnKeys((path.at(-2) ?? "").toLowerCase()) && (isName(low) || low === "title")))) return void (name = val);
     fact(own ?? (sentence(path.flatMap(wordsOf).join(" ")) || key), say(val));
   };
   for (const [k, x] of Object.entries(isObj(input) ? input : {})) walk(x, [k], undefined);

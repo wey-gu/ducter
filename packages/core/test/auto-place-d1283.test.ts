@@ -432,6 +432,9 @@ test("another repository in the recorded folder isn't its code; a fork of it is"
   for (const said of [{ clone: "acme/widget" }, { remote: "acme/widget" }]) {
     expect(await settle({ remote: "github.com/acme/other" }, said)).toBe("/code/widget");
     expect(await settle({ remote: "github.com/acme/widget" }, said)).toBe("/code/app");
+    // An older Ducter there names only its origin: one of the same name may be a fork of it, and stays.
+    expect(await settle({ remote: "github.com/me/widget" }, said)).toBe("/code/app");
+    expect(await settle({ remote: "github.com/me/widget", remotes: ["github.com/me/widget"] }, said)).toBe("/code/widget");
     expect(await settle({ remote: "github.com/me/widget", remotes: ["github.com/me/widget", "github.com/acme/widget"] }, said)).toBe("/code/app");
     expect(await settle({}, said)).toBe("/code/app"); // one that names none can't be told apart
   }
@@ -444,7 +447,7 @@ test("a folder says every remote it has", async () => {
   const git = (...a: string[]) => expect(Bun.spawnSync(["git", "-C", dir.dir, ...a]).exitCode).toBe(0);
   git("init", "-q");
   git("remote", "add", "origin", "git@github.com:me/widget.git");
-  expect((await folderInfo(dir.dir)).remotes).toBeUndefined();
+  expect((await folderInfo(dir.dir)).remotes).toEqual(["github.com/me/widget"]);
   git("remote", "add", "upstream", "https://github.com/acme/widget");
   expect(await folderInfo(dir.dir)).toMatchObject({ remote: "github.com/me/widget", remotes: ["github.com/me/widget", "github.com/acme/widget"] });
 });

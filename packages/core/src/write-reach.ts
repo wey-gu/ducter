@@ -107,8 +107,19 @@ const bare = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
 const MENTION = /@(?=\S)|\[~|<(!|at\b|mention|user)/i;
 const ADDRESS = /[\w.+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+/gi;
 
-/** Whether this very input holds a field the screen doesn't know, or mentions someone, whatever its schema said. */
-export function reachesByInput(input: unknown): boolean {
+/** A column for somebody: what stands in it names them. */
+const SOMEBODY = /^(assign|attendee|participant|recipient|guest|invit|member|collaborat|contact|watcher|follower|subscriber|reviewer|approver)/;
+const namesOne = (k: string, x: unknown): boolean => {
+  const said = (Array.isArray(x) ? x : [x]).filter((v) => typeof v === "string");
+  return said.some((v) => v.match(ADDRESS)) || (said.length > 0 && wordsOf(k).some((w) => SOMEBODY.test(w)));
+};
+
+/**
+ * Whether this very input holds a field the screen doesn't know, or mentions someone, whatever its schema said.
+ * `read`: the person reads all of it on a card first, so a column's name is their own word (Published, Review) and
+ * only what stands in it is judged.
+ */
+export function reachesByInput(input: unknown, read = false): boolean {
   const walk = (v: unknown, inside: boolean, own: boolean, depth: number): boolean => {
     if (depth > DEPTH) return true; // too deep to read: can't tell
     if (typeof v === "string") return MENTION.test(bare(v).replace(ADDRESS, ""));
@@ -116,7 +127,7 @@ export function reachesByInput(input: unknown): boolean {
     if (!isObj(v)) return false;
     return Object.entries(v).some(([k, x]) => {
       // `own`: the person's own names for an item's fields; one with a bare value may still be the service's.
-      if (own ? !isObj(x) && wordsOf(k).some((w) => TELLS.test(w)) : !knownField(k, inside)) return true;
+      if (own ? !isObj(x) && wordsOf(k).some((w) => TELLS.test(w)) && (!read || namesOne(k, x)) : !knownField(k, inside)) return true;
       const key = k.toLowerCase();
       return walk(x, inside || own || LISTS.has(key) || OWN_KEYS.has(key), OWN_KEYS.has(key), depth + 1);
     });
@@ -186,13 +197,20 @@ const isValue = (x: unknown, kind?: string): boolean => {
   const v = isObj(x) ? (es.length === 1 && (es[0]![0] === "id" || (es[0]![0] === "name" && kind !== "relation")) ? es[0]![1] : undefined) : x;
   return typeof v === "number" || typeof v === "boolean" || (typeof v === "string" && canBeSeen(v));
 };
-/** Whether one column of an entry holds more than values of its own: any list but of values (`isValue`) or of its words. */
-function columnAdds(v: unknown, kind?: string): boolean {
-  if (Array.isArray(v)) return (kind !== undefined && !VALUES.has(kind)) || !v.every((x) => isValue(x, kind));
-  return isObj(v) && Object.entries(v).some(([k, x]) => {
-    const key = k.toLowerCase();
-    if (["rich_text", "richtext", "title"].includes(key) && Array.isArray(x)) return x.filter((y) => !isObj(y)).length > 1;
-    return columnAdds(x, key);
+/** What a piece of rich text is made of: its words and how they look. */
+const PIECE = set("type text plain_text content href link url annotations bold italic strikethrough underline code color equation expression");
+const isPiece = (x: unknown): boolean => !Array.isArray(x) && (!isObj(x) || Object.entries(x).every(([k, v]) => PIECE.has(k) && isPiece(v)));
+/** A column's own kinds that hold one value with parts of its own. */
+const PARTS = set("select status date");
+/** Whether one column of an entry holds more than values of its own (`isValue`) or its words: a list or a thing of any other kind. */
+function columnAdds(v: unknown): boolean {
+  if (Array.isArray(v)) return !v.every((x) => isValue(x));
+  if (!isObj(v)) return false;
+  const ks = Object.keys(v);
+  return Object.entries(v).some(([k, x]) => {
+    if (Array.isArray(x)) return ["rich_text", "richtext", "title"].includes(k) ? !x.every(isPiece) || x.filter((y) => !isObj(y)).length > 1 : !VALUES.has(k) || !x.every((y) => isValue(y, k));
+    if (isObj(x)) return !PARTS.has(k) || Object.values(x).some((y) => !!y && typeof y === "object");
+    return NAMES.has(k) && ks.some((o) => TEXTS.has(o)); // a title and a text of its own: a page
   });
 }
 /**

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.425 - 2027-01-03
+
+<!-- whats-new
+zh: Ducter 启动时少读很多数据，重启更快
+en: Ducter reads much less when it starts, so a restart is shorter
+-->
+
+**A shorter restart with a long history**
+
+- A Ducter with a long history reads less from the disk when it starts. The first start after this update is as long as before; the ones after it are shorter.
+
 ## 0.1.424 - 2027-01-03
 
 <!-- whats-new

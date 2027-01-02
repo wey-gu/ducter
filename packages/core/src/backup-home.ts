@@ -493,7 +493,7 @@ export function rememberPlace(dataDir: string, mark: string, seen: Seen): void {
 // ---------- what goes ----------
 
 /** The events, and what is made from them again: everything else in the Log's file goes in the small copy, whatever its name. */
-const derived = (table: string) => table === "events" || /^events_(fts|bg)|^task_lines/.test(table) || table.startsWith("sqlite_");
+const derived = (table: string) => table === "events" || /^events_(fts|bg|over)|^task_lines/.test(table) || table.startsWith("sqlite_");
 const quoted = (n: string) => `"${n.replaceAll('"', '""')}"`;
 const uri = (path: string, how: string) => `file:${encodeURI(resolve(path)).replace(/[?#]/g, encodeURIComponent)}?${how}`;
 
@@ -685,6 +685,7 @@ export function putTables(db: Database, from: string): void {
   const cols = (of: string, t: string) => (db.query("SELECT name FROM pragma_table_info(?, ?)").all(t, of) as { name: string }[]).map((c) => c.name);
   db.transaction(() => {
     for (const t of db.query("SELECT name, sql FROM s.sqlite_master WHERE type = 'table'").all() as { name: string; sql: string }[]) {
+      if (derived(t.name)) continue; // an older Ducter's backup may have some that it didn't know: made again from the events
       if (!db.query("SELECT 1 FROM main.sqlite_master WHERE type = 'table' AND name = ?").get(t.name)) db.exec(t.sql);
       const both = cols("s", t.name).filter((c) => cols("main", t.name).includes(c)).map(quoted).join(", ");
       db.exec(`INSERT OR REPLACE INTO main.${quoted(t.name)} (${both}) SELECT ${both} FROM s.${quoted(t.name)}`);

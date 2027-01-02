@@ -12,30 +12,42 @@ const [what, dir, ...rest] = process.argv.slice(2);
 
 if (what === "child") {
   const { Database } = await import("bun:sqlite");
-  interface Seen { n: number; rows: number; ms: number }
+  interface Seen { n: number; rows: number; ms: number; disk: number }
   const seen = new Map<string, Seen>();
   const t0 = performance.now();
+  // Linux says what really came from the disk, which no Mac's milliseconds show: run it there after dropping the page cache (D1327).
+  const disk = () => {
+    try {
+      return Number(/read_bytes: (\d+)/.exec(readFileSync("/proc/self/io", "utf8"))![1]);
+    } catch {
+      return 0;
+    }
+  };
+  const disk0 = disk();
   if (process.env.LAB_READS) {
     // Every read of the Log, by who asked for it: the first frames outside the Log itself.
     const real = Database.prototype.query;
     const wrapped = new WeakSet<object>();
     Database.prototype.query = function (this: InstanceType<typeof Database>, sql: string) {
       const st = real.call(this, sql) as unknown as Record<string, (...a: unknown[]) => unknown>;
-      if (!wrapped.has(st) && /events/.test(sql)) {
+      if (!wrapped.has(st)) {
         wrapped.add(st);
-        const all = st.all!.bind(st);
-        st.all = (...a: unknown[]) => {
-          const t = performance.now();
-          const out = all(...a) as unknown[];
-          const ms = performance.now() - t;
-          const who = (new Error().stack ?? "").split("\n").slice(2).filter((l) => !/core\/src\/log\.ts|partner-view\.ts|start-lab/.test(l)).slice(0, 2).map((l) => l.trim().replace(/^at /, "").replace(/\(?\S*\/packages\//, "(").replace(/:\d+\)?$/, ")")).join(" < ");
-          const kinds = a.filter((x) => typeof x === "string" && /^[a-z_]+$/.test(x)).slice(0, 4).join(",");
-          const k = `${who} [${kinds}]`;
-          const s = seen.get(k) ?? { n: 0, rows: 0, ms: 0 };
-          (s.n++, (s.rows += out.length), (s.ms += ms));
-          seen.set(k, s);
-          return out;
-        };
+        for (const how of ["all", "get", "values", "run"]) {
+          const was = st[how]!.bind(st);
+          st[how] = (...a: unknown[]) => {
+            const t = performance.now();
+            const d = disk();
+            const out = was(...a);
+            const ms = performance.now() - t;
+            const who = (new Error().stack ?? "").split("\n").slice(2).filter((l) => !/core\/src\/log(-start|-lines)?\.ts|partner-view\.ts|start-lab/.test(l)).slice(0, 2).map((l) => l.trim().replace(/^at /, "").replace(/\(.*\/packages\//, "(").replace(/:\d+\)$/, ")")).join(" < ");
+            const kinds = a.filter((x) => typeof x === "string" && /^[a-z_]+$/.test(x)).slice(0, 4).join(",");
+            const k = `${who} [${kinds || sql.replace(/\s+/g, " ").slice(0, 70)}]`;
+            const s = seen.get(k) ?? { n: 0, rows: 0, ms: 0, disk: 0 };
+            (s.n++, (s.rows += Array.isArray(out) ? out.length : 1), (s.ms += ms), (s.disk += disk() - d));
+            seen.set(k, s);
+            return out;
+          };
+        }
       }
       return st as never;
     } as never;
@@ -55,14 +67,15 @@ if (what === "child") {
   const { main } = await import("../packages/core/src/main.ts");
   await main();
   const up = performance.now() - t0;
+  const diskUp = disk() - disk0;
   await Bun.sleep(Number(process.env.LAB_AFTER_MS ?? 6000));
   sampled();
   const got = await samples;
   if (got) writeFileSync(join(process.env.DUCTER_DATA_DIR!, "..", "start.folded"), folded(got.traces));
-  const all = [...seen.entries()].sort((a, b) => b[1].ms - a[1].ms);
-  const sum = all.reduce((s, [, x]) => ({ n: s.n + x.n, rows: s.rows + x.rows, ms: s.ms + x.ms }), { n: 0, rows: 0, ms: 0 });
-  console.log(`LAB ${JSON.stringify({ up: Math.round(up), holds: holds.sort((a, b) => b[1] - a[1]).slice(0, 8), rssMb: Math.round(process.memoryUsage().rss / 1e6), ...(process.env.LAB_READS ? { reads: sum.n, rows: sum.rows, readMs: Math.round(sum.ms) } : {}) })}`);
-  for (const [k, x] of all.slice(0, Number(process.env.LAB_TOP ?? 70))) console.log(`READ ${String(Math.round(x.ms)).padStart(6)} ms ${String(x.rows).padStart(8)} rows ${String(x.n).padStart(5)}x  ${k}`);
+  const all = [...seen.entries()].sort((a, b) => b[1].disk - a[1].disk || b[1].ms - a[1].ms);
+  const sum = all.reduce((s, [, x]) => ({ n: s.n + x.n, rows: s.rows + x.rows, ms: s.ms + x.ms, disk: s.disk + x.disk }), { n: 0, rows: 0, ms: 0, disk: 0 });
+  console.log(`LAB ${JSON.stringify({ up: Math.round(up), diskMb: Math.round(diskUp / 1e6), diskAfterMb: Math.round((disk() - disk0) / 1e6), readsDiskMb: Math.round(sum.disk / 1e6), holds: holds.sort((a, b) => b[1] - a[1]).slice(0, 8), rssMb: Math.round(process.memoryUsage().rss / 1e6), ...(process.env.LAB_READS ? { reads: sum.n, rows: sum.rows, readMs: Math.round(sum.ms) } : {}) })}`);
+  for (const [k, x] of all.slice(0, Number(process.env.LAB_TOP ?? 70))) console.log(`READ ${(x.disk / 1e6).toFixed(1).padStart(7)} MB ${String(Math.round(x.ms)).padStart(6)} ms ${String(x.rows).padStart(8)} rows ${String(x.n).padStart(5)}x  ${k}`);
   process.exit(0);
 }
 

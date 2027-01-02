@@ -177,8 +177,9 @@ test("a rare kind in a huge stream is sought, not walked (D1079, #810)", () => {
   expect(got).toBe(4);
   const db = new Database(path, { readonly: true });
   try {
-    const plan = (db.query(`EXPLAIN QUERY PLAN ${seen[0]}`).all("channel", "decision", 2000) as { detail: string }[]).map((r) => r.detail).join(" | ");
-    expect(plan).toContain("events_stream_kind (stream=? AND kind=?)");
+    const plan = (db.query(`EXPLAIN QUERY PLAN ${seen[0]}`).all("decision", "channel", 2000, 2000) as { detail: string }[]).map((r) => r.detail).join(" | ");
+    // D1327: by the kind's own index, where its rows lie together; never through the whole stream.
+    expect(plan).toContain("events_facts (kind=?)");
   } finally {
     db.close();
   }

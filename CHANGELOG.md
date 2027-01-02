@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.417 - 2027-01-02
+
+<!-- whats-new
+zh: 你说过可以的推送、评论和 PR，不再反复问；说了先别，就一直等你
+en: Pushes, comments and PRs you've allowed go without asking; "hold off" holds
+-->
+
+**Ducter asks less, and goes by what you said**
+
+- Say "pushes here don't need asking" and a push, comment or pull request it covers no longer comes back as a card. Your words cover what you said, for the task, repository or owner you said it about, and nothing wider.
+- "Hold off on reviews until I'm back" now holds until you lift it, not just for one round. Not now on a review holds for that commit.
+- Stop also stops a batch you already said Go to. The card says what wasn't written.
+
+**Small things**
+
+- A comment or review that GitHub was slow to confirm is no longer sent twice. Ducter says it may already be there and asks.
+- Two different comments on the same issue both arrive, and one cut off by a restart is no longer forgotten.
+
 ## 0.1.416 - 2027-01-02
 
 <!-- whats-new

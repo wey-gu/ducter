@@ -2,6 +2,7 @@
 // Codex won't open a session until Ducter's own server has said hello and listed its tools, and both
 // were asked of the home, whose one thread stood still for up to a minute at a time. Opens took one to two minutes
 // on every computer at once, and before that a first try failed at 30 s and the whole start began anew.
+import { remoteOps } from "../src/remote.ts";
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -214,4 +215,9 @@ test("a start that lasts says which agent is still starting, once; a quick one s
   await quick.runner.whenStarted((await quick.open()).taskId);
   await Bun.sleep(30); // past when it would have said it
   expect(quick.raws("starting")).toEqual([]);
+});
+
+test("a start on another computer says how long it took there", async () => {
+  const link = { id: "w1", name: "vps-2", online: () => true, onOnline: () => () => {}, onSession: () => () => {}, call: async () => ({ sessionId: "s", canSteer: true, ms: 40_000 }) };
+  expect((await remoteOps(link as never).harness.start({ harness: "codex", mcp: [] } as never)).openMs).toBe(40_000);
 });

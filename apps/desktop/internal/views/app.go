@@ -66,7 +66,12 @@ type pendingMsg struct {
 
 // App is the window's state.
 type App struct {
-	laterBy func(work, done func()) // a test's own way of doing things behind the page (media.go later)
+	drawnAt       time.Time // when the window was last built, and whether a wait for the next is under way (redraw.go)
+	drawOwed      bool
+	seen          map[string]kindSeen // the frames that came, by kind (Weight)
+	tookElsewhere bool
+	frames        uint64                  // frames built, for what is held only while it is drawn (pictures.go)
+	laterBy       func(work, done func()) // a test's own way of doing things behind the page (media.go later)
 	// richOpen (D1010): the task folds opened on this device, by message, block and label; nothing is sent.
 	richOpen map[string]bool
 	// aheadOwed (D1068): the likely tasks' newest windows are to be fetched ahead.
@@ -792,6 +797,10 @@ func (a *App) flushOutbox() {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	a.frames++
+	a.Drew()
+	a.dropWhole()
+	a.openedNow()
 	a.changesTurn(c)
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom

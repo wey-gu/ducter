@@ -1381,19 +1381,31 @@ type LogEvent struct {
 	Supersedes int64           `json:"supersedes,omitempty"`
 	// typed is a task_event's body decoded once (D284: a task's transcript
 	// is made again as older pages land; decoding each event every time
-	// was a fifth of it). Read-only once kept.
+	// was a fifth of it). Read-only once kept. Body is let go then (D1317):
+	// a step is held once, not as its JSON beside it.
 	typed any
 }
 
 // KeepTyped keeps a task_event's decoded body with the event, for Typed.
 func (e *LogEvent) KeepTyped(v any) {
-	if e.Kind == KindTaskEvent {
-		e.typed = v
+	if te, ok := v.(*TaskEvent); ok && te != nil && e.Kind == KindTaskEvent {
+		e.typed, e.Body = v, nil
 	}
 }
 
 // Decode decodes the event's body into v.
 func (e LogEvent) Decode(v any) error {
+	if te, ok := e.typed.(*TaskEvent); ok {
+		if out, ok := v.(*TaskEvent); ok {
+			*out = *te // decoded once already
+			return nil
+		}
+		b, err := json.Marshal(te)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(b, v)
+	}
 	if err := json.Unmarshal(e.Body, v); err != nil {
 		return fmt.Errorf("event %d (%s): %w", e.Seq, e.Kind, err)
 	}

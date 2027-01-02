@@ -328,7 +328,7 @@ func (a *App) madeFace(c *ui.Context, it *protocol.MadeItem) {
 			if pv := a.preview(it.Media); pv != nil {
 				ui.Image(c, pv).Size(madeTile, madeTile).Fit(ui.Cover).Absolute().Left(0).Top(0).AccessHidden(true)
 			}
-			if p := a.picture(it.Media.ThumbPath()); p.bmp != nil {
+			if p := a.tilePicture(it.Media, madeTile, madeTile); p.bmp != nil {
 				ui.Image(c.Key("img"), p.bmp).Size(madeTile, madeTile).Fit(ui.Cover).Absolute().Left(0).Top(0).AccessHidden(true)
 			}
 		})

@@ -1,7 +1,6 @@
 package views
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -162,10 +161,8 @@ func (a *App) linesQuiet(task *store.Task) bool {
 		if ev.Kind != protocol.KindTaskEvent {
 			continue
 		}
-		var b struct {
-			Role string `json:"role"`
-		}
-		if json.Unmarshal(ev.Body, &b) == nil && (b.Role == "assistant" || b.Role == "tool") {
+		var b protocol.TaskEvent
+		if ev.Decode(&b) == nil && (b.Role == "assistant" || b.Role == "tool") {
 			return false
 		}
 	}

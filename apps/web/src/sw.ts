@@ -3,6 +3,7 @@
 // push (D52 Q11), so a tap there always opens the decision. It also keeps the fonts and the clay
 // art on the phone (cache first): they are stable, and the rounded CJK face is 0.7 MB.
 import { kvGet } from "./idb.ts";
+import { namedCode } from "./named-code.ts";
 
 declare const self: any;
 
@@ -25,25 +26,63 @@ const STABLE = /\/app\/(fonts\/[\w.-]+\.woff2|bricolage\.woff|art\/[\w.-]+\.webp
 // down and shows the last screen it kept, as the iPhone and Android apps do from their own cache
 // (D209). The page itself is network-first: whenever the home answers within SHELL_WAIT_MS the
 // newest page is shown and kept, so an update always lands on the next open at the latest. Only
-// with no answer does the kept page open. Its code and styles are named by content (app.js?v=…,
-// D209): cache-first, and every version the newest page no longer names is dropped from the cache.
+// with no answer, or while an update's code is still on its way (D1319), does the kept page open.
+// Its code and styles are named by content (app.js?v=…, D209): cache-first, and every version the
+// newest page no longer names is dropped from the cache.
 // Nothing under /api/ or /ws is touched: the network, always.
 const SHELL = "ducter-shell-v1";
 const SHELL_WAIT_MS = 3_000;
+const CODE_AFTER_MS = 4_000;
 const PAGE = /^\/(app\/?|pair)?$/;
 const NAMED = /\/app\/app\.(js|css)$/;
 
-/** The page's own named code and styles (app/app.js?v=…), as the page names them. */
-const namedIn = (html: string) => [...html.matchAll(/(?:src|href)="(app\/app\.(?:js|css)\?v=\w+)"/g)].map((m) => new URL(m[1]!, scope()).href);
+/** The page's own named code and styles, as the page names them. */
+const namedIn = (html: string) => namedCode(html, scope());
+
+/** Code by its name: the kept copy, else the home's, asked for once however many want it. */
+const coming = new Map<string, Promise<Response>>();
+async function codeOf(u: string): Promise<Response> {
+  const c = await caches.open(SHELL);
+  const hit = await c.match(u);
+  if (hit) return hit;
+  let p = coming.get(u);
+  if (!p) {
+    p = fetch(u).then(async (r) => {
+      // A name from before an update gets today's file, and the home says not to keep it.
+      if (r.status === 200 && /immutable/.test(r.headers.get("cache-control") ?? "")) await c.put(u, r.clone());
+      return r;
+    });
+    coming.set(u, p);
+    const done = () => void coming.delete(u);
+    p.then(done, done);
+  }
+  return (await p).clone();
+}
+
+/** Whether all the code a page names is kept. */
+async function allKept(html: string): Promise<boolean> {
+  const c = await caches.open(SHELL);
+  for (const u of namedIn(html)) if (!(await c.match(u))) return false;
+  return true;
+}
+
+/** The kept page, when the code it names is kept too: it opens with nothing to wait for. */
+async function keptPage(): Promise<Response | undefined> {
+  const c = await caches.open(SHELL);
+  const page = (await c.match(new URL("app", scope()).href)) as Response | undefined;
+  if (!page) return;
+  return (await allKept(await page.clone().text())) ? page : undefined;
+}
 
 /** Keeps a fresh page and what it names, and lets go of the code no page names any more. */
 async function keepPage(res: Response) {
   const html = await res.clone().text();
   const c = await caches.open(SHELL);
   // With the home's own headers (its CSP above all): a page opened offline is held to the same rules.
-  await c.put(new URL("app", scope()).href, new Response(html, { headers: res.headers }));
+  // Its code first: the page kept until now stays whole while the new one's is on its way (D1319).
   const want = new Set(namedIn(html));
-  for (const u of want) if (!(await c.match(u))) await fetch(u).then((r) => (r.ok ? c.put(u, r) : undefined)).catch(() => {});
+  if (!(await Promise.all([...want].map((u) => codeOf(u).then((r) => r.ok, () => false)))).every(Boolean)) return;
+  await c.put(new URL("app", scope()).href, new Response(html, { headers: res.headers }));
   for (const k of await c.keys()) if (NAMED.test(new URL(k.url).pathname) && !want.has(k.url)) await c.delete(k);
 }
 
@@ -65,27 +104,39 @@ self.addEventListener("activate", (e: any) =>
   ),
 );
 
-/** The page: the network's when it answers in time (and kept), else the kept one, else the network's error. */
+/**
+ * The page: the network's when it answers in time (and kept), else the kept one, else the network's error.
+ * D1319: after an update the network's page names code this device doesn't have yet, and would stay empty
+ * until it came: the kept one opens meanwhile, and goes over to the new one when its code is here
+ * (app.ts reloadIfStale), as the iPhone and Android apps do.
+ */
 function page(e: any, req: Request): Promise<Response> {
   const net = fetch(req);
   e.waitUntil(
     net
-      .then((r) => (r.ok && r.status === 200 ? keepPage(r) : undefined))
+      .then((r) => r.clone())
+      .then(async (r) => {
+        if (r.status !== 200) return;
+        // What the home has to say comes first on a slow line, the new code after it.
+        if (!(await allKept(await r.clone().text())) && (await keptPage())) await new Promise((ok) => setTimeout(ok, CODE_AFTER_MS));
+        await keepPage(r);
+      })
       .catch(() => {}),
   );
-  const kept = () => caches.open(SHELL).then((c) => c.match(new URL("app", scope()).href));
   return new Promise((resolve, reject) => {
     let done = false;
     const fallback = async () => {
       if (done) return;
-      const k = await kept();
+      const k = await keptPage();
       if (k && !done) (done = true), resolve(k);
       return !!k;
     };
     const timer = setTimeout(() => void fallback(), SHELL_WAIT_MS);
     net.then(
-      (r) => {
+      async (r) => {
         clearTimeout(timer);
+        const here = done || !r.ok || (await allKept(await r.clone().text()).catch(() => true));
+        if (!here) await fallback().catch(() => {});
         if (!done) (done = true), resolve(r);
       },
       async () => {
@@ -105,15 +156,7 @@ self.addEventListener("fetch", (e: any) => {
   if (req.mode === "navigate" && PAGE.test(path)) return e.respondWith(page(e, req));
   if (NAMED.test(url.pathname) && url.searchParams.has("v")) {
     // Named by content: what is kept is what was asked for.
-    return e.respondWith(
-      caches.open(SHELL).then(async (c) => {
-        const hit = await c.match(req);
-        if (hit) return hit;
-        const res = await fetch(req);
-        if (res.ok && res.status === 200) await c.put(req, res.clone());
-        return res;
-      }),
-    );
+    return e.respondWith(codeOf(req.url));
   }
   if (!STABLE.test(url.pathname)) return;
   e.respondWith(

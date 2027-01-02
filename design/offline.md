@@ -91,9 +91,12 @@ writes that lived only in memory, the browser with no shell, a line that flicker
    first frame.
 8. **An app shell for the browser** (`sw.ts`): the page network-first with a 3 s wait, then the
    kept page; its code and styles, named by content (`app.js?v=…`), cache-first; every version the
-   newest page no longer names dropped. `/api/` and `/ws` are never touched. The kept page keeps
-   the home's own headers (its CSP). The worker is registered only outside the iPhone and Android
-   apps, whose own cache is the shell (D209); push and its notification Go/Hold are unchanged.
+   newest page no longer names dropped. **An update never empties the page (D1319):** while the new page's
+   code isn't here the kept page opens, catches up, and goes over once that code is kept (`named-code.ts`,
+   `reloadIfStale`); the kept page and its code stay until the new ones are whole. `/api/` and `/ws` are
+   never touched. The kept page keeps the home's own headers (its CSP). The worker is registered only
+   outside the iPhone and Android apps, whose own cache is the shell (D209); push and its notification
+   Go/Hold are unchanged.
 9. **Reconnect** as D532 (backoff to 5 s, 15 s after a minute, ±20% jitter; at once on `online`,
    `visibilitychange`, `ducterresume`), plus the window's `focus`. **A socket proves itself**: on
    coming back, on the network coming back, and whenever a message or answer is written, an open

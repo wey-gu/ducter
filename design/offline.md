@@ -87,6 +87,10 @@ writes that lived only in memory, the browser with no shell, a line that flicker
    at once on opening; they are marked stale, so the home's own history replaces them the moment it
    answers (D284, D320). The hello carries what it holds whole, so only what is newer comes; a later frame that
    follows more than that shows a hole, and the page asks again from there (D1183).
+   **Held whole is never guessed (D1319):** a stretch counts as held only when the home's answer on this
+   socket, or its live news since, covered it. A kept window is something to read and no such claim; a question
+   the old socket took with it is asked again; the index is asked from the turn that was the last one when the
+   line went.
    **The Mac keeps its last screen too (D1172)**, in its own folder (`last-screen.json`, 0600), and draws it in its
    first frame.
 8. **An app shell for the browser** (`sw.ts`): the page network-first with a 3 s wait, then the

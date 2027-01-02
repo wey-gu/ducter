@@ -2,6 +2,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { startCore } from "../src/core.ts";
+import { gaveUp } from "../src/gave-up.ts";
 import { tempDir } from "./helpers.ts";
 
 const stops: (() => unknown)[] = [];
@@ -24,3 +25,10 @@ test("a call whose sender left during a hold never runs; one still waiting runs 
   await Bun.sleep(50);
   expect(ran).toEqual(["stayed"]);
 }, 30_000);
+
+test("a ring at the door counts though its sender hung up; another call doesn't", async () => {
+  const gone = (path: string) => new Request(`http://home.test${path}`, { method: "POST", signal: AbortSignal.abort() });
+  expect(await gaveUp(gone("/doorbell/abc"))).toBe(false);
+  expect(await gaveUp(gone("/mcp"))).toBe(true);
+  expect(await gaveUp(gone("/mcp?next=/doorbell/abc"))).toBe(true);
+});

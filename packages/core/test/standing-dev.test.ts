@@ -300,7 +300,7 @@ for (const wait of ["an old permission", "a line of theirs"] as const)
       const gate = new Promise<void>((r) => (on = r));
       const old = wait === "an old permission" && { id: "st_o", action: "pr_open", orgs: ["nowledge-co"], text: "验证好就直接开 PR", createdAt: "2026-12-01T00:00:00Z" };
       const { core, opened, call } = boot(old ? { earnedAsk: async () => (await gate, { text: '{"allowed":"x","fits":true}' }) } : { askRead: async (p: string) => (await gate, await sinceReader(p)) }, old || undefined);
-      if (old) core.log.append({ stream: "channel", origin: "user", kind: "user_msg", ts: "2026-12-01T00:00:00Z", body: { text: old.text } } as never);
+      if (old) core.log.append({ stream: "channel", origin: "user", kind: "user_msg", ts: "2026-12-01T00:00:00Z", body: { text: old.text } } as never), await Bun.sleep(5); // the Log stamps its own time: read after it was said, never in the same millisecond
       else types(core, "标题写短一点"), await Bun.sleep(5), grant(core);
       if (old) core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a_go", taskId: TASK, question: "开 PR？", would: "go", why: "handed", acts: ["push_own_branch", "open_pr"], ms: 1 } } as never), await Bun.sleep(5);
       const p = call(GO);

@@ -116,6 +116,18 @@ test("D268: a retry says itself only while it is the latest thing", () => {
   expect(after.some((b) => b.k === "note" && b.say === "retry")).toBe(false);
 });
 
+test("D1321: an agent still starting is said until it has started, or does anything", () => {
+  const base = cases.find((x) => x.name.startsWith("a run through"))!.events as LogEvent[];
+  const sys = (seq: number, raw: object) => ({ ...base.at(-1)!, seq, body: { taskId: "cd1", role: "system", text: "", raw } }) as LogEvent;
+  const starting = sys(9999, { starting: { harness: "codex" } });
+  const says = (...more: LogEvent[]) => blocksOf("codex", [...base, starting, ...more], true).some((b) => b.k === "note" && b.say === "starting");
+  expect(says()).toBe(true);
+  expect(says(sys(10000, { sessionId: "x" }))).toBe(true);
+  expect(says(sys(10000, { open: { ms: 70_000 } }))).toBe(false);
+  expect(says(sys(10000, { stands: true }))).toBe(false); // the person's Stop
+  expect(says({ ...base.at(-1)!, seq: 10000 })).toBe(false);
+});
+
 // D528: hel's review loop said 「之前的记录接不上了」 every round (129 rounds, 0 refused resumes):
 // the designed fresh session of a round (D394) was read as a refused resume.
 test("a round's fresh session is silent; a refused resume is said", () => {
@@ -123,6 +135,8 @@ test("a round's fresh session is silent; a refused resume is said", () => {
   expect(noteOf("could not resume the session (gone)", { fresh: "resume_rejected" })).toEqual({ say: "fresh" });
   // D804: a new session after picking up the last one took too long says that.
   expect(noteOf("DeepSeek Harness was slow to start; starting it again", { startAgain: { harness: "deepseek-harness", ms: 60_000 } })).toEqual({ say: "mend_reopen" }); // D1247
+  expect(noteOf("Ducter's tools didn't come up in the session; starting it once more", { toolsDown: 1 })).toEqual({ say: "mend_reopen" });
+  expect(noteOf("still starting Codex", { starting: { harness: "codex" } })).toEqual({ say: "starting", name: "Codex" }); // D1321
   expect(noteOf("picking up the last session took too long (…); started a new one from the brief and saved progress", { fresh: "slow_open" })).toEqual({ say: "fresh_slow" });
   // D809: a handed-over conversation too large to resume says that.
   expect(noteOf("its Claude Code transcript is too large to resume; a new session carries it on", { fresh: "large" })).toEqual({ say: "fresh_large" });

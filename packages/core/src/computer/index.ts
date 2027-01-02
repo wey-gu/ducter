@@ -88,6 +88,13 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
     return !!link?.online() && computerReady(o.workers?.()?.ability(link.id));
   };
 
+  /** Whether apps can be used there isn't known yet: nobody looked since this start, or that computer hasn't said (D1321). */
+  const unsure = (where: string) => {
+    if (where === "local") return !localNow();
+    const link = workerOf(where);
+    return !!link && !(link.online() && o.workers?.()?.ability(link.id));
+  };
+
   // The task's latest task_open says its needs (kept until the next one), as for the phone.
   const needs = new Map<string, boolean>();
   const wantsApp = (taskId: string) => {
@@ -118,6 +125,7 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
     log: o.log,
     tasks: o.tasks,
     attached,
+    unsure: (taskId) => wantsApp(taskId) && unsure(computerOf(taskId)),
     stopped: isStopped,
     callFor: (taskId) => {
       const where = computerOf(taskId);

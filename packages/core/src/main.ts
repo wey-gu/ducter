@@ -239,6 +239,7 @@ export async function main(mods: BootModules = {}) {
   }
   partner ??= stubPartner(core);
   core.setPartner(partner);
+  core.mcp.allRegistered(); // core's, the runner's and the partner's: a task resumed before this asks for the list itself (D1321)
   startWatch.mark("partner");
   // D312: another partner answers in its own session, made on its first message (preview).
   if (partnerMod && core.partners.on()) {

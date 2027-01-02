@@ -160,6 +160,21 @@ export function jsonArg(v: unknown, name: string): Record<string, unknown> | und
   throw new Error(`${name} must be a JSON object written as text, e.g. {"query":"renew"}; got ${JSON.stringify(v).slice(0, 80)}`);
 }
 
+/** D1311: the same for a list of inputs; undefined when left out. */
+export function jsonListArg(v: unknown, name: string): Record<string, unknown>[] | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  let x = v;
+  if (typeof v === "string") {
+    try {
+      x = JSON.parse(v);
+    } catch {
+      /* said below */
+    }
+  }
+  if (Array.isArray(x) && x.every((o) => o && typeof o === "object" && !Array.isArray(o))) return x as Record<string, unknown>[];
+  throw new Error(`${name} must be a JSON array of objects written as text, e.g. [{"title":"A"},{"title":"B"}]; got ${JSON.stringify(v).slice(0, 80)}`);
+}
+
 /** On a schema: required fields a call is still taken without. The model is asked for them; the work never waits for
  *  one. A symbol, so it is no part of what a harness is shown. */
 export const TAKEN_WITHOUT = Symbol.for("ducter.takenWithout");

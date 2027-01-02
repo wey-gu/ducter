@@ -11,7 +11,7 @@ import { inPlaceOfRetired } from "./pi-default.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
-import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
+import { autoFreshClone, cwdOf, expandHome, moveProblem, placeNamesNothing, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
 import { holdingScratch, takeScratch } from "./scratch-tidy.ts";
 import { warmWords } from "./warm-copy.ts";
 import { wordId } from "./word-id.ts";
@@ -5446,6 +5446,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     let sidecar: BrowserSidecar | undefined;
     let sidecarInput: SidecarInput | undefined;
     if (!away && !roomy && !input.placing) {
+      // D1283: a place that names no folder is said so here, on whichever computer it is.
+      const nowhere = placeNamesNothing(input.place);
+      if (nowhere) throw new Error(nowhere);
       resolved = await ops.plan(input.place, id, title);
       // A worker plans its own place; it can't turn it into something this machine then runs
       // (a browser place's browser is the worker's own, D157).

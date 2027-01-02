@@ -8,6 +8,7 @@
 // (D832, research/271 §4.1): its whole text, so they can see what went in their name.
 import type { Bodies, CalChange, EventKind, DidGo, DidItem, DidKind, DidQuery, DidSub, DidWhere, DidWho, DetailKey, FolderSummary, LogEvent, SavedUse } from "@ducter/protocol";
 import { DETAIL_KEYS, DID_KINDS, DID_LINE, DID_STEPS, OWN_PHONE, readBack, wordsRecipient } from "@ducter/protocol";
+import { listLine, tallyOf } from "@ducter/protocol/src/write-list.ts";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 
 const isDetailKey = (k: string): k is DetailKey => (DETAIL_KEYS as string[]).includes(k);
@@ -148,6 +149,7 @@ export function createDid(d: DidDeps): Did {
       // D774 (#353): writes done without asking that their Undo took back.
       const undone = new Set<string>();
       const doneAt = new Map<string, string>();
+      const batches = new Set<string>(); // D1311
       /**
        * D973: a step the task itself took on a Go (D499's said steps, a payment with a
        * saved card, a tap on a phone or a computer) is something Ducter didn't read back; until the task reported done after it,
@@ -161,6 +163,7 @@ export function createDid(d: DidDeps): Did {
         if (e.kind === "connection_call") {
           const b = e.body as Bodies["connection_call"];
           if (b.undoOf && b.state === "done") undone.add(b.undoOf);
+          if (b.list?.came) batches.add(b.decisionId ?? b.callId);
         }
         // D961: two memories the partner settled that the person's Undo kept both.
         if (e.kind === "mem_settled") {
@@ -204,6 +207,7 @@ export function createDid(d: DidDeps): Did {
             // D832 (research/271 §4.1): a send in the person's own words: its go is their quote,
             // its whole text is kept; one taken back inside its window shows as 撤回了 / Undone.
             const undoneWords = !!b.words && b.state === "denied" && b.error === "undone";
+            if (b.of && batches.has(b.of.list)) break; // D1311: shown with its batch
             if ((b.state !== "done" && !undoneWords) || !inRange(e.ts)) break;
             if (b.words) {
               const k = writeKind(b.action, b.connection);
@@ -239,10 +243,11 @@ export function createDid(d: DidDeps): Did {
             }
             const k = writeKind(b.action, b.connection);
             const to = k.kind === "sent" ? addressee(b.input) : undefined;
-            const line = clip(b.what ?? b.summary);
+            const l = b.list?.came ? b.list : undefined; // D1311: a batch on one Go, as it ended
+            const line = l ? listLine(l.lang, { n: l.n, went: tallyOf(l.came!).went, ...(l.where ? { where: l.where } : {}), connection: b.connection }) : clip(b.what ?? b.summary);
             // D834: a send (mail or message) offers a correction; edit it where the service declares an edit action.
             const correct = k.kind === "sent" && (k.sub === "mail" || k.sub === "message") ? { correct: { kind: (b.edit ? "edit" : "send") as "send" | "edit" } } : {};
-            items.push({ ...base, ...k, ...(to ? { to } : {}), ...(line ? { line } : {}), ...correct });
+            items.push({ ...base, ...k, ...(to ? { to } : {}), ...(line ? { line } : {}), ...correct, ...(l ? { list: { n: l.n, ...(l.where ? { where: l.where } : {}), items: l.titles.map((title, i) => ({ title, ...(l.came![i] ?? { s: "left" as const }) })) } } : {}) });
             break;
           }
           case "decision": {

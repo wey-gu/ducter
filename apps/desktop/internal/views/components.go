@@ -1133,9 +1133,18 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 				// D233: a key card's Go is its own, carrying the key; a plain Go
 				// here could only be refused by the home and hide the card.
 				if a.buttonFor(c, goWords, about, goKind, height, bg) {
-					a.giveAnswer(id, "go", "")
+					if d.RoundPlace != nil && d.RoundPlace.Act == "pick" {
+						if a.answers(id) { // D1291: or the press was meant for another question
+							a.openFolderForAsk(d)
+						}
+					} else {
+						a.giveAnswer(id, "go", "")
+					}
 				}
 				ui.Box(c).Width(t.S2).Shrink(0)
+			}
+			if d.RoundPlace != nil && offered && lead == nil {
+				a.roundPlaceWays(c, d, about, height, bg)
 			}
 			// D601: 以后这类直接做 / Always do this, the second choice beside Go
 			// (secondary, never the default): Go now and from now on.
@@ -1198,6 +1207,33 @@ func (a *App) decideRowIn(c *ui.Context, d *store.DecisionState, about string, h
 	}
 	if !a.replyOpen[id] {
 		a.laterTimes(c, d, bg)
+	}
+}
+
+// roundPlaceWays (D1283) are the other ways of an Auto's card about where its
+// rounds work: the other computers that would do, signing in where that is
+// what is missing, a folder chosen.
+func (a *App) roundPlaceWays(c *ui.Context, d *store.DecisionState, about string, height float32, bg ui.Color) {
+	rp := d.RoundPlace
+	way := func(label string) bool {
+		hit := a.buttonFor(c, label, about, btnSecondary, height, bg)
+		ui.Box(c).Width(a.T.S2).Shrink(0)
+		return hit
+	}
+	for i, on := range rp.On {
+		if i > 0 && way(on.Label) {
+			a.pressPlace(d.DecisionID, protocol.RoundPlacePick{Device: on.ID}, on.Label)
+		}
+	}
+	if rp.Act == "move" && rp.SignIn != "" && way(rp.SignIn) {
+		a.pressPlace(d.DecisionID, protocol.RoundPlacePick{SignIn: true}, rp.SignIn)
+	}
+	if rp.Act == "sign_in" && rp.Pick != "" && way(rp.Pick) && a.answers(d.DecisionID) {
+		a.openFolderForAsk(d)
+	}
+	// The quiet ways stay together: with more than one raised, on a row of their own (D493).
+	if len(rp.On) > 1 || rp.Act == "sign_in" || rp.SignIn != "" {
+		ui.Box(c).WidthPercent(100).Height(0)
 	}
 }
 
@@ -1380,6 +1416,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	if d.Handset != nil {
 		return a.L.T("handset.ask.go") // D238: 借给它 / Lend it
 	}
+	if d.RoundPlace != nil && d.GoLabel != "" {
+		return d.GoLabel // D1283: 改到 {computer} / Move to {computer}, whole
+	}
 	if d.Stalled != nil && d.GoLabel != "" {
 		return d.GoLabel // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
 	}
@@ -1391,6 +1430,9 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	}
 	if d.Form != nil && d.GoLabel != "" {
 		return d.GoLabel // D1077: its send, as the card named it
+	}
+	if listOf(d) != nil && d.GoLabel != "" {
+		return d.GoLabel // D1311: 加这 12 条 / Add all 12, whole, on the button and in the answer
 	}
 	return a.shortGo(d.GoLabel)
 }
@@ -1422,6 +1464,9 @@ func (a *App) defaultLine(c *ui.Context, d *store.DecisionState) string {
 	}
 	if d.Deploys != nil {
 		return a.L.T("decision.deploys.open") // D1227: a question of fact, with nothing to do or not do
+	}
+	if d.RoundPlace != nil {
+		return a.L.T("decision.default.hold") // D1283: it stays stopped
 	}
 	if !d.Reversible {
 		return a.L.T("decision.no_default") // never claim it can be undone

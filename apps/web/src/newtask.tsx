@@ -27,7 +27,7 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
 const WHEN_KINDS = ["", "at", "every", "when", "until"] as const;
 
-const Folder = ({ faint }: { faint?: boolean }) => (
+export const Folder = ({ faint }: { faint?: boolean }) => (
   <svg class={`nt-glyph${faint ? " faint" : ""}`} viewBox="0 0 16 16" aria-hidden="true">
     <path d="M2 4h4l1.5 1.5H14v7H2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
   </svg>
@@ -39,7 +39,7 @@ const Branch = () => (
     <circle cx="4" cy="12" r="1.8" fill="currentColor" />
   </svg>
 );
-const Plus = () => (
+export const Plus = () => (
   <svg class="nt-glyph" viewBox="0 0 14 14" aria-hidden="true">
     <path d="M7 2.5v9M2.5 7h9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
   </svg>

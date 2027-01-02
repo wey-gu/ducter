@@ -67,6 +67,7 @@ func countWords(n int) string {
 type follow struct {
 	opened  bool
 	divider int64 // the row New messages stands before; 0 for none
+	at      int64 // D1284: the row with "While you were away" over what came by itself, landed on instead
 	land    bool  // the opening landing is still to do
 	top     bool  // the conversation opened with nothing said by the person: land on the hello
 	mark    int64
@@ -123,8 +124,12 @@ func (a *App) followBefore(rows []row) {
 	if !a.list.AtEnd() {
 		f.fresh, f.first = newSince(fr, f.mark)
 	}
-	if f.divider != 0 && a.livingAway[f.divider] {
-		f.divider = 0 // "While you were away" already says it
+	if f.divider != 0 && (a.livingAway[f.divider] || len(a.cameBack.shown) > 0) {
+		// "While you were away" already says it; D1284: with a block of what came, its line is where they land.
+		if b := a.cameBack.first(); b != 0 && f.land {
+			f.at = b
+		}
+		f.divider = 0
 	}
 }
 
@@ -150,7 +155,7 @@ func (a *App) landOpening(rows []row) {
 		a.list.ScrollTo(0, ui.Start)
 		return
 	}
-	if i := rowOf(rows, f.divider); i >= 0 {
+	if i := rowOf(rows, max(f.divider, f.at)); i >= 0 {
 		a.list.ScrollTo(i, ui.Start)
 	}
 }

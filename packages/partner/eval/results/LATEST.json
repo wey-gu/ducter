@@ -1,10 +1,10 @@
 {
-  "file": "2026-12-31-haiku-own-context.md",
-  "date": "2026-12-31",
+  "file": "2027-01-02-haiku-batch-and-back.md",
+  "date": "2027-01-02",
   "harness": "claude-code",
   "model": "haiku",
-  "pass": "395/465",
-  "against": "2026-12-31-haiku.md",
+  "pass": "403/476",
+  "against": "2026-12-31-haiku-own-context.md",
   "persona": "5f72013abedeedd4",
-  "tools": "f4e43381768458fc"
+  "tools": "11d762ac09b3f708"
 }

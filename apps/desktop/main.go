@@ -991,7 +991,11 @@ func (tm *trayMenu) refresh(force bool) {
 		}
 		if d.InWindow {
 			// D233: a key or a security code is typed in the window, never from the menu.
-			items = append(items, &mygo.MenuItem{Label: d.Question, Subtitle: d.Task, Click: open(func() { app.Route = views.RouteConversation })})
+			under := d.Task
+			if d.Open != "" {
+				under = d.Open
+			}
+			items = append(items, &mygo.MenuItem{Label: d.Question, Subtitle: under, Click: open(func() { app.Route = views.RouteConversation })})
 			continue
 		}
 		goLabel := l.T("decision.go")

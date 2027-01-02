@@ -815,10 +815,13 @@ What the partner can still only answer with "open it and press". Each needs a do
   marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
   what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
   reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
-- **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
-  Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take
-  a list, and that the D175 evaluation. Gathering by code alone isn't safe: a card on screen would grow while a
-  thumb is over its Go. Trigger: the next change to the partner's tools.
+- **A line written before `say`, said again with other marks, costs a turn (D1284).** The same sentence with other
+  punctuation counts as not shown, so the partner is asked about it. Trigger: seen more than now and then in the Log.
+- **A relation given by bare names on a batch card (D1311)** is taken as values, and a service may make a new
+  linked entry of each. Trigger: a catalog whose relation field is found to do that.
+- **A batch card (D1311) is checked with fakes only.** Trigger: the first live walk on a real Notion: twelve
+  entries, one tap, and one refused on purpose. Also left: telling a list's kept-go case which account answers when the
+  service declares its reach (single writes don't check it either).
 - A service-named inverse is read only from an MCP tool's `_meta.inverse` (no standard exists). Trigger:
   MCP or OpenConnector names one.
 - An Undo whose inverse needs the write's result (create → delete by its new id) is not offered; deleting
@@ -1756,8 +1759,8 @@ Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
   card at "getting ready" for good (D1313 reads it; seen in its own texts, the real card still to be seen); does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
 - [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
   in the background, compacts, resumes after a restart with its instructions still there.
-- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
-  same change.
+- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): named (D1299 (8)); the D175
+  eval of it runs with D1283's and D1284's.
 - [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
   (`nmem t save --from grok` exists; the context's app name is not known).
 - [x] **A coin of its own** (D1313).

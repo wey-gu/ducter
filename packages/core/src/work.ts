@@ -122,6 +122,8 @@ export interface WorkOptions {
   routineCap?: (routineId: string) => number | undefined;
   /** D931: the kept goes a routine's rounds may act under, as one line for its run's brief. */
   routineGoes?: (r: import("@ducter/protocol").RoutineBody, lang: import("@ducter/protocol").LangTag) => string | undefined;
+  /** D1283: where rounds work, checked before one opens and as an Auto is made (repo-where.ts). */
+  roundPlaces?: import("./repo-where.ts").RoundPlaces | (() => import("./repo-where.ts").RoundPlaces | undefined);
   /** D711: a task that is one round of a Keep's own clock (a routine's run) is never a loop of its own. */
   roundOf?: (taskId: string) => boolean;
 }
@@ -167,8 +169,10 @@ export function githubLookRepo(spec: CheckSpec | undefined): string | undefined 
 /** Where a task's check runs: its device, in its place. */
 export function placeOfCheck(place: Place | undefined): { device: string; cwd?: string } {
   if (!place) return { device: "local" };
-  if (place.kind === "repo") return { device: place.device || "local", cwd: expand(place.worktree ?? place.repoPath) };
-  if (place.kind === "folder") return { device: place.device || "local", cwd: expand(place.path) };
+  // D1283: a record may name no folder at all: then only its computer is known.
+  const at = (device: string | undefined, path: string | undefined) => ({ device: device || "local", ...(path ? { cwd: expand(path) } : {}) });
+  if (place.kind === "repo") return at(place.device, place.worktree || place.repoPath);
+  if (place.kind === "folder") return at(place.device, place.path);
   return { device: place.device || "local" };
 }
 
@@ -518,7 +522,7 @@ export function createWork(o: WorkOptions): Work {
     }
     for (const id of ids) o.connections?.grant(to, id);
   };
-  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId, part, lang) => keepRules?.({ routineId }, part, lang), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
+  const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId, part, lang) => keepRules?.({ routineId }, part, lang), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...((p) => (p ? { places: typeof p === "function" ? p : () => p } : {}))(o.roundPlaces), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
   const talk = createTalk({ log, clock: o.clock ?? realClock, persona: (id) => tasks.get(id)?.persona });
   const owned = createOwned({ log, tasks, runner: o.runner, talk, ...(o.hand ? { hand: o.hand } : {}), check, clock: o.clock, ...(o.ownedEveryMs ? { everyMs: o.ownedEveryMs } : {}) });
   // D528: a time as the person reads it, in their zone ("15:13"; another day: "2026-11-25 15:13", with the zone named).
@@ -1166,7 +1170,7 @@ export function createWork(o: WorkOptions): Work {
         brief: { type: "string", description: "What each run does, self-contained (no reference to this conversation), with done-criteria" },
         place: {
           type: "object",
-          description: "Where each run works (like task_open's place); omit for none",
+          description: "Only when each run works in its files (like task_open's place); omit for a web page or an inbox",
           properties: { kind: { type: "string", enum: ["none", "repo", "folder", "browser"] }, device: { type: "string" }, repoPath: { type: "string" }, remote: { type: "string" }, path: { type: "string" }, profile: { type: "string" } },
           required: ["kind"],
         },

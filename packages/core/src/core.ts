@@ -60,7 +60,7 @@ import { createThemeRuntime } from "./plugins/theme.ts";
 import { createDevLook } from "./plugins/dev.ts";
 import { createTidied, holdOf } from "./tidied.ts";
 import { createResourceProbe, resourcesMoved } from "@ducter/protocol/src/resources.ts";
-import { roomFor } from "./candidates.ts";
+import { fastModel, roomFor } from "./candidates.ts";
 import { loadFull } from "@ducter/protocol/src/room.ts";
 import { createPlacementMem, HINTS_EVERY_MS, type PlacementMemClient } from "./placement-mem.ts";
 import { createRedo } from "./redo.ts";
@@ -84,6 +84,7 @@ import { withSharedWaits } from "./shared-wait.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
 import { withChecksNext } from "./checks-next.ts";
+import { createFold, foldLook, type Fold, type FoldLook } from "./fold.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, giveWay, type Pieces } from "./pieces.ts";
@@ -247,7 +248,7 @@ import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs,
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
 import { folderInfo, projectShortName, realGit as realGitInfo, type FolderInfo } from "@ducter/protocol/src/folder-info.ts";
-import { createPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
+import { createPlaces, createRoundPlaces, type RoundPlaces, createRepoWhere, type WhereComputer } from "./repo-where.ts";
 import { newProjectFolder, type NewFolderResult } from "@ducter/protocol/src/new-folder.ts";
 import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import { createGhInstaller, useOwnTools, type GhInstaller } from "./gh-install.ts";
@@ -590,6 +591,10 @@ export interface CoreOptions {
   prFinish?: { gh?: GhRun; judge?: FinishJudge };
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
+  /** D1284: the second look at words nobody asked for (a fake in tests). */
+  foldLook?: FoldLook;
+  /** D1284: folding for real (a test's or a demo's; off everywhere else until the shadow has been read). */
+  foldOn?: boolean;
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13), and its check. `on: false`, or DUCTER_PIECES=off, is a way out for an emergency; `check: false` and `ask` are for tests. */
@@ -882,7 +887,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "routine") {
     const r = e.body as Bodies["routine"];
     if (r.news) return r.state === "active";
-    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review";
+    return r.state === "paused" && r.pausedBy === "system" && r.pauseReason !== "review" && r.pauseReason !== "place"; // D1283: its card says it
   }
   // D587: a done made in a turn the person opened in the task (direct) wakes nobody: they read it
   // there, the card says it, and an ask it carries is its own card.
@@ -1490,7 +1495,9 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
   const ranFor = new Map<string, number>();
   let bringRef: BringFiles | undefined;
   let browserRef: DucterBrowser | undefined;
+  let roundPlacesRef: RoundPlaces | undefined;
   const work = createWork({
+    roundPlaces: () => roundPlacesRef,
     hand: (...a) => bringRef?.hand(...a),
     log,
     tasks,
@@ -2258,6 +2265,20 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
   let handoffsForSubjects: ReturnType<typeof createHandoffs> | undefined;
   const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects });
   log.subscribe((e) => subjects.onEvent(e));
+  // D1284: what the partner says unasked: for now only written down, everything is still shown.
+  const fold: Fold = createFold({
+    log,
+    subjectOf: (id) => subjects.cardOf(id)?.key,
+    ...(opts.foldOn ? { on: true } : {}),
+    about: (id) => {
+      const c = tasks.get(id);
+      const end = c?.attention === "done" || c?.attention === "done_claimed" ? ("done" as const) : c?.attention === "failed" ? ("failed" as const) : undefined;
+      return c ? { title: subjects.cardOf(id)?.title || c.title, ...(end ? { end } : {}) } : undefined;
+    },
+    openCards: (stream) => tasks.list().filter((c) => channelOf(c.persona) === stream).flatMap((c) => tasks.pendingDecisions(c.taskId).flatMap((id) => decisions.get(id)?.question ?? [])),
+    clock,
+  });
+  log.subscribe((e) => fold.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
   const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}),
@@ -2356,6 +2377,8 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     // D1155: what came of the person's own tap: their answer, so it ends a Stop's hold.
     send: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "answer" }) : Promise.reject(new Error("runner is not available"))),
   });
+  // D1311: after every door that hears a write's outcome is open.
+  void connections.recoverLists?.().catch((err) => console.warn(`[connections] batches after a start: ${(err as Error).message}`));
   const keys = createKeys({ dataDir, mcp, log, decisions, store: autofill.store, tasks, copy: keyCopy, ...(opts.keyWaitMs !== undefined ? { waitMs: () => opts.keyWaitMs! } : {}) });
   autofill.keys = keys;
   // D599: 用一次性码登录 / a sign-in with a one-time code: the card with Open and Copy, settled by the CLI's own check.
@@ -3385,8 +3408,14 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
   const noRoomNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).filter((c) => c.state === "awake" && !roomFor(c)).map((c) => ({ id: c.id, ...(c.mem ? { free: c.mem.free } : {}), ...(c.diskShort ? { disk: true } : {}) }));
   // D1216: the awake ones with every core taken now, with their load.
   const busyNow = async () => ((await loadout.computers().catch(() => undefined)) ?? []).flatMap((c) => (c.state === "awake" && loadFull(c.cpu) ? [{ id: c.id, load: Math.round(c.cpu!.load5!), cores: c.cpu!.cores }] : []));
+  // D1283: the copies of a repository Ducter knows on a computer, from its tasks and projects: what an away one can be asked about.
+  const knownCopies = (dev: string, remote: string): string[] => {
+    const places = [...tasks.list().sort((a, b) => b.openedAt.localeCompare(a.openedAt)).map((c) => c.place), ...projects.list().map((p) => p.place)];
+    return [...new Set(places.flatMap((p) => (p.kind === "repo" && (p.device || "local") === dev && p.repoPath && remoteKey(projectIdentities.of(p).remote ?? p.clone ?? "") === remote ? [p.repoPath] : [])))];
+  };
   const repoWhere = createRepoWhere({
     computers: whereComputers,
+    known: knownCopies,
     async clones(dev, remote, probe, ms) {
       if (dev === "local") return homeClones(remote, probe);
       if (computers.clones) return computers.clones(dev, remote, probe, probe ? ms + 15_000 : ms);
@@ -3448,6 +3477,15 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     }
     return out;
   };
+  // D1283: where an Auto's rounds work, from the same facts.
+  const folderOn = (dev: string, path: string, ms: number) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const));
+  roundPlacesRef = createRoundPlaces({
+    where: repoWhere,
+    computers: whereComputers,
+    folder: folderOn,
+    remoteOf: (p) => projectIdentities.of(p).remote,
+    ...(whereTesting && !opts.gitLoginHome ? {} : { github: (dev, action) => gitLoginOn(newTaskDeps, dev, action) }),
+  });
   api.places = createPlaces({
     where: repoWhere,
     computers: whereComputers,
@@ -3466,7 +3504,7 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     staged: () => taskSourcesRef?.stagedItem(),
     fs: { isDir: (p) => realFs.isDir(p), readText: (p) => realFs.readText?.(p), home: homedir() },
     // D472: a folder task's folder looked for there first.
-    folder: (dev, path, ms) => (dev === "local" ? (opts.homeFolderInfo ?? ((p: string) => folderInfo(p, opts.git ?? realGitInfo)))(path) : computers.folderInfo(dev, path, ms).catch(() => "offline" as const)),
+    folder: folderOn,
     // D477: the person's word on where, as the partner recorded it on the task (its task_open's bound).
     boundKept: (id) => {
       for (const e of log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 50 }).reverse()) {
@@ -3958,6 +3996,10 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
   /** Every wait as it stands, asked once for one drawing (D1316): each row asks several times. */
   const waitsNow = () => look("every wait as it stands", () => work.waiters.views());
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
+  if (opts.foldLook) fold.setLook(opts.foldLook);
+  api.fold = (m) => fold.judge(m);
+  // D1284: a blocked report says whose step is next in a hundred ways; the partner is told by the reading (D1214).
+  api.nextRead = (id) => nextSteps?.read(id) ?? Promise.resolve(undefined);
   const steps = (nextSteps = createNextSteps({
     log,
     kept,
@@ -4634,6 +4676,7 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     const c = computerBy(whereComputers(), name);
     return c ? (c.home ? "local" : c.id) : (computers.nameOf(name) ? name : undefined);
   }, {
+    routines: work.routines,
     isOf,
     nameOf: keepOwnerName,
     theirTurn: () => personTurn(log, actingPersona() ?? persona.id, elsesPartner),
@@ -4771,7 +4814,12 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
     // D272: 在 {computer} 上新建一个文件夹 / New folder on {computer}, made there, then added there.
     newFolder: (device: string | undefined, name: string) => newFolderProject(newTaskDeps, device, name, (path, dev) => newTask.addProject(path, dev)),
     // D272: 在 {computer} 上登录 GitHub / Sign in to GitHub on {computer}.
-    gitLogin: (device: string | undefined, action: GitLoginAction, token?: string) => gitLoginOn(newTaskDeps, device, action, token),
+    gitLogin: async (device: string | undefined, action: GitLoginAction, token?: string) => {
+      const s = await gitLoginOn(newTaskDeps, device, action, token);
+      // D1283: an Auto stopped for want of it goes on.
+      if (s.state === "signed_in" && action !== "status") void work.routines.signedIn(device ?? "local").catch((err) => console.warn(`[routine] ${(err as Error).message}`));
+      return s;
+    },
     // D204 (the person's choice): move that computer's Ducter folder.
     changeFolder: async (device: string | undefined, path: string) => {
       const r = await changeDucterFolder(newTaskDeps, device, path);
@@ -6454,6 +6502,11 @@ function wholeCore(opts: CoreOptions, door: { server?: Server<SocketData> }): Co
         // D1114: whether an Auto's work gets finished, every six rounds.
         if (!opts.keeps?.movingAsk && process.env.NODE_ENV !== "test")
           keepsRef?.setMovingAsk(keepMovingAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-moving", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        // D1284: whether words nobody asked for would be missed as one line. Nothing hangs on it yet.
+        if (!opts.foldLook && process.env.NODE_ENV !== "test") {
+          const it = createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => { const b = brainInUse(); const model = fastModel(b.harness, b.model); return { harness: b.harness, ...(model ? { model } : {}) }; }, dataDir, cheap: false, dir: "fold-look", timeoutMs: 60_000, system: "You answer with one word and nothing else. You never use tools." });
+          fold.setLook(foldLook(async (prompt) => wholeAnswer(await it(prompt))));
+        }
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
 {

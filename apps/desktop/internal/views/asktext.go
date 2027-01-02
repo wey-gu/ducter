@@ -20,7 +20,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
-	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
@@ -336,7 +335,11 @@ func (a *App) deviceSignInButtons(c *ui.Context, d *store.DecisionState, st deci
 }
 
 // deviceSignInTitle is the card's own title (the task's words are not shown).
-func (a *App) deviceSignInTitle(s *protocol.DeviceSignInAsk) string {
+func (a *App) deviceSignInTitle(d *store.DecisionState) string {
+	s := d.DeviceSignIn
+	if s.On != "" {
+		return d.Question // D1283: which computer, and what goes on once signed in
+	}
 	return a.L.T("dsi.title", s.Service)
 }
 

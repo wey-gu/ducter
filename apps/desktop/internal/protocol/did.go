@@ -123,6 +123,7 @@ type DidItem struct {
 	Cal     string      `json:"cal,omitempty"`    // create | move | respond | cancel
 	Amount  string      `json:"amount,omitempty"`
 	Count   int         `json:"count,omitempty"`
+	List    *DidList    `json:"list,omitempty"` // D1311
 	Files   *DidFiles   `json:"files,omitempty"`
 	Unsure  string      `json:"unsure,omitempty"`  // no_answer | unconfirmed | uncertain
 	Waiting bool        `json:"waiting,omitempty"` // D1265: written, not delivered yet

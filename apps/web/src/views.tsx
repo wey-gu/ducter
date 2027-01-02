@@ -63,7 +63,7 @@ import { MV } from "./move.tsx";
 import { BrowserSignIn, CallsSection, LibraryTiles, ProactiveChips, QuietDay, SourceCards } from "./accounts.tsx";
 import { OwnPhoneCard } from "./own-phone.tsx";
 import { GRow, Said, say, Waiting } from "./set-grid.tsx";
-import { AskText, GoesOutBox, BackGlyph, LinkBtn, Notice, TaskLink, WorkHead } from "./controls.tsx";
+import { AskText, GoesOutBox, WriteListBox, BackGlyph, LinkBtn, Notice, TaskLink, WorkHead } from "./controls.tsx";
 import { handoffStands } from "./handoff.ts";
 import { askKind } from "./ask-kind.ts";
 import { DeviceSignInBody } from "./device-signin.tsx";
@@ -85,7 +85,7 @@ import { TalkPanel, talkIfAny, useTalkFeed } from "./talk.tsx";
 import { FirstAfter, firstOpening, helloText, KeyCard, keyJustAdded } from "./first-words.tsx";
 import { shownAi } from "./shown.ts";
 import { FIRST_RESULT_MS } from "./first-result.ts";
-import { CalFacts, calAsk, calHold, CalSettle, DayCard, TodayRow } from "./calendar.tsx";
+import { CalFacts, calAsk, calHold, CalSettle, DayCard, TodayRow, goWent } from "./calendar.tsx";
 import { AddPictures, DropHint, MediaBlock, Tray, useDropPaste, Viewer } from "./media.tsx";
 import { PoseViewer } from "./pose-viewer.tsx";
 import { DocLine } from "./doc-line.tsx";
@@ -142,9 +142,10 @@ import { dividerSeq, NewDivider, OlderWait, useFollow, useCardsStay, useOlder, W
 import { draftRedrawsApp, gapOf, type Hand, handDone, handOn, shiftUnder, stillFollowing, watchHand } from "./follow.ts";
 import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TASK_JUMP_GAP, taskPlaceEpoch, type TaskPlace, type TaskScrollBridge } from "./task-place.ts";
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
+import { AwayBlock, NowLine } from "./coming-back.tsx";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stopIsYours, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { type NeedItem, barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stopIsYours, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
 import { landShown, LandPage, LandSwitch } from "./land/land.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
@@ -368,6 +369,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   const sd = A.standInReady.get(d.decisionId)?.default;
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
   if (d.deploys) return { line: t("decision.deploys.open") }; // D1227: a question of fact, with nothing to do or not do
+  if (d.roundPlace) return { line: t("decision.default.hold") }; // D1283: it stays stopped
   if (!d.reversible) return { line: t("decision.no_default") };
   if (d.keep?.ask === "cap") return { line: t("keep.ask.capDefault") }; // D1252
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
@@ -405,9 +407,11 @@ export function goLabel(d: DecisionState): string {
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
   if (d.finish || d.deploys) return d.goLabel; // D1227: 以后不用问我 / Don't ask me again, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
+  if (d.roundPlace) return d.goLabel; // D1283: 改到 {computer} / Move to {computer}, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   if (d.form) return d.goLabel; // D1077: its send, as the card named it
+  if (d.write?.list && d.goLabel) return d.goLabel; // D1311: 加这 12 条 / Add all 12, whole, on the button and in the answer
   return shortGo(d.goLabel);
 }
 
@@ -535,9 +539,19 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: 
         <div class="dk-acts" role="group" aria-describedby={[go.does && `does-${id}`, scope && `scope-${id}`, lineId].filter(Boolean).join(" ")}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => (fold ? fold.toggle() : openAskWhole(id))} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {first ? <Btn kind="primary" size={size} label={t("ask.rest.open")} about={about} onClick={() => (fold ? fold.toggle() : openAskWhole(id))} /> : typeof lead === "function" ? lead(go.label) : lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={go.label} about={about} onClick={() => (d.roundPlace?.act === "pick" ? A.openFolderForAsk(id) : giveAnswer(d, "go"))} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && go.go && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
+          {/* D1283: the other computers that would do, and signing in where that is what's missing. */}
+          {d.roundPlace && go.go && !d.deviceSignIn && !sr && (
+            <>
+              {d.roundPlace.on.slice(1).map((c) => (
+                <Btn key={c.id} kind="secondary" size={size} two label={c.label} about={about} onClick={() => A.decidePlace(id, { device: c.id }, c.label)} />
+              ))}
+              {d.roundPlace.act === "move" && d.roundPlace.signIn && <Btn kind="secondary" size={size} two label={d.roundPlace.signIn} about={about} onClick={() => A.decidePlace(id, { signIn: true }, d.roundPlace!.signIn!)} />}
+              {d.roundPlace.act === "sign_in" && d.roundPlace.pick && <Btn kind="secondary" size={size} two label={d.roundPlace.pick} about={about} onClick={() => A.openFolderForAsk(id)} />}
+            </>
+          )}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
           {/* D1227: a question of fact: two equal answers, neither suggested. */}
@@ -608,8 +622,8 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = (d.stalled || d.keep || d.write?.more) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用; D1301: 先停下 / Stop here
-  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
+  const holds = (d.stalled || d.keep || d.roundPlace || d.write?.more) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用; D1301: 先停下 / Stop here
+  const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : (d.roundPlace && (d.resolved?.text ?? d.pendingText)) || goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
   const went = t("decision.resolved.go", answer);
@@ -700,7 +714,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     const words = r ? (r.text ?? "") : (d.pendingText ?? "");
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
-  if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  if (opt === "hold") return { words: ((d.stalled || d.keep || d.roundPlace) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 
@@ -892,6 +906,14 @@ function AskFiles({ d, inTask }: { d: DecisionState; inTask?: boolean }) {
   );
 }
 
+/** D1311: the whole batch a Go writes, and how it goes: the one thing on a card that is never put away with the rest. */
+function AskList({ d, about }: { d: DecisionState; about: string }) {
+  const l = d.write?.list;
+  if (!l) return null;
+  const run = A.S.writeLists.get(d.decisionId);
+  return <WriteListBox items={l.items} facts={l.facts} note={d.resolved || d.pending ? undefined : l.note} about={about} came={run?.came} going={!run?.ended && !["done", "failed", "held", "denied"].includes(A.S.calRuns.get(d.decisionId)?.state ?? "") && goWent(d)} stopped={run?.stopped} />;
+}
+
 /** A question's card, the same wherever it stands. `most`: the height it may take before it is said short (D1292 (2)). */
 export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean; most?: number }) {
   useTick(1000);
@@ -967,13 +989,14 @@ export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState
       {open && <WroteLine at={d.wrote} />}
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
-      {d.routineId && <RoutineFacts routineId={d.routineId} />}
+      {d.routineId && !d.roundPlace && <RoutineFacts routineId={d.routineId} />}
       {d.cal && <CalFacts d={d} />}
       <div class={`ask-more${f.short ? " short" : ""}`}>
         {d.src && <SourceCardBody src={d.src} />}
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
       </div>
+      <AskList d={d} about={about} />
       {rest}
       {/* D157: a where ask says its own lines (what waiting means, what moving does) in place of the default. */}
       {open && wa && wa.lines.map((l, i) => <div key={i} class={`dl${l.widen ? " widen" : ""}`}>{l.text}</div>)}
@@ -1980,7 +2003,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">
-            <AskText text={d.said || t("dsi.title", d.deviceSignIn.service)} />
+            <AskText text={d.said || (d.deviceSignIn.on ? d.question : t("dsi.title", d.deviceSignIn.service))} />
           </span>
           <HoverReply k={rk} />
         </div>
@@ -2021,6 +2044,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
         {/* D1134: a write in their account: who it goes to and its exact words. */}
         {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
       </div>
+      <AskList d={d} about={about} />
       {/* D437: what another AI still found in what this Go sends. */}
       {open && !f.short && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks. */}
@@ -2033,7 +2057,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
       {/* A routine's proposal card (D29, D114): what it would do, before one Go. */}
-      {d.routineId && open && <RoutineFacts routineId={d.routineId} />}
+      {d.routineId && !d.roundPlace && open && <RoutineFacts routineId={d.routineId} />}
       {open && d.later ? (
         // D382: put off: when it asks again, and Decide now.
         <>
@@ -2176,15 +2200,18 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
   // the composer, never a second count here (the bar's, the line's and this one disagreed).
   const head = shown ? waiting : waiting.slice(0, 1);
   const defaults = waiting.filter((x) => answersInRow(x.d)).length;
-  const news = items.filter((it) => it.kind === "failed" || it.kind === "done");
+  const block = A.awayIn?.living === e.firstSeq ? A.awayIn.block : undefined;
+  // What the block below says of a task is not said here too.
+  const inBlock = new Set(block?.away?.lines.flatMap((l) => l.body.taskId ?? []));
+  const news = items.filter((it) => (it.kind === "failed" || it.kind === "done") && !inBlock.has(it.taskId));
   const lines = shown ? items.filter((it) => it.kind === "progress" || it.kind === "blocked") : [];
   // D967 (the morning story): coming back, what was answered for them as they said, then what waits;
   // said only to someone away (present, they saw each card answered as it happened).
   const told = away ? items.filter((it) => it.kind === "answered") : [];
-  if (!asks.length && !news.length && !lines.length && !told.length) return null;
+  if (!asks.length && !news.length && !lines.length && !told.length && !block) return null;
   return (
     <section class="living" key={`${e.firstSeq}:${e.revision}`} aria-label={t("living.title")}>
-      {away && <div class="when"><Facts items={[t("living.away"), clockOf(e.ev.ts)]} /></div>}
+      {away && <div class="when" data-away><Facts items={[t("living.away"), clockOf((block ?? e).ev.ts)]} /></div>}
       {told.length > 0 && <StandInStory items={told} waiting={given.filter((it) => it.kind === "decision" && openAsk(it.decisionId ? A.S.decisions.get(it.decisionId) : undefined))} seq={e.firstSeq} />}
       {news.map((it, i) => (
         <News key={`n${i}`} it={it} k={`l${e.firstSeq}:${it.taskId}`} owns={chipOwner.get(it.taskId) === e.firstSeq} seq={e.firstSeq} />
@@ -2210,6 +2237,7 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
           <button class="tb" {...askMark(askMarkAll(defaultable()))} onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
         </div>
       )}
+      {block && <AwayBlock lines={block.away!.lines} asked={head.map((x) => x.it.taskId)} />}
     </section>
   );
 }
@@ -2490,6 +2518,13 @@ function EntryBody({ e, chipOwner, livingItems, join, prevUser }: { e: Entry; ch
   }
   if (e.job) return <JobRow e={e} chipOwner={chipOwner} noted={A.notedFor(e)} join={join} rk={rk} ans={answerOf(e, prevUser)} />;
   if (e.living) return <Living e={e} items={livingItems(e)} chipOwner={chipOwner} />;
+  if (e.away)
+    return (
+      <section class="living">
+        <div class="when" data-away><Facts items={[t("living.away"), clockOf(e.ev.ts)]} /></div>
+        <AwayBlock lines={e.away.lines} />
+      </section>
+    );
   if (e.finds) return <FindsNote n={e.finds} join={join} seq={e.ev.seq} seqs={`${e.firstSeq} ${e.ev.seq}`} />;
   // D385: a set of to-dos the partner found, tickable, opening the hand-over sheet.
   if (e.set) return <SetCard s={e.set} seq={e.firstSeq} />;
@@ -3328,7 +3363,7 @@ function ConvBody() {
           return (
             <Fragment key={e.firstSeq}>
               {e.firstSeq === divider && !e.ai?.first && <NewDivider />}
-              {gap && !(e.living && A.livingAway.get(e.firstSeq)) && <div class="when">{when(A.L, e.ev.ts)}</div>}
+              {gap && !(e.living && A.livingAway.get(e.firstSeq)) && !e.away && <div class="when">{when(A.L, e.ev.ts)}</div>}
               {saidIn && <SaidIn u={e.user!} />}
               <EntryView e={e} chipOwner={chipOwner} livingItems={livingItems} join={!gap && !saidIn && stacks(rows[i - 1], e, chipOwner)} prevUser={prevUser} />
             </Fragment>
@@ -3373,6 +3408,7 @@ function ConvBody() {
         {(A.S.first?.noBrain || keyJustAdded()) && !rows.some((r) => r.ai?.first) && <KeyCard />}
         <NotifyAsk />
         <FirstResultLine />
+        <div class="now-slot">{A.nowLine && !A.thinking() && !waits.kind && <NowLine l={A.nowLine} />}</div>
       </main>
       <WayBack f={follow} />
       <ReplyMenu menu={menu} />
@@ -3407,7 +3443,9 @@ function DoorLine({ scroller }: { scroller: preact.RefObject<HTMLElement> }) {
     return !!r && !!box && r.bottom > box.top && r.top < box.bottom;
   };
   // A partner's own question comes from core as an ask whose id is its decision's (truth.ts), so either id finds its card.
-  if (items.every((i) => !!(i.decisionId ?? i.askId) && inView((i.decisionId ?? i.askId)!))) return null;
+  // A task's item often names only the task: its open question's card, on screen, says it already.
+  const cardOf = (i: NeedItem) => i.decisionId ?? i.askId ?? (i.taskId ? A.S.pendingDecision(i.taskId)?.decisionId : undefined);
+  if (items.every((i) => ((id) => !!id && inView(id))(cardOf(i)))) return null;
   return (
     <div class="door-line">
       <NeedsDoor words={doorLineWords(items)} about={t("door.line.about")} onClick={() => A.openDoor?.(p)} />

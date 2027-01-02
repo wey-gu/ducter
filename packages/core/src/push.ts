@@ -285,6 +285,7 @@ const COPY = {
     defaultHold: "你没回之前，我先放着。",
     capWaits: "不回的话，等有空位再接。",
     noDefault: "你说好，我再做。",
+    readThere: "打开 Ducter，看过再定。",
     min: (n: number) => `${n} 分钟`,
     hour: (n: number) => `${n} 小时`,
     done: (s: string) => `做完了：${s}`,
@@ -311,6 +312,7 @@ const COPY = {
     defaultHold: "I'll leave it until you answer.",
     capWaits: "If you don't answer, it is taken once there is room.",
     noDefault: "I'll do it once you say so.",
+    readThere: "Open Ducter to read it all and decide.",
     min: (n: number) => `${n} min`,
     hour: (n: number) => `${n} h`,
     done: (s: string) => `Done: ${s}`,
@@ -399,12 +401,15 @@ export function decisionMessage(d: Bodies["decision"], o: { persona: string; tas
   // already says it comes from Ducter, so the partner's name is the title only when nothing else is.
   // D1164: the title above it is the task's own, so its body says only what happened.
   const q = d.stalled && o.task ? d.stalled.ask : d.question;
+  // D1311: what a write puts there is read on its card. Where that doesn't fit, the notification says what is asked and
+  // where to read it, with no Go. An iPhone's buttons come with the question's id, so there the tap alone opens it.
+  const unread = !!d.write && !!(d.write.list || d.write.goes) && !goReads(d, q);
   const msg: PushMessage = {
     title: peer ?? partnerTitle(o.task, o.who, o.locale) ?? o.who ?? o.persona,
-    body: `${q} ${d.asker ? c.peerWaits : defaultLine(d, o.locale, o.now, o.platform !== "ios" && !d.call ? goTitle(d, c) : undefined)}`,
+    body: unread ? `${d.write!.ask || q} ${c.readThere}` : `${q} ${d.asker ? c.peerWaits : defaultLine(d, o.locale, o.now, o.platform !== "ios" && !d.call ? goTitle(d, c) : undefined)}`,
     tag: `d:${d.decisionId}`,
     url: at,
-    decisionId: d.decisionId,
+    ...(unread && o.platform === "ios" ? {} : { decisionId: d.decisionId }),
   };
   // iOS shows no action buttons on web push (D52 Q11): tap opens the decision.
   // An outside agent's question is answered on its card (its options are its own), never "Hold".
@@ -414,8 +419,8 @@ export function decisionMessage(d: Bodies["decision"], o: { persona: string; tas
   return msg;
 }
 
-/** A label short enough for a button; one that only agrees leaves it to the question, when that is short. */
-const goReads = (d: Bodies["decision"], q: string) => (onlyAgrees(d.goLabel) ? q.length <= 80 : shortVerb(d.goLabel!.trim().replace(/[.。!！]+$/, "")));
+/** A label short enough for a button; one that only agrees, or that adds words of its own somewhere, leaves it to the question, when that is short. A list never fits. */
+const goReads = (d: Bodies["decision"], q: string) => !d.write?.list && (d.write?.goes || onlyAgrees(d.goLabel) ? q.length <= 80 : shortVerb(d.goLabel!.trim().replace(/[.。!！]+$/, "")));
 
 /** A push's Go button as it reads: 好，rebase / Go: rebase, else 好 / Go. */
 function goTitle(d: Bodies["decision"], c: (typeof COPY)["zh"]): string {

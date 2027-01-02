@@ -965,7 +965,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
         d.tell?.(
           src.taskId,
           r.option === "go"
-            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} not confirmed as posted` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
+            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} not confirmed as posted` : ""}${res.changed ? `, ${res.changed} ${res.changed === 1 ? "was" : "were"} rewritten after that card was made and not posted: the new one comes on its own` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
             : "[Ducter] The person held the drafted reviews: nothing was posted. They stay drafted on those pull requests; don't post them yourself.",
         );
       return;

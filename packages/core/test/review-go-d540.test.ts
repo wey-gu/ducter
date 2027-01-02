@@ -437,3 +437,64 @@ test("D1282: a Go still being posted at one commit doesn't swallow the next roun
   await flush();
   expect(posted(b)).toEqual(["#551", "#551"]);
 });
+
+const lines = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["ai_msg"], limit: 50 }).map((e) => (e.body as Bodies["ai_msg"]).text);
+/** Answers the open card while the round that reports these is being read. */
+const answers = async (b: Boot, option: "go" | "hold", ...prs: ReturnType<typeof REVIEWED>[]) => {
+  const card = openCards(b)[0]!;
+  let n = 0;
+  mid.does = () => void (++n === 1 && ((mid.down = true), b.clock.advance(1000), b.core.decisions.decide(card.decisionId, option)));
+  await next(b, ...prs);
+  expect(n).toBeGreaterThan(0);
+  delete mid.does;
+};
+test("D1323: a Go covers what its card showed: a review rewritten since isn't posted, it is said, and the new one is on a card of its own; the unchanged ones go", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A), REVIEWED(B2)] });
+  await flush();
+  mid.down = false;
+  await answers(b, "go", { ...REVIEWED(A), body: "Reviewed again. One problem." });
+  expect(posted(b)).toEqual(["#11041"]);
+  expect(lines(b).filter((t) => t.includes("labs-website#551") && t.includes("没有发") && !t.includes("#11041"))).toHaveLength(1);
+  expect(b.woke.some((w) => w.text.includes("1 was rewritten after that card was made"))).toBe(true);
+  expect(openCards(b).map((c) => c.src!.items!.map((x) => x.item.ref))).toEqual([[A]]);
+  await taps(b, "go");
+  expect(posted(b)).toEqual(["#11041", "#551"]);
+  expect(b.gh.reviews.at(-1)!.body).toContain("Reviewed again.");
+});
+
+test("D1323: the same words at another commit are another review; a Not now is for the commit its card showed, not the newer one", async () => {
+  for (const option of ["go", "hold"] as const) {
+    const b = await started();
+    types(b, "CI 那个红的先看看");
+    mid.down = true;
+    await report(b, { prs: [REVIEWED(A)] });
+    await flush();
+    mid.down = false;
+    await answers(b, option, REVIEWED(A, C("c")));
+    expect([option, posted(b), openCards(b).length]).toEqual([option, [], 1]);
+    mid.down = false;
+    await next(b, REVIEWED(A, C("c")));
+    expect([option, posted(b)]).toEqual([option, ["#551"]]);
+    if (option === "hold") await next(b, REVIEWED(A));
+    expect([option, posted(b)]).toEqual([option, ["#551"]]);
+  }
+});
+
+test("D1323: many later reviews don't make Ducter forget a Not now", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  await taps(b, "hold");
+  mid.down = false;
+  const many = Array.from({ length: 45 }, (_, i) => 20_000 + i);
+  b.gh.issues.push(...many.map((n) => ({ state: "open" as const, ...pr("nowledge-co/mem", n, `Change ${n}`) }) as never));
+  for (let i = 0; i < 45; i += 15) await next(b, ...many.slice(i, i + 15).map((n) => REVIEWED(`nowledge-co/mem#${n}`)));
+  expect(posted(b)).toHaveLength(45);
+  await next(b, REVIEWED(A));
+  expect(posted(b)).not.toContain("#551");
+});

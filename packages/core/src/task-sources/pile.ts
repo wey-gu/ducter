@@ -10,7 +10,7 @@
 // itself: every write goes through the service's one path out (index.ts `write`).
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Bodies, FindHow, HandedState, LogEvent, PileGroup, PileItem, PilePick, PileView, PreRead, PreReadNote, ReviewStanding, SourceItem, SourceItemRef, SourceOp, StandingView, TaskCard } from "@ducter/protocol";
 import { cutAtWord, PILE_CAP, PILE_GROUPS, SUBJECT_MIN, SUBJECT_NAME_MAX, SUBJECTS_PAST, SUBJECTS_SHOWN, type SubjectOp } from "@ducter/protocol";
 /** D415: at most this many subjects the person made are kept. */
@@ -123,10 +123,13 @@ const hasReview = (x: { body?: string; notes: PreReadNote[] }) => x.notes.length
 /** D528: the formal review requests of a round (not the PRs that only mention the person). */
 const formalOf = (prs: RoundPr[] | undefined): string[] => (prs ?? []).filter((p) => !p.mention).map((p) => p.ref);
 /** D528: a request said once: the same PR at the same head is never said again. */
+/** D1323: which draft that is. */
+const draftOf = (x: PreRead): string => createHash("sha256").update(reviewText(x)).digest("hex");
 /** One commit, named in full or short. */
 const sameCommit = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
 /** When they tapped Not now on a review of this pull request at the commit it is at now; a commit nobody can name may be that one. */
 const leftOf = (x: Pick<PreRead, "nos" | "head">): string | undefined => x.nos?.findLast((n) => !n.head || !x.head || sameCommit(n.head, x.head))?.at;
+const rewritten = (x: PreRead, shown: { words: string } | undefined): boolean => !!shown && shown.words !== draftOf(x);
 const toldKey = (p: RoundPr) => `${p.ref}@${p.head ?? ""}`;
 
 const fresh = (): State => ({ verdicts: {}, chosen: {}, items: [], queue: [], handed: {}, reads: {} });
@@ -195,6 +198,7 @@ const W = {
     roundQ: "{n} 个 PR 的评审写好了，发到 GitHub？",
     maybe: "上次没等到明确的回应，可能有的已经发出去了。",
     roundQ1: "1 个 PR 的评审写好了，发到 GitHub？",
+    roundChanged: "{links} 的评审在那张卡片之后重写过了，所以没有发出去。新的那份会另外给你。",
     roundGo: "发到 GitHub",
     roundHold: "先不发",
     // D413: the first time reviews go under what the person said, once; after that, silence.
@@ -243,6 +247,7 @@ const W = {
     roundQ: "{n} PR reviews are written. Post them to GitHub?",
     maybe: "There was no clear answer last time, so some of this may already be there. ",
     roundQ1: "1 PR review is written. Post it to GitHub?",
+    roundChanged: "Rewritten after that card was made, so not posted: the review of {links}. The new one comes on its own.",
     roundGo: "Post to GitHub",
     roundHold: "Not now",
     standingFirst: "As you said, these {n} reviews went straight to GitHub: {links}. From now on they go without a word; every one is in Done for you. Say so to take it back.",
@@ -446,7 +451,7 @@ export interface Pile {
   /** D413: the GitHub owners the review rounds look at now (a standing permission said without one is bounded by them). */
   reviewOrgs(): string[];
   /** D394: the round card's answer: Go posts each drafted review once. */
-  answerRound(card: Bodies["decision"], r: Bodies["decision_resolved"]): Promise<{ done: number; failed: number }>;
+  answerRound(card: Bodies["decision"], r: Bodies["decision_resolved"]): Promise<{ done: number; failed: number; /** Rewritten since the card was made: not posted (D1323). */ changed: number }>;
   /** D394: a review task's standing (the Ongoing card's line). */
   standing(taskId: string): ReviewStanding | undefined;
   /** D394: its round card waits on the person (Ongoing puts it under 等你 until it is answered). */
@@ -840,7 +845,7 @@ export function createPile(d: PileDeps): Pile {
       d.log.append({ stream: "channel", origin: "partner", kind: "decision_resolved", body: { decisionId: prevId, option: "hold", by: "default", settled: true, ...(posted ? { posted: true as const } : {}) } });
     }
     if (!unsent.length) return undefined;
-    const items = unsent.map((x) => ({ item: prItem(x) }));
+    const items = unsent.map((x) => ({ item: prItem(x), draft: { words: draftOf(x), ...(x.head ? { head: x.head } : {}) } }));
     const w = W[d.lang()];
     const n = items.length;
     const body: Bodies["decision"] = {
@@ -859,6 +864,12 @@ export function createPile(d: PileDeps): Pile {
     if (always) body.always = always;
     d.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
     return body.decisionId;
+  };
+  /** Room for the newest 200; a Not now, and a round's review not sent yet, are never forgotten for it. */
+  const forget = () => {
+    const keys = Object.keys(st.reads);
+    const may = keys.filter((k) => ((x) => !x.nos?.length && !(x.byTask && x.state === "drafted"))(st.reads[k]!));
+    for (const k of may.slice(0, Math.max(0, keys.length - 200))) delete st.reads[k];
   };
   /**
    * D413: post this task's unsent drafts that a standing permission covers (the person said reviews
@@ -1099,8 +1110,7 @@ export function createPile(d: PileDeps): Pile {
         ...(parsed.gist ? { gist: parsed.gist } : {}),
       };
       st.reads[ref] = read;
-      const keys = Object.keys(st.reads);
-      if (keys.length > 200) delete st.reads[keys.find((k) => !st.reads[k]!.nos?.length) ?? keys[0]!]; // a Not now is never forgotten for room
+      forget();
       save();
       return read;
     },
@@ -1162,8 +1172,7 @@ export function createPile(d: PileDeps): Pile {
         };
         drafted.push(pr.ref);
       }
-      const keys = Object.keys(st.reads);
-      for (const k of keys.slice(0, Math.max(0, keys.length - 40))) delete st.reads[k];
+      forget();
       const rounds = (st.rounds ??= {});
       const prev = rounds[taskId];
       // D528: a second report in the same round (the end-of-round look found more) replaces the
@@ -1240,23 +1249,29 @@ export function createPile(d: PileDeps): Pile {
     },
     async answerRound(card, r) {
       const src = card.src;
-      if (!src || src.kind !== "reviews") return { done: 0, failed: 0 };
+      if (!src || src.kind !== "reviews") return { done: 0, failed: 0, changed: 0 };
       const open = src.taskId ? st.rounds?.[src.taskId] : undefined;
       if (open?.decisionId === card.decisionId) (open.decisionId = undefined), save();
       const said = new Date(d.now()).toISOString();
       if (r.by === "user" && !r.settled && (r.option === "go" || r.option === "hold"))
-        for (const { item } of src.items ?? []) {
+        for (const { item, draft } of src.items ?? []) {
           const read = st.reads[item.ref];
-          if (read && r.option === "hold" && read.state === "drafted") read.nos = [...(read.nos ?? []), { ...(read.head ? { head: read.head } : {}), at: said }];
-          if (read && r.option === "go") (read.went = said), delete read.nos;
+          const head = draft ? draft.head : read?.head; // D1323: the commit the card showed
+          if (read && r.option === "hold" && read.state === "drafted") read.nos = [...(read.nos ?? []), { ...(head ? { head } : {}), at: said }];
+          if (read && r.option === "go" && !rewritten(read, draft)) (read.went = said), delete read.nos;
         }
       save();
-      if (r.option !== "go" || r.settled) return { done: 0, failed: 0 };
+      if (r.option !== "go" || r.settled) return { done: 0, failed: 0, changed: 0 };
+      const changed: PreRead[] = [];
       let done = 0;
       let failed = 0;
-      for (const { item } of src.items ?? []) {
+      for (const { item, draft } of src.items ?? []) {
         const read = st.reads[item.ref];
         if (!read || read.state !== "drafted" || !hasReview(read)) continue;
+        if (rewritten(read, draft)) {
+          changed.push(read); // the round that rewrote it asks about it
+          continue;
+        }
         const w = await d.write(item, "review", { by: "go", decisionId: card.decisionId, ...(src.taskId ? { taskId: src.taskId } : {}), text: reviewText(read) });
         if (w.ok) (read.state = "sent"), done++;
         else failed++;
@@ -1264,7 +1279,12 @@ export function createPile(d: PileDeps): Pile {
       const s0 = src.taskId ? st.rounds?.[src.taskId] : undefined;
       if (s0) s0.drafted = Object.values(st.reads).filter((x) => x.byTask === src.taskId && x.state === "drafted").length;
       save();
-      return { done, failed };
+      if (changed.length) {
+        const w = W[d.lang()];
+        const links = changed.map((x) => `[${x.ref.replace(/^[^/]+\//, "")}](${x.url ?? `https://github.com/${x.ref.replace("#", "/pull/")}`})`).join(w.listSep);
+        d.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: fill(w.roundChanged, { links }) } } as never);
+      }
+      return { done, failed, changed: changed.length };
     },
     asking(taskId) {
       return !!st.rounds?.[taskId]?.decisionId;
@@ -1281,7 +1301,7 @@ export function createPile(d: PileDeps): Pile {
       if (st.readsDay?.day !== day) st.readsDay = { day, n: 0 };
       for (const pr of prs.slice(0, 2)) {
         const had = st.reads[pr.ref];
-        if (had && (had.updatedAt === pr.updatedAt || had.state !== "drafted")) continue;
+        if (had && (had.byTask || had.updatedAt === pr.updatedAt || had.state !== "drafted")) continue;
         if (st.readsDay.n >= PREREAD_DAILY) return;
         st.readsDay.n++;
         await this.preRead(pr.ref);

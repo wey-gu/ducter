@@ -6107,5 +6107,6 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A comment nobody can confirm, asked for again and again, makes a card each time**, with the same words on each; Not now on one
   leaves the others, and the next ask makes one more. *Do:* one open card for the same words, and a Not now that holds them.
   *Trigger:* two such cards seen at once.
-- [ ] **A Go on a review's card after the next round has read the same pull request again** posts that round's review, at the newer
-  commit, not the one the card was made for. *Do:* keep what the card was made with. *Trigger:* one seen, or the next change to rounds.
+- [ ] **A review sent from its sheet names the comments to keep by their place** (`sendRead`), so a sheet left open while the same pull
+  request is read again would send others. *Do:* the web and the Mac send which draft they show (D1323's hash), and a changed one is
+  shown again. *Trigger:* the next change to that sheet, or one seen.

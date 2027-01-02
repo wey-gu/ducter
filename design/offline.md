@@ -106,7 +106,10 @@ writes that lived only in memory, the browser with no shell, a line that flicker
    frame on its way since before the link died never ends the watch, it only gives the pong behind
    it the same time again. **A slow home is kept (D951):** both waits are at least
    twice the slowest answer the home lately gave (a welcome after its dial, a pong), each dial let
-   go unwelcomed doubles the next one's, all capped at 45 s; the network coming back starts over.
+   go unwelcomed doubles the next one's, all capped at 45 s; the network coming back starts over. **Coming back never
+   waits on an old dial (D1320):** one still without its welcome is let go and made again at once; only a
+   socket that opened makes the next wait longer as a slow home's would; and while the page is looked at the
+   pause between dials stays at 5 s.
 10. **A network error is never "unpaired"** (D520, D532, unchanged): only the home's signed word.
 11. **The first draw empties what Preact didn't make.** Every draw into `#app` goes through
     `paint()` (main.tsx); the first one, whichever it is, removes index.html's static boot ground,

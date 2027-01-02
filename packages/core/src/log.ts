@@ -21,6 +21,7 @@ import { indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
+import { openOver } from "./log-over.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { took } from "./hold-watch.ts";
 import { openReader, readerOn } from "./log-reader.ts";
@@ -239,6 +240,13 @@ function ownIndex(db: Database, name: string, sql: string): boolean {
   }
 }
 
+/** D1327: of these nearly every one there is stands in this stream. */
+const ONLY_IN: Record<string, ReadonlySet<string> | undefined> = {
+  channel: new Set(["decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "bridge_msg", "ack", "job_status", "user_msg", "ai_msg", "read_receipt", "ask_read"]),
+  partner: new Set(["partner_session"]),
+  "routine:": new Set(["routine_run"]), // all routines' runs are one megabyte; one that runs every half hour has 1,700 of them, each on a page of its own
+};
+
 /** For tests: every read of a Log in this process, its answer, and whether it came from what the start holds. */
 export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEvent[], held: boolean, path: string) => void } = {};
 
@@ -359,15 +367,16 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
   const spine = openSpine(db, clock);
   const lines = openTaskLines(db, !!opts.starting, came);
+  const over = openOver({ db, home: !!opts.starting && hasFacts, facts: `events INDEXED BY events_facts WHERE ${FACTS}`, through: lines.through });
   let filling: ReturnType<typeof setTimeout> | undefined;
   /** A step at a time, with most of the time left to everything else. */
   const fillLines = () => {
     filling = undefined;
     const t = performance.now();
     try {
-      if (!lines.fill()) return;
+      if (!lines.fill() && !over.fill()) return;
     } catch (err) {
-      return console.warn(`[log] the tasks' own lines wait for the next start: ${(err as Error).message}`);
+      return console.warn(`[log] what makes a start quick waits for the next one: ${(err as Error).message}`);
     }
     filling = setTimeout(fillLines, Math.min(2_000, Math.max(75, 3 * (performance.now() - t)))); // a slow disk is left to the others too
     filling.unref?.();
@@ -530,7 +539,21 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const sql = `SELECT * FROM (SELECT * FROM events WHERE seq IN (${each.map(() => one).join(" UNION ALL ")}) ORDER BY seq ${to} LIMIT ?) ORDER BY seq ASC`;
       return db.query(sql).all(...each.flatMap((k) => [stream!, k, ...(fromSeq != null ? [fromSeq] : []), ...(beforeSeq != null ? [beforeSeq] : []), limit]), limit) as Row[];
     };
+    // D1327: the newest of what nearly only the channel has (a card, a wait): by its own stream each is its own trip to the disk, and by the
+    // kind's index they lie together, all of each. A hundred or more of them, each kind's newest alone, and only as far back as it takes.
+    const near = hasFacts && fromSeq == null && limit >= 100 && !last && !!kinds?.length && !!stream && ((only) => kinds.every((k) => !!only?.has(k)))(ONLY_IN[stream.startsWith("routine:") ? "routine:" : stream]);
+    const together = () => {
+      const more = [FACTS, "kind = ?", "stream = ?", beforeSeq != null && "seq < ?", origin && "origin = ?", has?.length && `(${has.map(() => "instr(body, ?) > 0").join(" OR ")})`, text && "instr(body, ?) > 0"].filter(Boolean).join(" AND ");
+      const one = `SELECT * FROM (SELECT * FROM events INDEXED BY events_facts WHERE ${more} ORDER BY seq DESC LIMIT ?)`;
+      const some = [...new Set(kinds)];
+      const of = (k: string) => [k, stream!, ...(beforeSeq != null ? [beforeSeq] : []), ...(origin ? [origin] : []), ...(has ?? []).map((x) => JSON.stringify(x)), ...(text ? [text] : []), limit];
+      return db.query(`SELECT * FROM (SELECT * FROM (${some.map(() => one).join(" UNION ALL ")}) ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`).all(...some.flatMap(of), limit) as Row[];
+    };
+    // D1327: each as it stood last, without reading what it said before.
+    const standing = () => over.standing(kinds![0]!, (from) => db.query(`SELECT * FROM ${from} ORDER BY seq`).all() as Row[]);
     const rows =
+      (near ? together() : undefined) ??
+      (last && !stream && !origin && !has?.length && !text && fromSeq === 0 && beforeSeq == null && limit === Number.MAX_SAFE_INTEGER && kinds?.length === 1 ? standing() : undefined) ??
       (each.length > 1 ? byKind() : undefined) ??
       (few.length ? lines.read(() => (lines.marked(few) ? ask(fromMarks(few), []) : undefined)) : undefined) ??
       (ofLines ? lines.read(() => ask(marked ? FROM_MARKED : text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??

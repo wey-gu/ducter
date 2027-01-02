@@ -702,6 +702,7 @@ export function createKeeps(given: {
   // D952: the channel's decisions, waits and mail read once and caught up from the Log's head (a sheet is part of every
   // On hand, and an inbox Auto's sheet walks every task it was handed).
   const roundIndex = createRoundIndex(given.log);
+  roundIndex.shared(""); // D1327: read now, while the start holds every card and wait, not at the first picture
   const clock = o.clock ?? realClock;
   const kept = given.kept ?? createKept({ clock });
   const lang = () => look("the language", () => o.lang?.() ?? "en");
@@ -1733,6 +1734,8 @@ export function createKeeps(given: {
   const allRoutineTasks = kept.view("the tasks of a routine's runs", (routineId): string[] => [
     ...new Set(log.read({ stream: `routine:${routineId}`, kinds: ["routine_run"], limit: 400 }).flatMap((e) => (e.body as Bodies["routine_run"]).taskId ?? [])),
   ]);
+  // D1327: asked now, while the start holds every run: a moment later each of them is its own trip to the disk.
+  for (const s of new Set(log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["routine_run"] }).map((e) => e.stream))) if (s.startsWith("routine:")) allRoutineTasks(s.slice("routine:".length));
   const routineTasks = (routineId: string, limit = 40): string[] => allRoutineTasks(routineId).slice(-limit);
 
   const itemOf = (c: TaskCard): KeepItem | undefined => {

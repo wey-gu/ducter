@@ -658,6 +658,11 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     model, a look at GitHub) goes through `later`, which begins once the apps had their first answers.
   - *Asked again and again, read once* (D1318): `grown` (`packages/core/src/log-pieces.ts`) and `newestKept` (`packages/partner/src/newest-kept.ts`)
     keep what they read and take in only newer events. `log.age()` changes when something already in the Log was changed, and then they begin anew.
+  - *What a start needn't read* (D1327). `events_over` (`packages/core/src/log-over.ts`) knows which living messages were written anew since;
+    what nearly only one stream has goes by its kind's index (`ONLY_IN` in `log.ts`). `bun scripts/start-lab.ts run <home> --reads` on a Linux
+    machine, after dropping its page cache, says what each part read from the disk.
+  - *After the start, no read goes far* (D1327). `packages/core/test/day-reads-d1327.test.ts` lets every kind of event come again and fails
+    with the name of a read that goes through over 1,000 pages of a home in use.
   - *A search never runs on the loop* (D1326). `log.search` is awaited: `packages/core/src/log-search.ts` asks a read-only connection in a
     worker (`log-reader.ts`), which goes by the indexes alone and fetches rows only for what is kept. A word in no index is looked for in what
     the others found, else in the newest 20,000 texts, and then the answer says how far back (`backTo`).

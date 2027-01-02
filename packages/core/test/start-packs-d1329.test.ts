@@ -51,6 +51,7 @@ const live = (log: SqliteLog, n: number, from = 0, r?: () => number) => {
 };
 const db = <T>(dir: string, f: (d: Database) => T): T => {
   using d = new Database(join(dir, "ducter.db"));
+  d.exec("PRAGMA busy_timeout = 5000");
   return f(d);
 };
 const one = (dir: string, sql: string) => db(dir, (d) => Object.values((d.query(sql).get() as object | null) ?? {})[0]) as number;
@@ -162,12 +163,36 @@ test("what is forgotten is in no pack, nor in the file, and one being made then 
     db(dir, (d) => d.exec(`UPDATE events SET body = replace(body, 'the build passes', 'gone') WHERE kind = 'report'`));
     log.forget({ again: [] } as never); // what the home's own forgetting does to its files after it
     await writing;
+    for (let i = 0; i < 1_000 && inFile(); i++) await Bun.sleep(5);
+    expect(inFile()).toBe(false);
   });
-  expect(inFile()).toBe(false);
   const after = await start(dir);
   expect(after.got).toEqual(plain(dir));
   expect(JSON.stringify(after.got[6])).not.toContain("the build passes");
 });
+
+test("somebody read while the home closed after a forgetting: the next start empties what was left", async () => {
+  const dir = await made();
+  const bytes = db(dir, (d) => Buffer.from((d.query("SELECT bytes FROM events_packs LIMIT 1").get() as { bytes: Uint8Array }).bytes).subarray(-48));
+  const wal = () => (existsSync(join(dir, "ducter.db-wal")) ? readFileSync(join(dir, "ducter.db-wal")) : Buffer.alloc(0));
+  const log = openLog({ path: join(dir, "ducter.db"), persona: "default", starting: true });
+  log.started();
+  db(dir, (d) => d.exec("CREATE TABLE again AS SELECT bytes FROM events_packs")); // in the write-ahead file, as a pack just made is
+  expect(wal().includes(bytes)).toBe(true);
+  const reading = new Database(join(dir, "ducter.db"), { readonly: true });
+  reading.exec("BEGIN");
+  reading.query("SELECT COUNT(*) FROM events").get();
+  db(dir, (d) => d.exec("DROP TABLE again"));
+  log.forget({ again: [] } as never);
+  log.close();
+  expect(wal().length).toBeGreaterThan(0);
+  reading.exec("COMMIT");
+  reading.close(); // it can't empty it: it only reads
+  await start(dir, async () => {
+    for (let i = 0; i < 1_000 && (readFileSync(join(dir, "ducter.db")).includes(bytes) || wal().includes(bytes)); i++) await Bun.sleep(5);
+    expect([readFileSync(join(dir, "ducter.db")).includes(bytes), wal().includes(bytes)]).toEqual([false, false]);
+  });
+}, 20_000);
 
 test("a Log brought back from before, or copied elsewhere, has the packs of its own moment", async () => {
   const dir = await made(60);

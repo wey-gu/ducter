@@ -11,7 +11,7 @@
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
@@ -288,6 +288,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       }
   };
   if (opts.path !== ":memory:") ownerOnly();
+  // D1329: the last one couldn't empty its write-ahead file when it closed: a thread still read. Words forgotten just before may be in it.
+  const walLeft = !!opts.starting && existsSync(`${opts.path}-wal`) && statSync(`${opts.path}-wal`).size > 0;
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   db.exec(`PRAGMA cache_size = -${logCacheKb(memoryHere())}`);
   const came = schemaOf(db); // D1273: as the last start left it, before this one adds anything
@@ -345,12 +347,14 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     }
   /** Words were forgotten, and the write-ahead file may still hold them. */
   let toWash = false;
+  let freed = false; // and the pages they were in are still to be overwritten: once, however often the rest is tried
   /** The files forget too: the pages freed before secure_delete was on, then the write-ahead file. Never waits for another reader. */
   const wash = () => {
     try {
       db.exec("PRAGMA busy_timeout = 0");
       const free = (db.query("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count * (db.query("PRAGMA page_size").get() as { page_size: number }).page_size;
-      if (free && free <= WASH_MAX) lines.through(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`));
+      if (freed && free && free <= WASH_MAX) lines.through(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`));
+      freed = false;
       toWash = !!(db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy;
     } catch {
       /* somebody else is at the Log: tried again in a while, and at the close */
@@ -360,17 +364,17 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   };
 
   let washing: ReturnType<typeof setTimeout> | undefined;
-  /** Once for all that is forgotten together, then every 30 s while somebody is in the way. */
+  /** Once for all that is forgotten together, in a second again, then every 30 s while somebody is in the way. */
   const washLater = (ms: number) => {
     clearTimeout(washing);
     washing = setTimeout(() => {
       wash();
-      if (toWash) washLater(30_000);
+      if (toWash) washLater(ms < 1_000 ? 1_000 : 30_000); // mostly a search that ends in a moment
     }, ms);
     washing.unref?.();
   };
 
-  const washSoon = () => ((toWash = true), washLater(0));
+  const washSoon = () => ((toWash = freed = true), washLater(0));
 
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
@@ -668,9 +672,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), wasRedone(), lies(), washSoon();
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), packs?.forget(), start?.forget(), wasRedone(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
+      packs?.forget();
       start?.forget();
       wasRedone(), lies(), washSoon();
     },
@@ -687,6 +692,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     started() {
       start = undefined;
       packs?.begin();
+      if (walLeft && !toWash) (toWash = true), washLater(1_000);
       if (!filling) fillLines();
     },
 

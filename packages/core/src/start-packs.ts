@@ -100,6 +100,8 @@ export interface StartPacks {
   begin(): void;
   /** What is packed is written now, whole. For tests and the lab. */
   now(rest?: number): Promise<void>;
+  /** Something was forgotten: the database took the packs away, and the thread, which may have read it, ends. */
+  forget(): void;
   close(): void;
 }
 
@@ -180,6 +182,7 @@ export function openStartPacks(o: { db: Database; path: string; came: number; sq
   });
 
   let thread: Worker | undefined;
+  let end: (() => void) | undefined; // ends what the thread is at
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
   let notBefore = 0; // after one that failed (a full disk): in an hour, not every minute
@@ -205,14 +208,15 @@ export function openStartPacks(o: { db: Database; path: string; came: number; sq
     w.unref();
     return new Promise((ok) => {
       const over = (why?: string) => {
-        if (thread === w) thread = undefined;
+        if (thread === w) (thread = undefined), (end = undefined);
         w.terminate();
         URL.revokeObjectURL(url);
         if (why) (notBefore = Date.now() + 3_600_000), console.warn(`[log] what a start reads wasn't packed: ${why}`);
         ok();
       };
+      end = over;
       w.onmessage = ({ data: d }: MessageEvent<Made | { done: true; error?: string }>) => {
-        if (closed) return ok();
+        if (thread !== w) return; // ended meanwhile
         if ("done" in d) return over(d.error);
         try {
           const go = put.immediate(d, forms.get(d.shape)!);
@@ -275,11 +279,11 @@ export function openStartPacks(o: { db: Database; path: string; came: number; sq
       if (!timer) turn();
     },
     now: (rest = 0) => write(rest),
+    forget: () => end?.(),
     close() {
       closed = true;
       clearTimeout(timer);
-      thread?.terminate();
-      thread = undefined;
+      end?.();
       try {
         sayIfOurs(); // the tables of the other parts made since the start changed the count
       } catch {

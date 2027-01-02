@@ -184,6 +184,34 @@ test("a rare kind in a huge stream is sought, not walked (D1079, #810)", () => {
   }
 });
 
+test("the person's words are found by what they are, not by going through the conversation (D1318)", () => {
+  // A fresh session's first message reads every word of theirs, oldest first: it went through all that was ever written there.
+  const { path, log } = fresh();
+  for (let i = 0; i < 400; i++) log.append({ stream: "channel", origin: "user", kind: (["user_msg", "decision_resolved"] as const)[i % 100] ?? "living_msg", body: { n: i } as never });
+  const seen: { sql: string; args: unknown[] }[] = [];
+  const query = Database.prototype.query;
+  Database.prototype.query = function (this: Database, sql: string) {
+    const st = query.call(this, sql);
+    if (!sql.includes("FROM events")) return st;
+    return { all: (...args: never[]) => (seen.push({ sql, args }), st.all(...args)) } as never;
+  } as typeof query;
+  let got: number[];
+  try {
+    got = log.read({ stream: "channel", fromSeq: 2, beforeSeq: 302, kinds: ["user_msg", "decision_resolved"], limit: 500 }).map((e) => e.seq);
+  } finally {
+    Database.prototype.query = query;
+  }
+  expect(got).toEqual([2, 101, 102, 201, 202, 301]);
+  const db = new Database(path, { readonly: true });
+  try {
+    const plan = (db.query(`EXPLAIN QUERY PLAN ${seen[0]!.sql}`).all(...(seen[0]!.args as never[])) as { detail: string }[]).map((r) => r.detail);
+    expect(plan.filter((d) => d.includes("events_stream_kind (stream=? AND kind=? AND seq>? AND seq<?)"))).toHaveLength(2);
+    expect(plan.filter((d) => /events USING INDEX events_stream |SCAN events/.test(d))).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
 test("the conversation's language is worked out again only after a new event (D1081)", async () => {
   const { talkLang } = await import("../src/lang.ts");
   const { log } = fresh();

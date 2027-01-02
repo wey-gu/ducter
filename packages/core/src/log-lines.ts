@@ -39,12 +39,13 @@ export const FROM_TYPED = `(SELECT seq, ts, persona, stream, origin, 'task_event
 /**
  * D1273: marks a start asks every task's lines for, each on a few of them (a hundred thousand lines, two hundred stops).
  * `task_lines_marks` says which lines carry which, so what is gone through is what is found, however long Ducter has been
- * used. One that most lines carry (a session's id) gains nothing from it and stays with `events_marked`.
+ * used. Asked of one task (D1318: each Auto's rounds, each list, in the apps' first picture) it is the same: its own lines are gone
+ * through by the index alone. One that most lines carry (a session's id) gains nothing from it and stays with `events_marked`.
  *
  * A table filled in small steps, as the lines themselves are, and not an index a mark: an index is made in one go, on
  * the thread everything runs on. On a disk of 30 reads a second the first one held Ducter for 73 seconds.
  */
-export const LINE_MARKS: readonly string[] = [...["stands", "endedByPerson", "stall", "freshLook", "secondLook"].map((k) => JSON.stringify(k)), REVIEW];
+export const LINE_MARKS: readonly string[] = [...["stands", "endedByPerson", "stall", "freshLook", "secondLook", "settled", "readPage", "agreed"].map((k) => JSON.stringify(k)), REVIEW];
 const MARKS_IN = (from: string) => `SELECT m.column1, l.seq FROM ${from} l CROSS JOIN (VALUES ${LINE_MARKS.map((m) => `('${m}')`).join(", ")}) m WHERE instr(l.body, m.column1) > 0`;
 const MARKS_SCHEMA: Record<string, string> = {
   task_lines_marks: "CREATE TABLE task_lines_marks (mark TEXT NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (mark, seq)) WITHOUT ROWID",

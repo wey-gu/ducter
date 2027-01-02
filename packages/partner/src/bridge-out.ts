@@ -338,14 +338,24 @@ export function inQuiet(at: number, q: Quiet | null | undefined): boolean {
  * says it waits on "an unnamed agent" (hel 2026-12-09, mem-release's thread replies).
  */
 export const CHANNEL_OUT_PREFIX = "bound-";
-export function taskWaits(events: LogEvent[], now: number, live: (taskId: string) => boolean, maxAge = FOLLOW_MAX_AGE_MS): OutOp[] {
-  const answered = new Set<string>();
-  for (const e of events) {
-    if (e.kind !== "bridge_msg") continue;
-    const b = e.body as Msg;
-    if (b.direction === "in" && b.inReplyTo) answered.add(b.inReplyTo);
+/** What is out and what was answered, in one list of letters: the same list is gone through once (D1318). */
+const outOf = new WeakMap<readonly LogEvent[], { ops: OutOp[]; answered: ReadonlySet<string> }>();
+function outIn(events: readonly LogEvent[]) {
+  let it = outOf.get(events);
+  if (!it) {
+    const answered = new Set<string>();
+    for (const e of events) {
+      if (e.kind !== "bridge_msg") continue;
+      const b = e.body as Msg;
+      if (b.direction === "in" && b.inReplyTo) answered.add(b.inReplyTo);
+    }
+    outOf.set(events, (it = { ops: [...foldOut(events).values()], answered }));
   }
-  return [...foldOut(events).values()]
+  return it;
+}
+export function taskWaits(events: readonly LogEvent[], now: number, live: (taskId: string) => boolean, maxAge = FOLLOW_MAX_AGE_MS): OutOp[] {
+  const { ops, answered } = outIn(events);
+  return ops
     .filter((o) => o.state === "sent" && o.last.by === "task" && !!o.last.taskId && !!o.last.messageId && !!o.sentTs && live(o.last.taskId))
     .filter((o) => !o.last.messageId.startsWith(CHANNEL_OUT_PREFIX))
     .filter((o) => !answered.has(o.last.messageId)) // one follow-through line does not settle the wait
@@ -358,14 +368,13 @@ export function taskWaits(events: LogEvent[], now: number, live: (taskId: string
  * task's own question, under the same windows (D656). `live` says whether a task still lives:
  * an ended task holds no wait and is never followed through.
  */
-export function followCandidates(events: LogEvent[], now: number, live: (taskId: string) => boolean = () => true): OutOp[] {
-  const answered = new Set<string>();
+export function followCandidates(events: readonly LogEvent[], now: number, live: (taskId: string) => boolean = () => true): OutOp[] {
+  const { ops, answered } = outIn(events);
   const followed = new Set<string>();
   let unlinked = ""; // the latest unlinked message from an own agent Mem doesn't name (D249)
   for (const e of events) {
     if (e.kind !== "bridge_msg") continue;
     const b = e.body as Msg;
-    if (b.direction === "in" && b.inReplyTo) answered.add(b.inReplyTo);
     // D364: a message Mem marks as linkable (it carried `in_reply_to`) and that has no parent answers nothing.
     if (b.direction === "in" && !b.inReplyTo && !b.linked && b.mine && !b.agent && !b.state && e.ts > unlinked) unlinked = e.ts;
     if (b.direction === "out" && b.state === "followed") for (const id of [b.messageId, ...(b.alsoFollowed ?? [])]) followed.add(id);
@@ -379,7 +388,7 @@ export function followCandidates(events: LogEvent[], now: number, live: (taskId:
     const age = now - Date.parse(o.sentTs!);
     return age >= FOLLOW_AFTER_MS && age <= FOLLOW_MAX_AGE_MS;
   };
-  const mineDue = [...foldOut(events).values()]
+  const mineDue = ops
     .filter((o) => o.state === "sent" && o.last.decisionId && o.last.by !== "task" && o.last.messageId && o.sentTs) // a task's ops are taskWaits'
     .filter((o) => !answered.has(o.last.messageId) && !followed.has(o.last.messageId) && !maybeAnswered(o))
     .filter(window);

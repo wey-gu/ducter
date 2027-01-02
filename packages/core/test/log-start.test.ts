@@ -10,6 +10,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { fileURLToPath } from "node:url";
 import { FROM_LINES, LINE_MARKS, LINES, openTaskLines, TYPED_TEXT } from "../src/log-lines.ts";
 import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
+import { createStartReads, type Row } from "../src/log-start.ts";
 import { rng } from "./fixtures/big-log.ts";
 
 const dirs: string[] = [];
@@ -29,6 +30,8 @@ const openIt = (path: string, starting = false) => {
   return l;
 };
 type Q = Parameters<LogStore["read"]>[0];
+/** Where a look back is long enough to be worth holding (log-start.ts). */
+const FAR = 1000;
 const KINDS = ["user_msg", "ai_msg", "decision", "waiter", "report", "task_state", "task_event"] as EventKind[];
 const KEYS = ["sessionId", "endedByPerson", "stands", "owed", "note", "said"];
 const ALL = Number.MAX_SAFE_INTEGER;
@@ -108,6 +111,41 @@ test("whatever happens, a start's reads are the Log's own", () => {
     look.close();
     other.close();
   }
+});
+
+test("two long looks back hold only the newest they ask for, and the answers are still the Log's own", () => {
+  let held = 0;
+  for (let seed = 1; seed <= 3; seed++) {
+    const path = at();
+    const { r, event } = life(seed);
+    const log = openIt(path);
+    for (let i = 0; i < 2600; i++) log.append({ ...event(), kind: i % 3 ? "decision" : "waiter" } as never);
+    const look = new Database(path);
+    const load = (kind: string, newest?: number) => {
+      const rows = look.query("SELECT * FROM events WHERE kind = ? ORDER BY seq DESC LIMIT ?").all(kind, newest ?? -1) as Row[];
+      expect(rows.length).toBeLessThanOrEqual(newest ?? 0); // never the whole kind for a look back
+      return rows.reverse();
+    };
+    const start = createStartReads({ newest: FAR, load, version: () => 1, toEvent: (x) => ({ seq: x.seq, ts: x.ts, persona: x.persona, stream: x.stream, origin: x.origin, kind: x.kind, body: JSON.parse(x.body), ...(x.supersedes != null ? { supersedes: x.supersedes } : {}) }) as LogEvent });
+    for (let i = 0; i < 3; i++) start.read({ kinds: ["decision"], limit: FAR });
+    for (let i = 0; i < 200; i++) {
+      const q: Q = { kinds: r() < 0.7 ? ["decision"] : ["decision", "waiter"], limit: FAR - Math.floor(r() * 3) * 499, ...(r() < 0.3 ? { stream: "channel" } : {}), ...(r() < 0.3 ? { beforeSeq: Math.floor(r() * 2700) } : {}), ...(r() < 0.2 ? { fromSeq: Math.floor(r() * 2700) } : {}), ...(r() < 0.1 ? { text: "ok" } : {}) };
+      const got = start.read(q);
+      if (got) held++, same(got, plainly(look, q), q, seed);
+    }
+    look.close();
+  }
+  expect(held).toBeGreaterThan(100);
+});
+
+test("a kind as it stands: what a later one took the place of is left out", () => {
+  const log = openIt(at());
+  const put = (supersedes?: number) => log.append({ stream: "channel", origin: "system", kind: "living_msg", body: { items: [] }, ...(supersedes ? { supersedes } : {}) }).seq;
+  const a = put();
+  const b = put(a);
+  const c = put();
+  log.append({ stream: "channel", origin: "system", kind: "ack", body: { jobId: "j", text: "x" } as never, supersedes: c }); // another kind's word takes nothing here
+  expect(log.read({ fromSeq: 0, limit: ALL, kinds: ["living_msg"], last: true }).map((e) => e.seq)).toEqual([b, c]);
 });
 
 const settle = async (path: string) => {

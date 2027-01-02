@@ -614,7 +614,8 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     const prompt = finishPrompt(words, review!, (await o.own({ ...f, pr: b.pr }, [...r.parts])).lines, questions, [], fitted(news, TASKS_MAX / 2, mayMean(f)));
     // What nothing new was said of stays as it was judged.
     const again = async () => {
-      const j = await read(b.pr, prompt);
+      // Several are looked at at once: whether one more may be asked holds only at the moment it is (D1318).
+      const j = reads.open(true) ? await read(b.pr, prompt) : undefined;
       const fine = { passed: true, reviewer: true, held: false, asks: false, named: false, ships: false, tested: true };
       return j && { no: wordsNo({ ...j, ...fine, ...(mine.length ? { passed: j.passed, reviewer: j.reviewer } : {}), ...(own ? { held: j.held } : {}), ...(written.length ? { asks: j.asks, named: j.named, ships: j.ships } : {}), clear: [...j.clear, ...tasks.flatMap((s, i) => (s.length ? [] : [`T${i + 1}`]))] }, review!, questions) };
     };

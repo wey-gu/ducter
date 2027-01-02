@@ -7,6 +7,7 @@ import type { Again, PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type BringInput, type Brought, daysHere, type FoundAt, lookBack, type Looked, openBackup, type Opened, sweepOpening, tryAgain } from "./backup-back.ts";
 import { type EngineOpts, newLock, runBackup, type RunResult, settlePlace, type SetUp, setUpBackup } from "./backup-home.ts";
 import { readUp } from "./backup-up.ts";
+import { pidAlive } from "./move-state.ts";
 
 export type Job =
   /** `sure`: the person asked for it now (runBackup). */
@@ -83,7 +84,10 @@ export async function doJob<J extends Job>(dataDir: string, job: J, said: (s: St
 export async function serveJob(dataDir: string, o: EngineOpts = {}): Promise<number> {
   const parent = process.ppid;
   setInterval(() => process.ppid !== parent && process.exit(3), 1000).unref();
-  const job = JSON.parse(await Bun.stdin.text()) as Job;
+  const { by, ...rest } = JSON.parse(await Bun.stdin.text()) as Job & { /** Whoever started it. */ by?: number };
+  const job = rest as Job;
+  // It may have died before this process could see whose child it is: then nobody waits for this.
+  if (by && !pidAlive(by)) process.exit(3);
   if (job.do === "run")
     try {
       setPriority(10); // whatever the person does on this computer goes first
@@ -122,7 +126,7 @@ export function jobStarter(self: string[], o: EngineOpts & { env?: Record<string
       return { end: end.then((r) => (dead ? undefined : r)), kill: () => void (dead = true) };
     }
     const { DUCTER_PARENT_PID: _, ...env } = o.env ?? process.env;
-    const p = Bun.spawn([...self, "backup", "job", "--data-dir", dataDir], { stdin: new Blob([JSON.stringify(job)]), stdout: "pipe", stderr: "pipe", env });
+    const p = Bun.spawn([...self, "backup", "job", "--data-dir", dataDir], { stdin: new Blob([JSON.stringify({ ...job, by: process.pid })]), stdout: "pipe", stderr: "pipe", env });
     const lines = async (from: ReadableStream<Uint8Array>, each: (line: string) => void) => {
       let rest = "";
       const text = new TextDecoder();

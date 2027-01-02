@@ -150,7 +150,7 @@ export function createAgreed(o: {
     if (loaded.has(taskId)) return;
     loaded.add(taskId);
     const stream = `task:${taskId}`;
-    for (const e of [...log.read({ stream, limit: ALL, kinds: ["agreed"] }), ...log.read({ stream, limit: ALL, kinds: ["task_event"], has: ["readPage", "agreed"] })].sort((a, b) => a.seq - b.seq)) take(e);
+    for (const e of [...log.read({ stream, limit: ALL, kinds: ["agreed"] }), ...log.read({ stream, limit: ALL, kinds: ["task_event"], has: ["readPage", "agreed"], lines: true })].sort((a, b) => a.seq - b.seq)) take(e);
   };
   const off = log.subscribe((e) => loaded.has((e.body as { taskId?: string } | undefined)?.taskId ?? "") && take(e));
   const readBy = (taskId: string) => (load(taskId), read.get(taskId)?.at(-1)?.v.split(" ")[0]);

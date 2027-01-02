@@ -144,6 +144,8 @@ export function createHoldings(o: {
   tell?: (taskId: string, text: string) => Promise<unknown>;
   /** 0 or undefined: no start read and no timer (tests call sweep themselves). */
   everyMs?: number;
+  /** D1318: when the start read may begin (absent: at once). */
+  later?: (fn: () => void) => void;
   onChange?: () => void;
 }): Holdings {
   const clock = o.clock ?? realClock;
@@ -531,7 +533,7 @@ export function createHoldings(o: {
   const unsubscribe = o.log.subscribe(onEvent);
 
   const every = o.everyMs ?? 0;
-  const started = every > 0 ? sweep().catch((err) => console.warn(`[holdings] the start read failed: ${(err as Error).message}`)) : Promise.resolve();
+  const started = every > 0 ? new Promise<void>((go) => (o.later ? o.later(go) : go())).then(() => (stopped ? undefined : sweep())).catch((err) => console.warn(`[holdings] the start read failed: ${(err as Error).message}`)) : Promise.resolve();
   if (every > 0) {
     const tick = () => {
       if (stopped) return;

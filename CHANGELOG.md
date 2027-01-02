@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.1.411 - 2027-01-02
+
+<!-- whats-new
+zh: 登录 Grok Build 不再卡住，它也有了自己的黏土图标
+en: Signing in to Grok Build no longer gets stuck, and it has its own clay icon
+-->
+
+**Signing in to an AI never gets stuck**
+
+- Signing in to Grok Build through Cursor stayed at *Getting the sign-in ready*. Ducter now shows its link and code.
+- If an AI gives no link at all, Ducter stops waiting and tells you what to run on that computer. You can also cancel from the start.
+
+**Grok Build has its own clay icon**
+
+- Its slashed ring stands beside the other AIs, in light and dark.
+
+**Connect for Nowledge Mem**
+
+- Claude Code and Codex could be listed as not connected when they already were, and *Connect* did nothing. They now count as connected. If connecting really doesn't work, Ducter says so.
+
+## 0.1.410 - 2027-01-02
+
+<!-- whats-new
+zh: 「需要你」更准了，点「接着做」不会再没反应
+en: Needs you is more accurate, and Continue always does something
+-->
+
+**Needs you means you**
+
+- A task that waited for someone else's approval could be counted as needing you, and come back each time a check ran. Ducter now reads the whole record before it calls you, and keeps to that answer until the task reports again.
+
+**Continue always reaches the task**
+
+- On a task that said it needed you but was also waiting for something else, *Continue* did nothing. The task now hears that you want it to go on. It does what it can, or asks you one concrete question. Your press never counts as approval.
+
 ## 0.1.409 - 2027-01-02
 
 <!-- whats-new

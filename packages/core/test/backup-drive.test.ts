@@ -137,6 +137,30 @@ async function halfForgotten(silent: boolean) {
   log((l) => l.forget!({ home: "/h", folder: "/h/alpha" }));
   return { h, old: old[0]! };
 }
+test("come back without words that were forgotten, while the drive doesn't show the note that says so: as long as the cloud has them it is said", async () => {
+  const { h, old } = await halfForgotten(false);
+  h.is.full = true;
+  await h.night(1);
+  const notes = join(h.root, "f", "0".repeat(32));
+  renameSync(notes, join(dir, "notes"));
+  const l = await lookBack(join(dir, "other"), { folder: join(dir, "disk") }, h.words, fast);
+  if (!l.ok) throw new Error(l.why);
+  const other = join(dir, "other");
+  expect(await bringBack({ ...fast, now: () => at(2), dataDir: other, at: l.at, passphrase: h.words, id: l.backups[1]!.id, machine: "x" })).toMatchObject({ ok: true });
+  arrive(other, at(2)), settleMove(other);
+  const c = readConfig(other)!;
+  writeConfig(other, { ...c, on: { ...c.on!, place: { ...c.on!.place, kind: "drive" } } });
+  const night = async (day: number) => {
+    say(other, 1);
+    expect(await runBackup(other, { ...fast, cloud: h.cloud, now: () => at(day) })).toMatchObject({ ok: true });
+    h.sync();
+    return { there: existsSync(join(h.sky, old)), said: Boolean(readStatus(other).flaws?.kept) };
+  };
+  expect(await night(3)).toEqual({ there: true, said: true });
+  h.is.full = false;
+  for (const day of [4, 5]) await night(day);
+  expect(await night(6)).toEqual({ there: false, said: false });
+}, T);
 for (const how of ["fine", "shut", "spoilt"] as const)
   for (const sees of ["is full", "says nothing"] as const)
     test.if(how !== "shut" || process.getuid?.() !== 0)(`something is forgotten, its old words are ${how} here and the drive ${sees}: while the cloud has them it is said`, async () => {

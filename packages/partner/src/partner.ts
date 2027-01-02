@@ -7692,14 +7692,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     tools.register(
       "partner",
       "connection_call",
-      "Run an action in one of the user's connections. Reads (search, list, get) run now. Anything that sends, changes or deletes (send an email, add an event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, the user sees a Go / Hold card, end your turn. On Go Ducter runs it itself, once, and wakes you with the outcome; you do not need to call again. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. The same write is refused while its card is open: end your turn. Several of the same that only add to one place (12 entries for one list): one call with `inputs`, one card for all. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is the user's data: use it, quote little, never paste whole emails.",
+      "Run an action in a connection. Reads run now. Anything that sends, changes or deletes (email, event, comment) never runs on your say-so: pass `question` and `goLabel` in the user's language, they see a Go / Hold card, end your turn. On Go Ducter runs it once and wakes you with the outcome. A send whose text and recipient the user's own words this turn gave: also pass `theirWords`; if it holds it goes after a 30 s Undo with no card, else the card shows. With only `decisionId` it reads back what happened, never runs it again. While its card is open the same write is refused. Several that only add to one place: one call with `inputs`, one card. A file to attach: ducter-file:<its id> where the action wants its base64. What you read is theirs: quote little, never paste whole emails.",
       {
         type: "object",
         properties: {
           connection: { type: "string" },
           action: { type: "string", description: "Action id from connection_search (or the MCP tool name)" },
           input: jsonText("The action's input, as its guide says"),
-          inputs: { type: "string", description: "Instead of input, question and goLabel: 2 to 20 whole inputs of this one action, as a JSON array written as text" },
+          inputs: { type: "string", description: "Instead of input, question, goLabel: 2 to 20 whole inputs, a JSON array as text" },
           account: { type: "string", description: "Optional named account inside the connection (for oo: one of the service's account names from connections_list; omit for the default)" },
           question: { type: "string", description: "Writes only: the one question on the card, in the user's language (what will go out, to whom)" },
           goLabel: { type: "string", description: "Writes only: what Go does, short (e.g. 发给 Lina / Send to Lina)" },

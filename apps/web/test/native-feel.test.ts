@@ -34,7 +34,7 @@ const CHROME = [
  *  where a long press must never start a selection; a mouse may still drag across them with the content beside them. */
 const CHROME_TOUCH = ["Facts", "Notice", "SetupStep", "PluginCard"];
 /** Content: the person reads it and copies it, with a mouse and on a phone. */
-const CONTENT = ["Field", "TextBox", "FindField", "NumberField", "CodeToCopy", "AskText", "CodeChip", "GoesOutBox", "ChangeBox"];
+const CONTENT = ["Field", "TextBox", "FindField", "NumberField", "CodeToCopy", "AskText", "CodeChip", "GoesOutBox", "WriteListBox", "ChangeBox"];
 /** Drawn marks with no words of their own. */
 const ART = ["Chev", "ChoiceMark", "ClockMark", "KindMark", "NewDot"];
 

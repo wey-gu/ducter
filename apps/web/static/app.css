@@ -33105,10 +33105,10 @@ button.lc-name span {
 .wlist-head .unsure { color: var(--needs-ink); }
 .wlist > .goes { margin: 0; padding-bottom: 0; background: none; }
 .wlist > .wlist-rows { position: relative; list-style: none; margin: 0; padding: 0; max-height: clamp(160px, 36vh, 300px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.wlist-rows.fades { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+.wlist-rows.fades { -webkit-mask-image: linear-gradient(black calc(100% - 36px), transparent); mask-image: linear-gradient(black calc(100% - 36px), transparent); }
 .wlist-rows > li { margin: 0; }
 .wlist-rows > li + li { border-top: 1px solid var(--line-soft); }
-.wlist-row { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; min-height: 44px; padding: 11px var(--s4); text-align: start; color: inherit; font-size: var(--sm); line-height: 22px; }
+.wlist-row { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; min-height: 44px; padding: 11px var(--s4); text-align: start; color: inherit; font-size: var(--sm); line-height: 1.7; }
 button.wlist-row { cursor: pointer; }
 .wlist-row:focus-visible { outline-offset: -3px; }
 @media (hover: hover) { button.wlist-row:hover { --slab: var(--row-hover); } }

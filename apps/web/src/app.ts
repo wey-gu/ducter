@@ -1,5 +1,4 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
-import { stepOf } from "@ducter/protocol/src/steps-for.ts";
 import { bringCode } from "./named-code.ts";
 import { awayOwn, lastOf, wasAway, type AwayAt } from "@ducter/protocol/src/away.ts";
 import type { TabTo } from "./desk-model.ts";
@@ -41,7 +40,7 @@ import { isLayerEntry } from "./layer-history.ts";
 import { haptic, inApp, nativeCall, nativeInfo, tellReach, tellWays } from "./native.ts";
 import { copy } from "./conv-copy.ts";
 import { applyLend, LEND_WAIT_MS, lendError, type LendKind, type LendState } from "./lend-view.ts";
-import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage, placeOf, Store, title, windowAsk, type DecisionState, type Entry, taskOf } from "./store.ts";
+import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage, placeOf, Store, title, windowAsk, type DecisionState, type Entry } from "./store.ts";
 import { harnessName, learnModelLabels, modelName, noteAgentNames, shownDeviceName, spoken, stamp, withoutStaleAgentUpdate, withoutStaleFailure } from "./format.ts";
 import { noteAcpAgents } from "./coin.tsx";
 import { canFillNow, currentSplit, wideNow } from "./fold.ts";
@@ -847,27 +846,9 @@ class AppState {
     }
   }
 
-  /** D1319: the tasks whose steps are on screen: none on the conversation alone, one on a task's page,
-   *  every one (undefined) wherever a list of them stands. */
-  stepsShown(): string[] | undefined {
-    const r = this.route;
-    if (this.sheet || this.live?.id || r.name === "onhand" || wideNow() || (r.name === "task" && r.land)) return undefined;
-    return r.name === "task" ? [r.id] : [];
-  }
-  private stepsSaid?: string;
-  /** Says it to the home whenever it changed (main.tsx, after every draw). */
-  saySteps() {
-    if (!this.S.welcomed || !this.homeCan?.includes("steps_for")) return;
-    const tasks = this.stepsShown();
-    const said = tasks?.join() ?? "all";
-    if (said === this.stepsSaid) return;
-    this.stepsSaid = said;
-    this.send({ t: "steps_for", ...(tasks ? { tasks } : {}) });
-  }
-
   private drewAt = 0;
   private soon?: ReturnType<typeof setTimeout>;
-  /** D1319: steps of tasks nobody has open: drawn at once when nothing was for a second, else together (as the Mac, D1317). */
+  /** D1319: plain steps of tasks nobody has open (a tool's run, the agent's words; never a question, a state or a report): drawn at once when nothing was for a second, else together (as the Mac, D1317). */
   private changedSoon() {
     const wait = Math.min(1000, this.drewAt + 1000 - Date.now()); // a clock set back never holds it longer
     if (wait <= 0) this.changed();
@@ -951,7 +932,7 @@ class AppState {
     this.conn = new Connection(
       wsUrl(base),
       token,
-      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { steps: s } : {}))(this.stepsShown()), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
+      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
       (f) => this.receive(f),
       (s) => {
         this.status = s;
@@ -1631,12 +1612,6 @@ class AppState {
       return this.changed();
     }
     const before = new Map([...this.S.tasks].map(([id, t]) => [id, attention(t)]));
-    // D1319: a state or a report of a task whose steps aren't sent here follows steps this page doesn't hold.
-    if (f.t === "events" && this.stepsSaid !== undefined && this.stepsSaid !== "all")
-      for (const ev of f.events) {
-        const t = ev.stream === "channel" ? undefined : this.S.tasks.get(taskOf(ev));
-        if (t && t.id !== this.stepsSaid && !stepOf(ev)) this.S.missedSome(t);
-      }
     this.S.apply(f);
     if (this.heldAnswers.size) this.dropSettledAnswers();
     // D866: a device's own setting said from this page changes it here.
@@ -1688,7 +1663,6 @@ class AppState {
       if (f.fp) pinFp(f.fp);
       if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
-      this.stepsSaid = undefined;
       this.noteOpened();
       heard(this.linkMemo);
       this.onLinkHeard?.();
@@ -1771,9 +1745,7 @@ class AppState {
     if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
-    // D1319: a task on screen had steps that weren't sent: its history brings them.
-    if (f.t === "events" && f.missed) for (const id of new Set(f.events.map(stepOf))) if (id && this.S.open.has(id)) this.history(id);
-    if (f.t === "events" && f.events.length && f.events.every((e) => ((id) => id && !this.S.open.has(id))(stepOf(e)))) return this.changedSoon();
+    if (f.t === "events" && f.events.length && f.events.every((e) => this.S.unseenStep(e))) return this.changedSoon();
     this.changed();
   }
 
@@ -4546,14 +4518,13 @@ class AppState {
     this.openedLately(id);
     if (!t?.historyLoaded) void this.hydrateTask(id);
     if (!this.S.welcomed) return;
-    this.saySteps(); // D1319: first, so nothing falls between the history and the steps after it
     // D1068: the newest window first (unless it is here or on its way), then the session index
     // (D320: all of it, or from its last turn after a new socket), so a task opened the first
     // time never waits behind its index being made on the home.
     const ask = !t?.histPending && (force || !(this.historyAsked.has(id) || t?.historyLoaded) || !!t?.histStale);
     if (ask) this.historyAsked.add(id), this.askHistory(id, 0);
-    if (!t?.indexPending && (!t?.index || t.indexStale)) {
-      const from = t?.index && t.indexStale ? t.index.turns.at(-1)?.seq : undefined;
+    if (!t?.indexPending && (!t?.index || t.indexStale != null)) {
+      const from = t?.index ? t.indexStale : undefined;
       this.S.task(id).indexPending = true;
       this.send({ t: "task_index", taskId: id, ...(from ? { fromSeq: from } : {}) });
     }
@@ -4597,7 +4568,8 @@ class AppState {
     this.S.apply({ t: "task_history", taskId: id, events: w.events, more: true });
     const now = this.S.task(id);
     now.histStale = true;
-    if (w.index && !now.index) this.S.apply({ t: "task_index", taskId: id, index: w.index }), (now.indexStale = true);
+    now.spans = []; // D1319: something to read at once, never a stretch held whole: what came since isn't in it
+    if (w.index && !now.index) this.S.apply({ t: "task_index", taskId: id, index: w.index }), (now.indexStale = w.index.turns.at(-1)?.seq ?? 0);
     this.changed();
   }
   /** D543: keeps the windows of the tasks opened lately (with the glance: a moment after it settles, and on hide). */
@@ -4612,7 +4584,7 @@ class AppState {
       if (!now && (this.keptWinAt.get(id) ?? 0) > Date.now() - 30_000) continue;
       if (this.keptWinAt.get(`${id}#v`) === sig) continue;
       this.keptWinAt.set(id, Date.now()).set(`${id}#v`, sig);
-      void this.taskWins.keep({ device: this.glanceDevice, taskId: id, events: t.events, ...(t.index ? { index: t.index } : {}), at: Date.now() });
+      void this.taskWins.keep({ device: this.glanceDevice, taskId: id, events: t.events, ...(t.index ? { index: t.indexStale ? { ...t.index, turns: t.index.turns.filter((x) => x.seq <= t.indexStale!) } : t.index } : {}), at: Date.now() });
     }
   }
 

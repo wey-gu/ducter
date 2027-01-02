@@ -2541,7 +2541,7 @@ export type ClientFrame =
   // D327: the person tapped the first words' look start: the home reads their agents' records and
   // answers with the partner's offers (an ai_msg with first.look). Nothing happens with looking off.
   | { t: "local_agents_look"; tz?: string }
-  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1319: as steps_for's tasks, from the start. */ steps?: string[]; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string; /** D1324: why this client's last socket went, for the home's log. */ why?: LetGo }
+  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string; /** D1324: why this client's last socket went, for the home's log. */ why?: LetGo }
   // media (D206): ids from POST /api/media; the home turns them into refs. text may be empty then.
   // reply (D236): the one message this answers (core fills in its quote from the Log).
   // via (D277): the Mac app's iMessage bridge relays words the person wrote in iMessage.
@@ -2564,8 +2564,6 @@ export type ClientFrame =
   // here, or open here but closed at the home): the home answers with one events frame holding each
   // one's decision event and its resolution, so every surface agrees with the home.
   | { t: "asks_get"; ids: string[] }
-  // D1319: the tasks whose steps this page shows; absent: every one (steps-for.ts). To a home whose welcome.can has it.
-  | { t: "steps_for"; tasks?: string[] }
   // clientId (optional): a resend with the same id is not delivered twice; it gets the same "sent".
   /** D1161: its own session into the person's terminal, and back (sure: they say it is closed there). */
   | { t: "task_terminal"; taskId: string; op: import("./in-terminal.ts").TerminalOp; sure?: boolean }
@@ -3256,12 +3254,11 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer" | "steps_for" | "tasks_opened" | "land")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer" | "tasks_opened" | "land")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).
-  // missed (D1319): these are the newest steps of their tasks, and ones before them weren't sent: an opened one asks its history again.
-  | { t: "events"; events: LogEvent[]; prev?: number; missed?: true }
+  | { t: "events"; events: LogEvent[]; prev?: number }
   | { t: "on_hand"; onHand: OnHand }
   // D1095: to a client that said hello.changes: what changed since the last On hand it was sent.
   | import("./on-hand-change.ts").OnHandChange

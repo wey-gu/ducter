@@ -22,7 +22,7 @@ import type { BackupPlace, BackupWhy, Flaws, Left, PlacePick, Some } from "@duct
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, placeOf, type Found, type PlacesInput } from "./backup-places.ts";
-import { BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
+import { BACKUP_KEY, type BackupKey, idOf, isAnothers, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
 import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, NewerError, newSeen, numberOf, type Own, ownOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
@@ -265,6 +265,8 @@ export interface EngineOpts {
   /** Test seams: before each thing asked of the place (not a list), and the place itself. */
   step?: (what: string) => Promise<void> | void;
   over?: (store: PieceStore, where: Where) => PieceStore;
+  /** What a new key is, in turn (a test's own: two of the same three words). */
+  newKey?: () => Buffer;
 }
 
 /** What went wrong, in the word the screens have. */
@@ -1029,6 +1031,8 @@ export interface Spots {
   spots: Spot[];
   /** This key's own folder, made when it isn't there. `had`: a lock it may have in it already, should the listing be late. */
   own(id: string, had?: Lock): Promise<Spot>;
+  /** A folder of these three words is there already, whoever's: three words are for people, and two keys can have the same. */
+  taken(id: string): boolean;
   key?: BucketKey;
   at(w: Where): string;
 }
@@ -1044,6 +1048,7 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
       place: m.place,
       spots: all.map(spot),
       own,
+      taken: (id) => all.includes(PREFIX(id)),
       key: m.key,
       // Our folder in it too: two lots of backups in one bucket are told apart by it, and somebody who deletes one deletes the right one.
       at: (w) => ("bucket" in w ? `${m.place.at}/${w.bucket.bucket}/${w.bucket.prefix.replace(/\/$/, "")}` : m.place.at),
@@ -1066,15 +1071,18 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
       throw last;
     });
   };
-  return { place: m.place, spots: roots.map((root) => ({ where: { root }, store: openWhere({ root }, undefined, o) })), own, at: (w) => ("root" in w ? w.root : "") };
+  return { place: m.place, spots: roots.map((root) => ({ where: { root }, store: openWhere({ root }, undefined, o) })), own, taken: (id) => m.dirs.some((dir) => existsSync(join(dir, FOLDER(id)))), at: (w) => ("root" in w ? w.root : "") };
 }
-/** Those of this key, by their name or by the names of the key files in them. One that can't be looked into isn't ours to judge. */
-async function ownIn(at: Spots, id: string): Promise<(Spot & { marks: string[] })[]> {
+/** Those of this key, by the names of the key files in them, or by their own while no key file there is another's (`knows`: this home was there before). One that can't be looked into isn't ours to judge. */
+async function ownIn(at: Spots, id: string, knows: (mark: string) => boolean = () => false): Promise<(Spot & { marks: string[] })[]> {
   const out: (Spot & { marks: string[] })[] = [];
   for (const x of at.spots)
     try {
       const named = "root" in x.where ? basename(x.where.root) === FOLDER(id) : x.where.bucket.prefix === PREFIX(id);
-      if (named || (await x.store.list("key-")).some((f) => isKeyOf(id, f.name))) out.push({ ...x, marks: await marksIn(x.store) });
+      const keys = (await x.store.list("key-")).map((f) => f.name);
+      if (!named && !keys.some((n) => isKeyOf(id, n))) continue;
+      const marks = await marksIn(x.store);
+      if (!isAnothers(id, keys) || marks.some(knows)) out.push({ ...x, marks });
     } catch (e) {
       if (!(e instanceof StoreError)) throw e;
     }
@@ -1110,7 +1118,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     let spot: (Spot & { marks: string[] }) | undefined;
     let best = -1;
     let other: Backup | undefined;
-    for (const x of await ownIn(at, id)) {
+    for (const x of await ownIn(at, id, (m) => Boolean(was.began?.[m]))) {
       const began = x.marks.map((m) => was.began?.[m]).find(Boolean);
       // Ours by its key, and yet somebody else's by now: a Ducter that was started from one of these goes on there.
       const taken = await goesOn(dataDir, x, keyFrom(master), { writer: me, now, ...(began ? { began } : {}) });
@@ -1127,7 +1135,10 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const mine = Boolean(spot);
     // Nor is it begun again in an empty copy of what somebody else goes on in.
     if (best <= 0 && other) throw new PlaceError("another", other.at);
-    spot ??= { ...(await at.own(id, was.ways.lock)), marks: [] };
+    const there = mine || !at.taken(id) ? undefined : await at.own(id);
+    // The folder of its words there is another key's: then it begins anew, with a key whose words are free.
+    if (there && isAnothers(id, (await there.store.list("key-")).map((f) => f.name))) return await newPlace(dataDir, at, o, undefined);
+    spot ??= { ...(there ?? (await at.own(id, was.ways.lock))), marks: [] };
     const { where, store, marks } = spot;
     const mark = marks.find((m) => m === was.on?.mark) ?? marks.find((m) => was.began?.[m]) ?? marks[0] ?? newMark();
     const place: BackupPlace = { ...at.place, at: at.at(where) };
@@ -1188,7 +1199,10 @@ async function leftIn(at: Spots, master: Buffer): Promise<Former[]> {
 }
 /** The new place with its new key, and proof that its passphrase opens what is there. What is in use stays so (NextPlace); `begins`: nothing is, so backups go there at once, beside those. */
 async function newPlace(dataDir: string, at: Spots, o: EngineOpts, begins: Former[] | undefined): Promise<SetUp> {
-  const [master, passphrase, mark] = [newMaster(), newPassphrase(), newMark()];
+  const [passphrase, mark] = [newPassphrase(), newMark()];
+  // One folder for each key (D1322): never one that is there already, in which the words of this one only happen to be the same.
+  let master = (o.newKey ?? newMaster)();
+  while (at.taken(idOf(master))) master = (o.newKey ?? newMaster)();
   const lock = makeLock(master, passphrase, 1);
   await sweepNext(dataDir, o);
   const { where, store } = await at.own(idOf(master));

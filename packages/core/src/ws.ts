@@ -5,7 +5,7 @@ import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { brainNow, brainOptions } from "./brain.ts";
-import { CLIENT_SHAPES, FILE_INLINE_MAX, HARNESSES, harnessName, isHarnessId, KEEP_SAID_MAX, isProactiveYesNo, PILE_GROUPS, prLink, readBack, shapeOfModel, TRY_LIVE, WATCH_LIVE } from "@ducter/protocol";
+import { CLIENT_SHAPES, FILE_INLINE_MAX, HARNESSES, harnessName, isHarnessId, KEEP_SAID_MAX, LET_GO, isProactiveYesNo, PILE_GROUPS, prLink, readBack, shapeOfModel, TRY_LIVE, WATCH_LIVE } from "@ducter/protocol";
 import type { ServerWebSocket } from "bun";
 import { readFileSync } from "node:fs";
 import type { Bodies, ClientFrame, KeepChange, ClientKind, Delivery, FileOpenError, LogEvent, MediaRef, MemCheckAnswer, MemItem, MoveRefused, OoApp, PartnerActivity, Place, ServerFrame, UndoConfirm } from "@ducter/protocol";
@@ -92,6 +92,8 @@ export interface WsData {
   device?: { id: string; name?: string };
   /** D1072: when a paired device's socket opened, for its closing line. */
   openedAt?: number;
+  /** D1324: it said its first hello. */
+  came?: boolean;
   /** D741: the socket came in over this computer's loopback with no device token (core.ts). */
   local?: boolean;
   /** Settles when this socket's hello is handled: frames sent right behind it wait for it. */
@@ -1166,6 +1168,8 @@ export function createWsHandler(deps: WsDeps) {
         ws.data.changes = f.changes === true;
         ws.data.land = f.land === true;
         ws.data.onHandWas = undefined; // each hello starts from the whole
+        // D1072, D1324: it came, and why its last socket went (one of the fixed words, or nothing).
+        if (ws.data.device && !ws.data.came) (ws.data.came = true), clientLine(`${deviceName(ws)}: connected via ${ws.data.via?.kind ?? "?"}${f.why && LET_GO.includes(f.why) ? ` (the last one: ${f.why})` : ""}`);
         if (typeof f.missed === "string" && f.missed) clientLine(`${deviceName(ws)}: asks again for what it missed (${f.missed.replace(/\s+/g, " ").slice(0, 160)})`); // D1183
         if (f.client === "handset") {
           if (!ws.data.device) throw new Error("a paired phone only");
@@ -1431,7 +1435,7 @@ export function createWsHandler(deps: WsDeps) {
           if (!r.ok) throw new Error(r.error);
           return;
         }
-        decisions.decide(f.decisionId, f.option, f.text, { ...(ws.data.client === "cli" ? { relayed: "cli" as const } : {}), ...(f.form !== undefined ? { form: f.form } : {}) });
+        decisions.decide(f.decisionId, f.option, f.text, { ...(ws.data.client === "cli" ? { relayed: "cli" as const } : {}), ...(f.form !== undefined ? { form: f.form } : {}), ...(f.place && typeof f.place === "object" ? { place: f.place } : {}) });
         return;
       }
       case "later": {
@@ -4372,14 +4376,14 @@ export function createWsHandler(deps: WsDeps) {
         // D1072: a paired device's socket (a phone, a Mac app, a page) says it came and went, so
         // "my phone can't connect" is answered from the home's own log: it never arrived, or it
         // came and dropped, and how.
-        if (ws.data.device) (ws.data.openedAt = Date.now()), clientLine(`${deviceName(ws)}: connected via ${ws.data.via?.kind ?? "?"}`);
+        if (ws.data.device) ws.data.openedAt = Date.now();
         if (ws.data.device) devicesView()?.changed();
         deps.home?.socketsChanged?.();
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
         sockets.delete(ws);
         deps.things?.look(ws, false);
-        if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}`);
+        if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}${ws.data.came ? "" : ", no hello"}`);
         if (ws.data.sink) void deps.browser?.live.drop(ws.data.sink);
         if (ws.data.phoneSink) void deps.ownPhone?.drop(ws.data.phoneSink);
         // D741: the CLI running `plugin dev` went away (Ctrl+C): the look before comes back.

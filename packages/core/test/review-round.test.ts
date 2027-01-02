@@ -113,7 +113,7 @@ test("rounds: drafts land on those PRs, one card a round carries every unsent on
   expect(gh.reviews.map((r) => r.number).sort()).toEqual([10287, 10419, 10473]);
   expect(told[0]).toMatchObject({ taskId: "swj3zc4w" });
   expect(told[0]!.text).toContain("3 reviews went to GitHub");
-  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]);
+  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(writes.filter((w) => w.op === "review" && w.by === "go" && w.decisionId === c3[1]!.decisionId).length).toBe(3);
   expect(ts.pile.read("nowledge-co/mem#10419")!.state).toBe("sent");
   expect(ts.pile.standing("swj3zc4w")!.drafted).toBe(0);

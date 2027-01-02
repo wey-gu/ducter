@@ -26,6 +26,8 @@ type TrayDecision struct {
 	// InWindow (D233): answered only in the window, where its field is (a
 	// key, a pay card's security code): the menu opens Ducter instead of Go.
 	InWindow bool
+	// Open says, where a write is too long for a menu, where to read it.
+	Open string
 	// Look (D450): what another AI still found in what this Go sends, its
 	// first point in one line, said above Go so a Go from the menu bar is
 	// never blind to it.
@@ -175,6 +177,11 @@ func (a *App) TrayDecisions(max int) []TrayDecision {
 		// D1292: a menu cuts what doesn't fit, so its Go is there only where what it does can be read whole.
 		if whole := strings.TrimSpace(d.GoLabel); d.Where == nil && (onlyAgrees(whole) && td.Question != strings.TrimSpace(a.questionOf(d)) || td.GoLabel != whole) {
 			td.InWindow = true
+		}
+		// D1311: a write's question stands apart from what it puts there, and a menu shows the question alone.
+		if w := d.Write; w != nil && (w.List != nil || w.Goes != nil && w.Goes.Plain() != "") {
+			td.InWindow = true
+			td.Open = a.L.T("tray.read")
 		}
 		if d.Key != nil || d.CopyKey != nil || (d.Pay != nil && d.Pay.NeedsCvc) {
 			td.InWindow = true

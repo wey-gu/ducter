@@ -232,11 +232,19 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		opt, text = d.Resolved.Option, d.Resolved.Text
 	}
 	answer := a.goLabel(d)
+	if d.RoundPlace != nil && opt == "go" { // D1283: the way they took, not the card's first
+		if text == "" {
+			text = d.PendingText
+		}
+		if text != "" {
+			answer = text
+		}
+	}
 	if opt == "reply" {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
-		if (d.Stalled != nil || d.Keep != nil || d.Write != nil && d.Write.More != nil) && d.HoldLabel != "" {
+		if (d.Stalled != nil || d.Keep != nil || d.RoundPlace != nil || d.Write != nil && d.Write.More != nil) && d.HoldLabel != "" {
 			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
 		}
 	}
@@ -247,7 +255,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		return a.L.T("decision.resolved.reply", text)
 	case opt == "hold" && d.Where != nil:
 		return a.L.T("where.ask.waited", d.Where.Device)
-	case opt == "hold" && d.Stalled != nil:
+	case opt == "hold" && (d.Stalled != nil || d.RoundPlace != nil):
 		return a.L.T("decision.resolved.reply", answer)
 	case opt == "hold":
 		return a.L.T("decision.resolved.hold")

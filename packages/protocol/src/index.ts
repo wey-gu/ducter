@@ -334,7 +334,7 @@ export interface Question {
   /** D1021: bring files from another of the person's computers to this task's (set by bring_files only). */
   bring?: import("./bring-files.ts").BringFilesAsk;
   /** D1134: a write in the person's connection the task asked for, staged under this decision (set by connection_ask only). */
-  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: what its card may offer and ask (core/src/write-goes.ts). */ always?: import("./standing.ts").AlwaysAsk; more?: import("./standing.ts").WriteMore };
+  write?: { connection: string; action: string; decisionId: string; ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1311: a whole batch, each entry whole. */ list?: import("./write-list.ts").WriteListAsk; /** D1301: what its card may offer and ask (core/src/write-goes.ts). */ always?: import("./standing.ts").AlwaysAsk; more?: import("./standing.ts").WriteMore };
   /** D235: one action in the person's apps that commits (go), or their own turn (user); set by the app tools only. */
   computer?: ComputerAsk;
   /** D238: may this task use the person's own phone now (set by the home's handset code only). */
@@ -616,6 +616,7 @@ export interface Bodies {
   // D653 (research/244 rules 1 and 8): one living card per subject (subject.ts). The latest
   // event per key wins; clients draw it under the message that started the work, revised in place.
   subject_card: import("./subject.ts").SubjectCardBody;
+  away_line: AwayLine;
   // D667 (research/247 Brief A): one information-only fact for a subject (a merge, a routine's
   // first run's cost, a revived loop, a backed-off wait). Core only: the subject folds it into its
   // living card (`SubjectCard.info`), so it never becomes a message and never wakes the partner.
@@ -696,6 +697,12 @@ export interface Bodies {
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
     budget?: { monthTokens: number };
+    // D1283: an Auto's rounds have nowhere to work (its folder or repository isn't there, or none was
+    // recorded) and nothing found it again. Go does `act`: they go on from now on on on[0]; or GitHub
+    // is signed in to on that computer (this card, then with deviceSignIn); or a folder is chosen (the
+    // client's picker, answered with `place`). `on`: the computers that would do, with their buttons'
+    // words, the first one Go's. `at`: the computer it was on. Hold leaves it stopped.
+    roundPlace?: { act: "move" | "sign_in" | "pick"; on: { id: string; name: string; label: string; path?: string }[]; at?: string; remote?: string; signIn?: string; pick?: string };
     signIn?: SignInAsk; // D151: a sign-in card; Go = 好了 / Done in the live view
     pay?: PayAsk; // D191: 付款 / Pay: merchant, amount, card; Go pays once, no default
     checkout?: CheckoutAsk; // D436: 去付款 / Go to checkout: the person pays in the live view; Go = 付好了 / I've paid, no default
@@ -711,7 +718,7 @@ export interface Bodies {
     anywhere?: { hostname: string }; // D228: create the tunnel in the person's Cloudflare account and point this hostname at the home (Go)
     memPlugin?: MemPluginAsk; // D169: put Nowledge Mem into this agent on that computer (Go); 先不装 / Not now (Hold, the default)
     /** D659 (#257): this card stages a connection write; Go runs it by itself (not a plain ask). */
-    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1301: the burst's question: Go writes this one and lets the run go on. */ more?: import("./standing.ts").WriteMore };
+    write?: { connection: string; action: string; /** D1134: the question alone (`question` also spells out `goes`), and what goes out, for the card's own box. */ ask?: string; goes?: import("./connection-files.ts").GoesOut; /** D1311: a whole batch on one card: Go writes exactly these, each once. */ list?: import("./write-list.ts").WriteListAsk; /** D1301: the burst's question: Go writes this one and lets the run go on. */ more?: import("./standing.ts").WriteMore };
     /** #388: the staged write this card asks again, corrected, from the turn its failure woke (same
      *  connection and action). Set by code only. Clients fold that earlier card away: this one says
      *  the last try didn't go through, so the same question never stands twice. */
@@ -777,6 +784,12 @@ export interface Bodies {
     // card), which does this one now and keeps a standing permission there; with often (GQ4) it leads
     // with 这类你已经点过两次了，以后直接做？. Set by code only (never by a task, never on the floor).
     always?: AlwaysAsk;
+    // D1282: the line at the end of `question` that quotes older words of theirs (askedText leaves it out).
+    doubt?: string;
+    /** D1282: the question this card was made of, where its report stands in the Log and which of its questions it is: everything it was judged by, whole. Absent on an older card: nobody but the person answers it. */
+    askedIn?: { seq: number; n: number };
+    // D1282: the step the task said this Go takes: while it is open, that step stays shut at its own door.
+    asks?: { step: StandingAction };
     // 前因后果 / How we got here: how this subject got to this question, as Log facts (the person's
     // origin words, the task's report gists since, the person's earlier answers, the partner's
     // lines). Computed by core at ask time; travels with the card to every surface.
@@ -818,7 +831,7 @@ export interface Bodies {
   // D539: a key copied between the person's computers on their Go (names only, never a value), or
   // one removed from a computer in Settings (removed: that computer's name, by "user").
   key_copy: { decisionId?: string; env: string; name: string; from: string; to: string[]; failed?: { name: string; why: string }[]; removed?: string; by: "go" | "user" };
-  decision_resolved: { decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values, the reply `text` written from them. */ form?: import("./form.ts").FormValues; by: "user" | "default" | "ended" | "said" | "standin"; now?: boolean; delivered?: boolean; msgSeq?: number; settled?: true; /** D599: a one-time-code sign-in seen through (its CLI's own check, or the task's word): settled, by "ended", and its task goes on. */ signedIn?: true; posted?: true; said?: string; action?: StandingAction; standing?: string; /** D601: Go given with 以后这类直接做 / Always do this: `standing` is the permission the tap kept. */ always?: true; /** D585: answered by the person's own words typed in the task itself: closes the card, wakes nobody (the task heard them). */ inTask?: true; /** D659 (#257): a staged connection write; its outcome (not this line) wakes the partner. */ write?: { connection: string; action: string }; /** D943: answered through the CLI (`ducter answer`): its reply is never the person's own words for a standing go. */ relayed?: "cli"; /** D965: by "standin": 代你答 answered it for the person from their own earlier words (option reply, `text` the answer); the words it stood on. */ standin?: import("./stand-in.ts").StandInAnswer; /** D1018: answered by the owner's own word in their Auto run's thread (their linked account): the words and the message. */ thread?: { said: string; messageId: string } };
+  decision_resolved: { decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1283: which of a roundPlace card's ways their Go took (absent: its first). */ place?: RoundPlacePick; /** D1077: a form's values, the reply `text` written from them. */ form?: import("./form.ts").FormValues; by: "user" | "default" | "ended" | "said" | "standin"; now?: boolean; delivered?: boolean; msgSeq?: number; settled?: true; /** D599: a one-time-code sign-in seen through (its CLI's own check, or the task's word): settled, by "ended", and its task goes on. */ signedIn?: true; posted?: true; said?: string; action?: StandingAction; standing?: string; /** D601: Go given with 以后这类直接做 / Always do this: `standing` is the permission the tap kept. */ always?: true; /** D585: answered by the person's own words typed in the task itself: closes the card, wakes nobody (the task heard them). */ inTask?: true; /** D659 (#257): a staged connection write; its outcome (not this line) wakes the partner. */ write?: { connection: string; action: string }; /** D943: answered through the CLI (`ducter answer`): its reply is never the person's own words for a standing go. */ relayed?: "cli"; /** D965: by "standin": 代你答 answered it for the person from their own earlier words (option reply, `text` the answer); the words it stood on. */ standin?: import("./stand-in.ts").StandInAnswer; /** D1018: answered by the owner's own word in their Auto run's thread (their linked account): the words and the message. */ thread?: { said: string; messageId: string } };
   // D382: 晚点再问我 / Ask me later: the person put a waiting question off to `until`. It stays
   // open (answering it still works) but out of Needs you; its countdown stops.
   decision_later: { decisionId: string; until: string; by: "user" };
@@ -1069,7 +1082,9 @@ export interface Bodies {
     source: string;
     item: SourceItemRef;
     op: SourceOp;
-    state: "done" | "failed";
+    /** sending (D1282): a comment or a review, before it goes; the line that ends it has the same callId. */
+    state: "sending" | "done" | "failed";
+    callId?: string;
     by: "go" | "rule" | "undo";
     decisionId?: string;
     taskId?: string;
@@ -1078,6 +1093,10 @@ export interface Bodies {
     said?: string;
     /** comment: the words that went out (cut to 600). */
     text?: string;
+    /** D1282: a hash of the whole words of a comment or a review: another one has other words. */
+    words?: string;
+    /** failed, with no clear answer: it may be there. */
+    lost?: true;
     /** What the app gave back (the comment's address). */
     link?: string;
     error?: string;
@@ -1264,7 +1283,7 @@ export interface Bodies {
   move_in: import("./move-in.ts").MoveInBody;
   // D1073 (#782): did "removed": rules the person said to drop (id "rules"), each by its words, with
   // restore holding them whole for Undo (back as they were, same ids); "undone" of it puts them back.
-  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed"; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
+  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed" | /** D1282: a permission kept on their words (`kept`, id "standing.kept"); Undo takes it back. */ "kept"; kept?: StandingView; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
   // D652: the person said a memory is wrong, and what Ducter did with that. Mem's feedback verb
   // (memory_feedback, MCP only today) is where it goes; until nmem has one this is the record of the
   // intent (sent false), replayed when the CLI grows the verb (design/todo.md's trigger). Never a
@@ -1499,6 +1518,12 @@ export interface Bodies {
   // D967: a shadow verdict held against the person's own answer: whether they agreed (a model judges
   // the words; a hold for a question it left to them agrees by structure).
   standin_scored: { decisionId: string; kind: string; matched: boolean; rung: import("./stand-in.ts").StandInRung };
+  // D1284: words the partner said in a turn the person didn't open, and what would have become of them: a message
+  // of their own (own), or the one line of their subject in "While you were away". On the "fold" stream, never
+  // shown and never the words themselves. by: what decided it. why: the reason the partner gave. said: the second
+  // look's answer. loose: a correction that names nothing they were told before.
+  // lines: how many unread lines stand for its subject now. ms: how long it took.
+  folded: { msgSeq: number; stream: string; subject: string; own: boolean; by: "card" | "files" | "question" | "why" | "same" | "look" | "no_look"; why?: "needs" | "result" | "change"; said?: "do" | "yes" | "unsure" | "no"; loose?: true; lines?: number; ms: number };
   // D967: the person moved a kind of question a rung (only their tap raises one; `down` is their own lowering).
   standin_rung: { kind: string; up?: true; down?: true };
   // D967: the shadow reveal was said (its ai_msg carries the words): the next one counts from here.
@@ -1513,6 +1538,8 @@ export interface Bodies {
   goal: import("./goal.ts").GoalBody;
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
+  /** D1282: a message to a task (by its place in the Log) was read against the questions open then; a start doesn't read it again. */
+  message_read: { taskId: string; seq: number };
   ask_reading: import("./ask-read.ts").AskReadingBody;
   // D1227: a pull request Ducter finishes on the person's kept permission, one step of it at a time.
   pr_finish: import("./ask-read.ts").PrFinishBody;
@@ -1632,6 +1659,14 @@ export interface Bodies {
     who?: string;
     /** D1301: this write's outcome is in the words of a service that doesn't vouch for it (a refusal, or the answer to one that reaches people): words from outside, as a read's. */
     says?: boolean;
+    /** D1311: a batch of writes on one Go: this record is the batch's own (staged, sending, and how it ended); each of its writes has its own, with `of`. */
+    list?: import("./write-list.ts").ListRecord;
+    /** D1282: its Go came after it had gone by itself: nothing was written for it. */
+    already?: true;
+    /** D1311: this batch's record, ended at a start: Ducter had stopped in the middle of it. */
+    cut?: true;
+    /** D1311: one write of a batch: the batch's id (its decision, or its own where a go covered them all), and which one. */
+    of?: { list: string; i: number; n: number };
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */
     undoOf?: string;
     /** D774 (#353): done without asking: what it was, in the partner's card words (its goLabel), for Done for you. */
@@ -1653,6 +1688,9 @@ export interface Bodies {
      */
     words?: { quote: string; recipients: { address: string; basis: "named" | "thread" | "group" | "rule"; /** named: the name the person's words used for them, as their contact says it. */ name?: string }[]; text: string };
   };
+  // D1311: how a batch of writes on one card goes, after each of them; the latest per decision is the truth
+  // (each supersedes the one before). On the channel, origin "system": the card draws it, nobody is woken by it.
+  write_list: import("./write-list.ts").WriteListBody;
   // D189/D193: one snapshot of a phone call per change (core/src/phone.ts); the latest per callId
   // wins. On the channel, origin "system". Ended states wake the partner, which says the outcome once.
   phone_call: CallBody;
@@ -1748,6 +1786,29 @@ export interface LogEvent<K extends EventKind = EventKind> {
   kind: K;
   body: Bodies[K];
   supersedes?: number; // seq this event replaces (living_msg revisions)
+}
+
+/**
+ * D1284: one subject's newest words from a turn nobody opened, on the conversation. All of them between
+ * two reads are one block, 你不在的时候 / While you were away: one line per subject, its earlier ones behind it.
+ */
+export interface AwayLine {
+  /** The subject's one key (its card's, subject.ts). */
+  subject: string;
+  title: string;
+  taskId?: string;
+  /** The line, and the words it stands for when they say more. */
+  line: string;
+  text?: string;
+  /** Unread lines (by seq) this one takes the place of: they go behind it. Any other stays beside it. */
+  over?: number[];
+  /** It is a message of its own too (its seq): in the block the line stands for it, so it is said once. */
+  own?: number;
+  /** Why it was worth one; `was`: what they had been told that is no longer so. */
+  why?: "result" | "change";
+  was?: string;
+  /** How the work stood then, once it had ended. */
+  end?: "done" | "failed";
 }
 
 export interface LivingItem {
@@ -1946,6 +2007,12 @@ export interface TaskCard {
  * D395: why a task couldn't start where it was to work, in a word the clients put in their own
  * language ("没能开始：Hetzner Server 上没有 mem 的代码"), and the fixes core found for it.
  */
+/** D1283: a way chosen on an Auto's card about where its rounds work: a computer, a folder there, or signing in to GitHub there. */
+export interface RoundPlacePick {
+  device?: string;
+  path?: string;
+  signIn?: true;
+}
 export interface CantStart {
   /**
    * no_repo: no git repository there; no_folder: no such folder; clone_failed: cloning it there failed.
@@ -2328,7 +2395,9 @@ export interface RoutineBody {
   pausedBy?: "user" | "partner" | "system";
   /** Paused for their word (D1229): where in the Log it is. */
   stop?: number;
-  pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest";
+  pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest" | "place";
+  /** D1283: paused for "failures": what the last round's error was, for the partner that says so. */
+  lastError?: string;
   /** D185: made by the user on the New task card (no proposal card; active at once). Its runs
    *  take the brief as the user's own words, and the agent they picked. */
   by?: "you";
@@ -2445,6 +2514,11 @@ export interface MoveControl {
   still(): MoveState;
 }
 
+/** D1324: why a client's last socket went, in its next hello: how the page began; closed by the network or the home under a
+ *  page in front (dropped) or one put away; or let go by the client itself, and for what. */
+export const LET_GO = ["opened", "reloaded", "dropped", "put away", "no answer", "no answer on return", "no welcome", "silent", "came back", "bad frame"] as const;
+export type LetGo = (typeof LET_GO)[number];
+
 export type ClientFrame =
   // D651 (private research, 2026-11-28): `ducter import` hands a reader's stream to the running home in
   // chunks (begin, chunks, end), so the home's Log is the one that writes it and every client
@@ -2467,7 +2541,7 @@ export type ClientFrame =
   // D327: the person tapped the first words' look start: the home reads their agents' records and
   // answers with the partner's offers (an ai_msg with first.look). Nothing happens with looking off.
   | { t: "local_agents_look"; tz?: string }
-  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string }
+  | { t: "hello"; persona?: string; cursor?: number; locale?: LangTag; tz?: string; client?: ClientKind; version?: string; shape?: ClientShape; gzip?: boolean; changes?: boolean; /** D1288: it shows the land: its On hand has it (only to a home whose welcome.can has "land"; an older one ignores it). */ land?: boolean; /** D1183: what this client noticed it missed since its last hello, for the home's log (never content). */ missed?: string; /** D1324: why this client's last socket went, for the home's log. */ why?: LetGo }
   // media (D206): ids from POST /api/media; the home turns them into refs. text may be empty then.
   // reply (D236): the one message this answers (core fills in its quote from the Log).
   // via (D277): the Mac app's iMessage bridge relays words the person wrote in iMessage.
@@ -2482,7 +2556,7 @@ export type ClientFrame =
   // payment's fill, never logged.
   // key, once (D233): a key card's Go carries the key the person pasted (kept in Autofill unless
   // once; never logged, never sent back) and whether it is for this task only.
-  | { t: "decide"; decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values (option reply); Ducter writes the words. */ form?: import("./form.ts").FormValues; cvc?: string; key?: string; once?: boolean; /** D601: Go and 以后这类直接做 / Always do this (option go, on a card with `always` only). */ always?: true }
+  | { t: "decide"; decisionId: string; option: "go" | "hold" | "reply"; text?: string; /** D1077: a form's values (option reply); Ducter writes the words. */ form?: import("./form.ts").FormValues; /** D1283: option go, on a card with roundPlace only. */ place?: RoundPlacePick; cvc?: string; key?: string; once?: boolean; /** D601: Go and 以后这类直接做 / Always do this (option go, on a card with `always` only). */ always?: true }
   // D382: 晚点再问我 / Ask me later: put the question off to `until` (ISO); null brings it back now
   // (现在就定 / Decide now).
   | { t: "later"; decisionId: string; until: string | null }

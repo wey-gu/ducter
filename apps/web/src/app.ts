@@ -1,4 +1,5 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
+import { awayOwn, lastOf, wasAway, type AwayAt } from "@ducter/protocol/src/away.ts";
 import type { TabTo } from "./desk-model.ts";
 import { unsavedEdits } from "./edits-kept.ts";
 import { ACT_WAIT_MS, Acts } from "./acts.ts";
@@ -46,7 +47,7 @@ import { kindOf, landMove, navMove, overLand, still, swapIn } from "./nav.ts";
 import { forgetGlance, keepEvents, loadGlance, saveGlance, type Glance } from "./glance.ts";
 import { gotKeys } from "./media-fresh.ts";
 import { forgetCompose, keepCompose, keepDraft, keepLineQuotes, type LineDraft, readLineQuotes, keepTaskDrafts, readCompose, readDraft, readTaskDrafts, withoutGone } from "./follow.ts";
-import type { AccountUsage, FormValues, LogEvent, PartnerAsk, ReplyWant } from "@ducter/protocol";
+import type { AccountUsage, FormValues, LogEvent, PartnerAsk, ReplyWant, RoundPlacePick } from "@ducter/protocol";
 import { switchPlace } from "./conv-place.ts";
 import { customFigureRules } from "./custom-figures.ts";
 import { DEFAULT_PARTNER, normalizePartnerOrder, type CustomFigureInfo, type PartnerFigureId, type PartnerInfo, type PartnerLook, type PartnerTint } from "@ducter/protocol/src/partners.ts";
@@ -631,7 +632,7 @@ class AppState {
   route: Route = { name: "conv" };
   sheet: Sheet = null;
   /** D455: On hand's 添加文件夹 / Add a folder sheet: the computer chosen (a device id) and the way. */
-  addf: { device: string; way: "choose" | "clone" | "new"; forTask?: string } = { device: "local", way: "choose" };
+  addf: { device: string; way: "choose" | "clone" | "new"; forTask?: string; /** D1283: opened from an Auto's card about where it works. */ forAsk?: string; /** With forAsk: the projects known on that computer first; false once another folder is wanted. */ known?: boolean } = { device: "local", way: "choose" };
   /** D457: the project just added from the sheet, for its arrival in On hand's column. */
   arrived?: { name: string; at: number };
   /** D309: every partner on the home (absent: a home without them, or one only). */
@@ -772,6 +773,14 @@ class AppState {
   toasts: Toast[] = [];
   historyAsked = new Set<string>();
   livingAway = new Map<number, boolean>();
+  /** D1284: the block drawn inside a living message, under its question. */
+  awayIn?: { living: number; block: Entry };
+  /** D1284: the newest folded words while the person is there. */
+  nowLine?: AwayAt;
+  /** D1284: this block shows: it came while they were away (now, or by when it was read). */
+  awayShown(e: Entry): boolean {
+    return !!e.away && (!!this.livingAway.get(e.firstSeq) || wasAway(e.away.lines, e.away.readAt));
+  }
   readSent = 0;
   doneAt = 0;
   dropped?: { id: string; until: number };
@@ -955,6 +964,7 @@ class AppState {
    *  first (never an empty shell), then ask the home for the same frames a fresh open gets when
    *  the state is not all there; the hello carries the cursor, so nothing is applied twice. */
   resume(why: "visible" | "pageshow" | "focus" = "visible") {
+    this.linkTick(); // D1324: a link lost while away is counted from now
     this.changed();
     const bare = !this.S.welcomed || !this.S.persona || !this.partners?.length || !this.S.onHand;
     if (bare && this.glanceDevice) {
@@ -962,8 +972,8 @@ class AppState {
       if (g) this.restore(g);
     }
     if (why !== "focus" || bare) {
+      // The socket has been asked already (conn.ts wake): a ping behind this hello would wait for its whole answer.
       this.conn?.rehello();
-      this.conn?.probe();
     }
     if (bare) this.changed();
     // The page came back with no bar at all (iOS dropped what it drew while suspended): draw the
@@ -1144,7 +1154,7 @@ class AppState {
     for (const ev of g.events) {
       this.kept.set(ev.seq, ev);
       // Seen before the app closed: never "arrived while away".
-      if (ev.kind === "living_msg") this.livingAway.set(ev.seq, false);
+      if (ev.kind === "living_msg" || ev.kind === "away_line") this.livingAway.set(ev.seq, false);
     }
     this.fromGlance = g.events.length > 0 || !!g.onHand;
     this.bareGlance = !!g.bare && !g.events.length;
@@ -1700,7 +1710,7 @@ class AppState {
     if (f.t === "on_hand" && this.S.welcomed) this.aheadSoon(); // D1068
     if (f.t === "events" || f.t === "on_hand" || f.t === "first_screen" || f.t === "welcome" || f.t === "task_history") this.keepGlance();
     if (f.t === "events") this.noteFirstResult(f.events);
-    if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && ev.kind === "living_msg") this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
+    if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
     this.changed();
@@ -2503,6 +2513,7 @@ class AppState {
 
   afPick(device: string) {
     this.addf.device = device;
+    if (this.addf.forAsk) this.addf.known = true;
     this.afWay(this.addf.way);
   }
 
@@ -2525,8 +2536,15 @@ class AppState {
   /** D455: added while the sheet was open: it closes and On hand shows that project. */
   afPlaced(p: PlaceChoice) {
     if (this.sheet?.kind !== "addfolder") return;
-    const forTask = this.addf.forTask;
+    const { forTask, forAsk } = this.addf;
     this.closeAddFolder();
+    // D1283: chosen on an Auto's card: its rounds go there, by code.
+    if (forAsk && (p.place.kind === "repo" || p.place.kind === "folder")) {
+      const path = p.place.kind === "repo" ? p.place.repoPath : p.place.path;
+      this.addf.forAsk = undefined;
+      this.decidePlace(forAsk, { device: p.place.device || "local", path }, tilde(path));
+      return;
+    }
     // D472: chosen for a task that couldn't start: it starts there; the lens stays where it was.
     if (forTask) {
       this.addf.forTask = undefined;
@@ -5473,7 +5491,12 @@ class AppState {
     this.send({ t: "saved_ask_keys", on });
     this.changed();
   }
-  decide(id: string, option: "go" | "hold" | "reply", text?: string, form?: FormValues) {
+  /** D1283: another way than its first, on a card about where an Auto's rounds work (`words`: as the card says it, until the home's own come back). */
+  decidePlace(id: string, place: RoundPlacePick, words: string) {
+    this.decide(id, "go", words, undefined, place);
+  }
+
+  decide(id: string, option: "go" | "hold" | "reply", text?: string, form?: FormValues, place?: RoundPlacePick) {
     const d = this.S.decisions.get(id);
     // D543: with the link down, an answer that is safe late waits in the outbox (its card shows it
     // given); one that isn't (a Go that deletes something) asks again once the link is back.
@@ -5483,12 +5506,12 @@ class AppState {
       d.pendingText = text;
       d.answeredAt = Date.now();
     }
-    this.outbox.put({ kind: "decide", device: this.glanceDevice || "local", decisionId: id, option, ...(text ? { text } : {}), ...(form ? { form } : {}), at: Date.now() });
+    this.outbox.put({ kind: "decide", device: this.glanceDevice || "local", decisionId: id, option, ...(text ? { text } : {}), ...(form ? { form } : {}), ...(place ? { place } : {}), at: Date.now() });
     this.replyOpen.delete(id);
     if (navigator.vibrate) navigator.vibrate(8);
     haptic(option === "go" ? "success" : "light");
     this.markRead();
-    this.send({ t: "decide", decisionId: id, option, ...(text ? { text } : {}), ...(form ? { form } : {}) });
+    this.send({ t: "decide", decisionId: id, option, ...(text ? { text } : {}), ...(form ? { form } : {}), ...(place ? { place } : {}) });
     this.changed();
   }
 
@@ -5765,6 +5788,20 @@ class AppState {
     this.afWay(way);
   }
 
+  /** D1283: 选个文件夹 / Choose a folder, from an Auto's card: D455's sheet on the computer it was on, its known projects first. */
+  openFolderForAsk(decisionId: string) {
+    this.openAddFolder();
+    const at = this.cantDevice(this.S.decisions.get(decisionId)?.roundPlace?.at);
+    this.addf = { device: this.ntBrowsable().some((d) => d.id === at) ? at : this.afDefault(), way: "choose", forAsk: decisionId, known: true };
+    this.afWay("choose");
+  }
+
+  /** D1283: the projects Ducter knows on the sheet's computer, as New task lists them. */
+  afKnown(): PlaceChoice[] {
+    const here = this.placeComputer({ kind: "repo", device: this.addf.device, repoPath: "" });
+    return this.newTaskPlaces().filter((p) => ((p.place.kind === "repo" && !p.place.clone) || p.place.kind === "folder") && this.placeComputer(p.place) === here);
+  }
+
   /** D472: a fix done on that computer's card in Settings (install or sign in its agent there). */
   cantSetup(device: string | undefined, action: "install" | "login", harness: string) {
     const dev = this.cantDevice(device);
@@ -6006,8 +6043,20 @@ class AppState {
     const S = this.S;
     const echoed = new Set<string>();
     let rows: Entry[] = [];
+    // D1284: a block of lines shows when they were away; its lines stand for the messages they name.
+    const last = S.channel.at(-1);
+    const newestAway = lastOf(S.channel, (e) => !!e.away);
+    const inBlock = new Set(S.channel.flatMap((e) => (e.away && this.awayShown(e) ? awayOwn(e.away.lines) : [])));
+    this.nowLine = undefined;
+    if (newestAway && !this.awayShown(newestAway)) {
+      const l = newestAway.away!.lines.at(-1)!;
+      // Until something newer is said, by anyone.
+      if (!l.body.own && (last === newestAway || last!.firstSeq < l.seq)) this.nowLine = l;
+    }
     for (const e of S.channel) {
       if (e.user?.clientId) echoed.add(e.user.clientId);
+      if (e.away && !this.awayShown(e)) continue;
+      if (e.ai && inBlock.has(e.firstSeq)) continue;
       if (e.decision && S.decisionShownInLiving(e.decision.decisionId)) continue;
       rows.push(e);
     }
@@ -6021,6 +6070,14 @@ class AppState {
     const livingItems = (e: Entry) =>
       (e.living?.items ?? []).filter((it) => !((it.kind === "done" || it.kind === "failed") && resultShown.has(it.taskId)) && (it.kind === "decision" || (livingNewest.get(key(it)) ?? 0) <= e.firstSeq));
     rows = rows.filter((e) => !e.living || livingItems(e).length > 0);
+    // What waits for them comes first: the newest block stands under the newest question of the same absence.
+    this.awayIn = undefined;
+    const block = lastOf(rows, (e) => !!e.away);
+    const asks = lastOf(rows, (e) => !!e.living && !!this.livingAway.get(e.firstSeq) && livingItems(e).some((it) => it.kind === "decision"));
+    if (block && asks && this.livingAway.get(block.firstSeq)) {
+      this.awayIn = { living: asks.firstSeq, block };
+      rows = rows.filter((e) => e !== block);
+    }
     const chipOwner = new Map<string, number>();
     // The action row shows once, under the newest message about the task: the ack, then the
     // living message's done line, then the partner's own result.

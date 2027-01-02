@@ -15,10 +15,10 @@ export function isHarnessId(s: unknown): s is HarnessId {
  * D625: the agents the partner's own tools name (`task_open`, `task_fork`, `task_switch`,
  * `rule_save`, `new_tasks`). Dim joined them once OAR 0.138.0's community runtime made it run
  * (D637): naming one more id changes the partner's tools/list JSON, so the D175 eval is the
- * lead's to run. Grok Build waits outside for that eval (D1299), as Dim did: the partner still
- * hears of it in [devices], and a task or rule that names it is taken (taskAgentError).
+ * lead's to run. Grok Build is named since D1299 (8). One that must wait for its eval is filtered out
+ * here: the partner still hears of it in [devices], and a task or rule that names it is taken (taskAgentError).
  */
-export const PARTNER_NAMED_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((h) => h !== "grok");
+export const PARTNER_NAMED_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS;
 
 /**
  * D763 phase 2 (Option A): the partner's five tools name a task agent by id — a built-in task

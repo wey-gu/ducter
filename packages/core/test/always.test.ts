@@ -12,6 +12,7 @@ import { startCore } from "../src/core.ts";
 import { PERSON, waitFor } from "./channels-rig.ts";
 import { fakeTelegram } from "./fake-telegram.ts";
 import { fakeGh, type FakeIssue } from "./fake-gh-issues.ts";
+import { askAtDoor, reads } from "./fake-reads.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -26,7 +27,7 @@ const until = async (ok: () => boolean) => {
 
 function boot() {
   const t = tempDir();
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5 });
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, askRead: reads((q) => (/重跑/.test(q) ? ["rerun_ci"] : ["progress_comment"])) });
   stops.push(t.cleanup, () => core.stop());
   core.settings.set({ language: "zh" });
   core.setPartner({ onTrigger: () => {} });
@@ -74,19 +75,18 @@ test("Always do this: Go now, a standing permission by tap in that owner, the ne
 
   // The next card of that kind in that owner (another task) doesn't ask: Go on the tap.
   task(core, "t2");
-  const d2 = ask(core, "t2", { step: "ci_rerun" });
-  expect(d2.always).toBeUndefined();
-  await until(() => !core.decisions.isPending(d2.decisionId));
-  expect(core.decisions.resolution(d2.decisionId)).toMatchObject({ option: "go", by: "said", action: "ci_rerun", standing: kept[0]!.id });
+  const rerun = { text: "重跑这项 E2E？", default: "重跑 E2E", step: "ci_rerun" as const };
+  expect(await askAtDoor(core, "t2", rerun)).toBeUndefined();
+  expect(core.log.read({ stream: "asks", kinds: ["ask_read"] }).at(-1)!.body).toMatchObject({ taskId: "t2", would: "go", words: `rule:${kept[0]!.id}` });
 
   // Another owner still asks, and offers it there.
   task(core, "t3", "wey-gu/ducter");
-  const d3 = ask(core, "t3", { step: "ci_rerun" });
+  const d3 = (await askAtDoor(core, "t3", rerun))!;
   expect(core.decisions.isPending(d3.decisionId)).toBe(true);
   expect(d3.always).toEqual({ action: "ci_rerun", where: ["wey-gu"] });
   // Another kind in the same owner still asks too.
   task(core, "t4");
-  const d4 = ask(core, "t4", { step: "pr_comment", text: "在 PR 下回复评审？", default: "回复" });
+  const d4 = (await askAtDoor(core, "t4", { step: "pr_comment", text: "在 PR 下回复评审？", default: "回复" }))!;
   expect(core.decisions.isPending(d4.decisionId)).toBe(true);
   expect(d4.always?.action).toBe("pr_comment");
 });

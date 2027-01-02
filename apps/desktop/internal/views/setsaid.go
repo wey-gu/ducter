@@ -18,6 +18,7 @@ import (
 //	        arrives: 这台改好了「界面语言」, English, 撤销 (back to what this Mac had), then
 //	        这台改回去了「界面语言」. Said elsewhere: 「界面语言」每台设备各自设, 这台用英文
 //	        (on the tap), or 这台：English when it already is.
+//	kept    记下了：推送它自己的分支不用先问, 在所有任务里, 收回 (D1282)
 //	where   「Telegram」要你自己在设置里弄, 在设置里打开 (D663's jump, landed on its row)
 //
 // The words name the setting as its pane draws it (setIndex), never words from the home.
@@ -42,7 +43,7 @@ func (a *App) setLinesFor(e *store.Entry) []store.SetLine {
 	var out []store.SetLine
 	for _, n := range a.S.SetLines {
 		if n.ReplyTo == reply && n.Did != "undone" && a.S.LastUserSeq < n.Seq {
-			if _, ok := setEntryOf(n.ID); ok {
+			if _, ok := setEntryOf(n.ID); ok || n.Kept != nil {
 				out = append(out, n)
 			}
 		}
@@ -90,6 +91,23 @@ func (a *App) setLine(c *ui.Context, n store.SetLine) {
 	}
 	a.noteLineRow(c.Key("set:"+itoa(n.Seq)), func() {
 		switch n.Did {
+		case "kept":
+			// D1282: a permission just kept: the step and exactly how wide, as Settings says it.
+			if n.Kept == nil {
+				return
+			}
+			if a.setLineUndone(n.Seq) {
+				words("undone", a.L.T("standing.revoked"))
+				return
+			}
+			step, where := a.standingWords(*n.Kept)
+			words("kept", a.L.T("setsaid.kept", step))
+			if where != "" {
+				words("where", where)
+			}
+			if a.noteAction(c, "undo", a.L.T("standing.revoke"), step) {
+				a.send(protocol.SettingUndo{T: "setting_undo", Seq: n.Seq})
+			}
 		case "removed":
 			// D1073 (#782): rules dropped because the person said so, each in its own words.
 			undone := a.setLineUndone(n.Seq)

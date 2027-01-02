@@ -30,14 +30,14 @@ export function listLead(l: Pick<TaskListLine, "done" | "left" | "made" | "begun
 }
 /** What it is on, or why nothing moves. */
 export function listNow(l: TaskListLine): string {
-  if (A.status === "offline") return t("pieces.offline");
+  if (A.link() !== "up") return t("pieces.offline");
   if (l.rest === "over") return "";
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
   return l.now.length ? t("pieces.now", named(l.now)) : t(l.rest === "waiting" ? "pieces.waiting" : "pieces.working");
 }
 /** Somebody is at it this moment, as far as anybody can tell: only then does anything wear the color of work. */
-const moves = (l: Pick<TaskListLine, "rest">) => A.status !== "offline" && (l.rest === "working" || l.rest === "waiting");
-const signOf = (l: TaskListLine): RowSign | "held" => (A.status === "offline" && ["working", "waiting"].includes(l.rest) ? "held" : l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
+const moves = (l: Pick<TaskListLine, "rest">) => A.link() === "up" && (l.rest === "working" || l.rest === "waiting");
+const signOf = (l: TaskListLine): RowSign | "held" => (A.link() !== "up" && ["working", "waiting"].includes(l.rest) ? "held" : l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
 
 /** The line on top of the talk. `open`: the list isn't beside it, so a tap opens it. */
 export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) {
@@ -47,7 +47,7 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   const v = A.S.lists.get(task.id);
   const at = v ? { done: v.done, left: v.left, ...(v.made ? { made: v.made } : {}), ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now" && i.state !== "made").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true as const } : {}) } : l;
   // Beside its open list the line is short while the work goes on: the list says what is worked on.
-  const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.status !== "offline" ? "" : listNow(at)];
+  const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.link() === "up" ? "" : listNow(at)];
   const made = madeOf(at);
   // Begun, on the wire, holds what is made and not checked too.
   const under = !moves(at) ? 0 : Math.max(0, at.done + (at.begun ?? 0) - made);
@@ -57,7 +57,7 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
 /** Handed over, or at rest with things left and nothing that brings it on: their one tap. */
 const asksAll = (l: Pick<TaskListLine, "rest" | "given" | "done" | "left" | "made">) => !!l.given || (l.rest === "stopped" && leftOf(l) > 0);
 /** The one place that asks for all of it: what was made is good; or, with some of it not done, those are to be done. */
-const ForAll = ({ taskId, l }: { taskId: string; l: Pick<TaskListLine, "done" | "left" | "made"> }) => ((op) => <Btn kind="primary" size="sm" label={t(op === "rest" ? "pieces.rest" : "pieces.all.good")} disabled={A.status === "offline"} onClick={() => A.send({ t: "task_list_act", taskId, op })} />)(leftOf(l) ? "rest" as const : "good" as const);
+const ForAll = ({ taskId, l }: { taskId: string; l: Pick<TaskListLine, "done" | "left" | "made"> }) => ((op) => <Btn kind="primary" size="sm" label={t(op === "rest" ? "pieces.rest" : "pieces.all.good")} disabled={A.link() !== "up"} onClick={() => A.send({ t: "task_list_act", taskId, op })} />)(leftOf(l) ? "rest" as const : "good" as const);
 
 const proofWords = (i: TaskListItem) => (i.proof?.kind === "merged" ? t("pieces.proof.merged") : i.proof?.kind !== "check" ? t("pieces.proof.person") : i.proof.who ? t("pieces.proof.by", i.proof.who) : t("pieces.proof.check"));
 /** Its one line: who saw it, what is tried now, or what it waits for. Not begun, the heading over it has said it all. */
@@ -73,7 +73,7 @@ export function itemLine(i: TaskListItem, v?: { alone?: true; given?: true }): s
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
   return ""; // under way: its heading has said it
 }
-const markOf = (i: TaskListItem, given?: true): RowSign | "held" => (isMade(i) ? "done" : i.state === "failed" ? "failed" : i.at !== "now" || given || A.status === "offline" ? "held" : "working");
+const markOf = (i: TaskListItem, given?: true): RowSign | "held" => (isMade(i) ? "done" : i.state === "failed" ? "failed" : i.at !== "now" || given || A.link() !== "up" ? "held" : "working");
 
 function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -150,7 +150,7 @@ const edits = new Map<string, Edit>();
 function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
   const [, redraw] = useState(0);
   const edit = edits.get(taskId);
-  const away = A.status === "offline";
+  const away = A.link() !== "up";
   const set = (e: Edit | undefined) => (e ? edits.set(taskId, e) : edits.delete(taskId), redraw((n) => n + 1));
   const send = (op: "edit" | "yes" | "no" | "both", id?: string, text?: string) => A.send({ t: "task_agreed", taskId, op, ...(id ? { id } : {}), ...(text !== undefined ? { text } : {}), clientId: A.cid("a") });
   const focus = (id: string) => requestAnimationFrame(() => ((el) => (el?.querySelector("button") ?? el)?.focus({ preventScroll: true }))(document.getElementById(`pl-${id}`)));

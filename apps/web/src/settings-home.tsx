@@ -280,7 +280,7 @@ export function homeLead(needs: SetNeed[]): string {
   if (needs.length > 1) return t("home.lead.many", needs.length);
   // Never "all's well" over a line that says otherwise: this page can't reach the home, or Mem has been
   // in trouble a while (D1264).
-  if (A.status === "offline") return t("conn.offline", homeName());
+  if (A.link() !== "up") return t("conn.offline", homeName());
   return t(memLasting() ? "home.lead.here" : "home.lead.ok");
 }
 
@@ -383,7 +383,7 @@ export function homeLines(): HomeLine[] {
 export function SetBrief({ go }: { go: (p: SettingsPage) => void }) {
   const needs = setNeeds();
   const lines = homeLines();
-  const pose = needs.length ? "needsyou" : A.status === "offline" ? "napping" : memLasting() ? "idle" : "done";
+  const pose = needs.length ? "needsyou" : A.link() !== "up" ? "napping" : memLasting() ? "idle" : "done";
   useHomeMempSaid();
   if (phoneWidth()) return <PhoneBrief needs={needs} pose={pose} go={go} />;
   return (

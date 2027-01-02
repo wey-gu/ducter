@@ -3,7 +3,7 @@ import type { AgentModels, BridgeReceipt, DeviceHarness, DeviceUpdate, MemPlugin
 import { MEM_CONNECT_TOOLS, undomainedName } from "@ducter/protocol";
 import { compareVersions, isVersion } from "@ducter/protocol/src/version.ts";
 import type { Strings } from "./i18n.ts";
-import { runBreaks } from "./phrases.ts";
+import { openQuotes, runBreaks } from "./phrases.ts";
 import { words } from "@ducter/protocol/src/lang.ts";
 
 /** D619: how a sent message reads beside its time: 已送达 / Delivered while nobody has opened it,
@@ -198,7 +198,7 @@ export function keepClauses(s: string): string {
   // word breaks are kept shut, so a line breaks before the quote, never inside it (Accounts at 390).
   // D857: a space inside it is a no-break one too, as the Mac's keepQuotes.
   out = out.replace(/「[^」]{1,24}」/g, (q) => ([...q.replace(/[\u200b\u2060]/g, "")].length <= 12 ? q.replace(/\u200b/g, "\u2060").replace(/ /g, "\u00a0") : q));
-  return out;
+  return openQuotes(out);
 }
 
 /** What one unbreakable piece may measure, a Chinese character counted as two: more than this is wider than a phone's narrowest column (320). */

@@ -815,10 +815,13 @@ What the partner can still only answer with "open it and press". Each needs a do
   marks every write destructive, a catalog whose guide is text with no schema or whose fields Ducter doesn't know, every change to
   what is there, an entry with a link in its words, and a database row with another date, number or status. Not seen: what a task read on the web by itself. Trigger: a service people use declares its
   reach or splits "destructive" from "adds"; then read it in `facts` (no curated list of products in Ducter).
-- **One card for a whole batch (#1054, part 1).** Fifteen known entries could be one card with every item listed, its
-  Go covering exactly those. The partner stages one write a turn and then ends it, so it needs `connection_call` to take
-  a list, and that the D175 evaluation. Gathering by code alone isn't safe: a card on screen would grow while a
-  thumb is over its Go. Trigger: the next change to the partner's tools.
+- **A line written before `say`, said again with other marks, costs a turn (D1284).** The same sentence with other
+  punctuation counts as not shown, so the partner is asked about it. Trigger: seen more than now and then in the Log.
+- **A relation given by bare names on a batch card (D1311)** is taken as values, and a service may make a new
+  linked entry of each. Trigger: a catalog whose relation field is found to do that.
+- **A batch card (D1311) is checked with fakes only.** Trigger: the first live walk on a real Notion: twelve
+  entries, one tap, and one refused on purpose. Also left: telling a list's kept-go case which account answers when the
+  service declares its reach (single writes don't check it either).
 - A service-named inverse is read only from an MCP tool's `_meta.inverse` (no standard exists). Trigger:
   MCP or OpenConnector names one.
 - An Undo whose inverse needs the write's result (create → delete by its new id) is not offered; deleting
@@ -1756,8 +1759,8 @@ Built from OAR 0.161's code and notes and Grok's docs; no real one has been run.
   card at "getting ready" for good (D1313 reads it; seen in its own texts, the real card still to be seen); does the card turn ready; does sign-out hold; does `BROWSER` matter on Windows.
 - [ ] **One task.** Opens, reaches Ducter's MCP, takes a picture and a word mid-turn, runs something
   in the background, compacts, resumes after a restart with its instructions still there.
-- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): run the D175 eval in the
-  same change.
+- [ ] **Its name in the partner's tools** (`PARTNER_NAMED_HARNESS_IDS`): named (D1299 (8)); the D175
+  eval of it runs with D1283's and D1284's.
 - [ ] **Mem.** Whether its own Nowledge Mem plugin loads in an ACP session; if not, `memSteps`
   (`nmem t save --from grok` exists; the context's app name is not known).
 - [x] **A coin of its own** (D1313).
@@ -4992,6 +4995,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 ## A task's heavy child and the server's memory (D524)
 
+- [x] **A task's unit that starves Ducter is held back (D1315).**
+- **Ducter first, after D1315.** Left out on purpose; the code of the first two is on the branch `ducter/needs-room`.
+  - **A task says that it doesn't fit its computer** (`needs_room` on `checkpoint`), and its partner hears who has room and what stands against a move. *Trigger:* a task held back whose report asked for a bigger computer and nobody moved it.
+  - **Commands directly under an agent** are neither named nor paused: one can't be told from a tool link the agent started in a process group of its own. A control group per command, made where Ducter starts the agent's shell, would answer it. *Trigger:* a home that couldn't answer with such a build running and no `starved` line.
+  - **A service that began outside the task's folder** is left alone; a word of who asked for it (an `Environment=` the agent's shell always passes) would tell. *Trigger:* the same, with such a unit running.
+  - **The memory watch marks a task's units** (`oom_score_adj`) as it does children. *Trigger:* a unit of a task outlives Ducter at an out-of-memory stop.
+  - **A watcher that doesn't starve with Ducter.** It notices by its own lateness, at the end of the first stall; a small process apart, with its pages locked, would notice within seconds. *Trigger:* a `starved` line whose first pause came over a minute after the home stopped answering.
+  - **A program in a container** runs as somebody else and is never found. *Trigger:* one that starves a home.
 - **A memory scope per task.** Run each task's harness in its own `systemd-run --user --scope` (or cgroup) with a share of `MemoryMax`, so one task's builds can't starve another's. Needs a wrapper around OAR's spawn per harness. *Trigger:* two tasks on one server starving each other in `memory-watch.json`, or a kill that took a harness rather than its child.
 - **Tell the task why its command died.** When the watch records a kill, a one-line runner note to the task whose child it was ("the server ran out of memory; run heavy checks one at a time"), instead of the harness guessing from exit 137. *Trigger:* a task that re-runs the same parallel checks after a kill (hel 2026-11-24 did, three times, before D524).
 
@@ -6034,6 +6045,8 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
+- **"Reviewed, then /lgtm" said once (D1282 E)** lets no `/lgtm` go by itself: only the permission to finish what was reviewed does (`pr_finish`), whose card they have to meet first. *Trigger:* the person asks why a `/lgtm` they had let go still asks; then offer that card on those words.
+- **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
 
 ## A line that promises and starts nothing, after D1266
 
@@ -6088,3 +6101,12 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.
 - **"Leave this thread" is not kept (D1298).** Told 「你别管这里了」, the partner agrees, and Ducter still takes the person's next words there. Needs a verb for the partner (an eval goes with it, D175).
 - **The Mac's view tests take 8 minutes of a CI run.** Go's own limit cut one run short (2027-01-01); it is 16 minutes now. Measure which tests spend it (`go test -json`) and on what, before the next one is added: a test over a second says what it catches (D1101).
+
+## A step that leaves (D1282)
+
+- [ ] **A comment nobody can confirm, asked for again and again, makes a card each time**, with the same words on each; Not now on one
+  leaves the others, and the next ask makes one more. *Do:* one open card for the same words, and a Not now that holds them.
+  *Trigger:* two such cards seen at once.
+- [ ] **A review sent from its sheet names the comments to keep by their place** (`sendRead`), so a sheet left open while the same pull
+  request is read again would send others. *Do:* the web and the Mac send which draft they show (D1323's hash), and a changed one is
+  shown again. *Trigger:* the next change to that sheet, or one seen.

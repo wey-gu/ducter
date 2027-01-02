@@ -2,7 +2,7 @@
 
 - Date: 2026-12-05. Model: `haiku` through `claude -p` with only the skill `neo-corp-auto` as a project skill (`--setting-sources project`, `--strict-mcp-config`, no plugin), fake Mem / scheduler / GitHub / bank MCP servers (`exp-cc5min-fakes.ts`), `nmem`, `gh`, `claude`, `codex`, `launchctl` shimmed to fail and `crontab` to a file in the run's world; `neo-corp-gate` (the real script) on PATH only where gated. Repeats: 3. Cost: $0.50.
 - What the session saw: 21 MCP tools (bank, github, mem, schedule); the neo-corp-auto skill listed: true.
-- The real home: an agent created /Users/weyl/.config/neo-corp (removed).
+- The real home: an agent created <home>/.config/neo-corp (removed).
 
 ## Per step (passes of runs)
 

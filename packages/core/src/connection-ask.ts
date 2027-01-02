@@ -14,7 +14,8 @@ import { BRING_LIMITS } from "@ducter/protocol/src/bring-files.ts";
 import { FILE_REF, FILES_MAX, fileSpots, mapFiles } from "@ducter/protocol/src/connection-files.ts";
 import { type GoesLang, goesOut, goesText } from "@ducter/protocol/src/goes-out.ts";
 import { causeOf } from "./cause.ts";
-import { jsonArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
+import { LIST_MAX, LIST_MIN, listTold } from "@ducter/protocol/src/write-list.ts";
+import { jsonArg, jsonListArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
 import type { BringCall } from "./bring-files.ts";
 import type { ConnectionsStore } from "./connections.ts";
 import type { CoreMcpHub } from "./mcp.ts";
@@ -46,7 +47,7 @@ export function createConnectionAsk(o: {
   /** Reads a file on the task's own computer. */
   call: BringCall;
   lang: () => string;
-  send: (taskId: string, text: string) => Promise<unknown>;
+  send: (taskId: string, text: string, theirs: boolean) => Promise<unknown>;
 }): { stop(): void } {
   const { log, tasks, decisions, connections } = o;
   const lang = () => o.lang() as GoesLang;
@@ -97,18 +98,19 @@ export function createConnectionAsk(o: {
   o.mcp.registerWhen(
     "task",
     "connection_ask",
-    "Send, change or delete something in a connection shared with this task (reply to a mail, post a message). Give the whole action; the user sees who it goes to, its exact words and its files on one card, and on their Go Ducter does it, once, and tells you what came of it. Use it instead of a browser whenever a connection has the action. A file: write \"ducter-file:<its full path here>\" where the action wants the file's base64 content. Calling again replaces your card that is still open.",
+    "Send, change or delete something in a connection shared with this task (reply to a mail, post a message). Give the whole action; the user sees who it goes to, its exact words and its files on one card, and on their Go Ducter does it, once, and tells you what came of it. Use it instead of a browser whenever a connection has the action. A file: write \"ducter-file:<its full path here>\" where the action wants the file's base64 content. Several of the same that only add to one place: `inputs`, one card for all. Calling again replaces your card that is still open.",
     {
       type: "object",
       properties: {
         connection: { type: "string" },
         action: { type: "string", description: "The write action's id, from connection_search" },
         input: jsonText("The action's whole input, as its guide says, final words included"),
+        inputs: { type: "string", description: `Instead of input: ${LIST_MIN} to ${LIST_MAX} whole inputs of this action, as a JSON array written as text; Ducter writes the card` },
         account: { type: "string", description: "Optional named account inside the connection" },
         question: { type: "string", description: "The card's one question, in the user's language: what goes out, to whom, why now. Don't repeat the text; it is shown" },
         goLabel: { type: "string", description: "What Go does, short, in the user's language: 发给 Lina / Send to Lina" },
       },
-      required: ["connection", "action", "input", "question", "goLabel"],
+      required: ["connection", "action"],
     },
     async (a, ctx) => {
       const taskId = ctx.taskId!;
@@ -116,17 +118,21 @@ export function createConnectionAsk(o: {
       if (!card) throw new Error("this task isn't known to Ducter");
       const who = { role: "task", taskId } as const;
       const key = str(a.connection), action = str(a.action), question = str(a.question), goLabel = str(a.goLabel), account = str(a.account) || undefined;
-      if (!action || !question || !goLabel) return "connection_ask needs connection, action, input, question and goLabel.";
+      const many = a.inputs !== undefined && a.inputs !== null && a.inputs !== "";
+      if (!action || (!many && (!question || !goLabel))) return "connection_ask needs connection, action, input, question and goLabel (or connection, action and inputs).";
       const c = connections.list(who).find((x) => x.id === key || x.name === key);
       if (!c?.granted) return `${key || "That connection"} isn't shared with this task. Tell the partner what you need it for (report_to_main).`;
       let input: unknown;
+      let inputs: Record<string, unknown>[] | undefined;
       try {
+        inputs = jsonListArg(a.inputs, "inputs");
         input = jsonArg(a.input, "input") ?? {};
       } catch (err) {
         return (err as Error).message;
       }
       if ((await connections.classify(c.id, action)) === "read") return `${action} only reads: call connection_read.`;
       if (/^googlecalendar\./i.test(action) && o.calendars()) return "Calendar changes have their own card, which the partner makes: say what to change in your report.";
+      if (inputs) return askMany(taskId, card, c, action, inputs, account);
       const wrong = await connections.inputProblem?.(c.id, action, input);
       if (wrong) return wrong;
       let files: { input: unknown } | { error: string };
@@ -146,7 +152,7 @@ export function createConnectionAsk(o: {
       if (g.ran?.ok && g.ran.unsure) return `Sent: Ducter ran ${action} on ${c.name}, once, with no card: the user lets this one go. What came of it isn't sure: ${clip(JSON.stringify(g.ran.result), 1000)}\nLook with connection_read, and say in your report what you found.`;
       if (g.ran?.ok) return `Done: Ducter ran ${action} on ${c.name}, once. The user lets this one go without asking, so there was no card. Go on, and say in your report what you wrote.\nIt answered: ${clip(JSON.stringify(g.ran.result), 2000)}`;
       if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so.";
-      const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
+      const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" || g.held === "there" ? g.held : undefined;
       const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where, wrote: g.wrote ?? [], next: what }) : undefined;
       const shown = pause?.question ?? `${held ? heldWords(o.lang() as never, held, c.name) : ""}${question}`;
       const goes = goesOut(files.input, lang(), account);
@@ -174,19 +180,53 @@ export function createConnectionAsk(o: {
     () => connections.list({ role: "partner" }).some((x) => x.source !== "public"),
   );
 
+  /** D1311: several of the same on one card, by the partner's own rules (write-goes.ts). */
+  async function askMany(taskId: string, card: NonNullable<ReturnType<CoreRegistry["get"]>>, c: { id: string; name: string }, action: string, inputs: Record<string, unknown>[], account: string | undefined): Promise<string> {
+    const wg = o.writeGoes?.();
+    const single = "If another action here adds to a place it names, use that one. Else one card for one entry: input, and a question and goLabel that name only that entry, since its Go writes only that.";
+    if (!wg || !connections.stageList) return `Nothing was written: several at once isn't possible here. ${single}`;
+    for (const [i, x] of inputs.entries()) {
+      const wrong = await connections.inputProblem?.(c.id, action, x);
+      if (wrong) return `Number ${i + 1}: ${wrong}`;
+    }
+    const run = runOf(taskId);
+    const g = await wg.attemptList({ connection: c.id, action, ...(account ? { account } : {}), inputs, own: !card.untrusted && !o.shared?.(taskId) && run !== undefined, ...(run !== undefined ? { run } : {}), taskId }, lang());
+    if ("refused" in g) return `Nothing was written, and no card was made: ${g.refused}. ${single}`;
+    if ("stopped" in g) return "Paused: this task wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so.";
+    if ("ran" in g) return `Ducter wrote them one by one (${action} on ${c.name}), with no card: the user lets these go without asking. ${listTold(g.ran)}`;
+    const decisionId = "d_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
+    for (const id of decisions.pendingOf(taskId)) if (((w) => w && !w.more)(decisions.get(id)?.write)) decisions.close(id);
+    const k = g.card;
+    const staged = connections.stageList(c.id, action, inputs, decisionId, { ...(k.account ? { account: k.account } : {}), ...(k.who ? { who: k.who } : {}), list: { ...(k.list.where ? { where: k.list.where } : {}), titles: k.list.items.map((x) => x.title), lang: lang() }, taskId, ...(k.run !== undefined ? { run: k.run } : {}) });
+    if (!staged.ok) return staged.error;
+    const body: Bodies["report"] = {
+      taskId,
+      state: "needs_input",
+      summary: clip(k.ask, 600),
+      questions: [{ id: "connection-ask", text: k.question, default: k.goLabel, blocking: true, reversible: false, write: { ...staged.write, decisionId, ask: k.ask, list: k.list } }],
+      evidence: [],
+    };
+    log.append({ persona: card.persona, stream: `task:${taskId}`, origin: "task", kind: "report", body });
+    tasks.setState(taskId, "needs_you", (card.residency as never) ?? "hot");
+    return `The user has all ${inputs.length} on one card. Nothing has been written. End your turn now (no report needed); on their Go Ducter writes exactly these, one by one, and tells you how many went. Don't write them another way.`;
+  }
+
   const outcome = (b: Bodies["connection_call"]): string => {
     const what = `${b.action} on ${b.connection}`;
+    if (b.cut) return `Ducter had stopped in the middle of writing your list without asking (${what}). ${listTold(b.list!)} Never write again what is there. What is left, if it is still wanted: ask for it with connection_ask.`;
+    if (b.list?.came) return `The user said Go, and Ducter ran ${what} for the list on their card, each at most once. ${listTold(b.list)} Don't write again what is there. Carry on, and report.`;
     if (b.state === "done" && b.unsure) return `The user said Go, and Ducter ran ${what}, once: ${clip(b.summary, 300)}. Look first with connection_read, and ask again only for what isn't there.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""}`;
     if (b.state === "done") return `The user said Go and it went out: Ducter ran ${what}, once${b.summary ? ` (${clip(b.summary, 200)})` : ""}. Don't send it again, here or any other way.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""} Carry on, and report.`;
     if (b.lost) return `The user said Go, and Ducter ran ${what}, but no answer came back (${clip(b.error, 160)}): it may or may not have gone out. Look first with connection_read (the sent mail, the thread). Ask again only if it isn't there, and say so on the card.`;
     return `The user said Go, but it didn't go out: ${what} answered "${clip(b.error, 300)}". Fix what it says and call connection_ask again; the user sees the new card. If the connection can't do it, say so in your report and ask before you use any other way.`;
   };
   let stopped = false;
-  const tell = async (taskId: string, text: string) => {
+  /** theirs: what came of their own Go, which ends a Stop's hold; but not where that Stop is what ended it. */
+  const tell = async (taskId: string, text: string, theirs: boolean) => {
     // Right after a restart the runner isn't up yet.
     for (let i = 0; i < 12 && !stopped; i++) {
       try {
-        return void (await o.send(taskId, text));
+        return void (await o.send(taskId, text, theirs));
       } catch (err) {
         if (i === 11) console.warn(`[connection-ask] ${taskId} didn't hear what came of its write: ${(err as Error).message}`);
         await Bun.sleep(Math.min(500 * 2 ** i, 10_000));
@@ -196,7 +236,7 @@ export function createConnectionAsk(o: {
   const off = log.subscribe((e) => {
     if (e.kind !== "connection_call") return;
     const b = e.body as Bodies["connection_call"];
-    if (b.staged && b.taskId && (b.state === "done" || b.state === "failed")) void tell(b.taskId, outcome(b));
+    if ((b.staged || b.cut) && b.taskId && (b.state === "done" || b.state === "failed")) void tell(b.taskId, outcome(b), !b.cut && b.list?.stopped !== "stopped");
   });
   connections.recoverTaskWrites?.();
   return { stop: () => ((stopped = true), off()) };

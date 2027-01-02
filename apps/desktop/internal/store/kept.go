@@ -55,6 +55,7 @@ func moveConv(dst, src *Store) {
 	dst.Jobs, dst.Decisions, dst.sentReplies = src.Jobs, src.Decisions, src.sentReplies
 	dst.FindStates, dst.FindSends, dst.FindAsks, dst.FindSeq = src.FindStates, src.FindSends, src.FindAsks, src.FindSeq
 	dst.DecisionCalls, dst.LastUserSeq = src.DecisionCalls, src.LastUserSeq
+	dst.WriteLists = src.WriteLists
 	dst.notes, dst.sets = src.notes, src.sets
 	dst.asksWaiting, dst.asksAsked, dst.asksWanted = src.asksWaiting, src.asksAsked, src.asksWanted
 	dst.cardsWaiting = src.cardsWaiting

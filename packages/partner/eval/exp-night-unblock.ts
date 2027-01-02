@@ -22,6 +22,7 @@
 // Round 3: Mem resolves each person to their partner's Bridge address (lost asks counted), Mia runs a
 // third home (s12's chain), the receiver labels what a message asks (bridge_reply asks), and the judge
 // scores time to unblock: tonight, morning or never.
+import { scrub } from "./scrub.ts";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -667,7 +668,7 @@ mkdirSync(RESULTS, { recursive: true });
 const day = new Date().toISOString().slice(0, 10);
 let file = REJUDGE ? REJUDGE.replace(/\.json$/, "-rejudged.json") : join(RESULTS, `exp-night-unblock-${day}-${ARM}-${MODEL}.json`);
 for (let i = 2; existsSync(file); i++) file = join(RESULTS, `exp-night-unblock-${day}-${ARM}-${MODEL}-${i}.json`);
-writeFileSync(file, JSON.stringify({ experiment: "night-unblock (research/278)", arm: ARM, model: MODEL, runsPerScenario: RUNS, at: new Date().toISOString(), totals, summary, results }, null, 2) + "\n");
+writeFileSync(file, scrub(JSON.stringify({ experiment: "night-unblock (research/278)", arm: ARM, model: MODEL, runsPerScenario: RUNS, at: new Date().toISOString(), totals, summary, results }, null, 2) + "\n"));
 mkdirSync(OUT, { recursive: true });
 console.log(`results: ${file}`);
 process.exit(0);

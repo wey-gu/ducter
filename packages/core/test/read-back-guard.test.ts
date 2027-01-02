@@ -41,7 +41,7 @@ const KNOWN: { file: string; mark: string; guard: RegExp; why: string }[] = [
   { file: "packages/core/src/core.ts", mark: "job_status act", guard: /const got = back\(r\)|const prRef = r\.ok \? prLink\(r\.ref\)|const ref = r\.ok \? readBack\(r\.ref\)/, why: "takeStep and open_pr: the PR's link from gh; put_in_folder: the merge commit git gave back" },
   { file: "packages/core/src/pr-merges.ts", mark: "job_status act", guard: /readBack\(r\.ref\)/, why: "the merge commit GitHub names on the PR once it reads as merged" },
   { file: "packages/core/src/ws.ts", mark: "button act", guard: /readBack\(m\.ref\)|prLink\(o\.ref\)/, why: "the merge commit git gave back; the PR's link from gh" },
-  { file: "packages/core/src/task-sources/index.ts", mark: "source_write", guard: /adapterOf\(s\)\.write/, why: "state done only on the adapter's ok, which GitHub gives only with its answer's link or closed state (github.ts posted()), Obsidian only after reading the line back" },
+  { file: "packages/core/src/task-sources/index.ts", mark: "source_write", guard: /adapterOf\(s\)\.write|state: "failed", lost: true/, why: "one that was cut is ended as failed at the start; state done only on the adapter's ok, which GitHub gives only with its answer's link or closed state (github.ts posted()), Obsidian only after reading the line back" },
 ];
 
 test("every outward effect logged as done is listed with its read-back (deny by default)", () => {

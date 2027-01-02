@@ -28,13 +28,13 @@ const CHROME = [
   // D966: the sidebar's find opener, part head and row (a row is a link to its task, chrome like ListRow).
   "FindOpener", "SidebarHead", "SidebarPlace", "SidebarRow",
   // Work with a list: a thing on it, a line of what was agreed (the line itself opens to be changed), the count on top.
-  "MarkRow", "PageLine", "ListLineRow",
+  "MarkRow", "FoldRow", "PageLine", "ListLineRow",
 ];
 /** Quiet words around content (facts, a card's notice, a setup step's state, a plugin card): not selectable on a touch screen,
  *  where a long press must never start a selection; a mouse may still drag across them with the content beside them. */
 const CHROME_TOUCH = ["Facts", "Notice", "SetupStep", "PluginCard"];
 /** Content: the person reads it and copies it, with a mouse and on a phone. */
-const CONTENT = ["Field", "TextBox", "FindField", "NumberField", "CodeToCopy", "AskText", "CodeChip", "GoesOutBox", "ChangeBox"];
+const CONTENT = ["Field", "TextBox", "FindField", "NumberField", "CodeToCopy", "AskText", "CodeChip", "GoesOutBox", "WriteListBox", "ChangeBox"];
 /** Drawn marks with no words of their own. */
 const ART = ["Chev", "ChoiceMark", "ClockMark", "KindMark", "NewDot"];
 

@@ -29,6 +29,8 @@ export function answerWakesPartner(d: Bodies["decision"] | undefined, r?: Pick<B
   // D837: a teammate's ask to hand work to an Auto: Ducter hands the record by code (or not, on
   // Not now) and says nothing to anyone; no partner turn.
   if (d.handFrom) return false;
+  // D1283: where an Auto's rounds work, picked on its card or left stopped: the round goes by code. Words of theirs still reach it.
+  if (d.roundPlace) return r?.option === "reply";
   // D869 phase 2: 从 ChatGPT 带进来: Ducter brings it in by code and says how it went on the card.
   if (d.moveIn) return false;
   // D891 (hel, 0.1.194): an Auto file's ask (a file that does more, one that

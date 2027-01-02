@@ -77,6 +77,11 @@ const model = async (p: string) => {
   return { text: JSON.stringify({ belong: /photos in|Thanks/.test(p) ? [] : [1] }) };
 };
 
+/** A tool in the record: its name and a hash of all it says. */
+const asOne = (x: { name: string }) => `${x.name} ${Bun.hash(JSON.stringify(x)).toString(36)}`;
+/** Ducter's tools as a session is given them with its start (D1321), each as it is under `tools`. */
+const given = (k: string, v: any) => (k === "ownTools" ? { ...v, tools: v.tools.map(asOne) } : v);
+
 async function life(): Promise<Record<string, string[]>> {
   const t = tempDir();
   stops.push(t.cleanup);
@@ -104,6 +109,7 @@ async function life(): Promise<Record<string, string[]>> {
     core.settings.set({ language: "en" });
     core.setPartner({ onTrigger: () => {} });
     registerTaskTools(core as never); // what a task can call is in its context from the first turn on
+    core.mcp.allRegistered(); // as main.ts says it
     const runner = createRunner(core, { harness: agent as never, newId: () => ["t_a", "t_b", "t_c"][opened++]!, parkIdleMs: 0 } as never);
     core.setRunner(runner);
     own.push(core.token, `127.0.0.1:${core.port}`, `localhost:${core.port}`);
@@ -184,7 +190,7 @@ async function life(): Promise<Record<string, string[]>> {
   const tools = async (role: "partner" | { taskId: string }) => {
     const r = await h.core.mcp.handle(new Request("http://127.0.0.1/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...h.core.mcp.configFor(role as never).headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }));
     const all = JSON.parse(/\{.*\}/s.exec(await r.text())![0]).result.tools as { name: string }[];
-    return all.map((x) => `${role === "partner" ? "partner" : "task"} ${x.name} ${Bun.hash(JSON.stringify(x)).toString(36)}`);
+    return all.map((x) => `${role === "partner" ? "partner" : "task"} ${asOne(x)}`);
   };
   const [partner, task] = [await tools("partner"), await tools({ taskId: "t_a" })];
   const records = ["t_a", "t_b"].map((id) => JSON.stringify(h.core.record!(id)));
@@ -208,7 +214,7 @@ async function life(): Promise<Record<string, string[]>> {
   return {
     log: log.map(plain),
     // By line, each once: what a session is given is long, and mostly the same for all.
-    sessions: [...new Set(live.flatMap((s) => plain(JSON.stringify(s.spec)).split(/\\n|(?<=[}\]"]),(?=")/)))],
+    sessions: [...new Set(live.flatMap((s) => plain(JSON.stringify(s.spec, given)).split(/\\n|(?<=[}\]"]),(?=")/)))],
     told: live.flatMap((s, i) => s.read.map((x) => `${i + 1} ${plain(x)}`)),
     records: records.map(plain),
     tools: [...partner, ...task].sort(),

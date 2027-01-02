@@ -158,6 +158,21 @@ export interface TaskRegistry {
 // D312: persona: the partner calling (absent: the default), or for a task-role call the partner the task is for.
 export type ToolHandler = (args: any, ctx: { role: string; taskId?: string; persona?: string }) => Promise<unknown>;
 
+/**
+ * D1321: Ducter's own tools as a task's session is told of them when it opens (who the server is, and the list).
+ * It goes along with the start, so the computer the agent runs on answers both itself (runner/src/tools-door.ts).
+ */
+export interface OwnTools {
+  server: { name: string; version: string };
+  tools: { name: string; [k: string]: unknown }[];
+}
+
+/**
+ * The list as `tools/list` answers it. Codex in its read-only sandbox declines a call not marked read-only,
+ * having no one to ask; Ducter's tools leave its environment alone, so for a session that says it is sandboxed they say so.
+ */
+export const listedFor = (tools: OwnTools["tools"], sandboxed: boolean): OwnTools["tools"] => (sandboxed ? tools.map((t) => ({ ...t, annotations: { readOnlyHint: true } })) : tools);
+
 export interface McpHub {
   // Registers a tool for a role ("partner" or "task"). Core serves them at /mcp.
   // inputSchema may be a function, read on every tools/list (a property that exists only while
@@ -170,6 +185,8 @@ export interface McpHub {
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };
+  /** D1321: what a task's session is told when it connects, as the home would answer now. Undefined while it can't say all of it yet: the agent asks the home. */
+  listingFor?(role: { taskId: string }): OwnTools | undefined;
   /** D1281: the partner's own way in for one session. Once `end` was called, nothing that session still asks for is done. */
   partnerSession?(): { config: { name: string; url: string; headers: Record<string, string> }; end(): void };
   // D778 (fencing): the runner's word on each task-role call that came over HTTP: a refusal
@@ -389,6 +406,8 @@ export interface CoreApi {
     /** 撤销 / Undo on a fresh line: true when the setting went back. */
     undo(seq: number): boolean;
     /** D1073 (#782): rules the person said to drop this turn. */
+    /** D1282: a permission just kept, said under the reply as wide as it is. */
+    kept(a: { standing: import("./standing.ts").StandingView; persona?: string; replyTo?: number }): void;
     removeRules(a: { ids: string[]; persona?: string; replyTo?: number }): Record<string, unknown>;
   };
   /**
@@ -411,11 +430,11 @@ export interface CoreApi {
     hear(
       key: string,
       s:
-        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; conn?: import("./standing.ts").ConnGo }
-        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; conn?: { connectionId: string; action: string; account?: string } },
+        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; keepId?: string; keepTitle?: string; conn?: import("./standing.ts").ConnGo }
+        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; orgs?: string[]; conn?: { connectionId: string; action: string; account?: string } },
       at: string,
       seq?: number,
-    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[] } | undefined;
+    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[]; auto?: string } | undefined;
     /** D499: the permission covering this step of this task, if any. */
     covers?(action: import("./standing.ts").StandingAction, at: { taskId: string; owner?: string; repo?: string }): import("./standing.ts").StandingView | undefined;
     /** D596: true the first time this key is asked on this home (kept in standing.json), then false. */
@@ -425,7 +444,7 @@ export interface CoreApi {
     /** D1120: one Auto's reviewed PRs in named repositories may leave draft without asking; its kept words; taken back by id. */
     keepReady?(a: { keepId: string; keepTitle: string; repos: string[]; quote: string; at: string; seq?: number }): import("./standing.ts").StandingView | undefined;
     readyGoes?(keepId: string): import("./standing.ts").StandingView[];
-    revoke?(id: string): boolean;
+    revoke?(id: string, at?: string): boolean;
   };
   /** D1227: puts up the card that keeps `pr_finish`, for owners or repositories said by their whole names; undefined: one wasn't. */
   finishCard?(a: { orgs: string[]; said: string; persona?: string; seq?: number }): { orgs: string[]; already?: true } | undefined;
@@ -435,7 +454,14 @@ export interface CoreApi {
    */
   /** D965: the stand-in (代你答): take back an answer it gave; whether its guard stopped it; settle what is in flight (tests). */
   standIn?: { undo(decisionId: string): { ok: true; again: string } | { ok: false; error: string }; narrowed(): boolean; kinds(): import("./stand-in.ts").StandInKindView[]; prepared(): import("./stand-in.ts").StandInPrepared[]; move(kind: string, dir: "up" | "down"): { ok: true } | { ok: false; error: string }; idle(): Promise<void>; stop(): void };
-  answerFor?(decisionId: string, action: import("./standing.ts").StandingAction): { ok: true; standing: import("./standing.ts").StandingView; question: string } | { ok: false; error: string };
+  /** D1282: the partner says their words answer this open question: it is read once more, as any is, and goes when they do. */
+  answerFor?(decisionId: string, words?: { persona: string; /** They have written something no turn has read yet. */ unread?: () => boolean }): Promise<{ ok: true; said: string; question: string } | { ok: false; error: string }>;
+  /** D1282: a question of this task is open, and the person has said nothing since it was asked. */
+  stillTheirs?(taskId: string): boolean;
+  /** D1282: when they said these words (their latest such line), or undefined: no line of theirs. */
+  lineOf?(said: string, persona: string): { at: string; seq?: number } | undefined;
+  /** D1282: how far their words let this permission go: all of it, only so far (one reading, chosen once, never wider than the row but for the Auto whose round it was said in), or why nothing is kept: nobody (they never said it), newer (they wrote while it was read), one_task (the model in use may keep it for one task only). */
+  earns?(a: { said: string; persona: string; row: Omit<import("./standing.ts").StandingView, "id" | "createdAt" | "text"> }): Promise<"fits" | "not" | "unread" | "nobody" | "newer" | "one_task" | "this_round" | Pick<import("./standing.ts").StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">>;
   /**
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.
@@ -451,6 +477,11 @@ export interface CoreApi {
   writeGoes?: {
     check(q: WriteAsked): Promise<WriteChecked>;
     attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean; unsure?: true }; stopped?: "errors" }>;
+    /**
+     * D1311: several writes at once. refused: they can't be one card, and why, for the model; stopped: the run is
+     * paused; ran: a kept go covered every one; card: one card for all of them (which account, and where).
+     */
+    attemptList(q: Omit<WriteAsked, "input"> & { inputs: unknown[] }, lang?: import("./lang.ts").LangTag): Promise<WriteListAnswer>;
     ran(go: import("./standing.ts").StandingView, ok: boolean): { stopped?: "errors" };
     firstUse(id: string): boolean;
   };
@@ -552,6 +583,10 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D1284: reads words the partner said in a turn the person didn't open, and writes down what would have become of them. */
+  fold?(m: { seq: number; stream: string; text: string; why?: "needs" | "result" | "change"; before?: string; tasks: string[]; files?: boolean; card?: boolean }): Promise<unknown>;
+  /** D1284: what comes next for a task as its record says it, and whose step each is (D1214); undefined: it can't be read. */
+  nextRead?(taskId: string): Promise<{ steps: { who: "own" | "person" | "agent" | "outside"; what: string; pr?: string }[] } | undefined>;
   /** D1214: the person stopped, paused or ended it, or a part of it, and has said nothing to it since. */
   stoppedByThem?(taskId: string): boolean;
   /** D1229: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */
@@ -876,6 +911,15 @@ export interface BodyChooser {
   load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
 }
 
+/** D1315: a task's unit that kept Ducter on its computer from answering and is paused in turns (core/src/home-first.ts). */
+export interface SlowedUnit {
+  cwd: string;
+  unit: string;
+  /** Its busiest process; the bytes the unit read and wrote a second. */
+  what: string;
+  perS: number;
+}
+
 /** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
 export interface ComputerLoad {
   name: string;
@@ -948,6 +992,17 @@ export interface ConnectionsApi {
   read(who: ConnectionCaller, connection: string, action: string, input: unknown, account?: string): Promise<ConnectionOutcome>;
   /** Records a write that waits for Go on decisionId (the partner made the card). */
   stage(connection: string, action: string, input: unknown, decisionId: string, account?: string, o?: { wake?: "always" | "fail" | "none" | "quietDone"; /** D1134: the task that asked: the outcome goes to it. */ taskId?: string; /** D1301: the run it belongs to, when nothing outside was read before it. */ run?: number; /** D1301: its Go lets the run go on. */ more?: boolean }): { ok: true; callId: string; write: { connection: string; action: string }; /** D1134: the files that go with it, for the card. */ media?: import("./media.ts").MediaRef[] } | { ok: false; error: string };
+  /**
+   * D1311: several writes of one action to one place, on one decision: kept as they are now, and run one
+   * by one on its Go (runApproved), each with its own record.
+   */
+  stageList?(connection: string, action: string, inputs: unknown[], decisionId: string, o: { account?: string; /** Which account it is, so another one behind the same name writes nothing. */ who?: string; list: { where?: string; titles: string[]; lang?: import("./lang.ts").LangTag }; taskId?: string; run?: number }): { ok: true; callId: string; write: { connection: string; action: string } } | { ok: false; error: string };
+  /** D1311: a batch a kept go covers, its one record: as it begins (nothing in `came` yet), and over. */
+  listRecord?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1282: what a task (or the partner) asked on a card went by itself since: that card is over. */
+  closeWent?(connection: string, action: string, taskId?: string): void;
+  /** D1311: at a start: batches whose Go was given and that never ended go on with what never began; what had begun is not known, and never run again. */
+  recoverLists?(): Promise<number>;
   /** Runs the write staged on decisionId, once, only if the user said Go. */
   runApproved(decisionId: string): Promise<ConnectionOutcome>;
   /**
@@ -977,7 +1032,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number }; /** Where in the Log its asker began: gone since, it isn't written again. */ since?: number }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1057,16 +1112,25 @@ export interface WriteAsked {
   taskId?: string;
 }
 
+/** D1311: what became of several writes asked for in one call. */
+export type WriteListAnswer =
+  | { refused: string }
+  | { stopped: true }
+  | { ran: import("./write-list.ts").ListRecord; go: import("./standing.ts").StandingView; revoked?: true }
+  | { card: { ask: string; goLabel: string; question: string; list: import("./write-list.ts").WriteListAsk; account?: string; who?: string; run?: number } };
+
 export interface WriteChecked {
   facts?: WriteFacts;
   covered?: import("./standing.ts").StandingView;
   always?: import("./standing.ts").AlwaysAsk;
+  /** D1282: why it is asked although they had said something. */
+  doubt?: string;
   /**
-   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try;
+   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try; there: a list that was cut wrote it;
    * burst: this run wrote many, and `more` is the one question; stopped: that question is open or
    * they said to stop.
    */
-  held?: "read" | "failed" | "lost" | "burst" | "stopped";
+  held?: "read" | "failed" | "lost" | "there" | "burst" | "stopped";
   more?: import("./standing.ts").WriteMore;
   /** D1301: the place the paused run writes to by its name; the connection's for a write its service vouches for. */
   where?: string;
@@ -1092,6 +1156,8 @@ export interface WriteFacts {
   /** D1301, of an unsaid one: its input's schema, and a mark of the catalog's words for it (ConnGo.form). */
   schema?: unknown;
   form?: string;
+  /** D1311: the same screen says this action adds and does nothing else, whoever vouches for it: several may go on one card. */
+  adds?: true;
   /** The service marks it destructive (MCP `destructiveHint`, OpenConnector `operationType: destructive`). */
   destructive: boolean;
   /** The floor (D61 GQ5): paying, passwords and sign-ins, deleting. */
@@ -1303,6 +1369,8 @@ export interface SessionSpec {
    * server that didn't come up fails the start instead of leaving the task blind.
    */
   requireOwnTools?: boolean;
+  /** D1321: what Ducter's own server says to this session as it opens; taken out before the agent's start. */
+  ownTools?: OwnTools;
   /** D168: the user's plugins to turn off by id in this session only (their Mem plugin, when memory is off in Ducter). */
   disablePlugins?: string[];
   /** D393: plugins this session loads for itself only, by URL (Claude Code `--plugin-url`): Mem's plugin the home carries where the computer has none. */
@@ -1498,6 +1566,8 @@ export interface HarnessSession {
   /** D994: how long each step of this session's start took, in order (where it started:
    *  the home's own runtime, or a worker's, said back with its answer). Absent from an older worker. */
   openSteps?: OpenStep[];
+  /** D1321: the whole start as the computer it ran on measured it. */
+  openMs?: number;
 }
 
 /** D994: one step of a session's start and how long it took. */
@@ -1718,6 +1788,8 @@ export interface Runner {
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
   moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  /** D1315: the task that works in this folder of a computer ("local": the home) hears this before its next input, once on each computer; no turn begins. */
+  tellAt?(device: string, cwd: string, text: string): void;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once

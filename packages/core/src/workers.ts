@@ -4,7 +4,7 @@
 // on a worker (runner/src/remote.ts; design/system.md "Workers").
 import type { ServerWebSocket } from "bun";
 import { createPartJoiner, createPartSender, PARTS, type PartSender } from "@ducter/protocol/src/frame-parts.ts";
-import { heardError, spanText, UnansweredError, type WorkerInfo, type WorkerLink, type WorkerLinks, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { heardError, spanText, UnansweredError, type SlowedUnit, type WorkerInfo, type WorkerLink, type WorkerLinks, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import type { Device } from "./auth.ts";
 import type { DeviceVia, ReachWay } from "@ducter/protocol/src/reach.ts";
 import { READS } from "@ducter/protocol/src/link-store.ts";
@@ -272,6 +272,8 @@ export function createWorkers(opts: {
   holdMs?: number;
   /** D809: what a worker sees of the conversations handed to Ducter there (its hello, then a `handovers` frame per change). */
   onHandovers?: (deviceId: string, items: unknown) => void;
+  /** D1315: a task's unit that computer holds back, on its heartbeats. */
+  onHeld?: (deviceId: string, u: SlowedUnit) => void;
   /** D1100: how long a home just started waits before it closes a session it doesn't know. */
   orphanMs?: number;
   /** D994: a line for the home's own log when a worker's link comes or goes (default console.log). */
@@ -623,6 +625,8 @@ export function createWorkers(opts: {
           // D538: the computer's own look on its heartbeat: kept for placement on every beat, told
           // to the clients only when it moved enough to show.
           const entry = live.get(ws.data.device.id);
+          const u = f.slowed as SlowedUnit | undefined;
+          if (u && [u.cwd, u.unit, u.what].every((s) => typeof s === "string" && s.length < 4096) && Number.isFinite(u.perS)) opts.onHeld?.(ws.data.device.id, u);
           const res = f.res ? parseResources(f.res) : undefined;
           if (entry?.hello && res) {
             entry.hello.resources = res;

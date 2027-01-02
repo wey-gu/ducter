@@ -29,6 +29,8 @@ import { qrRows } from "./devices.ts";
 import { discover, finishBrowser, importedToken, pollDevice, refresh as refreshToken, revoke as revokeToken, stale, startBrowser, startDevice, type BrowserStart, type DeviceStart, type OAuthServer, type OAuthToken } from "./mcp-oauth.ts";
 import { partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { FILE_REF, FILES_MAX, fileSpots, handFilled, mapFiles, wantsUrl } from "@ducter/protocol/src/connection-files.ts";
+import { createSteps, type Steps } from "./steps.ts";
+import { LIST_ERRORS_STOP, LIST_RESUME_MS, listTold, tallyOf, type ItemCame, type ListRecord, type ListStop } from "@ducter/protocol/src/write-list.ts";
 import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { whichNow } from "@ducter/protocol/src/which.ts";
 
@@ -557,6 +559,7 @@ export function writeFactsOf(m: { connectionId: string; connection: string; acti
     ...(unsaid ? { schema: m.schema, form: formOf(m.title, m.description, m.schema) } : {}),
     destructive: m.destructive,
     floor,
+    ...(mayBeUnsaid(m) ? { adds: true as const } : {}),
     ...(m.inverse && m.inverse !== m.action ? { inverse: m.inverse } : {}),
     ...(title && title !== m.action ? { title } : {}),
     kind: kindWord(m.action, m.connection),
@@ -596,7 +599,7 @@ export function summarize(data: unknown): string {
 /** Fields that are the message, not the thing acted on: two drafts for the same thread are one target. */
 const WRITE_CONTENT_KEYS = new Set(["body", "text", "message", "content", "html", "description", "note", "draft", "comment", "snippet", "markdown"]);
 
-const stableJson = (v: unknown): string => {
+export const stableJson = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
   if (v && typeof v === "object") return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
   return JSON.stringify(v ?? null);
@@ -839,7 +842,14 @@ export function openConnections(opts: {
   undoMs?: number;
   /** D1134: the home's files, by id: what a `ducter-file:` reference in a write stands for. */
   files?: { get(id: string): MediaRef | undefined; path(id: string): string | undefined };
+  /** D1282: the one record of every step that leaves. */
+  steps?: Steps;
+  /** They stopped or dropped that task after this place in the Log. */
+  stopped?: (taskId: string, since: number) => boolean;
+  /** A question that is over by itself: its step went, as they had let it. */
+  close?: (decisionId: string) => void;
 }): ConnectionsStore {
+  const steps = opts.steps ?? createSteps({ log: opts.log });
   const knownName = opts.knownName;
   const clock = opts.clock ?? realClock;
   // D832 (research/271 §4.1): sends in the person's own words still inside their Undo window,
@@ -1244,6 +1254,104 @@ export function openConnections(opts: {
     return withLink(r, (l) => l.call(action, args));
   }
 
+  /**
+   * D1311: a batch the person said Go to: its writes one after another, each as a single one goes, with its own
+   * record before and after. What the Log already holds decides where it goes on: one that began and has no end is
+   * not known, and is never written again; one with no record never began. Two in a row that don't go stop the rest.
+   */
+  async function runList(s: Bodies["connection_call"], base: Omit<Bodies["connection_call"], "state">, home: string, asked: number, go: { seq: number; ts: string }): Promise<ConnectionOutcome> {
+    const id = s.decisionId!;
+    const kept = s.input as { inputs: unknown[]; account?: string; who?: string };
+    const l = s.list!;
+    const came: ItemCame[] = [];
+    let stopped: ListStop | undefined;
+    let shown: number | undefined;
+    const card = opts.log.read({ kinds: ["decision"], text: id, fromSeq: 0, limit: 20 }).find((e) => (e.body as Bodies["decision"]).decisionId === id);
+    const show = (ended?: true) => {
+      const e = opts.log.append({ stream: card?.stream ?? "channel", ...(card ? { persona: card.persona } : {}), origin: "system", kind: "write_list", body: { decisionId: id, ...(s.taskId ? { taskId: s.taskId } : {}), n: l.n, came: [...came], ...(stopped ? { stopped } : {}), ...(ended ? { ended } : {}) }, ...(shown !== undefined ? { supersedes: shown } : {}) });
+      shown = e.seq;
+    };
+    running.add(id);
+    try {
+      let last = Date.parse(go.ts);
+      const was = new Map<number, Bodies["connection_call"]>();
+      for (const e of opts.log.read({ kinds: ["connection_call"], text: id, fromSeq: 0, limit: 1000 })) {
+        const b = e.body as Bodies["connection_call"];
+        if (b.of?.list !== id) continue;
+        was.set(b.of.i, b);
+        last = Math.max(last, Date.parse(e.ts));
+      }
+      shown = opts.log.read({ kinds: ["write_list"], text: id, limit: 1 })[0]?.seq;
+      const late = clock.now() - last > LIST_RESUME_MS;
+      const reach = (await api.facts!(s.connectionId, s.action))?.reach;
+      const first = find(s.connectionId);
+      const now = first && kept.who && !late && was.size < l.n ? await accountNow(first, s.action, kept.account) : undefined;
+      let wrong = 0;
+      for (const [i, input] of kept.inputs.entries()) {
+        const mark = { connectionId: s.connectionId, connection: s.connection, action: s.action, op: "write" as const, of: { list: id, i, n: l.n }, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.run !== undefined ? { run: s.run } : {}), what: l.titles[i]?.slice(0, 200) };
+        const b = was.get(i);
+        if (b) {
+          if (b.state === "sending") {
+            record({ ...mark, callId: b.callId, state: "failed", error: "Ducter restarted while it ran", lost: true }, false, home);
+            came.push({ s: "lost" }); // Ducter's own end, not the service's: it counts for nothing
+          } else {
+            came.push(b.state === "done" ? { s: b.unsure ? "unsure" : "done" } : b.lost ? { s: "lost" } : { s: "failed", ...(b.error ? { why: b.error } : {}) });
+            wrong = b.state === "done" ? 0 : wrong + 1;
+          }
+          continue;
+        }
+        const r = find(s.connectionId);
+        stopped ??= wrong >= LIST_ERRORS_STOP ? "errors" : late ? "late" : !r || !policyAllows(r.policy, s.action) || reserved(r.id, s.action) ? "gone" : s.taskId && opts.stopped?.(s.taskId, go.seq) ? "stopped" : kept.who && now?.who !== kept.who ? "account" : undefined;
+        if (stopped || !r) {
+          came.push({ s: "left" });
+          continue;
+        }
+        show();
+        let callId = "";
+        let res: LinkResult | undefined;
+        let lost: string | undefined;
+        const step = await steps.once({ on: "connection", connectionId: s.connectionId, action: s.action, input, ...(kept.account ? { account: kept.account } : {}), ...(s.taskId ? { taskId: s.taskId } : {}) }, asked, async () => {
+          callId = record({ ...mark, input: kept.account ? { input, account: kept.account } : { input }, state: "sending" }, false, home);
+          try {
+            res = await execute(r, s.action, input, now?.pin ?? kept.account, now?.pin !== undefined);
+          } catch (e) {
+            lost = (e as LinkError).reason ?? "unreachable"; // never tried again: it may have gone through
+          }
+        });
+        if ("went" in step) {
+          came.push({ s: step.went.state === "lost" ? "lost" : step.went.unsure ? "unsure" : "done" }); // it went by itself while the card stood open
+          wrong = 0;
+          continue;
+        }
+        if (!res) {
+          record({ ...mark, callId, state: "failed", error: lost, lost: true }, false, home);
+          came.push({ s: "lost" });
+          wrong++;
+          continue;
+        }
+        const a = reach === "own" ? undefined : writeAnswer(res.data, payloadOf(res.data), input, failed(res));
+        if (a ? a.came === "failed" : failed(res)) {
+          const why = clip(errorText(a?.came === "failed" ? { ...res, data: a.said } : res), SUMMARY_MAX);
+          record({ ...mark, callId, state: "failed", error: why }, false, home);
+          came.push({ s: "failed", why });
+          wrong++;
+          continue;
+        }
+        const done = a && a.came !== "failed" ? cameOf(a) : undefined;
+        record({ ...mark, callId, state: "done", summary: done?.summary ?? summarize(res.data), ...(done?.unsure ? { unsure: true as const } : {}) }, false, home);
+        came.push({ s: done?.unsure ? "unsure" : "done" });
+        wrong = 0;
+      }
+      const t = tallyOf(came, l.n);
+      const list: ListRecord = { ...l, came, ...(stopped ? { stopped } : {}) };
+      show(true);
+      record({ ...base, list, state: t.went + t.unsure ? "done" : "failed", ...(t.unsure ? { unsure: true as const } : {}), ...(t.refused && reach !== "own" ? { says: true } : {}) }, false, home);
+      return { ok: true, op: "write", result: { came: listTold(list) } };
+    } finally {
+      running.delete(id);
+    }
+  }
+
   /** Saves a connection that answered its tool list (a pasted key, none, or a finished sign-in). */
   async function saveNew(url: string, ts: LinkTool[], token: string | OAuthToken | undefined, input: { name?: string; via?: "manual" | "oo" | "plugin"; plugin?: string }, readOnly?: boolean): Promise<{ ok: true; id: string; apps?: OoApp[] }> {
     const oc = isOpenConnector(ts);
@@ -1601,16 +1709,77 @@ export function openConnections(opts: {
           if (b.decisionId && b.state !== "needs_go") closed.add(b.decisionId);
         }
       }
+      // D1311: against a batch, the very same write: fifteen paragraphs for one page are fifteen writes.
+      const same = (b: Bodies["connection_call"]) => {
+        const was = (b.input ?? {}) as { input?: unknown; inputs?: unknown[]; account?: string };
+        return was.inputs ? (was.account ?? "") === (account ?? "") && was.inputs.some((x) => stableJson(x) === stableJson(input)) : writeTarget(was.input, was.account) === keyOf;
+      };
       const earlier = past
         .filter((e) => e.kind === "connection_call")
         .map((e) => e.body as Bodies["connection_call"])
         .reverse()
-        .find((b) => b.staged && b.state === "needs_go" && !!b.decisionId && !closed.has(b.decisionId) && b.connectionId === r.id && b.action === action && writeTarget((b.input as { input?: unknown; account?: string } | undefined)?.input, (b.input as { account?: string } | undefined)?.account) === keyOf);
+        .find((b) => b.staged && b.state === "needs_go" && !!b.decisionId && !closed.has(b.decisionId) && b.connectionId === r.id && b.action === action && same(b));
       if (earlier?.decisionId)
         return { ok: false, error: `An identical write is already on a card: ${action} on ${r.name} (decision ${earlier.decisionId}). Nothing has run; the user sees that card. End your turn and don't stage it again.` };
       const wake = o?.wake ?? "always";
       const callId = record({ connectionId: r.id, connection: r.name, action, op: "write", state: "needs_go", decisionId, input: account ? { input, account } : { input }, staged: true, wake, ...(o?.taskId ? { taskId: o.taskId } : {}), ...(o?.run !== undefined ? { run: o.run } : {}), ...(o?.more ? { goesOn: true as const } : {}) });
       return { ok: true, callId, write: { connection: r.name, action }, ...(files.media.length ? { media: files.media } : {}) };
+    },
+
+    stageList(key, action, inputs, decisionId, o) {
+      const r = find(key);
+      if (!r) return { ok: false, error: NOT_FOUND };
+      if (!policyAllows(r.policy, action)) return { ok: false, error: `The user's rules for ${r.name} don't allow ${action}.` };
+      const why = reserved(r.id, action);
+      if (why) return { ok: false, error: why };
+      const mine = new Set(inputs.map(stableJson));
+      const at = (b: Bodies["connection_call"]) => (b.input ?? {}) as { input?: unknown; inputs?: unknown[]; account?: string };
+      const evs = opts.log.read({ kinds: ["connection_call", "decision_resolved"], limit: 5000 });
+      const over = new Set(evs.flatMap((e) => (e.kind === "decision_resolved" ? ((d) => (d.option !== "go" ? [d.decisionId] : []))(e.body as Bodies["decision_resolved"]) : ((b) => (b.decisionId && !["needs_go", "sending"].includes(b.state) ? [b.decisionId] : []))(e.body as Bodies["connection_call"]))));
+      const open = evs.map((e) => e.body as Bodies["connection_call"]).find((b) => b.staged && b.state === "needs_go" && !over.has(b.decisionId!) && b.connectionId === r.id && b.action === action && (at(b).account ?? "") === (o.account ?? "") && (at(b).inputs ?? [at(b).input]).some((x) => mine.has(stableJson(x))));
+      if (open) return { ok: false, error: `Some of these are already on a card: ${action} on ${r.name} (decision ${open.decisionId}). Nothing has run; the user sees that card. End your turn and don't stage them again.` };
+      const callId = record({ connectionId: r.id, connection: r.name, action, op: "write", state: "needs_go", decisionId, input: { inputs, ...(o.account ? { account: o.account } : {}), ...(o.who ? { who: o.who } : {}) }, list: { n: inputs.length, ...o.list }, staged: true, wake: o.taskId ? "none" : "always", ...(o.taskId ? { taskId: o.taskId } : {}), ...(o.run !== undefined ? { run: o.run } : {}) });
+      return { ok: true, callId, write: { connection: r.name, action } };
+    },
+
+    listRecord(key, action, list, go) {
+      const r = find(key);
+      if (!r) return;
+      const t = tallyOf(list.came ?? [], list.n);
+      record({ callId: go.id, connectionId: r.id, connection: r.name, action, op: "write", state: !list.came ? "sending" : t.went + t.unsure ? "done" : "failed", list, ...(t.unsure ? { unsure: true as const } : {}), standing: go.standing, said: go.said.slice(0, 200), ...(go.tapped ? { tapped: true as const } : {}), ...(go.taskId ? { taskId: go.taskId } : {}), ...(go.run !== undefined ? { run: go.run } : {}) });
+    },
+
+    closeWent(key, action, taskId) {
+      const r = find(key);
+      if (!r || !opts.close) return;
+      const evs = opts.log.read({ kinds: ["connection_call", "decision_resolved"], limit: 5000 });
+      const over = new Set(evs.flatMap((e) => (e.kind === "decision_resolved" ? [(e.body as Bodies["decision_resolved"]).decisionId] : [])));
+      for (const e of evs) {
+        const b = e.body as Bodies["connection_call"];
+        if (e.kind !== "connection_call" || !b.staged || b.state !== "needs_go" || b.goesOn || !b.decisionId || over.has(b.decisionId) || b.connectionId !== r.id || b.action !== action || b.taskId !== taskId) continue;
+        const was = (b.input ?? {}) as { input?: unknown; inputs?: unknown[]; account?: string };
+        if ((was.inputs ?? [was.input]).every((input) => steps.went({ on: "connection", connectionId: r.id, action, input, ...(was.account ? { account: was.account } : {}), ...(taskId ? { taskId } : {}) }, e.seq)?.state === "done")) opts.close(b.decisionId);
+      }
+    },
+
+    async recoverLists() {
+      const evs = opts.log.read({ kinds: ["connection_call", "decision_resolved"], limit: 5000 });
+      const gone = new Set<string>();
+      const open = new Set<string>();
+      for (const e of evs) {
+        if (e.kind === "decision_resolved") {
+          const d = e.body as Bodies["decision_resolved"];
+          if (d.option === "go") gone.add(d.decisionId);
+          continue;
+        }
+        const b = e.body as Bodies["connection_call"];
+        if (!b.list || !b.staged || !b.decisionId) continue;
+        if (b.state === "needs_go" || b.state === "sending") open.add(b.decisionId);
+        else open.delete(b.decisionId);
+      }
+      const ids = [...open].filter((id) => gone.has(id));
+      await Promise.all(ids.map((id) => api.runApproved(id)));
+      return ids.length;
     },
 
     async runApproved(decisionId) {
@@ -1622,6 +1791,7 @@ export function openConnections(opts: {
       const calls = evs.filter((e) => e.kind === "connection_call").map((e) => e.body as Bodies["connection_call"]);
       // D659 (#257): a call after the fact is a read-back, never a second run.
       const ran = [...calls].reverse().find((b) => b.decisionId === decisionId && ["done", "failed", "held"].includes(b.state));
+      if (ran?.list?.came) return { ok: true, op: "write", result: { recorded: true, came: listTold(ran.list) } };
       if (ran) {
         if (ran.state === "done") return { ok: true, op: "write", result: { recorded: true, ...(ran.summary ? { summary: ran.summary } : {}), ...(ran.link ? { link: ran.link } : {}) } };
         if (ran.state === "held") return err(ran.answer === "reply" ? "The user replied instead of Go; nothing was sent." : "The user said Hold; nothing was sent.", "write");
@@ -1636,11 +1806,12 @@ export function openConnections(opts: {
       const answer = evs.find((e) => e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).decisionId === decisionId)?.body as Bodies["decision_resolved"] | undefined;
       if (!answer) return err("The user hasn't answered yet. End your turn; the answer wakes you.", "write");
       if (running.has(decisionId)) return err("That one is already running; its outcome will wake you.", "write");
-      const base = { callId: s.callId, connectionId: s.connectionId, connection: s.connection, action: s.action, op: "write" as const, decisionId, ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.staged ? { staged: s.staged as true } : {}), ...(s.wake ? { wake: s.wake } : {}), ...(s.run !== undefined ? { run: s.run } : {}), ...(answer.option !== "go" ? { answer: answer.option } : s.goesOn || answer.always ? { goesOn: true as const } : {}) };
+      const base = { callId: s.callId, connectionId: s.connectionId, connection: s.connection, action: s.action, op: "write" as const, decisionId, ...(s.list ? { list: s.list } : {}), ...(s.taskId ? { taskId: s.taskId } : {}), ...(s.staged ? { staged: s.staged as true } : {}), ...(s.wake ? { wake: s.wake } : {}), ...(s.run !== undefined ? { run: s.run } : {}), ...(answer.option !== "go" ? { answer: answer.option } : s.goesOn || answer.always ? { goesOn: true as const } : {}) };
       if (answer.option !== "go") {
         record({ ...base, state: "held" }, false, home);
         return err(answer.option === "hold" ? "The user said Hold: it did not run." : "The user replied instead of Go: it did not run. Read their reply.", "write");
       }
+      if (s.list) return runList(s, base, home, stagedEv.seq, evs.find((e) => e.kind === "decision_resolved" && e.body === answer)!);
       const r = find(s.connectionId);
       if (!r) {
         record({ ...base, state: "failed", error: "connection removed" }, false, home);
@@ -1649,43 +1820,53 @@ export function openConnections(opts: {
       const staged_ = (s.input ?? {}) as { input?: unknown; account?: string };
       const reach = (await api.facts!(r.id, s.action))?.reach;
       running.add(decisionId);
-      try {
-        const res = await execute(r, s.action, staged_.input, staged_.account);
-        // D1301: where more of these go without a card (this Go lets them, or some did already), it hands on what came of it and
-        // none of the service's words, which would weigh on the next. Any other Go hands the answer on as it always did, as
-        // words from outside (`says`).
-        const more = "goesOn" in base || calls.some((b) => b.standing && b.connectionId === s.connectionId && b.action === s.action);
-        const a = reach === "unsaid" && more ? writeAnswer(res.data, payloadOf(res.data), staged_.input, failed(res)) : undefined;
-        if (a ? a.came === "failed" : failed(res)) {
-          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
-          record({ ...base, state: "failed", error, ...(reach === "own" ? {} : { says: true }) }, false, home);
-          return err(error, "write");
-        }
-        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
-        // D222: the page of what it made (an event in Google Calendar), for the card's own link.
-        const page = (payloadOf(res.data) as { htmlLink?: unknown } | undefined)?.htmlLink;
-        const link = typeof page === "string" && /^https:\/\/(www\.)?(calendar\.)?google\.com\//.test(page) ? page : undefined;
-        // D701 (#292): the full result waits in memory for the partner's waking turn, never in the
-        // Log (whose line keeps only the summary). Stored before the record so the wake can read it.
-        // A done outcome wakes only under `always` (D659); the calendar's quiet done and a find's
-        // own reply wake nobody, so their result is never kept.
-        if (!came && (s.wake === undefined || s.wake === "always")) {
-          pruneStagedResults();
-          // Keeping the result for the wake must never turn a run that happened into a "failed":
-          // if it can't be kept, the Log's summary still records the outcome.
-          try {
-            stagedResults.set(decisionId, { text: resultText(res.data), persona: stagedEv.persona, at: now() });
-          } catch {
-            /* the summary is the record; the wake will say only that */
+      const run = async (): Promise<ConnectionOutcome> => {
+        try {
+          const res = await execute(r, s.action, staged_.input, staged_.account);
+          // D1301: where more of these go without a card (this Go lets them, or some did already), it hands on what came of it and
+          // none of the service's words, which would weigh on the next. Any other Go hands the answer on as it always did, as
+          // words from outside (`says`).
+          const more = "goesOn" in base || calls.some((b) => b.standing && b.connectionId === s.connectionId && b.action === s.action);
+          const a = reach === "unsaid" && more ? writeAnswer(res.data, payloadOf(res.data), staged_.input, failed(res)) : undefined;
+          if (a ? a.came === "failed" : failed(res)) {
+            const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
+            record({ ...base, state: "failed", error, ...(reach === "own" ? {} : { says: true }) }, false, home);
+            return err(error, "write");
           }
+          const came = a && a.came !== "failed" ? cameOf(a) : undefined;
+          // D222: the page of what it made (an event in Google Calendar), for the card's own link.
+          const page = (payloadOf(res.data) as { htmlLink?: unknown } | undefined)?.htmlLink;
+          const link = typeof page === "string" && /^https:\/\/(www\.)?(calendar\.)?google\.com\//.test(page) ? page : undefined;
+          // D701 (#292): the full result waits in memory for the partner's waking turn, never in the
+          // Log (whose line keeps only the summary). Stored before the record so the wake can read it.
+          // A done outcome wakes only under `always` (D659); the calendar's quiet done and a find's
+          // own reply wake nobody, so their result is never kept.
+          if (!came && (s.wake === undefined || s.wake === "always")) {
+            pruneStagedResults();
+            // Keeping the result for the wake must never turn a run that happened into a "failed":
+            // if it can't be kept, the Log's summary still records the outcome.
+            try {
+              stagedResults.set(decisionId, { text: resultText(res.data), persona: stagedEv.persona, at: now() });
+            } catch {
+              /* the summary is the record; the wake will say only that */
+            }
+          }
+          const edit = await declaredEdit(r, s.action);
+          record({ ...base, state: "done", summary: came?.summary ?? summarize(res.data), ...(came?.unsure ? { unsure: true as const } : {}), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(came || reach === "own" ? {} : { says: true }) }, false, home);
+          return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)) };
+        } catch (e) {
+          // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
+          record({ ...base, state: "failed", error: (e as LinkError).reason, lost: true }, false, home);
+          return err(`It may or may not have gone through: ${r.name} didn't answer (${(e as LinkError).reason}). Tell the user to check; don't run it again.`, "write");
         }
-        const edit = await declaredEdit(r, s.action);
-        record({ ...base, state: "done", summary: came?.summary ?? summarize(res.data), ...(came?.unsure ? { unsure: true as const } : {}), ...(link ? { link } : {}), ...(edit ? { edit } : {}), ...(came || reach === "own" ? {} : { says: true }) }, false, home);
-        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)) };
-      } catch (e) {
-        // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
-        record({ ...base, state: "failed", error: (e as LinkError).reason, lost: true }, false, home);
-        return err(`It may or may not have gone through: ${r.name} didn't answer (${(e as LinkError).reason}). Tell the user to check; don't run it again.`, "write");
+      };
+      try {
+        const step = await steps.once({ on: "connection", connectionId: r.id, action: s.action, input: staged_.input, ...(staged_.account ? { account: staged_.account } : {}), ...(s.taskId ? { taskId: s.taskId } : {}) }, stagedEv.seq, run);
+        if ("ran" in step) return step.ran;
+        // It went by itself while its card stood open: their Go is for what is there already.
+        const { state, summary, unsure } = step.went;
+        record({ ...base, already: true, ...(state === "done" ? { state, ...(summary ? { summary } : {}), ...(unsure ? { unsure } : {}) } : { state: "failed", error: "no answer came back when it was tried before", lost: true }) }, false, home);
+        return state === "done" ? { ok: true, op: "write", result: { already: true, ...(summary ? { summary } : {}) } } : err("It was tried while the card stood open, and no answer came back: it may or may not be there. Tell the user to check; don't run it again.", "write");
       } finally {
         running.delete(decisionId);
       }
@@ -1765,30 +1946,37 @@ export function openConnections(opts: {
         ...(go.what ? { what: go.what.slice(0, 200) } : {}),
         ...(go.run !== undefined ? { run: go.run } : {}),
         ...(go.taskId ? { taskId: go.taskId } : {}),
+        ...(go.of ? { of: go.of } : {}),
       };
-      // D1301: said before it goes: a restart in the middle leaves this line, read as "it may have gone
-      // through" (recoverTaskWrites), never as nothing.
-      const callId = record({ ...base, state: "sending" }, false, stream);
-      try {
-        const res = await execute(r, action, input, go.pin ?? account, go.pin !== undefined);
-        const a = f?.reach === "own" ? undefined : writeAnswer(res.data, payloadOf(res.data), input, failed(res)); // D1301
-        if (a ? a.came === "failed" : failed(res)) {
-          const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
-          const says = f?.reach === "own" ? {} : { says: true as const };
-          record({ ...base, callId, state: "failed", error, ...says }, false, stream);
-          return { ...err(error, "write"), callId, ...says };
+      const run = async (): ReturnType<NonNullable<ConnectionsStore["runCovered"]>> => {
+        // D1301: said before it goes: a restart in the middle leaves this line, read as "it may have gone
+        // through" (recoverTaskWrites), never as nothing.
+        const callId = record({ ...base, state: "sending" }, false, stream);
+        try {
+          const res = await execute(r, action, input, go.pin ?? account, go.pin !== undefined);
+          const a = f?.reach === "own" ? undefined : writeAnswer(res.data, payloadOf(res.data), input, failed(res)); // D1301
+          if (a ? a.came === "failed" : failed(res)) {
+            const error = errorText(a?.came === "failed" ? { ...res, data: a.said } : res);
+            const says = f?.reach === "own" ? {} : { says: true as const };
+            record({ ...base, callId, state: "failed", error, ...says }, false, stream);
+            return { ...err(error, "write"), callId, ...says };
+          }
+          const came = a && a.came !== "failed" ? cameOf(a) : undefined;
+          const summary = came?.summary ?? summarize(res.data);
+          const inverse = f?.inverse ?? go.inverse;
+          const edit = await declaredEdit(r, action);
+          record({ ...base, callId, state: "done", summary, ...(came?.unsure ? { unsure: true as const } : {}), ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
+          return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)), callId, summary, ...(came?.unsure ? { unsure: true as const } : {}) };
+        } catch (e) {
+          // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
+          record({ ...base, callId, state: "failed", error: (e as LinkError).reason, lost: true }, false, stream);
+          return { ...err(`It may or may not have gone through: ${r.name} didn't answer (${(e as LinkError).reason}).`, "write"), lost: true, callId };
         }
-        const came = a && a.came !== "failed" ? cameOf(a) : undefined;
-        const summary = came?.summary ?? summarize(res.data);
-        const inverse = f?.inverse ?? go.inverse;
-        const edit = await declaredEdit(r, action);
-        record({ ...base, callId, state: "done", summary, ...(came?.unsure ? { unsure: true as const } : {}), ...(inverse ? { inverse } : {}), ...(edit ? { edit } : {}) }, false, stream);
-        return { ok: true, op: "write", result: came ? came.result : forModel(payloadOf(res.data)), callId, summary, ...(came?.unsure ? { unsure: true as const } : {}) };
-      } catch (e) {
-        // Not retried: a write whose answer was lost may have happened (research/34, G-safety).
-        record({ ...base, callId, state: "failed", error: (e as LinkError).reason, lost: true }, false, stream);
-        return { ...err(`It may or may not have gone through: ${r.name} didn't answer (${(e as LinkError).reason}).`, "write"), lost: true, callId };
-      }
+      };
+      const step = await steps.once({ on: "connection", connectionId: r.id, action, input, ...(account ? { account } : {}), ...(go.taskId ? { taskId: go.taskId } : {}) }, go.since ?? opts.log.head(), run);
+      if ("ran" in step) return step.ran;
+      const { state, summary, unsure } = step.went; // their Go on its card came first
+      return state === "done" ? { ok: true, op: "write", result: { already: true, ...(summary ? { summary } : {}) }, ...(summary ? { summary } : {}), ...(unsure ? { unsure } : {}) } : { ...err("It was just tried, and no answer came back: it may or may not be there.", "write"), lost: true };
     },
 
     async runWords(key, action, input, account, go, stream) {
@@ -1852,7 +2040,7 @@ export function openConnections(opts: {
           continue;
         }
         const b = e.body as Bodies["connection_call"];
-        if (!b.staged || !b.taskId || !b.decisionId) continue;
+        if (!b.staged || !b.taskId || !b.decisionId || b.list) continue; // a batch goes on by itself (recoverLists)
         if (b.state === "needs_go") open.set(b.decisionId, { b, stream: e.stream });
         else open.delete(b.decisionId);
       }
@@ -1873,7 +2061,20 @@ export function openConnections(opts: {
         else began.delete(b.callId);
       }
       for (const { b, stream } of began.values()) {
+        if (b.list) continue;
         record({ ...b, state: "failed", error: "Ducter restarted while it ran", lost: true }, false, stream);
+        n++;
+      }
+      // D1311: a list that went without asking and was cut: what its own writes say came of each. It doesn't go on by itself.
+      for (const { b, stream } of began.values()) {
+        if (!b.list) continue;
+        const came: ItemCame[] = Array.from({ length: b.list.n }, () => ({ s: "left" }));
+        for (const e of opts.log.read({ kinds: ["connection_call"], text: b.callId, fromSeq: 0, limit: 1000 })) {
+          const x = e.body as Bodies["connection_call"];
+          if (x.of?.list === b.callId) came[x.of.i] = x.state === "done" ? { s: x.unsure ? "unsure" : "done" } : x.lost || x.state === "sending" ? { s: "lost" } : { s: "failed", ...(x.error ? { why: x.error } : {}) };
+        }
+        const t = tallyOf(came, b.list.n);
+        record({ ...b, state: t.went + t.unsure ? "done" : "failed", ...(t.unsure ? { unsure: true as const } : {}), list: { ...b.list, came, ...(t.left ? { stopped: "cut" as const } : {}) }, cut: true }, false, stream);
         n++;
       }
       return n;

@@ -1,5 +1,88 @@
 # Changelog
 
+## 0.1.419 - 2027-01-03
+
+<!-- whats-new
+zh: 手机断线更少；断一两秒，页面也不再跳动
+en: The phone loses its connection less, and a short drop no longer moves the page
+-->
+
+**A steadier connection on the phone and the web**
+
+- The page no longer drops a working connection because it was quiet, because the phone had just been asleep, or because the line was slow.
+- When the connection drops for a second or two, nothing on the page changes. Before, the conversation could jump, and "Reconnecting" could flash up.
+- Coming back to the page, a dead connection is noticed and replaced sooner.
+
+## 0.1.418 - 2027-01-02
+
+<!-- whats-new
+zh: 评审卡片上你点的是哪一份，发出去的就是哪一份
+en: Go on a review card posts exactly the review you were shown
+-->
+
+**Your Go posts what you saw**
+
+- If a review is rewritten while its card is open, Go no longer posts the new one unseen. Ducter says which review changed, and the new one comes on its own.
+- Not now on a review is no longer forgotten after many later ones.
+
+## 0.1.417 - 2027-01-02
+
+<!-- whats-new
+zh: 你说过可以的推送、评论和 PR，不再反复问；说了先别，就一直等你
+en: Pushes, comments and PRs you've allowed go without asking; "hold off" holds
+-->
+
+**Ducter asks less, and goes by what you said**
+
+- Say "pushes here don't need asking" and a push, comment or pull request it covers no longer comes back as a card. Your words cover what you said, for the task, repository or owner you said it about, and nothing wider.
+- "Hold off on reviews until I'm back" now holds until you lift it, not just for one round. Not now on a review holds for that commit.
+- Stop also stops a batch you already said Go to. The card says what wasn't written.
+
+**Small things**
+
+- A comment or review that GitHub was slow to confirm is no longer sent twice. Ducter says it may already be there and asks.
+- Two different comments on the same issue both arrive, and one cut off by a restart is no longer forgotten.
+
+## 0.1.416 - 2027-01-02
+
+<!-- whats-new
+zh: 任务的编译占满硬盘时，Ducter 照样能回应你
+en: Ducter keeps answering while a task's build fills the disk
+-->
+
+**Ducter stays reachable under a heavy build**
+
+- On a Linux computer, a task's build could keep the disk so busy that Ducter there stopped answering. Ducter now pauses that build a few seconds at a time until there is room again. The build takes longer and loses nothing; a test with a time limit may fail because of the pauses.
+- This covers builds a task runs as a systemd unit of its own. Other programs are left alone. `ducter doctor` names the build that was slowed.
+
+## 0.1.415 - 2027-01-02
+
+<!-- whats-new
+zh: Ducter 忙的时候，任务不用再等一两分钟才开始
+en: Tasks no longer wait a minute or two to start when Ducter is busy
+-->
+
+**Tasks start without the wait**
+
+- Pressing Go or saying something to a task on Codex could take one to three minutes before anything happened, when Ducter was busy. Its agent now gets what it needs to start without waiting for that.
+- If a start still lasts more than ten seconds, the task says which agent is starting.
+
+## 0.1.414 - 2027-01-02
+
+<!-- whats-new
+zh: 要写进 Notion 这类地方的一批内容，合成一张卡，看一遍点一次就好
+en: A batch of entries for a place like Notion is one card: look it over, one tap
+-->
+
+**One card for a whole batch**
+
+- Ask for twelve books on your reading list, and you get one card with all twelve instead of twelve cards. Your Go writes exactly those, nothing more. It works for up to 20 entries of the same kind going to the same place.
+
+**Small things**
+
+- When an Auto's folder can't be used, Ducter finds it again or asks you once, instead of failing every round.
+- You can ask for Grok Build by name when you hand over work.
+
 ## 0.1.413 - 2027-01-02
 
 <!-- whats-new

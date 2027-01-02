@@ -24,14 +24,23 @@
 //     vouches for, whoever wrote them) asks once whether to go on (D1301); the permission stays, and after
 //     their Hold every next one is that question again until they say Go. WRITE_ERRORS_STOP errors in a row
 //     still take it back, and the turn's one line says so.
+// Several writes at once (D1311, write-list.ts) go through the same check, each counted after the ones before it.
+// All of them covered: they run, and no card. One that isn't, or more than the brake lets go: one card for the whole
+// list, whose Go is for exactly what it shows. What goes on a card's own Go was asked about, so it never counts as
+// written without asking, and what the burst's question says was written so far counts it like any other.
 // A run is what came of one message of theirs: the turn it opened, the turns its own writes' Go's
 // woke, and the tasks it was passed on to. The brake reads the Log (the covered calls, by the go's id and the run), so it holds across
 // restarts and keeps no store of its own.
+import { unsaidNote, heldWords, thereWords } from "@ducter/protocol/src/write-told.ts";
+import { LIST_ERRORS_STOP, listAsk, listText, tallyOf, type ItemCame, type ListHeld, type ListRecord, type WriteListAsk } from "@ducter/protocol/src/write-list.ts";
+import type { LangTag } from "@ducter/protocol/src/lang.ts";
 import { WRITE_BURST_MAX, WRITE_BURST_MINUTES, WRITE_ERRORS_STOP, WRITE_RUN_MORE, type AlwaysAsk, type Bodies, type EventKind, type StandingView, type WriteMore } from "@ducter/protocol";
-import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChecked, WriteFacts, WriteLook } from "@ducter/protocol/src/internal.ts";
+import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChecked, WriteFacts, WriteListAnswer, WriteLook } from "@ducter/protocol/src/internal.ts";
 import type { Always } from "./always.ts";
-import { standable, writeTarget } from "./connections.ts";
+import { stableJson, standable, writeTarget } from "./connections.ts";
 import type { StandingStore } from "./standing.ts";
+import type { ByRule, StepAsked } from "./their-word.ts";
+import { listItem, namedPlace, quotable, whyNotList } from "./write-list.ts";
 import { itemsIn, placeOf, reachesByInput, shapeOf } from "./write-reach.ts";
 
 /** A covered call recorded with one of these (the link's own reasons) got no answer: it may have happened. */
@@ -52,6 +61,8 @@ export interface WriteGoes {
   check(q: WriteAsked): Promise<WriteChecked>;
   /** check, then the write under the go it found, one at a time for each action. */
   attempt(q: WriteAsked, what: string): Promise<WriteChecked & { ran?: ConnectionOutcome & { lost?: boolean; says?: boolean }; stopped?: "errors" }>;
+  /** D1311: several writes of one action to one place, in one call. */
+  attemptList(q: Omit<WriteAsked, "input"> & { inputs: unknown[] }, lang?: LangTag): Promise<WriteListAnswer>;
   /** After a covered write: errors in a row stop the go. */
   ran(go: StandingView, ok: boolean): { stopped?: "errors" };
   /** The first time this go ran (the one-time line). */
@@ -70,13 +81,15 @@ interface Wrote {
 const serviceOf = (action: string) => /^([a-z0-9_-]+)\./i.exec(action)?.[1]?.toLowerCase();
 const lookOf = (b: Call): WriteLook => ({ connectionId: b.connectionId, ...(serviceOf(b.action) ? { service: serviceOf(b.action)! } : {}), ...(b.who ? { who: b.who } : {}), ...(b.names ? { names: true as const } : {}) });
 
-export function createWriteGoes(o: { log: LogStore; standing: StandingStore; connections: () => ConnectionsApi | undefined; always: () => Always | undefined; now: () => number }): WriteGoes {
+/** What a question may set going that is this kind of step: one of them open or refused, the write waits. */
+const WRITE_ACTS = ["message_person", "create_or_close_issue", "delete", "publish_or_deploy"];
+export function createWriteGoes(o: { log: LogStore; standing: StandingStore; connections: () => ConnectionsApi | undefined; always: () => Always | undefined; now: () => number; byRule: ByRule }): WriteGoes {
   /** This action's writes on this connection, oldest first. */
   const writes = (facts: Pick<WriteFacts, "connectionId" | "action">): Wrote[] => {
     const by = new Map<string, Wrote>();
     for (const e of o.log.read({ kinds: ["connection_call"], limit: 5000 })) {
       const b = e.body as Call;
-      if (b.op !== "write" || b.undoOf || b.connectionId !== facts.connectionId || b.action !== facts.action) continue;
+      if (b.op !== "write" || b.undoOf || b.list || b.already || b.connectionId !== facts.connectionId || b.action !== facts.action) continue;
       const had = by.get(b.callId);
       const kept = (b.input ?? undefined) as { input?: unknown; account?: string } | undefined;
       by.delete(b.callId); // in the order they ended
@@ -84,11 +97,19 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     }
     return [...by.values()];
   };
+  /** What a list that was cut wrote of this very one, or may have, when nothing did it since (D1311). */
+  const thereBefore = (all: Wrote[], input: unknown, account: string | undefined): "there" | "lost" | undefined => {
+    const whole = stableJson([input, account ?? ""]);
+    const b = all.findLast((r) => r.b.state !== "sending" && stableJson([r.input, r.account ?? ""]) === whole)?.b;
+    const list = b?.of?.list;
+    if (!list || !o.log.read({ kinds: ["connection_call"], text: list, fromSeq: 0, limit: 1000 }).some((e) => ((x) => x.callId === list && x.cut)(e.body as Call))) return undefined;
+    return b.lost || b.unsure ? "lost" : b.state === "done" ? "there" : undefined;
+  };
   const underGo = (goId: string): Wrote[] => {
     const by = new Map<string, Wrote>();
     for (const e of o.log.read({ kinds: ["connection_call"], limit: 5000 })) {
       const b = e.body as Call;
-      if (b.standing === goId && !b.undoOf) by.set(b.callId, { at: Date.parse(e.ts), seq: e.seq, b, input: undefined });
+      if (b.standing === goId && !b.undoOf && !b.list) by.set(b.callId, { at: Date.parse(e.ts), seq: e.seq, b, input: undefined });
     }
     return [...by.values()];
   };
@@ -178,12 +199,18 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     return was === undefined ? { run } : { ...rootOf(was), chained: true };
   };
 
-  const check = async (asks: WriteAsked): Promise<WriteChecked> => {
+  /** One account looked up once for a whole list; `ahead`: how many of it go before this one. */
+  interface Among {
+    facts: WriteFacts;
+    now?: { who: string; pin?: string };
+    ahead: number;
+  }
+  const check = async (asks: WriteAsked, among?: Among): Promise<WriteChecked> => {
     const q: WriteAsked = { ...asks, ...(asks.run !== undefined ? rootOf(asks.run) : {}) };
     const c = o.connections();
-    let facts = await c?.facts?.(q.connection, q.action);
+    let facts = among?.facts ?? (await c?.facts?.(q.connection, q.action));
     // Nobody vouches for it but what the catalog says of it, so that is asked again each time.
-    if (facts?.reach === "unsaid") facts = await c?.facts?.(q.connection, q.action, true);
+    if (!among && facts?.reach === "unsaid") facts = await c?.facts?.(q.connection, q.action, true);
     if (!c || !facts || !standable(facts)) return facts ? { facts } : {};
     const unsaid = facts.reach === "unsaid";
     // Whatever its schema said: this one mentions someone, or has a field nobody can read.
@@ -192,7 +219,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const inInput = (q.input as { connection?: unknown } | undefined)?.connection; // oo's own way to name an account
     const account = q.account ?? (unsaid && typeof inInput === "string" && inInput.trim() ? inInput.trim() : undefined);
     const { looks, outside, lent } = before(q);
-    const now = unsaid || looks.length ? await c.accountNow?.(q.connection, q.action, account) : undefined;
+    const now = among ? among.now : unsaid || looks.length ? await c.accountNow?.(q.connection, q.action, account) : undefined;
     if (unsaid && !now) return { facts }; // nobody can say which account it goes to
     const at = unsaid ? placeOf(q.input) : [];
     const service = serviceOf(facts.action);
@@ -217,14 +244,22 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
       // GQ4 counts Go's on the same action in the same connection (D601's where), and place.
       return { always: a.offer({ action: "connection_write", where: [[facts.connectionId, facts.action, ...at].join(" ")], conn }) };
     };
+    if (!unsaid) await o.standing.settled("connection_write", { connectionId: facts.connectionId, action: facts.action, ...(account ? { account } : {}) }); // D1282: words kept before they were ever read
     const go = o.standing.coversWrite(facts.connectionId, facts.action, account, { ...(unsaid ? { unsaid: { who: now!.who, ...(facts.form ? { form: facts.form } : {}), ...(shape ? { shape } : {}) } } : {}), ...(q.taskId ? { taskId: q.taskId } : {}) });
-    if (!go) return { facts, ...ran, ...offer() };
+    if (!go) {
+      const doubt = unsaid ? "" : o.standing.doubt("connection_write", { connectionId: facts.connectionId, action: facts.action, ...(account ? { account } : {}) });
+      return { facts, ...ran, ...(doubt ? { doubt } : {}), ...offer() };
+    }
     if (!own) return { facts, held: "read" };
     const all = writes(facts);
     const mine = all.filter((r) => r.b.standing === go.id);
     // The same write failed or got no answer before, and nothing did it since: it asks now (never retried on its own).
     const target = writeTarget(q.input, q.account);
-    const last = all.filter((r) => r.at >= o.now() - DAY_MS && (r.b.standing === go.id ? r.b.state !== "sending" : r.b.state === "done") && writeTarget(r.input, r.account) === target).at(-1);
+    const last = all.filter((r) => r.at >= o.now() - DAY_MS && (r.b.standing === go.id || r.b.of ? r.b.state !== "sending" : r.b.state === "done") && writeTarget(r.input, r.account) === target).at(-1);
+    const there = thereBefore(all, q.input, q.account);
+    if (there) return { facts, ...ran, held: there };
+    // One of a batch they said Go to: it just isn't done again without them.
+    if ((last?.b.state === "failed" || last?.b.unsure) && last.b.of && last.b.standing !== go.id) return { facts, ...ran };
     if (last?.b.state === "failed" || last?.b.unsure) return { facts, ...ran, held: last.b.unsure || last.b.lost || LOST.has(last.b.error ?? "") ? "lost" : "failed" };
     // Every row written under it counts, whoever wrote it, since the run began (where the service vouches for the
     // write, every call in the last minutes); and since their last Go on the burst's question, if that came later.
@@ -233,7 +268,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const a = asked(go.id, q);
     if (a.open) return { facts, ...ran, held: "stopped" };
     const more = a.go && (unsaid ? a.go.run === q.run : inWindow(a.go)) ? a.go : undefined;
-    const used = mine.filter((r) => inWindow(r) && r.seq > (more?.seq ?? 0)).reduce((n, r) => n + rows(r), 0);
+    const used = mine.filter((r) => inWindow(r) && r.seq > (more?.seq ?? 0)).reduce((n, r) => n + rows(r), among?.ahead ?? 0);
     const items = rows(q);
     if (!a.held && used + items <= (more?.left ?? WRITE_BURST_MAX)) return { facts, ...ran, covered: go };
     if (q.run === undefined) return { facts, held: "burst" };
@@ -253,21 +288,121 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
 
   // One at a time for each action: several asked for at once are counted, and stopped, like one after another.
   const line = new Map<string, Promise<unknown>>();
+  const inLine = async <T>(key: string, f: () => Promise<T>): Promise<T> => {
+    const prev = line.get(key);
+    let done!: () => void;
+    const mine = new Promise<void>((r) => (done = r));
+    const tail = (prev ?? Promise.resolve()).then(() => mine);
+    line.set(key, tail);
+    try {
+      await prev;
+      return await f();
+    } finally {
+      done();
+      if (line.get(key) === tail) line.delete(key);
+    }
+  };
+  /** A write, or a whole list of them, as the one way through asks about it (D1282): that kind of write, on that connection. */
+  const asks = (q: Pick<WriteAsked, "action" | "connection">, what: string, facts: () => WriteFacts | undefined): StepAsked => ({ question: `${what}?`, does: what, step: `${q.action} on the service ${q.connection}`, same: (d) => !!d.write && !d.write.more && d.write.action === q.action && [q.connection, facts()?.connection].includes(d.write.connection) });
   return {
-    check,
+    check: (q) => check(q),
     ran,
-    async attempt(q, what) {
-      const key = q.action;
-      const prev = line.get(key);
-      let done!: () => void;
-      const mine = new Promise<void>((r) => (done = r));
-      const tail = (prev ?? Promise.resolve()).then(() => mine);
-      line.set(key, tail);
-      try {
-        await prev;
-        const g = await check(q);
+    attemptList: (q, lang) =>
+      inLine(q.action, async (): Promise<WriteListAnswer> => {
+        const { inputs, ...one } = q;
+        const began = o.log.head();
+        const c = o.connections();
+        const facts = await c?.facts?.(q.connection, q.action, true);
+        if (!c || !facts) return { refused: "Ducter can't read what this action does right now" };
+        const why = whyNotList(facts, inputs);
+        if (why) return { refused: why };
+        const place = placeOf(inputs[0])[0]!;
+        const inInput = (inputs[0] as { connection?: unknown }).connection; // oo's own way to name an account
+        const account = q.account ?? (typeof inInput === "string" && inInput.trim() ? inInput.trim() : undefined);
+        const now = await c.accountNow?.(q.connection, q.action, account);
+        const unsaid = facts.reach === "unsaid";
+        // An account they or the model named is on the card only when the write is known to go there.
+        if ((unsaid || account) && !now) return { refused: account ? `this connection doesn't show an account "${account}" that it would go to; leave the account out, or name one it lists` : "nobody can say which account it goes to" };
+        const whole = c.nameOf?.(facts.connectionId, place) ?? namedPlace(place);
+        const name = whole && (quotable(whole) || undefined);
+        const words = listAsk(lang, { n: inputs.length, ...(name ? { where: name } : {}), connection: facts.connection, place: whole ?? place, ...(name && name !== whole ? { cut: true } : {}), ...(account ? { account } : {}) });
+        const seen: WriteChecked[] = [];
+        // One kept go for every one of them, or none of them goes by itself.
+        const covers = () => (c.runCovered && seen.length && seen.every((g) => g.covered?.id === seen[0]!.covered?.id) ? seen[0]!.covered : undefined);
+        const kept = await o.byRule({
+          ...(q.taskId ? { taskId: q.taskId } : {}),
+          acts: WRITE_ACTS,
+          q: asks(q, words.goLabel, () => facts),
+          first: async () => {
+            for (const [ahead, input] of inputs.entries()) seen.push(await check({ ...one, ...(account ? { account } : {}), input }, { facts, ...(now ? { now } : {}), ahead }));
+          },
+          go: () => o.standing.list().find((s) => s.id === covers()?.id),
+        });
+        if (seen.some((g) => g.held === "stopped")) return { stopped: true };
+        const items = inputs.map((x) => listItem(x, lang));
+        const run = seen.find((g) => g.run !== undefined)?.run;
+        const go = covers();
+        if (go && kept && c.runCovered) {
+          const list = "l_" + crypto.randomUUID().replaceAll("-", "").slice(0, 10);
+          const came: ItemCame[] = [];
+          let revoked = false;
+          let wrong = 0;
+          let said: ListHeld | undefined;
+          const titles = items.map((x) => x.title);
+          const mark = { id: list, standing: go.id, said: go.text, ...(go.by === "tap" ? { tapped: true } : {}), ...(q.taskId ? { taskId: q.taskId } : {}), ...(run !== undefined ? { run } : {}) };
+          // With a way back, each one keeps its own line and its own Undo in Done for you.
+          const body: ListRecord = { n: inputs.length, ...(name ? { where: name } : {}), titles, ...(lang ? { lang } : {}), ...(facts.inverse || go.conn?.inverse ? { apart: true as const } : {}) };
+          c.listRecord?.(q.connection, q.action, body, mark); // there before any of them: a cut is told from it (D1282)
+          for (const [i, input] of inputs.entries()) {
+            // What they said or stopped since the last one went holds the rest (D1282).
+            if (!revoked && wrong < LIST_ERRORS_STOP && !said && !(await kept.yet())) said = kept.why();
+            if (revoked || said || wrong >= LIST_ERRORS_STOP) {
+              came.push({ s: "left" });
+              continue;
+            }
+            const r = await c.runCovered(q.connection, q.action, input, account, {
+              standing: go.id,
+              said: go.text,
+              ...(go.by === "tap" ? { tapped: true } : {}),
+              ...(go.conn?.inverse?.by === "you" ? { inverse: go.conn.inverse.action } : {}),
+              what: items[i]!.title,
+              ...(run !== undefined ? { run } : {}),
+              ...(q.taskId ? { taskId: q.taskId } : {}),
+              ...(now?.pin && go.conn?.who ? { pin: now.pin } : {}),
+              of: { list, i, n: inputs.length },
+              since: began,
+            });
+            came.push(r.ok ? { s: r.unsure ? "unsure" : "done" } : r.lost ? { s: "lost" } : { s: "failed", ...(r.error ? { why: r.error } : {}) });
+            wrong = r.ok ? 0 : wrong + 1;
+            revoked = !!ran(go, r.ok).stopped;
+          }
+          Object.assign(body, { came, ...(tallyOf(came).left ? { stopped: said ?? "errors" } : {}) });
+          c.listRecord?.(q.connection, q.action, body, mark);
+          c.closeWent?.(q.connection, q.action, q.taskId);
+          return { ran: body, go, ...(revoked ? { revoked } : {}) };
+        }
+        const all = writes(facts);
+        const was = inputs.map((x) => thereBefore(all, x, account));
+        const named = (s: "there" | "lost") => ((xs) => (xs.length ? thereWords(lang, s, xs) : ""))(items.flatMap((x, i) => (was[i] === s ? [x.title] : [])));
+        const failedBefore = seen.find((g, i) => g.held === "lost" && !was[i]) ?? seen.find((g) => g.held === "failed");
+        const note = [named("there"), named("lost"), failedBefore ? heldWords(lang, failedBefore.held as "lost" | "failed", facts.connection).trim() : "", unsaid ? unsaidNote(lang, facts.connection) : ""].filter(Boolean).join("\n");
+        const list: WriteListAsk = { n: inputs.length, ...(name ? { where: name } : {}), items, ...(words.facts.length ? { facts: words.facts } : {}), ...(note ? { note } : {}) };
+        return { card: { ask: words.ask, goLabel: words.goLabel, question: listText(lang, { list, ask: words.ask, connection: facts.connection }), list, ...(account ? { account } : {}), ...(unsaid ? { who: now!.who } : {}), ...(run !== undefined ? { run } : {}) } };
+      }),
+    attempt: (q, what) =>
+      inLine(q.action, async () => {
+        let g: WriteChecked = {};
+        const since = o.log.head();
+        const kept = await o.byRule({
+          ...(q.taskId ? { taskId: q.taskId } : {}),
+          acts: WRITE_ACTS,
+          q: asks(q, what, () => g.facts),
+          first: async () => void (g = await check(q)),
+          go: () => o.standing.list().find((s) => s.id === g.covered?.id),
+        });
         const c = o.connections();
         if (!g.covered || !c?.runCovered) return g;
+        if (!kept) return { ...g, covered: undefined }; // they said something about it: it goes on a card
         const go = g.covered;
         const r = await c.runCovered(q.connection, q.action, q.input, q.account, {
           standing: go.id,
@@ -278,13 +413,11 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
           ...(g.run !== undefined ? { run: g.run } : {}),
           ...(q.taskId ? { taskId: q.taskId } : {}),
           ...(g.account && go.conn?.who ? { pin: g.account } : {}),
+          since,
         });
+        if (r.ok) c.closeWent?.(q.connection, q.action, q.taskId);
         return { ...g, ran: r, ...ran(go, r.ok) };
-      } finally {
-        done();
-        if (line.get(key) === tail) line.delete(key);
-      }
-    },
+      }),
     firstUse: (id) => o.standing.firstUse(id),
   };
 }

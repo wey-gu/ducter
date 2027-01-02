@@ -8,6 +8,7 @@
 //           arrives: 这台改好了「界面语言」, English, 撤销 (back to what this page had), then
 //           这台改回去了「界面语言」. On any other device: 「界面语言」每台设备各自设, 这台用英文 (on the
 //           tap), or 这台：English when it already is.
+//   kept    记下了：推送它自己的分支不用先问, 在所有任务里, 收回 (D1282: the step and how wide, Settings' own words)
 //   where   「Telegram」要你自己在设置里弄, 在设置里打开 (D663's jump, landed on its row)
 // The words name the setting as its pane draws it (setfind.ts's index), never words from the home.
 import type { Bodies, LogEvent } from "@ducter/protocol";
@@ -18,6 +19,7 @@ import { spoken } from "./format.ts";
 import { entryTitle, jumpTo, SET_INDEX } from "./setfind.ts";
 import { savedDensity, savedPaper, setDensity, setPaper, type Density } from "./settings-more.tsx";
 import { readbackOn, setReadbackOn } from "./voice.tsx";
+import { standingStep, standingWhere } from "./partner-story.tsx";
 import type { Paper } from "./theme.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -30,7 +32,7 @@ export function setLinesFor(e: Entry): Line[] {
   const S = A.S;
   const last = [...S.channel].reverse().find((x) => (x.ai?.replyTo ?? x.job?.ack?.replyTo) === replyTo);
   if (last !== e) return [];
-  return S.setLines.filter((n) => n.replyTo === replyTo && n.did !== "undone" && S.lastUserSeq < n.seq && SET_INDEX.some((x) => x.id === n.id));
+  return S.setLines.filter((n) => n.replyTo === replyTo && n.did !== "undone" && S.lastUserSeq < n.seq && (n.kept || SET_INDEX.some((x) => x.id === n.id)));
 }
 
 /** A device's own setting as this page keeps it: its value now, the write its Settings row makes, the value's words. */
@@ -75,6 +77,28 @@ A.ownLines = applyOwnLines;
 const undoneOf = (seq: number) => A.S.setLines.some((n) => n.did === "undone" && n.of === seq);
 
 export function SetLine({ n }: { n: Line }) {
+  // D1282: a permission just kept: the step and exactly how wide, as Settings says it; 收回 is Settings' own word for it.
+  if (n.did === "kept" && n.kept) {
+    const step = standingStep(n.kept);
+    const where = standingWhere(n.kept);
+    if (undoneOf(n.seq))
+      return (
+        <div class="proof noted-line undone set-said">
+          <span class="mk">{t("standing.revoked")}</span>
+        </div>
+      );
+    return (
+      <div class="proof noted-line set-said kept">
+        <span class="mk">{t("setsaid.kept", step)}</span>
+        <span class="wide">
+          {where && <span class="nq">{where}</span>}
+          <button class="qlink" aria-label={spoken(A.L, t("standing.revoke"), step)} onClick={() => A.send({ t: "setting_undo", seq: n.seq })}>
+            {t("standing.revoke")}
+          </button>
+        </span>
+      </div>
+    );
+  }
   const e = SET_INDEX.find((x) => x.id === n.id)!;
   const title = entryTitle(e);
   // D1073 (#782): rules dropped because the person said so: each rule in its own words, Undo puts them back.

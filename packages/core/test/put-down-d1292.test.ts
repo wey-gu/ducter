@@ -24,7 +24,7 @@ const flush = async () => {
   for (let i = 0; i < 8; i++) await tick();
 };
 
-function setup() {
+function setup(away?: (taskId: string) => boolean) {
   const t = tempDir();
   stops.push(t.cleanup);
   const clock = new FakeClock();
@@ -32,7 +32,7 @@ function setup() {
   const log = openLog({ path, persona: "default", clock });
   const tasks = createRegistry(log, clock);
   const forwarded: string[] = [];
-  const decisions = createDecisions({ log, tasks, clock, onDecision: (_id, text) => void forwarded.push(text) });
+  const decisions = createDecisions({ log, tasks, clock, onDecision: (_id, text) => void forwarded.push(text), ...(away ? { away } : {}) });
   return { path, clock, log, tasks, decisions, forwarded };
 }
 type S = ReturnType<typeof setup>;
@@ -72,6 +72,18 @@ test("put down: it asks nowhere, is still open in the Log, and is back once with
   s.decisions.decide(id, "go"); // still answerable
   await flush();
   expect(s.forwarded).toHaveLength(1);
+});
+
+test("put aside: no word of theirs is taken for its Go until it is back (D1282)", async () => {
+  let away = true;
+  const s = setup(() => away);
+  const id = await ask(s);
+  expect(s.decisions.stands(id)).toBe("aside");
+  expect(() => s.decisions.goOnTheirWord(id, { said: "推吧" })).toThrow();
+  expect(n(s, "decision_resolved")).toBe(0);
+  away = false;
+  s.decisions.goOnTheirWord(id, { said: "推吧" });
+  expect(s.decisions.stands(id)).toBe("over");
 });
 
 test("put down with a countdown running: nothing runs meanwhile, and it counts whole again once it is back", async () => {

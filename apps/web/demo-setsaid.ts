@@ -24,7 +24,13 @@ core.settingTalk.change({ id: "theme", value: "dark", replyTo: u2.seq });
 core.settingTalk.change({ id: "telegram", replyTo: u2.seq });
 say("partner", zh ? "深色每台设备各自设，点下面那行就换。Telegram 要用你自己的机器人密钥，得你在设置里连。" : "Each device keeps its own look: tap the line below to switch this one. Telegram needs your own bot key, so that one's yours in Settings.", u2.seq);
 // DEMO_STAGE=look ends on the look and the chat app (their lines still fresh); the default goes on to quiet hours.
-if (process.env.DEMO_STAGE !== "look") {
+// DEMO_STAGE=kept: two permissions kept on what they said, one everywhere and one for an owner (D1282).
+if (process.env.DEMO_STAGE === "kept") {
+  const u = say("user", zh ? "检查挂了你直接重跑；acme 的分支也直接推，都别再问我了" : "Just rerun checks when they fail, and push acme's branches too. Stop asking me.");
+  for (const k of [{ action: "ci_rerun" }, { action: "branch_push", orgs: ["acme"] }] as const)
+    core.settingTalk.kept({ standing: { id: `st_${k.action}`, ...k, orgs: "orgs" in k ? [...k.orgs] : undefined, text: "", createdAt: new Date().toISOString() }, persona: "default", replyTo: u.seq });
+  say("partner", zh ? "好，检查挂了我直接重跑，acme 的分支我直接推。" : "Will do: I'll rerun failed checks and push acme's branches myself.", u.seq);
+} else if (process.env.DEMO_STAGE !== "look") {
   const u3 = say("user", zh ? "晚上 11 点到早上 8 点别吵我" : "Don't ping me between 11pm and 8am.");
   core.settingTalk.change({ id: "quiet", value: "23:00-08:00", replyTo: u3.seq });
   say("partner", zh ? "好，晚上 11 点到早上 8 点我不吵你，醒来一起告诉你。" : "Got it: quiet from 11pm to 8am, and I'll tell you everything after.", u3.seq);

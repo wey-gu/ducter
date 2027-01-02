@@ -83,6 +83,10 @@ export function withSources(store: ConnectionsStore, sources: SourcesStore, log:
       const s = find(key);
       return s ? { ok: false, error: NEVER_WRITES(s.name) } : store.stage(key, action, input, decisionId, account, o);
     },
+    stageList(key, action, inputs, decisionId, o) {
+      const s = find(key);
+      return s ? { ok: false, error: NEVER_WRITES(s.name) } : store.stageList!(key, action, inputs, decisionId, o);
+    },
     async facts(key, action, fresh) {
       return find(key) ? undefined : store.facts?.(key, action, fresh);
     },

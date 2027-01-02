@@ -225,7 +225,7 @@ export function DayCard({ g }: { g: CalGlance }) {
 
 // ---------- 6.2 the change card ----------
 
-const goWent = (d: DecisionState) => d.resolved?.option === "go" || (!d.resolved && d.pending === "go");
+export const goWent = (d: DecisionState) => d.resolved?.option === "go" || (!d.resolved && d.pending === "go");
 
 /** Hold, by what would change: a cancel's dismiss never reads 取消 (D212). */
 export const calHold = (c: CalChange) => t(`cal.hold.${c.kind}`);

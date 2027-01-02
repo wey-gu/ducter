@@ -31,7 +31,7 @@ export function DeviceSignInBody({ d, about, compact }: { d: DecisionState; abou
   };
   return (
     <div class={`dsi${open && out ? " out" : ""}`}>
-      {!compact && <div class="q">{t("dsi.title", s.service)}</div>}
+      {!compact && <div class="q">{s.on ? d.question : t("dsi.title", s.service)}</div>}
       {open && <div class="dl dsi-line">{out ? t("dsi.expired") : t(s.code ? "dsi.line" : "dsi.line.nocode", s.service)}</div>}
       {open && s.code && <CodeToCopy code={s.code} label={t("dsi.code")} copied={copied} off={out} />}
       {open ? (

@@ -923,7 +923,7 @@ test("a start on the worker logs its steps and durations and sends them back wit
   const harness = { start: async () => ((at += 521_400), session as any), available: async () => [] };
   const host = createWorkerHost({ dataDir: join(dir, "w4"), harness, mainBase: "http://main", deviceToken: "dvc", send: (f) => sent.push(f), log: (l) => lines.push(l), now: () => at });
   await host.handle({ t: "req", id: 7, op: "start", args: { key: "k2", spec: { harness: "codex", cwd: "/w/mem", mcp: [], resumeSessionId: "thr-2" } } });
-  expect(sent.find((f) => f.id === 7).result).toEqual({ sessionId: "thr-2", canSteer: true, canCompact: false, steps });
+  expect(sent.find((f) => f.id === 7).result).toEqual({ sessionId: "thr-2", canSteer: true, canCompact: false, steps, ms: 521_400 });
   expect(lines).toEqual(["session start (codex resume) in /w/mem", "session start (codex resume) took 8 m 41 s: runtime 12 ms, open (resume) 8 m 41 s"]);
   const failing = createWorkerHost({ dataDir: join(dir, "w5"), harness: { start: async () => ((at += 30_000), Promise.reject(new Error("codex did not answer"))), available: async () => [] }, mainBase: "http://main", deviceToken: "dvc", send: (f) => sent.push(f), log: (l) => lines.push(l), now: () => at });
   await failing.handle({ t: "req", id: 8, op: "start", args: { key: "k3", spec: { harness: "codex", cwd: "/w/mem", mcp: [] } } });
@@ -1034,5 +1034,28 @@ test("D1094: a linked file on a worker is sent once, gzipped, and small ones com
   await runner.filesAhead!([join(at, "note.md")], card.taskId);
   expect(calls.length).toBe(n + 1);
   expect((await runner.fileOpen!(join(at, "note.md"))).bytes).toBe(6);
+  await runner.dispose();
+});
+
+test("D1315: the task that works in a folder hears about its unit before its next input, once on a computer, and no turn begins for it", async () => {
+  const inputs: string[] = [];
+  const turn = async (t: ScriptedTurn) => {
+    inputs.push(String(t.input));
+    await t.tool("mcp__ducter__report_to_main", "{}", () => core.call("report_to_main", { state: "done", summary: "built" }, "tskheld01"));
+  };
+  const runner = createRunner(core, { harness: createOarHarnessPort({ loadRuntime: async () => scriptedRuntime({ id: "claude", turn }) }), newId: () => "tskheld01" });
+  const { taskId } = await runner.openTask({ persona: "p1", title: "Build it", brief: "build the crate" });
+  await runner.whenStarted(taskId);
+  await waitFor(() => core.tasks.get(taskId)?.residency === "warm", "its first turn ended");
+  const { cwd } = runner.sessionOf!(taskId)!;
+  const before = inputs.length;
+  runner.tellAt!("w1", cwd, "HELD elsewhere");
+  runner.tellAt!("local", `${cwd}x`, "HELD beside");
+  for (const _ of [1, 2]) runner.tellAt!("local", `${cwd}/repo/target`, "HELD here");
+  await Bun.sleep(50);
+  expect(inputs.length).toBe(before);
+  await runner.send(taskId, "go on", "turn", "user");
+  await waitFor(() => inputs.length > before, "its next turn");
+  expect(inputs.at(-1)!.match(/HELD \w+/g)).toEqual(["HELD here"]);
   await runner.dispose();
 });

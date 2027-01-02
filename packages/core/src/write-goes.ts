@@ -31,13 +31,13 @@
 // A run is what came of one message of theirs: the turn it opened, the turns its own writes' Go's
 // woke, and the tasks it was passed on to. The brake reads the Log (the covered calls, by the go's id and the run), so it holds across
 // restarts and keeps no store of its own.
-import { unsaidNote, heldWords } from "@ducter/protocol/src/write-told.ts";
-import { LIST_ERRORS_STOP, listAsk, listText, tallyOf, type ItemCame, type ListRecord, type WriteListAsk } from "@ducter/protocol/src/write-list.ts";
+import { unsaidNote, heldWords, thereWords } from "@ducter/protocol/src/write-told.ts";
+import { LIST_ERRORS_STOP, listAsk, listText, tallyOf, type ItemCame, type ListHeld, type ListRecord, type WriteListAsk } from "@ducter/protocol/src/write-list.ts";
 import type { LangTag } from "@ducter/protocol/src/lang.ts";
 import { WRITE_BURST_MAX, WRITE_BURST_MINUTES, WRITE_ERRORS_STOP, WRITE_RUN_MORE, type AlwaysAsk, type Bodies, type EventKind, type StandingView, type WriteMore } from "@ducter/protocol";
 import type { ConnectionOutcome, ConnectionsApi, LogStore, WriteAsked, WriteChecked, WriteFacts, WriteListAnswer, WriteLook } from "@ducter/protocol/src/internal.ts";
 import type { Always } from "./always.ts";
-import { standable, writeTarget } from "./connections.ts";
+import { stableJson, standable, writeTarget } from "./connections.ts";
 import type { StandingStore } from "./standing.ts";
 import type { ByRule, StepAsked } from "./their-word.ts";
 import { listItem, namedPlace, quotable, whyNotList } from "./write-list.ts";
@@ -89,13 +89,21 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     const by = new Map<string, Wrote>();
     for (const e of o.log.read({ kinds: ["connection_call"], limit: 5000 })) {
       const b = e.body as Call;
-      if (b.op !== "write" || b.undoOf || b.list || b.connectionId !== facts.connectionId || b.action !== facts.action) continue;
+      if (b.op !== "write" || b.undoOf || b.list || b.already || b.connectionId !== facts.connectionId || b.action !== facts.action) continue;
       const had = by.get(b.callId);
       const kept = (b.input ?? undefined) as { input?: unknown; account?: string } | undefined;
       by.delete(b.callId); // in the order they ended
       by.set(b.callId, { at: Date.parse(e.ts), seq: e.seq, b, input: kept ? kept.input : had?.input, ...((kept?.account ?? had?.account) ? { account: kept?.account ?? had?.account } : {}) });
     }
     return [...by.values()];
+  };
+  /** What a list that was cut wrote of this very one, or may have, when nothing did it since (D1311). */
+  const thereBefore = (all: Wrote[], input: unknown, account: string | undefined): "there" | "lost" | undefined => {
+    const whole = stableJson([input, account ?? ""]);
+    const b = all.findLast((r) => r.b.state !== "sending" && stableJson([r.input, r.account ?? ""]) === whole)?.b;
+    const list = b?.of?.list;
+    if (!list || !o.log.read({ kinds: ["connection_call"], text: list, fromSeq: 0, limit: 1000 }).some((e) => ((x) => x.callId === list && x.cut)(e.body as Call))) return undefined;
+    return b.lost || b.unsure ? "lost" : b.state === "done" ? "there" : undefined;
   };
   const underGo = (goId: string): Wrote[] => {
     const by = new Map<string, Wrote>();
@@ -248,6 +256,8 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     // The same write failed or got no answer before, and nothing did it since: it asks now (never retried on its own).
     const target = writeTarget(q.input, q.account);
     const last = all.filter((r) => r.at >= o.now() - DAY_MS && (r.b.standing === go.id || r.b.of ? r.b.state !== "sending" : r.b.state === "done") && writeTarget(r.input, r.account) === target).at(-1);
+    const there = thereBefore(all, q.input, q.account);
+    if (there) return { facts, ...ran, held: there };
     // One of a batch they said Go to: it just isn't done again without them.
     if ((last?.b.state === "failed" || last?.b.unsure) && last.b.of && last.b.standing !== go.id) return { facts, ...ran };
     if (last?.b.state === "failed" || last?.b.unsure) return { facts, ...ran, held: last.b.unsure || last.b.lost || LOST.has(last.b.error ?? "") ? "lost" : "failed" };
@@ -300,6 +310,7 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
     attemptList: (q, lang) =>
       inLine(q.action, async (): Promise<WriteListAnswer> => {
         const { inputs, ...one } = q;
+        const began = o.log.head();
         const c = o.connections();
         const facts = await c?.facts?.(q.connection, q.action, true);
         if (!c || !facts) return { refused: "Ducter can't read what this action does right now" };
@@ -336,10 +347,15 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
           const came: ItemCame[] = [];
           let revoked = false;
           let wrong = 0;
-          let said = false;
+          let said: ListHeld | undefined;
+          const titles = items.map((x) => x.title);
+          const mark = { id: list, standing: go.id, said: go.text, ...(go.by === "tap" ? { tapped: true } : {}), ...(q.taskId ? { taskId: q.taskId } : {}), ...(run !== undefined ? { run } : {}) };
+          // With a way back, each one keeps its own line and its own Undo in Done for you.
+          const body: ListRecord = { n: inputs.length, ...(name ? { where: name } : {}), titles, ...(lang ? { lang } : {}), ...(facts.inverse || go.conn?.inverse ? { apart: true as const } : {}) };
+          c.listRecord?.(q.connection, q.action, body, mark); // there before any of them: a cut is told from it (D1282)
           for (const [i, input] of inputs.entries()) {
             // What they said or stopped since the last one went holds the rest (D1282).
-            if (!revoked && wrong < LIST_ERRORS_STOP && !said) said = !(await kept.yet());
+            if (!revoked && wrong < LIST_ERRORS_STOP && !said && !(await kept.yet())) said = kept.why();
             if (revoked || said || wrong >= LIST_ERRORS_STOP) {
               came.push({ s: "left" });
               continue;
@@ -354,24 +370,29 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
               ...(q.taskId ? { taskId: q.taskId } : {}),
               ...(now?.pin && go.conn?.who ? { pin: now.pin } : {}),
               of: { list, i, n: inputs.length },
+              since: began,
             });
             came.push(r.ok ? { s: r.unsure ? "unsure" : "done" } : r.lost ? { s: "lost" } : { s: "failed", ...(r.error ? { why: r.error } : {}) });
             wrong = r.ok ? 0 : wrong + 1;
             revoked = !!ran(go, r.ok).stopped;
           }
-          const body: ListRecord = { n: inputs.length, ...(name ? { where: name } : {}), titles: items.map((x) => x.title), ...(lang ? { lang } : {}), came, ...(tallyOf(came).left ? { stopped: said ? ("said" as const) : ("errors" as const) } : {}) };
-          // With a way back, each one keeps its own line and its own Undo in Done for you.
-          if (!facts.inverse && !go.conn?.inverse) c.listEnded?.(q.connection, q.action, body, { id: list, standing: go.id, said: go.text, ...(go.by === "tap" ? { tapped: true } : {}), ...(q.taskId ? { taskId: q.taskId } : {}), ...(run !== undefined ? { run } : {}) });
+          Object.assign(body, { came, ...(tallyOf(came).left ? { stopped: said ?? "errors" } : {}) });
+          c.listRecord?.(q.connection, q.action, body, mark);
+          c.closeWent?.(q.connection, q.action, q.taskId);
           return { ran: body, go, ...(revoked ? { revoked } : {}) };
         }
-        const failedBefore = seen.find((g) => g.held === "lost") ?? seen.find((g) => g.held === "failed");
-        const note = [failedBefore ? heldWords(lang, failedBefore.held as "lost" | "failed", facts.connection).trim() : "", unsaid ? unsaidNote(lang, facts.connection) : ""].filter(Boolean).join("\n");
+        const all = writes(facts);
+        const was = inputs.map((x) => thereBefore(all, x, account));
+        const named = (s: "there" | "lost") => ((xs) => (xs.length ? thereWords(lang, s, xs) : ""))(items.flatMap((x, i) => (was[i] === s ? [x.title] : [])));
+        const failedBefore = seen.find((g, i) => g.held === "lost" && !was[i]) ?? seen.find((g) => g.held === "failed");
+        const note = [named("there"), named("lost"), failedBefore ? heldWords(lang, failedBefore.held as "lost" | "failed", facts.connection).trim() : "", unsaid ? unsaidNote(lang, facts.connection) : ""].filter(Boolean).join("\n");
         const list: WriteListAsk = { n: inputs.length, ...(name ? { where: name } : {}), items, ...(words.facts.length ? { facts: words.facts } : {}), ...(note ? { note } : {}) };
         return { card: { ask: words.ask, goLabel: words.goLabel, question: listText(lang, { list, ask: words.ask, connection: facts.connection }), list, ...(account ? { account } : {}), ...(unsaid ? { who: now!.who } : {}), ...(run !== undefined ? { run } : {}) } };
       }),
     attempt: (q, what) =>
       inLine(q.action, async () => {
         let g: WriteChecked = {};
+        const since = o.log.head();
         const kept = await o.byRule({
           ...(q.taskId ? { taskId: q.taskId } : {}),
           acts: WRITE_ACTS,
@@ -392,7 +413,9 @@ export function createWriteGoes(o: { log: LogStore; standing: StandingStore; con
           ...(g.run !== undefined ? { run: g.run } : {}),
           ...(q.taskId ? { taskId: q.taskId } : {}),
           ...(g.account && go.conn?.who ? { pin: g.account } : {}),
+          since,
         });
+        if (r.ok) c.closeWent?.(q.connection, q.action, q.taskId);
         return { ...g, ran: r, ...ran(go, r.ok) };
       }),
     firstUse: (id) => o.standing.firstUse(id),

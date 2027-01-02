@@ -123,6 +123,10 @@ const hasReview = (x: { body?: string; notes: PreReadNote[] }) => x.notes.length
 /** D528: the formal review requests of a round (not the PRs that only mention the person). */
 const formalOf = (prs: RoundPr[] | undefined): string[] => (prs ?? []).filter((p) => !p.mention).map((p) => p.ref);
 /** D528: a request said once: the same PR at the same head is never said again. */
+/** One commit, named in full or short. */
+const sameCommit = (a: string, b: string) => a.startsWith(b) || b.startsWith(a);
+/** When they tapped Not now on a review of this pull request at the commit it is at now; a commit nobody can name may be that one. */
+const leftOf = (x: Pick<PreRead, "nos" | "head">): string | undefined => x.nos?.findLast((n) => !n.head || !x.head || sameCommit(n.head, x.head))?.at;
 const toldKey = (p: RoundPr) => `${p.ref}@${p.head ?? ""}`;
 
 const fresh = (): State => ({ verdicts: {}, chosen: {}, items: [], queue: [], handed: {}, reads: {} });
@@ -147,8 +151,10 @@ export interface PileDeps {
   sources: () => PileSource[];
   /** The open count across them (GitHub's true total), from the service's last look. */
   open: () => { open: number; atLeast?: boolean };
+  /** This very review was begun and cut: it may be on GitHub already. */
+  maybeThere?: (ref: string, text: string) => boolean;
   /** The service's one path out: a write, logged as source_write (Done for you). */
-  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
+  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string; /** Where in the Log its asker began, when no card asked. */ since?: number }) => Promise<WriteResult>;
   /** D413: what the person said may go without asking (不用问我的): the review posting it covers. */
   standing?: { /** The one way through for a step nobody is asked about (their-word.ts). */ byRule: ByRule; allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
   /** Open a task for a to-do and bind it (the person handed it over). */
@@ -187,6 +193,7 @@ const W = {
     closeGo: "关掉",
     closeHold: "先不关",
     roundQ: "{n} 个 PR 的评审写好了，发到 GitHub？",
+    maybe: "上次发到一半 Ducter 停了，可能有的已经发出去了。",
     roundQ1: "1 个 PR 的评审写好了，发到 GitHub？",
     roundGo: "发到 GitHub",
     roundHold: "先不发",
@@ -234,6 +241,7 @@ const W = {
     closeGo: "Close them",
     closeHold: "Not now",
     roundQ: "{n} PR reviews are written. Post them to GitHub?",
+    maybe: "Ducter stopped partway last time, so some of this may already be there. ",
     roundQ1: "1 PR review is written. Post it to GitHub?",
     roundGo: "Post to GitHub",
     roundHold: "Not now",
@@ -837,7 +845,7 @@ export function createPile(d: PileDeps): Pile {
     const n = items.length;
     const body: Bodies["decision"] = {
       decisionId: newId(),
-      question: n === 1 ? w.roundQ1 : fill(w.roundQ, { n }),
+      question: `${unsent.some((x) => d.maybeThere?.(x.ref, reviewText(x))) ? w.maybe : ""}${n === 1 ? w.roundQ1 : fill(w.roundQ, { n })}`,
       goLabel: w.roundGo,
       holdLabel: w.roundHold,
       defaultOption: "hold",
@@ -859,6 +867,7 @@ export function createPile(d: PileDeps): Pile {
    */
   const postStanding = async (taskId: string, justSaid = false): Promise<{ ref: string; link?: string }[]> => {
     if (!d.standing) return [];
+    const since = d.log.head();
     const went: { ref: string; link?: string; standing: string }[] = [];
     // D495: every draft the round made where the permission holds, a mention too: the routine
     // reviews what the person asked it to, and code never narrows what they said.
@@ -869,17 +878,17 @@ export function createPile(d: PileDeps): Pile {
       const refs = xs.map((x) => x.ref).join(", ");
       const step = `post the review of ${refs}, and of no other pull request (a line that names another one is about that one${xs.length > 1 ? "" : "; one that lets reviews go in general doesn't lift what was put off about this one"})`;
       const one = xs.length > 1 ? undefined : xs[0]!;
-      const q = { question: `Post the review of ${refs}?`, does: "Post it", step, ...(xs[0]!.from ? { round: xs[0]!.from } : {}), ...(one ? { one: true as const, ...(one.left ? { left: one.left } : {}), ...(one.went ? { went: one.went } : {}) } : {}) };
+      const q = { question: `Post the review of ${refs}?`, does: "Post it", step, ...(xs[0]!.from ? { round: xs[0]!.from } : {}), ...(one ? { one: true as const, ...(leftOf(one) ? { left: leftOf(one)! } : {}), ...(one.went ? { went: one.went } : {}) } : {}) };
       return d.standing!.byRule({ taskId, acts: ["progress_comment"], q, afterDone: true, go: () => xs.map((x) => d.standing!.allows(x.ref, taskId)).reduce((a, g) => a && g) });
     };
     // Looked at together; only when something stands against one of them, one by one.
-    const plain = may.filter((x) => !x.left && !x.went && x.from === may[0]!.from);
+    const plain = may.filter((x) => !leftOf(x) && !x.went && x.from === may[0]!.from);
     const all = plain.length > 1 ? await ask(plain) : undefined;
     for (const x of may) {
       const kept = plain.includes(x) && (await all?.yet()) ? all : await ask([x]);
       const s = d.standing.allows(x.ref, taskId);
       if (!kept?.holds() || !s || x.state !== "drafted") continue;
-      const w = await d.write(prItem(x), "review", { by: "rule", taskId, standing: s.id, said: s.text, text: reviewText(x) });
+      const w = await d.write(prItem(x), "review", { by: "rule", taskId, standing: s.id, said: s.text, text: reviewText(x), since });
       if (!w.ok) continue; // it stays drafted: the card asks for it
       x.state = "sent";
       went.push({ ref: x.ref, link: w.link ?? x.url ?? `https://github.com/${x.ref.replace("#", "/pull/")}`, standing: s.id });
@@ -1129,7 +1138,7 @@ export function createPile(d: PileDeps): Pile {
         if (!pr.changed || !hasReview(pr)) continue;
         const had = st.reads[pr.ref];
         // Already posted at this head: nothing new to ask.
-        if (had && had.state === "sent" && pr.head && had.head === pr.head) continue;
+        if (had && had.state === "sent" && pr.head && had.head && sameCommit(had.head, pr.head)) continue;
         const item = await d.item(pr.ref).catch(() => undefined);
         if (!item || !item.pr) continue;
         st.reads[pr.ref] = {
@@ -1147,7 +1156,7 @@ export function createPile(d: PileDeps): Pile {
           byTask: taskId,
           ...(pr.head ? { head: pr.head } : {}),
           // D1282: a Not now is for the review at that commit; a Go is their newest word on this pull request.
-          ...(had?.left && (!pr.head || had.head === pr.head) ? { left: had.left } : {}),
+          ...(had?.nos ? { nos: had.nos } : {}),
           ...(had?.went ? { went: had.went } : {}),
           ...(from ? { from } : {}),
         };
@@ -1185,7 +1194,7 @@ export function createPile(d: PileDeps): Pile {
         was: formalOf(r.prs),
         told: told.slice(-200),
       };
-      const card = drafted.length || posted.length ? roundCard(taskId, prev?.decisionId, drafted.some((x) => unsent.some((u) => u.ref === x)) || unsent.some((x) => !x.left) ? unsent : []) : prev?.decisionId; // D1282: Not now isn't asked again by itself
+      const card = drafted.length || posted.length ? roundCard(taskId, prev?.decisionId, drafted.some((x) => unsent.some((u) => u.ref === x)) || unsent.some((x) => !leftOf(x)) ? unsent : []) : prev?.decisionId; // D1282: Not now isn't asked again by itself
       if (card) standing.decisionId = card;
       rounds[taskId] = standing;
       save();
@@ -1219,7 +1228,7 @@ export function createPile(d: PileDeps): Pile {
         const posted = await postStanding(taskId, true);
         if (!posted.length) continue;
         const unsent = Object.values(st.reads).filter((x) => x.byTask === taskId && x.state === "drafted");
-        const card = roundCard(taskId, s0.decisionId, unsent.some((x) => !x.left) ? unsent : []);
+        const card = roundCard(taskId, s0.decisionId, unsent.some((x) => !leftOf(x)) ? unsent : []);
         if (card) s0.decisionId = card;
         else delete s0.decisionId;
         s0.drafted = unsent.length;
@@ -1238,8 +1247,8 @@ export function createPile(d: PileDeps): Pile {
       if (r.by === "user" && !r.settled && (r.option === "go" || r.option === "hold"))
         for (const { item } of src.items ?? []) {
           const read = st.reads[item.ref];
-          if (read && r.option === "hold" && read.state === "drafted") read.left = said;
-          if (read && r.option === "go") (read.went = said), delete read.left;
+          if (read && r.option === "hold" && read.state === "drafted") read.nos = [...(read.nos ?? []), { ...(read.head ? { head: read.head } : {}), at: said }];
+          if (read && r.option === "go") (read.went = said), delete read.nos;
         }
       save();
       if (r.option !== "go" || r.settled) return { done: 0, failed: 0 };

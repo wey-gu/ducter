@@ -178,12 +178,14 @@ test("a bound task's brief fences the outside text; what a task is told when its
   expect(changeNote("closed", it, undefined, "zh")).toContain("「Fix the login redirect」");
 });
 
+/** Whether the one who reads their words answers. */
+const reader = { down: false };
 function boot(issues = [{ repo: "acme/web", number: 12, title: "Fix the login redirect" }], o: { quietGap?: () => boolean } = {}) {
   const t = tempDir();
   const gh = fakeGh(issues);
   const home = join(t.dir, "home");
   mkdirSync(home);
-  const core = startCore({ askRead: async (p: string) => wordsAlone(p, true, "hold on") ?? { text: "{}" }, dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
+  const core = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : (wordsAlone(p, true, "hold on") ?? { text: "{}" })), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, taskSources: { ghRun: gh.run, ghEnv: {}, home, pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-19", ...(o.quietGap ? { quietGap: o.quietGap } : {}) } });
   stops.push(t.cleanup, () => core.stop());
   const open = (taskId: string, language = "en") => core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: "Fix the login redirect", project: "web", place: { kind: "none" }, harness: "codex", brief: "x", language } });
   const cards = () => core.log.read({ stream: "channel", kinds: ["decision"] }).map((e) => e.body as Bodies["decision"]);
@@ -432,7 +434,7 @@ test("Obsidian on the home: a done task ticks its line by itself; offered vaults
   core.tasks.setState("t1", "done", "cold");
   await Bun.sleep(30);
   expect(readFileSync(join(v, "Inbox.md"), "utf8")).toBe("- [x] Write the thank-you note ✅ 2026-11-19\n- [ ] Something else\n");
-  const w = core.log.read({ kinds: ["source_write"] }).map((e) => e.body as Bodies["source_write"]);
+  const w = core.log.read({ kinds: ["source_write"] }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(w).toMatchObject([{ op: "tick", state: "done", by: "rule" }]);
   expect(createDid({ log: core.log, tasks: core.tasks }).query({}).items.find((i) => i.via === "Obsidian")).toMatchObject({ kind: "changed", go: { by: "before" } });
 });
@@ -561,4 +563,36 @@ test("research/244 rules 5 and 6: new to-dos wait while a subject is live, then 
   gh.touch(gh.issues.at(-1)!);
   await ts.look();
   expect(cards().filter((c) => c.src?.kind === "offer")).toHaveLength(1);
+});
+
+test("D1282: the comment that went by itself closes the card that asked for it; one that was cut is asked about, and says it may be there", async () => {
+  const done = async () => {
+    const b = boot();
+    const ts = b.core.taskSources;
+    await ts.add("github");
+    const { items } = await ts.items();
+    b.open("t1");
+    ts.bind("t1", items[0]!, "partner");
+    ts.set(ts.view().sources[0]!.id, { whenDone: "comment" });
+    b.core.tasks.setState("t1", "done", "parked");
+    return { ...b, ts, item: items[0]! };
+  };
+  const b = await done();
+  b.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "make it short", conversation: true } } as never);
+  reader.down = true;
+  const first = await b.ts.propose({ taskId: "t1", text: "Fixed in #13.", lang: "en" });
+  reader.down = false;
+  expect(b.core.decisions.openIds()).toContain(first.decisionId!);
+  expect((await b.ts.propose({ taskId: "t1", text: "Fixed in #13.", lang: "en" })).wrote).toHaveLength(1);
+  expect(b.core.decisions.openIds()).not.toContain(first.decisionId!);
+  expect(b.gh.comments).toHaveLength(1);
+
+  const c = await done();
+  c.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: c.item.source, item: c.item, op: "comment", state: "sending", callId: "sw_cut", by: "rule", taskId: "t1", text: "Fixed in #13." } } as never);
+  const r = await c.ts.propose({ taskId: "t1", text: "Fixed in #13.", lang: "en" });
+  expect(c.gh.comments).toHaveLength(0);
+  expect(c.cards().find((x) => x.decisionId === r.decisionId)!.question).toContain("may already be there");
+  c.core.decisions.decide(r.decisionId!, "go");
+  for (let i = 0; i < 50 && !c.gh.comments.length; i++) await Bun.sleep(10);
+  expect(c.gh.comments).toHaveLength(1);
 });

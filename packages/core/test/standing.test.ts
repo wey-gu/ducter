@@ -118,7 +118,7 @@ test("kept → the open card's drafts go now → next round posts without a card
   expect(first[0]).toContain("[mem#10288](https://github.com/nowledge-co/mem/pull/10288");
   expect(first[0]).toContain("mem#10591");
   // Done for you says why: the person's words.
-  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((x) => x.body as Bodies["source_write"]);
+  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((x) => x.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(writes.filter((w) => w.op === "review" && w.by === "rule" && w.said === "review 做好了直接发别和我确认")).toHaveLength(2);
   const did = createDid({ log: core.log, tasks: core.tasks, now: () => Date.now() }).query({ since: "2020-01-01T00:00:00Z", before: "2100-01-01T00:00:00Z" });
   expect(did.items.find((i) => i.kind === "sent")?.go).toEqual({ by: "said", words: "review 做好了直接发别和我确认" });

@@ -35,6 +35,10 @@ const TOLD = {
     errors: "「{what}」连着出错两次，我先停下，下一次先问你。",
     lost: "上次没问就做的那一下，说不准 {connection} 做成没有。先看一眼再定：",
     failed: "上次没问就做没成。",
+    there: "一模一样的这条上次已经写进去了。",
+    theseThere: "上次已经写进去了：{list}。",
+    theseLost: "上次写没写进去说不准：{list}。",
+    semi: "；",
     retry: "上一次没成，这次改过了。",
   },
   en: {
@@ -64,6 +68,10 @@ const TOLD = {
     errors: "“{what}” failed twice in a row, so I've stopped doing it without asking; the next one asks you first.",
     lost: "Last time, done without asking, {connection} didn't say clearly whether it went through. Check first: ",
     failed: "Doing it without asking didn't work last time. ",
+    there: "The very same one went in last time. ",
+    theseThere: "Already in from last time: {list}.",
+    theseLost: "It isn't clear whether these went in last time: {list}.",
+    semi: "; ",
     retry: "The last try didn't go through; this one is corrected. ",
   },
 };
@@ -90,10 +98,13 @@ export function retryWords(lang: LangTag | undefined): string {
 }
 
 /** The fallback card's first words when a kept go held back after a failure (never retried by Ducter). */
-export function heldWords(lang: LangTag | undefined, why: "failed" | "lost", connection: string): string {
+export function heldWords(lang: LangTag | undefined, why: "failed" | "lost" | "there", connection: string): string {
   const w = words(TOLD, lang);
-  return why === "lost" ? fill(w.lost, { connection }) : w.failed;
+  return why === "there" ? w.there : why === "lost" ? fill(w.lost, { connection }) : w.failed;
 }
+
+/** D1311: on a list's card after one that was cut: which of these are there already, or may be. */
+export const thereWords = (lang: LangTag | undefined, s: "there" | "lost", titles: string[]): string => ((w) => fill(s === "there" ? w.theseThere : w.theseLost, { list: titles.join(w.semi) }))(words(TOLD, lang));
 
 /** How long a place's name may stand in that question: a phone shows it alone only up to ask-text.ts's limit. */
 const NAME_MAX = 30;

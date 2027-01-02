@@ -971,8 +971,10 @@ export interface ConnectionsApi {
    * by one on its Go (runApproved), each with its own record.
    */
   stageList?(connection: string, action: string, inputs: unknown[], decisionId: string, o: { account?: string; /** Which account it is, so another one behind the same name writes nothing. */ who?: string; list: { where?: string; titles: string[]; lang?: import("./lang.ts").LangTag }; taskId?: string; run?: number }): { ok: true; callId: string; write: { connection: string; action: string } } | { ok: false; error: string };
-  /** D1311: a batch a kept go covered, over: its one record. */
-  listEnded?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1311: a batch a kept go covers, its one record: as it begins (nothing in `came` yet), and over. */
+  listRecord?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1282: what a task (or the partner) asked on a card went by itself since: that card is over. */
+  closeWent?(connection: string, action: string, taskId?: string): void;
   /** D1311: at a start: batches whose Go was given and that never ended go on with what never began; what had begun is not known, and never run again. */
   recoverLists?(): Promise<number>;
   /** Runs the write staged on decisionId, once, only if the user said Go. */
@@ -1004,7 +1006,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number } }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number }; /** Where in the Log its asker began: gone since, it isn't written again. */ since?: number }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1098,11 +1100,11 @@ export interface WriteChecked {
   /** D1282: why it is asked although they had said something. */
   doubt?: string;
   /**
-   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try;
+   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try; there: a list that was cut wrote it;
    * burst: this run wrote many, and `more` is the one question; stopped: that question is open or
    * they said to stop.
    */
-  held?: "read" | "failed" | "lost" | "burst" | "stopped";
+  held?: "read" | "failed" | "lost" | "there" | "burst" | "stopped";
   more?: import("./standing.ts").WriteMore;
   /** D1301: the place the paused run writes to by its name; the connection's for a write its service vouches for. */
   where?: string;

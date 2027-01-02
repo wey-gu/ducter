@@ -6,6 +6,7 @@ import type { Bodies, StandingView } from "@ducter/protocol";
 import type { AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import { askPacket, heldBack, lastWord, type AskWords, type AskWordsDeps } from "./ask-gate.ts";
 import { plainAsk } from "./decisions.ts";
+import type { ListHeld } from "@ducter/protocol/src/write-list.ts";
 import type { Still } from "./still-true.ts";
 
 /**
@@ -126,19 +127,22 @@ const AGAIN = 3;
 /**
  * The one way through for a step that goes with nobody asked: the permission, then what they said about this very work,
  * then whether anything changed meanwhile; words that came meanwhile are read too. Undefined: it asks. What comes back is
- * checked right before the step: `holds`, at once, or `yet`, which reads what they said since.
+ * checked right before the step: `holds`, at once, or `yet`, which reads what they said since; where that says no, `why`.
  */
 export function createByRule(o: { still: (taskId?: string, afterDone?: true) => Still; theirWord: ReturnType<typeof createTheirWord>; head: () => number }) {
-  return async <G extends Parameters<ReturnType<typeof createTheirWord>>[2]>(a: RuleStep<G>): Promise<{ go: G; holds: () => boolean; yet: () => Promise<boolean> } | undefined> => {
+  return async <G extends Parameters<ReturnType<typeof createTheirWord>>[2]>(a: RuleStep<G>): Promise<{ go: G; holds: () => boolean; yet: () => Promise<boolean>; why: () => ListHeld } | undefined> => {
     const from = a.taskId ? 0 : o.head();
     let first = a.first;
+    let why: ListHeld = "said";
     const look = async (): Promise<{ go: G; holds: () => boolean } | undefined> => {
       for (let n = 0; n < AGAIN; n++) {
         const still = o.still(a.taskId, a.afterDone);
         await first?.();
         first = undefined;
         const go = a.go();
-        if (!go || (a.taskId || o.head() > from ? await o.theirWord(a.taskId, a.acts, go, a.q, from) : undefined)) return undefined;
+        const word = go && (a.taskId || o.head() > from) ? await o.theirWord(a.taskId, a.acts, go, a.q, from) : undefined;
+        why = still({ would: "go" }) === "ended" ? "stopped" : word === "unread" ? "unread" : "said";
+        if (!go || word) return undefined;
         const holds = () => a.go()?.id === go.id && !still({ would: "go" });
         if (holds()) return { go, holds };
         if (still({ would: "go" }) !== "moved") return undefined;
@@ -146,7 +150,7 @@ export function createByRule(o: { still: (taskId?: string, afterDone?: true) => 
       return undefined;
     };
     let now = await look();
-    return now && { go: now.go, holds: () => !!now?.holds(), yet: async () => !!now && (now.holds() || !!(now = await look())) };
+    return now && { go: now.go, holds: () => !!now?.holds(), yet: async () => !!now && (now.holds() || !!(now = await look())), why: () => why };
   };
 }
 export type ByRule = ReturnType<typeof createByRule>;

@@ -160,7 +160,7 @@ export interface HandoverDeps {
   tell: (taskId: string, text: string) => void;
   /** Binds a task to its to-dos (the first is its chip; all are its own). */
   bind: (taskId: string, items: SourceItemRef[]) => void;
-  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
+  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string; /** Where in the Log its asker began, when no card asked. */ since?: number }) => Promise<WriteResult>;
   /** The one way through for a step nobody is asked about; without it, it asks. */
   byRule?: ByRule;
   /** D415: a standing permission (D413) that lets a comment on this issue go without asking. */

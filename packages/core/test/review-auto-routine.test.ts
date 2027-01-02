@@ -63,7 +63,7 @@ type Boot = ReturnType<typeof boot>;
 
 const partner = (b: Boot, tool: string, args: unknown) => b.core.mcp.call({ role: "partner" } as never, tool, args) as Promise<Record<string, unknown>>;
 const reviewReport = (b: Boot, taskId: string, args: unknown) => b.core.mcp.call({ role: "task", taskId } as never, "review_report", args) as Promise<string>;
-const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]);
+const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
 
 /** The Keep as hel has it: an hourly review routine, a round run now. */
 async function reviewKeep(b: Boot, reviews = true) {

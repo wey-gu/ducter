@@ -195,6 +195,7 @@ import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
 import { ownWordsOf, personLine, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
+import { createSteps } from "./steps.ts";
 import { createSaid, createStill } from "./still-true.ts";
 import { autoReach, createEarned, earnedTrust, findWords, stepIs, settledBy, settlesPrompt } from "./earned.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
@@ -842,6 +843,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
     // D832 (research/271 §4.1): a send in the person's own words wakes the partner when it never
     // went: it failed, or the person took it back in its window (the partner acknowledges in one line).
     if (c.words) return c.state === "failed" || c.state === "denied";
+    if (c.cut) return !c.taskId; // D1311: a list of the partner's own that a stop of Ducter cut
     if (!c.staged || !c.decisionId || !["done", "failed", "held"].includes(c.state)) return false;
     return c.wake === "none" ? false : c.wake === "quietDone" ? c.state !== "done" : c.wake === "fail" ? c.state === "failed" : true;
   }
@@ -1316,7 +1318,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D830: installed source plugins reach the partner and tasks through the same connection tools.
   const sources = openSources({ dataDir, ...(opts.sourceFetch ? { fetch: opts.sourceFetch } : {}) });
   let connectorsRef: ConnectorsStore | undefined;
-  const connections = withSources(openConnections({ dataDir, log, linker: (url, token) => connectorsRef?.link(url, token) ?? (opts.connectionLinker ?? httpLinker)(url, token), oo: opts.ooSource, fetcher: opts.work?.connectionFetch, oauthFetch: opts.oauthFetch, signInMsPerSec: opts.signInMsPerSec, files: { get: (id) => mediaRef.store?.get(id), path: (id) => mediaRef.store?.path(id) }, clientName: "Ducter", knownName: (ts) => providerOf(ts)?.name, clock, ...(opts.wordsUndoMs !== undefined ? { undoMs: opts.wordsUndoMs } : {}) }), sources, log);
+  const outward = createSteps({ log }); // D1282: one record of every step that leaves
+  const connections = withSources(openConnections({ dataDir, log, linker: (url, token) => connectorsRef?.link(url, token) ?? (opts.connectionLinker ?? httpLinker)(url, token), oo: opts.ooSource, fetcher: opts.work?.connectionFetch, oauthFetch: opts.oauthFetch, signInMsPerSec: opts.signInMsPerSec, files: { get: (id) => mediaRef.store?.get(id), path: (id) => mediaRef.store?.path(id) }, steps: outward, stopped: (id, since) => tasks.stoppedAt(id) > since || tasks.get(id)?.attention === "dropped", close: (id) => void decisions.close(id, { posted: true }), clientName: "Ducter", knownName: (ts) => providerOf(ts)?.name, clock, ...(opts.wordsUndoMs !== undefined ? { undoMs: opts.wordsUndoMs } : {}) }), sources, log);
   // D941: a connector plugin is a connection the broker adds with the plugin's id on it; a local
   // one's server (phase 2) is linked by the store itself, over stdio in the plugin sandbox.
   const connectors = openConnectors({ dataDir, connections, now: () => clock.now() });
@@ -2340,7 +2343,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     call: opts.bringCall ?? computerCall(() => workersRef),
     lang: () => langNow(),
     // D1155: what came of the person's own tap: their answer, so it ends a Stop's hold.
-    send: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "answer" }) : Promise.reject(new Error("runner is not available"))),
+    send: (taskId, text, theirs) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: theirs ? "answer" : "result" }) : Promise.reject(new Error("runner is not available"))),
   });
   // D1311: after every door that hears a write's outcome is open.
   void connections.recoverLists?.().catch((err) => console.warn(`[connections] batches after a start: ${(err as Error).message}`));
@@ -5760,6 +5763,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   api.reviewCover = reviewCover;
   const taskSources = createTaskSources({
+    steps: outward,
     dataDir,
     log,
     tasks,

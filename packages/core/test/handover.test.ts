@@ -626,7 +626,7 @@ test("D415: a note that asks to comment first: one card, nothing starts; Go comm
   expect(said.some((t) => t.includes("留了言"))).toBe(false);
   const info = b.core.log.read({ stream: "task:t1", kinds: ["subject_info"], limit: 20 }).map((e) => e.body as Bodies["subject_info"]);
   expect(info.at(-1)).toMatchObject({ taskId: "t1", text: "按你说的，先在 #398、#412 下留了言：「我的 ducter agent 要开始做了」，然后开始做。" });
-  const writes = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]);
+  const writes = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(writes.map((w) => [w.op, w.by, w.decisionId])).toEqual([["comment", "go", r.asked], ["comment", "go", r.asked]]);
 });
 
@@ -653,7 +653,7 @@ test("D415: 只开始，不留言 starts without a comment; inside a standing pe
   expect(decisions(b).length).toBe(n);
   expect(b.gh.comments.map((c) => c.number)).toEqual([377]);
   expect(b.gh.comments[0]!.body.startsWith("my agent is on it")).toBe(true);
-  const w = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).at(-1)!;
+  const w = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending").at(-1)!;
   expect(w).toMatchObject({ op: "comment", by: "rule", standing: expect.any(String) });
 });
 

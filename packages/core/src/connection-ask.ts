@@ -47,7 +47,7 @@ export function createConnectionAsk(o: {
   /** Reads a file on the task's own computer. */
   call: BringCall;
   lang: () => string;
-  send: (taskId: string, text: string) => Promise<unknown>;
+  send: (taskId: string, text: string, theirs: boolean) => Promise<unknown>;
 }): { stop(): void } {
   const { log, tasks, decisions, connections } = o;
   const lang = () => o.lang() as GoesLang;
@@ -152,7 +152,7 @@ export function createConnectionAsk(o: {
       if (g.ran?.ok && g.ran.unsure) return `Sent: Ducter ran ${action} on ${c.name}, once, with no card: the user lets this one go. What came of it isn't sure: ${clip(JSON.stringify(g.ran.result), 1000)}\nLook with connection_read, and say in your report what you found.`;
       if (g.ran?.ok) return `Done: Ducter ran ${action} on ${c.name}, once. The user lets this one go without asking, so there was no card. Go on, and say in your report what you wrote.\nIt answered: ${clip(JSON.stringify(g.ran.result), 2000)}`;
       if (g.held === "stopped") return "Paused: this task wrote many already, and whether it goes on is the user's to say on the card that is open. Nothing was written and no card was made. Write nothing more here until they say so.";
-      const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" ? g.held : undefined;
+      const held = g.ran ? (g.ran.lost ? "lost" : "failed") : g.held === "failed" || g.held === "lost" || g.held === "there" ? g.held : undefined;
       const pause = g.held === "burst" && g.more ? moreAsk(o.lang() as never, { more: g.more, where: g.where, wrote: g.wrote ?? [], next: what }) : undefined;
       const shown = pause?.question ?? `${held ? heldWords(o.lang() as never, held, c.name) : ""}${question}`;
       const goes = goesOut(files.input, lang(), account);
@@ -213,6 +213,7 @@ export function createConnectionAsk(o: {
 
   const outcome = (b: Bodies["connection_call"]): string => {
     const what = `${b.action} on ${b.connection}`;
+    if (b.cut) return `Ducter had stopped in the middle of writing your list without asking (${what}). ${listTold(b.list!)} Never write again what is there. What is left, if it is still wanted: ask for it with connection_ask.`;
     if (b.list?.came) return `The user said Go, and Ducter ran ${what} for the list on their card, each at most once. ${listTold(b.list)} Don't write again what is there. Carry on, and report.`;
     if (b.state === "done" && b.unsure) return `The user said Go, and Ducter ran ${what}, once: ${clip(b.summary, 300)}. Look first with connection_read, and ask again only for what isn't there.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""}`;
     if (b.state === "done") return `The user said Go and it went out: Ducter ran ${what}, once${b.summary ? ` (${clip(b.summary, 200)})` : ""}. Don't send it again, here or any other way.${b.goesOn ? " Their Go also lets the rest of these go without a card: if more are left, call connection_ask for each now." : ""} Carry on, and report.`;
@@ -220,11 +221,12 @@ export function createConnectionAsk(o: {
     return `The user said Go, but it didn't go out: ${what} answered "${clip(b.error, 300)}". Fix what it says and call connection_ask again; the user sees the new card. If the connection can't do it, say so in your report and ask before you use any other way.`;
   };
   let stopped = false;
-  const tell = async (taskId: string, text: string) => {
+  /** theirs: what came of their own Go, which ends a Stop's hold; but not where that Stop is what ended it. */
+  const tell = async (taskId: string, text: string, theirs: boolean) => {
     // Right after a restart the runner isn't up yet.
     for (let i = 0; i < 12 && !stopped; i++) {
       try {
-        return void (await o.send(taskId, text));
+        return void (await o.send(taskId, text, theirs));
       } catch (err) {
         if (i === 11) console.warn(`[connection-ask] ${taskId} didn't hear what came of its write: ${(err as Error).message}`);
         await Bun.sleep(Math.min(500 * 2 ** i, 10_000));
@@ -234,7 +236,7 @@ export function createConnectionAsk(o: {
   const off = log.subscribe((e) => {
     if (e.kind !== "connection_call") return;
     const b = e.body as Bodies["connection_call"];
-    if (b.staged && b.taskId && (b.state === "done" || b.state === "failed")) void tell(b.taskId, outcome(b));
+    if ((b.staged || b.cut) && b.taskId && (b.state === "done" || b.state === "failed")) void tell(b.taskId, outcome(b), !b.cut && b.list?.stopped !== "stopped");
   });
   connections.recoverTaskWrites?.();
   return { stop: () => ((stopped = true), off()) };

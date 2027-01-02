@@ -1082,7 +1082,9 @@ export interface Bodies {
     source: string;
     item: SourceItemRef;
     op: SourceOp;
-    state: "done" | "failed";
+    /** sending (D1282): a comment or a review, before it goes; the line that ends it has the same callId. */
+    state: "sending" | "done" | "failed";
+    callId?: string;
     by: "go" | "rule" | "undo";
     decisionId?: string;
     taskId?: string;
@@ -1655,6 +1657,10 @@ export interface Bodies {
     says?: boolean;
     /** D1311: a batch of writes on one Go: this record is the batch's own (staged, sending, and how it ended); each of its writes has its own, with `of`. */
     list?: import("./write-list.ts").ListRecord;
+    /** D1282: its Go came after it had gone by itself: nothing was written for it. */
+    already?: true;
+    /** D1311: this batch's record, ended at a start: Ducter had stopped in the middle of it. */
+    cut?: true;
     /** D1311: one write of a batch: the batch's id (its decision, or its own where a go covered them all), and which one. */
     of?: { list: string; i: number; n: number };
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */

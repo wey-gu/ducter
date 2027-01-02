@@ -695,6 +695,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
     // D832 (research/271 §4.1): a send in the person's own words wakes the partner when it never
     // went: it failed, or the person took it back in its window (the partner acknowledges in one line).
     if (c.words) return c.state === "failed" || c.state === "denied";
+    if (c.cut) return !c.taskId; // D1311: a list of its own that Ducter's stop cut: it hears what went
     if (!c.staged || !c.decisionId || !["done", "failed", "held"].includes(c.state)) return false;
     return c.wake === "none" ? false : c.wake === "quietDone" ? c.state !== "done" : c.wake === "fail" ? c.state === "failed" : true;
   }
@@ -7855,7 +7856,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           // Never retried: a failure, or an answer that never came (it may have happened), falls back to a card.
           lead = writeHeldWords(turn?.lang, r.lost ? "lost" : "failed", connection);
           if (turn?.askedId) return { ok: false, op: "write", error: `${r.error} Nothing is retried. You already asked this turn, so tell them in one plain line what happened and stop.` };
-        } else if (g.held === "failed" || g.held === "lost") lead = writeHeldWords(turn?.lang, g.held, connection);
+        } else if (g.held === "failed" || g.held === "lost" || g.held === "there") lead = writeHeldWords(turn?.lang, g.held, connection);
         // D1301: past the burst, one question in Ducter's own words: what was written, what comes, and what its Go lets go on.
         const pause = g.held === "burst" && g.more ? moreAsk(turn?.lang ?? userLang(), { more: g.more, where: g.where, wrote: g.wrote ?? [], next: doneWords(question) || goLabel }) : undefined;
         // D659 (#257): no flushPending here. A line written before this call is a preamble:

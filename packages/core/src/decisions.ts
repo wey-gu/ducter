@@ -131,7 +131,7 @@ export interface Decisions {
    * D481: closed by what happened, not by an answer (its task finished or was replaced, a loop card
    * whose moment passed): by "ended", never forwarded, no attention flip. False when it wasn't open.
    */
-  close(decisionId: string): boolean;
+  close(decisionId: string, /** Its step went by itself, as they had let it. */ how?: { posted: true }): boolean;
   stop(): void;
 }
 
@@ -1258,10 +1258,10 @@ export function createDecisions(opts: {
     holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),
     resolution: (id) => answers.get(id),
-    close(decisionId) {
+    close(decisionId, how) {
       if (!all.has(decisionId) || resolved.has(decisionId)) return false;
       silent.add(decisionId);
-      log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "hold", by: "ended", settled: true } });
+      log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "hold", by: "ended", settled: true, ...how } });
       return true;
     },
     get: (id) => all.get(id),

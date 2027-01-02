@@ -72,7 +72,7 @@ const grant: StandingSaying = { kind: "grant", action: "pr_review", orgs: ["nowl
 const partner = (b: Boot, tool: string, args: unknown) => b.core.mcp.call({ role: "partner" } as never, tool, args) as Promise<Record<string, unknown>>;
 const report = (b: Boot, args: unknown) => b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "review_report", args) as Promise<string>;
 const cards = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["decision"], limit: 100 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.src?.kind === "reviews");
-const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]);
+const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
 
 /** The loop as hel had it: the review task in rounds, resting on its 45-minute timer. */
 async function rounds(b: Boot, kept = true) {
@@ -369,4 +369,55 @@ test("D1282: a finished round's reviews go once reviews are let go; a stopped or
     await allow(b);
     expect([end, posted(b).length]).toEqual([end, out]);
   }
+});
+
+const C = (x: string) => x.repeat(40);
+test("D1282: Not now stands at every commit it was tapped on, in full or short, when it comes back to one; a commit sent once isn't sent again by its short name", async () => {
+  const no = async (b: Boot, head: string) => {
+    mid.down = true;
+    await next(b, REVIEWED(A, head));
+    await taps(b, "hold");
+    mid.down = false;
+  };
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  await no(b, HEAD);
+  await next(b, REVIEWED(A, HEAD.slice(0, 8)));
+  expect(posted(b)).toEqual([]);
+  await no(b, C("c"));
+  await next(b, REVIEWED(A));
+  expect(posted(b)).toEqual([]);
+  await next(b, REVIEWED(A, C("d")));
+  expect(posted(b)).toEqual(["#551"]);
+  await next(b, REVIEWED(A, C("d").slice(0, 7)));
+  expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a Go on a review's card while the next round is being read posts it once, however slow GitHub is", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  const card = openCards(b)[0]!;
+  mid.down = false;
+  let n = 0;
+  mid.does = () => void (++n === 1 && (b.clock.advance(1000), b.core.decisions.decide(card.decisionId, "go")));
+  await next(b, REVIEWED(A));
+  await Bun.sleep(50);
+  await flush();
+  expect(n).toBeGreaterThan(0);
+  expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a review that was being posted when Ducter stopped isn't posted again by itself: its card says it may be there", async () => {
+  const b = await started();
+  const item = { source: b.ts.view().sources[0]!.id, kind: "github" as const, ref: A, label: "#551", title: "x" };
+  b.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: item.source, item, op: "review", state: "sending", callId: "sw_cut", by: "rule", taskId: "swj3zc4w", text: JSON.stringify({ body: "Reviewed. Nothing blocking.", notes: [] }) } } as never);
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(b)).toEqual([]);
+  expect(openCards(b)[0]!.question).toContain("可能有的已经发出去了");
+  await taps(b, "go");
+  expect(posted(b)).toEqual(["#551"]);
 });

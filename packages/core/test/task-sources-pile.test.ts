@@ -243,7 +243,7 @@ test("the close batch: one Go on the sheet, a line on each, closed as not planne
   // The batch is one decision with its Go by the person; every write names it.
   const dec = core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as Bodies["decision"]).find((b) => b.src?.kind === "batch")!;
   expect(dec.src!.items!.length).toBe(refs.length);
-  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 500 }).map((e) => e.body as Bodies["source_write"]);
+  const writes = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 500 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(writes.every((w) => w.by === "go" && w.decisionId === dec.decisionId)).toBe(true);
   const did = createDid({ log: core.log, tasks: core.tasks, uses: () => [], deviceName: () => "Mac", now: () => NOW });
   const items = did.query(rangeOf("today", NOW)).items;
@@ -272,7 +272,7 @@ test("a PR waiting for review is pre-read (read only); its kept comments go as o
   expect(r.ok).toBe(true);
   expect(gh.reviews).toEqual([{ repo: "acme/web", number: 377, event: "COMMENT", body: expect.stringContaining("A test for the Enter key"), comments: [{ path: "src/login.tsx", line: 12, side: "RIGHT", body: "The focus trap never releases after Escape." } as never] }]);
   expect(ts.view().glance!.find((x) => x.ref === "acme/web#377")!.read!.state).toBe("sent");
-  const w = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 5 }).map((e) => e.body as Bodies["source_write"]);
+  const w = core.log.read({ stream: "channel", kinds: ["source_write"], limit: 5 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(w).toMatchObject([{ op: "review", by: "go", state: "done" }]);
 });
 

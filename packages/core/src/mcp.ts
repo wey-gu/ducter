@@ -49,6 +49,8 @@ export interface Ctx {
   gen?: number;
   /** D967: the stand-in's call: the question (decision id) its token was minted for. */
   questionId?: string;
+  /** D1326: ends when whoever called is gone. */
+  gone?: AbortSignal;
 }
 
 export interface CoreMcpHub extends McpHub {
@@ -403,7 +405,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   };
 
   async function serve(ctx: Ctx, req: Request): Promise<Response> {
-    const server = serverFor(ctx, new URL(req.url).searchParams.get("sandbox") === "read-only");
+    const server = serverFor({ ...ctx, gone: req.signal }, new URL(req.url).searchParams.get("sandbox") === "read-only");
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     try {

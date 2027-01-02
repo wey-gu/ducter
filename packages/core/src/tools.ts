@@ -2,7 +2,7 @@
 // report_to_main / checkpoint come from @ducter/runner's registerTaskTools(core); core reacts
 // to the appended `report` events (decisions.ts), not inside the tool handler.
 import type { Bodies, LogEvent } from "@ducter/protocol";
-import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import type { LogFound, LogStore } from "@ducter/protocol/src/internal.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import type { Whose } from "./partner-view.ts";
@@ -84,6 +84,8 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
   // D838 made a task's card searchable for the person's find in the conversation; an agent's
   // log_search still lands on the source it restates (the report), never on the card (D653).
   const source = (e: { kind: string }) => e.kind !== "subject_card";
+  /** D1326: a search that couldn't go through all there is says so: nothing found there is not "never said". */
+  const said = <T>(got: LogFound, hits: T[]) => (got.backTo ? { hits, lookedBackTo: got.backTo, note: "A word this short is in no index, so only what was written since then was looked at. For older ones, search with a longer word beside it." } : hits);
   mcp.register(
     "partner",
     "log_search",
@@ -93,8 +95,8 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
       const p = who(ctx);
       const stream = streamFor(p, a.stream ? String(a.stream) : undefined);
       const limit = clampLimit(a.limit, 12);
-      if (stream || !whose) return log.search(String(a.query ?? ""), { stream, limit: MAX_LIMIT }).filter(source).slice(0, limit).map(answeredBy(log)).map(shown(p)).map(hit);
-      return log.search(String(a.query ?? ""), { limit: MAX_LIMIT }).filter(source).filter(mine(p)).slice(0, limit).map(answeredBy(log)).map(shown(p)).map(hit);
+      const got = await log.search(String(a.query ?? ""), { ...(stream ? { stream } : {}), limit: MAX_LIMIT, signal: ctx.gone });
+      return said(got, got.hits.filter(source).filter((e) => !!stream || !whose || mine(p)(e)).slice(0, limit).map(answeredBy(log)).map(shown(p)).map(hit));
     },
   );
   mcp.register("partner", "log_read", "Read events from one Log stream in order.", logRead, async (a, ctx) => {
@@ -139,8 +141,8 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
       if (stream && !r.streamOk(stream)) throw r.refuse(stream);
       const limit = clampLimit(a.limit, 12);
       // Search wide, then keep what is in reach (the store has no multi-stream filter).
-      const found = log.search(String(a.query ?? ""), { stream: stream === "channel" ? r.conv : (stream ?? (r.streamOk("channel") ? undefined : r.own)), limit: MAX_LIMIT });
-      return found.filter(source).filter(r.ok).slice(0, limit).map(answeredBy(log)).map(hit);
+      const found = await log.search(String(a.query ?? ""), { stream: stream === "channel" ? r.conv : (stream ?? (r.streamOk("channel") ? undefined : r.own)), limit: MAX_LIMIT, signal: ctx.gone });
+      return said(found, found.hits.filter(source).filter(r.ok).slice(0, limit).map(answeredBy(log)).map(hit));
     },
   );
   mcp.register("task", "log_read", "Read events from one Log stream in order: your own task's, the conversation (\"channel\"), or another task of the same person.", logRead, async (a, ctx) => {

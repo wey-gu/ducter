@@ -9,6 +9,8 @@ export const CF = {
   all: false,
   hits: [] as ConvFindHit[],
   more: false,
+  /** D1326: words too short for an index: the home looked back to this time only. */
+  backTo: undefined as string | undefined,
   asked: "",
   n: 0,
   timer: 0 as unknown as ReturnType<typeof setTimeout> | 0,
@@ -24,6 +26,7 @@ export function resetConvFind() {
   CF.all = false;
   CF.hits = [];
   CF.more = false;
+  CF.backTo = undefined;
   CF.asked = "";
   CF.timer = 0;
   CF.loading = false;
@@ -38,5 +41,6 @@ export function applyConvFind(f: Result): boolean {
   CF.loading = false;
   CF.hits = f.beforeSeq ? [...CF.hits, ...f.hits] : f.hits;
   CF.more = !!f.more;
+  CF.backTo = f.backTo;
   return true;
 }

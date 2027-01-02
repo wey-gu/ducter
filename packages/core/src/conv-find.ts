@@ -156,7 +156,7 @@ export function foundOf(log: Pick<LogStore, "read">, e: LogEvent): Found | undef
 }
 
 /** What one stream's search found, newest first, before paging. */
-function streamHits(
+async function streamHits(
   log: Pick<LogStore, "search" | "read">,
   stream: string,
   partner: string,
@@ -165,9 +165,11 @@ function streamHits(
   beforeSeq: number | undefined,
   out: ConvFindHit[],
   ranks: Map<string, number>,
-  sentinel: { full: boolean },
-): void {
-  const events = log.search(q, { stream, ...(beforeSeq != null ? { beforeSeq } : {}), limit: FETCH });
+  sentinel: { full: boolean; backTo?: string },
+  signal?: AbortSignal,
+): Promise<void> {
+  const { hits: events, backTo } = await log.search(q, { stream, ...(beforeSeq != null ? { beforeSeq } : {}), limit: FETCH, ...(signal ? { signal } : {}) });
+  if (backTo && backTo > (sentinel.backTo ?? "")) sentinel.backTo = backTo;
   if (events.length >= FETCH) sentinel.full = true;
   for (const e of events) {
     if (!KINDS.has(e.kind)) continue;
@@ -187,16 +189,16 @@ function streamHits(
  * D838: the hits of one query, newest first, 30 a page. `partners` is the scope the caller allows
  * (the shown partner, or every one of the person's own); task streams are never searched.
  */
-export function findConversation(
+export async function findConversation(
   log: Pick<LogStore, "search" | "read">,
-  opts: { q: string; partners: string[]; beforeSeq?: number },
-): { hits: ConvFindHit[]; more: boolean } {
+  opts: { q: string; partners: string[]; beforeSeq?: number; signal?: AbortSignal },
+): Promise<{ hits: ConvFindHit[]; more: boolean; backTo?: string }> {
   const terms = convFindTerms(opts.q);
   if (!terms.length || !opts.partners.length) return { hits: [], more: false };
   const all: ConvFindHit[] = [];
   const ranks = new Map<string, number>();
-  const sentinel = { full: false };
-  for (const p of opts.partners) streamHits(log, channelOf(p), p, terms, opts.q, opts.beforeSeq, all, ranks, sentinel);
+  const sentinel: { full: boolean; backTo?: string } = { full: false };
+  for (const p of opts.partners) await streamHits(log, channelOf(p), p, terms, opts.q, opts.beforeSeq, all, ranks, sentinel, opts.signal);
   // One row draws one hit: a card's message and the card on it are the same place.
   const seen = new Set<string>();
   all.sort((a, b) =>
@@ -213,5 +215,5 @@ export function findConversation(
     seen.add(key);
     unique.push(h);
   }
-  return { hits: unique.slice(0, CONV_FIND_PAGE), more: unique.length > CONV_FIND_PAGE || sentinel.full };
+  return { hits: unique.slice(0, CONV_FIND_PAGE), more: unique.length > CONV_FIND_PAGE || sentinel.full, ...(sentinel.backTo ? { backTo: sentinel.backTo } : {}) };
 }

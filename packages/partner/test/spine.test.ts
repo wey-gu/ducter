@@ -311,7 +311,7 @@ test("the view: digests, ledger, and a verbatim window of at least loTokens; the
   expect(JSON.stringify(spine.view())).toBe(JSON.stringify(v));
 });
 
-test("recall: only on recall intent, only hits that share most of the message's terms, only outside the window", () => {
+test("recall: only on recall intent, only hits that share most of the message's terms, only outside the window", async () => {
   const w = world();
   w.user("向量库先别上，FTS 够用");
   w.ai("好，先用 FTS5。");
@@ -319,10 +319,10 @@ test("recall: only on recall intent, only hits that share most of the message's 
   for (let k = 0; k < 5; k++) w.ai("别的事");
   expect(recallIntent("上次我们说的向量库是怎么定的？")).toBe(true);
   expect(recallIntent("帮我看看 CI")).toBe(false);
-  const r = autoRecall(w.log, "上次我们说的向量库是怎么定的？FTS 呢", 5)!;
+  const r = (await autoRecall(w.log, "上次我们说的向量库是怎么定的？FTS 呢", 5))!;
   expect(r.admitted.map((h) => h.seq)).toEqual([1]);
-  expect(autoRecall(w.log, "帮我修一下向量库", 5)).toBeNull(); // no recall intent
-  expect(autoRecall(w.log, "上次那个向量库", 1)!.admitted).toEqual([]); // inside the window: nothing to add
+  expect(await autoRecall(w.log, "帮我修一下向量库", 5)).toBeNull(); // no recall intent
+  expect((await autoRecall(w.log, "上次那个向量库", 1))!.admitted).toEqual([]); // inside the window: nothing to add
 });
 
 test("partner: a cold session reads digests, the ledger and the window; digests are written after turns; a warm one past budget re-cuts", async () => {

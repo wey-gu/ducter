@@ -658,6 +658,11 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     model, a look at GitHub) goes through `later`, which begins once the apps had their first answers.
   - *Asked again and again, read once* (D1318): `grown` (`packages/core/src/log-pieces.ts`) and `newestKept` (`packages/partner/src/newest-kept.ts`)
     keep what they read and take in only newer events. `log.age()` changes when something already in the Log was changed, and then they begin anew.
+  - *A search never runs on the loop* (D1326). `log.search` is awaited: `packages/core/src/log-search.ts` asks a read-only connection in a
+    worker (`log-reader.ts`), which goes by the indexes alone and fetches rows only for what is kept. A word in no index is looked for in what
+    the others found, else in the newest 20,000 texts, and then the answer says how far back (`backTo`).
+  - *A home that stood still says over what* (D1326). Over 2 s: `nothing was answered for 4.3 s (0.4 s of it computing). Reading the Log: …`, with
+    the shape of the longest reads and who asked, never what was looked for (`hold-watch.ts`).
   - Every start ends in one line: `start took 1.1 s (the event loop held up to 0.9 s): process 0.2 s, core 1.0 s, runner 1.1 s, partner 1.1 s`,
     each counted from the process's own beginning. Over 15 s the functions follow (D1053).
   - `packages/cli/test/start-reads.test.ts` starts a whole home on a made-up Log and fails with the name of the part that reads too

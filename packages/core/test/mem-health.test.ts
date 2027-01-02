@@ -227,7 +227,7 @@ function fakeLog() {
     read: (q: { kinds?: string[] }) => events.filter((e) => !q.kinds || q.kinds.includes(e.kind)),
     subscribe: (f: (e: LogEvent) => void) => (fns.add(f), () => fns.delete(f)),
     head: () => events.length,
-    search: () => [],
+    search: async () => ({ hits: [] }),
   };
 }
 const flush = () => new Promise((r) => setTimeout(r, 5));

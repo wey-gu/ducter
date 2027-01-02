@@ -80,6 +80,16 @@ func TestConvFindAnswersAndPages(t *testing.T) {
 		t.Fatalf("the hit's line isn't drawn: %q", tt.Texts())
 	}
 
+	// D1326: two letters no index knows: it says how far back it looked, under what it found and with nothing found.
+	for _, hits := range [][]protocol.ConvFindHit{cfHits(), nil} {
+		app.Receive(protocol.ServerFrame{T: "conv_find_result", ConvFind: &protocol.ConvFindFrame{ID: "cf1", Q: "greenhouse", Hits: hits, BackTo: "2026-11-03T08:00:00Z"}})
+		tt.Frame()
+		if !hasText(tt, "更早的没有看") {
+			t.Fatalf("with %d found, it doesn't say how far back it looked: %q", len(hits), tt.Texts())
+		}
+	}
+	app.cf.backTo, app.cf.hits = "", cfHits()
+
 	// The reply imprint's old message is not on this screen: page back until it is.
 	app.OpenAtSeq(5, "default")
 	tt.Frame()
@@ -192,6 +202,13 @@ func TestConvFindShots(t *testing.T) {
 				app, tt = base()
 				app.cf = convFindState{open: true, q: "zzzz", typed: "zzzz", sent: "zzzz", wantID: "cfN", loading: false}
 				shot("find-none", app, tt)
+
+				// D1326: a word no index knows: how far back it looked, with nothing found and after a few.
+				for name, hits := range map[string][]protocol.ConvFindHit{"find-back": nil, "find-backhits": cfHits()} {
+					app, tt = base()
+					app.cf = convFindState{open: true, q: "qz", typed: "qz", sent: "qz", wantID: "cfB", hits: hits, backTo: "2026-11-03T08:00:00Z"}
+					shot(name, app, tt)
+				}
 
 				// A landed message: the find is gone, the message in view with its found tint.
 				app, tt = base()

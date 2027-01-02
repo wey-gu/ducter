@@ -88,7 +88,7 @@ test("a second partner answers in its own name, in its own conversation; a socke
   expect(view.persona.identity).toContain("You are 小家");
   expect(view.persona.identity).toContain("Ducter");
   expect(view.log.read({ stream: "channel", kinds: ["user_msg"] }).map((e) => (e.body as Bodies["user_msg"]).text)).toEqual(["周六的牙医约了吗"]);
-  expect(view.log.search("release").length).toBe(0);
+  expect((await view.log.search("release")).hits.length).toBe(0);
   expect(view.log.read({ kinds: ["user_msg"] }).map((e) => e.stream)).toEqual(["channel"]);
 });
 

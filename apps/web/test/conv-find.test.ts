@@ -21,6 +21,12 @@ describe("the conversation find (D838)", () => {
     expect(applyConvFind({ t: "conv_find_result", id: "old", q: "greenhouse", hits: [], more: false })).toBe(false);
     expect(CF.hits.map((h) => h.seq)).toEqual([39, 20]);
     expect(CF.more).toBe(false);
+    // D1326: how far back a short word was looked for goes with the answer it came with.
+    expect(CF.backTo).toBeUndefined();
+    applyConvFind({ t: "conv_find_result", id: "cf2", q: "qz", hits: [], more: false, backTo: "2026-12-01T00:00:00Z" });
+    expect(CF.backTo).toBe("2026-12-01T00:00:00Z");
+    resetConvFind();
+    expect(CF.backTo).toBeUndefined();
   });
 
   test("the sheet and its rows wear the shared shapes at every width", () => {

@@ -49,12 +49,12 @@ const textOf = (e: LogEvent): string => {
  * Recall for one message, or null when the gate keeps it closed. `beforeSeq` is where the
  * verbatim window starts: anything after it is already in front of the model.
  */
-export function autoRecall(log: LogStore, message: string, beforeSeq: number, opts: { minOverlap?: number; max?: number } = {}): RecallResult | null {
+export async function autoRecall(log: LogStore, message: string, beforeSeq: number, opts: { minOverlap?: number; max?: number } = {}): Promise<RecallResult | null> {
   if (!recallIntent(message)) return null;
   const terms = recallTerms(message);
   if (terms.length < 2) return null;
   const query = terms.join(" ");
-  const hits = log.search(query, { stream: "channel", beforeSeq, limit: 8 });
+  const { hits } = await log.search(query, { stream: "channel", beforeSeq, limit: 8 });
   const minOverlap = opts.minOverlap ?? 0.5;
   const admitted: RecallHit[] = [];
   const kept = hits.filter((e) => ["user_msg", "ai_msg", "ack", "report", "decision"].includes(e.kind));

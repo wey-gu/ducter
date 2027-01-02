@@ -58,7 +58,7 @@ export function fakeCore(clock: FakeClock, dataDir: string) {
         if (o.limit !== undefined) r = o.beforeSeq !== undefined ? r.slice(-o.limit) : r.slice(0, o.limit);
         return r;
       },
-      search: (q) => events.filter((e) => JSON.stringify(e.body).includes(q)),
+      search: async (q) => ({ hits: events.filter((e) => JSON.stringify(e.body).includes(q)) }),
       head: () => events.length,
       subscribe(fn) {
         subs.add(fn);

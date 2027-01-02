@@ -25,14 +25,16 @@ type ConvFindReq struct {
 
 // ConvFindFrame is the home's answer, newest first, 30 a page.
 type ConvFindFrame struct {
-	T         string        `json:"t"` // "conv_find_result"
-	ID        string        `json:"id"`
-	Q         string        `json:"q"`
-	Hits      []ConvFindHit `json:"hits"`
-	More      bool          `json:"more"`
-	BeforeSeq int64         `json:"beforeSeq,omitempty"`
-	Partner   string        `json:"partner,omitempty"`
-	All       bool          `json:"all,omitempty"`
+	T    string        `json:"t"` // "conv_find_result"
+	ID   string        `json:"id"`
+	Q    string        `json:"q"`
+	Hits []ConvFindHit `json:"hits"`
+	More bool          `json:"more"`
+	// BackTo: the words were too short for an index, and the home looked no further back than this (D1326).
+	BackTo    string `json:"backTo,omitempty"`
+	BeforeSeq int64  `json:"beforeSeq,omitempty"`
+	Partner   string `json:"partner,omitempty"`
+	All       bool   `json:"all,omitempty"`
 }
 
 func decodeConvFind(data []byte, f ServerFrame) (ServerFrame, error) {

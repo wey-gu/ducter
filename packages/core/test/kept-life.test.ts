@@ -2,12 +2,14 @@
 // life here, and after every step each Auto's sheet is compared with the same sheet made anew (kept.ts, `strict`): one
 // that is not the same, or that reads what can't say when it changes, throws and names it.
 import { afterEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { strict } from "../src/kept.ts";
+import { saidSoFar, wordId } from "../src/said-so-far.ts";
 import { makeBigLog, rng } from "./fixtures/big-log.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -28,7 +30,7 @@ for (const seed of SEEDS)
   test(`a random life (${seed}): after every step each sheet is as it is when made anew`, async () => {
     const t = tempDir();
     stops.push(t.cleanup);
-    makeBigLog({ path: join(t.dir, "ducter.db"), scale: 0.03, live: 0.02, seed, now: NOW - MIN });
+    makeBigLog({ path: join(t.dir, "ducter.db"), scale: 0.03, live: 0.02, lists: 3, seed, now: NOW - MIN });
     const r = rng(seed * 7919);
     const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
     const clock = new FakeClock(NOW);
@@ -75,15 +77,41 @@ for (const seed of SEEDS)
       "a look now": () => core.keeps.act(pick(sheets).id, { action: "look_now" }, "tap"),
       "another language": () => core.settings.set({ language: pick(["zh", "en", "auto"]) } as never),
       "a pin": () => core.marks.set("default", pick(shown().tasks).taskId, pick([{ starred: true }, { starred: false }, { name: `named ${n}` }])),
+      // D1316: a work with a list, whose page every drawing shows: words to it, readings of them, words taken back, and its Auto's.
+      "a word to a listed work": () => {
+        const taskId = `tlive${Math.floor(r() * 3)}`;
+        const text = pick([`and keep ${n}`, "the same words again", `only this once ${n}`]);
+        core.log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "user", clientId: `w${n}`, ...(r() < 0.7 ? { from: "user" } : { from: "partner", conversation: true }), ...(r() < 0.3 ? { once: true } : {}), text } as never });
+        if (r() < 0.6) core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "said_read", body: { taskId, word: wordId(text), at: new Date(clock.now()).toISOString(), holds: r() < 0.3 ? [] : [[0, 8]] } as never });
+      },
+      "words that came here by mistake": () => {
+        const e = core.log.read({ stream: `task:tlive${Math.floor(r() * 3)}`, kinds: ["task_event"], text: '"clientId":"w', limit: 9 })[0];
+        if (e) core.log.append({ stream: e.stream, origin: "system", kind: "task_event", body: { taskId: e.stream.slice(5), role: "system", from: "ducter", text: "not for here", raw: { notHere: (e.body as Bodies["task_event"]).clientId } } as never });
+      },
+      "its Auto's words": () => {
+        const e = core.log.read({ stream: `keep:klive_l${Math.floor(r() * 3)}`, kinds: ["keep"], limit: 1 })[0]!;
+        const b = structuredClone(e.body) as Bodies["keep"];
+        core.log.append({ stream: e.stream, origin: "system", kind: "keep", body: { ...b, said: `${b.said}\n\nrule ${n}` } as never });
+        if (r() < 0.5) core.log.append({ stream: e.stream, origin: "user", kind: "keep_edit", body: { keepId: b.keepId, at: new Date(clock.now()).toISOString(), by: "you", edits: [{ field: "said" }] } as never });
+        else core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: `rule${n}`, question: "Add it?", goLabel: "Add it", defaultOption: "hold", reversible: true, keep: { id: b.keepId, title: "x", ask: "rule", rule: `rule ${n}` } } as never });
+      },
+      "another program's write": () => {
+        const db = new Database(join(t.dir, "ducter.db"));
+        db.exec("PRAGMA busy_timeout = 2000");
+        db.exec(`UPDATE events SET body = replace(body, '"text":"and keep', '"text":"and drop') WHERE stream = 'task:tlive0' AND kind = 'task_event'`);
+        db.close();
+      },
       "time": () => clock.advance(pick([1, 7, 45, 60 * 5, 60 * 26]) * MIN),
             "a restart": async () => (await core.stop(), (core = boot())),
     };
+    const autosOf = (taskId: string) => core.keeps.all().filter((k) => k.from.kind === "loop" && k.from.taskId === taskId);
     let last = "the start";
     for (; n < STEPS; n++) {
       last = r() < 0.75 ? write() : pick(Object.keys(steps));
       try {
         await steps[last]?.();
         shown();
+        for (const i of [0, 1, 2]) for (const how of [{}, { opening: true }, { atReport: true }]) expect(core.keeps.wordsOf(`tlive${i}`, how)).toEqual(saidSoFar(core.log, `tlive${i}`, autosOf(`tlive${i}`), how));
         core.partners.list();
         for (const s of core.keeps.all().slice(0, 12)) if (r() < 0.1) core.keeps.page(s.keepId);
       } catch (err) {
@@ -96,7 +124,7 @@ test("D1279: one more line anywhere reads next to nothing again, however long th
   const read = (past: number) => {
     const t = tempDir();
     stops.push(t.cleanup);
-    makeBigLog({ path: join(t.dir, "ducter.db"), scale: 0.03, past, live: 0.03 * past, seed: 5, now: NOW - MIN });
+    makeBigLog({ path: join(t.dir, "ducter.db"), scale: 0.03, past, live: 0.03 * past, lists: 3, seed: 5, now: NOW - MIN });
     const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, clock: new FakeClock(NOW), keeps: { endAsk: async () => ({}) }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "server" } });
     stops.push(() => core.stop());
     strict.check = 0; // what a home reads, not the comparing
@@ -118,7 +146,7 @@ test("D1279: one more line anywhere reads next to nothing again, however long th
   const long = read(3);
   expect(short.first).toBeGreaterThan(300); // there is a past to read
   for (const h of [short, long]) {
-    expect(h.nothing.rows).toBeLessThanOrEqual(20);
+    expect(h.nothing).toEqual({ rows: 0, streams: new Set() }); // D1316: with works that have a list too
     expect(h.other.rows).toBeLessThanOrEqual(20); // the person's last words, for their language
     expect(h.other.streams).toEqual(new Set());
     expect(h.step.rows).toBeLessThanOrEqual(40);

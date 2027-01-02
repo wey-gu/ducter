@@ -6,6 +6,7 @@ import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { TaskCause } from "@ducter/protocol/src/cause.ts";
 import type { GoalBody, GoalFrom } from "@ducter/protocol/src/goal.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { unnoted } from "./kept.ts";
 
 const at = (log: LogStore, seq: number): LogEvent | undefined => ((e) => (e?.seq === seq ? e : undefined))(log.read({ fromSeq: seq, limit: 1 })[0]);
 
@@ -13,11 +14,12 @@ const at = (log: LogStore, seq: number): LogEvent | undefined => ((e) => (e?.seq
 type Opened = { seq: number; at: string } & Pick<Bodies["task_open"], "cause" | "goal" | "origin" | "own">;
 const opensOf = new WeakMap<LogStore, { upTo: number; by: Map<string, Opened> }>();
 function openOf(log: LogStore, taskId: string): Opened | undefined {
+  log.wouldRead?.({ stream: `task:${taskId}`, kinds: ["task_open"] }); // for who keeps what is made of it (kept.ts)
   let o = opensOf.get(log);
   if (!o) opensOf.set(log, (o = { upTo: 0, by: new Map() }));
   const head = log.head();
   if (head > o.upTo) {
-    for (const e of log.read({ fromSeq: o.upTo ? o.upTo + 1 : 0, kinds: ["task_open"], limit: Number.MAX_SAFE_INTEGER }) as LogEvent<"task_open">[]) {
+    for (const e of unnoted(() => log.read({ fromSeq: o.upTo ? o.upTo + 1 : 0, kinds: ["task_open"], limit: Number.MAX_SAFE_INTEGER })) as LogEvent<"task_open">[]) {
       const { taskId: id, cause, goal, origin, own } = e.body;
       if (!o.by.has(id)) o.by.set(id, { seq: e.seq, at: e.ts, cause, goal, origin, own });
     }

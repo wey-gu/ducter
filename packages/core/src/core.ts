@@ -254,7 +254,7 @@ import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/proto
 import { createGhInstaller, useOwnTools, type GhInstaller } from "./gh-install.ts";
 import { ducterFolder } from "@ducter/protocol/src/ducter-folder.ts";
 import { createProjects } from "./projects.ts";
-import { createKept, moment } from "./kept.ts";
+import { createKept, look, moment } from "./kept.ts";
 import { createViews } from "./views.ts";
 import { createBulk } from "./bulk.ts";
 import { createProjectIdentities } from "./project-identity.ts";
@@ -637,6 +637,8 @@ export interface Core extends CoreApi {
   pieces?: import("./pieces.ts").Pieces;
   pieceCheck?: PieceCheck;
   agreed?: Agreed;
+  /** D1279: what is kept of Tasks, and how much of it. */
+  kept: Pick<import("./kept.ts").Kept, "stats">;
   /** The list as clients get it. */
   taskListOf?(taskId: string): TaskListView | undefined;
   /** D277: a chat app reaches the person now (a Mac app's iMessage bridge says on). */
@@ -1390,16 +1392,16 @@ export function startCore(opts: CoreOptions = {}): Core {
       now: rest === "away" || rest === "given" ? [] : pieceListsRef.now(id),
       who: (t) => ((c) => c && (c.harnessName ?? harnessName(c.harness)))(tasks.get(t)),
       ...(agreedRef ? { agreed: agreedRef.view(id) } : {}),
-      decided: (agreedRef?.lines(id) ?? []).sort((a, b) => b.seq - a.seq).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
+      decided: [...(agreedRef?.lines(id) ?? [])].sort((a, b) => b.seq - a.seq).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
     });
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
   const holding = kept.view("their words that hold", (id) => whatHolds(keepsRef!.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(), { check: true });
   // Kept: whose step a resting task's is goes by them (D1286), and that is asked for every row at every drawing.
   const wordsHeld = (id: string) => (keepsRef ? holding(id) : []);
-  /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
-  const ownSaid = (id: string): OwnSaid[] => {
-    const of = whose.ofTask(id);
+  /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. Kept (D1316): every drawing asks for them. */
+  const ownSaid = kept.view("their own words to a task", (id): readonly OwnSaid[] => {
+    const of = look(`whose task ${id} is`, () => whose.ofTask(id));
     const first = new Map<string, number>(); // the same words passed on with no time of theirs count from the first time
     const out: OwnSaid[] = [];
     const add = (text: string, at: number) => ((t) => t && out.push({ at, text: t }))(unquoted(text));
@@ -1430,7 +1432,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       else if (personsLines.line(e, of)) add(text, Date.parse(e.ts));
     }
     return out;
-  };
+  }, { check: true });
   /** D1237: what the partner said and opened since a report (a step it already gave away is nobody's no more), and what the person last said there. */
   const sinceReport = (id: string, seq: number) => {
     const after = log.read({ fromSeq: seq + 1, limit: 200, kinds: ["ai_msg", "task_open"] });
@@ -2596,7 +2598,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const autoOf = (id: string) => keepOfClock(workRef?.routines.ofTask(id));
   // D1222: whether what was read still holds, right before a step or an answer.
   // D967: as it was when the event was written (D1222); now, without one.
-  const elsesPartner: SomeoneElse = (p, seq) => ((w) => (w === undefined ? "unknown" : w === "other"))(partners.talkedBy(p, seq));
+  const elsesPartner: SomeoneElse = (p, seq) => (!p || p === DEFAULT_PARTNER ? false : ((w) => (w === undefined ? "unknown" : w === "other"))(look(`who talked to ${p} at ${seq ?? "now"}`, () => partners.talkedBy(p, seq))));
   const personsLines = ownWordsOf(elsesPartner);
   const stillDeps = {
     log,
@@ -3995,6 +3997,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D893: the chat-app channels whose people can hand an Auto work, for its page.
     groups: (keepId) => chatGroups.of(keepId),
   }));
+  /** Every wait as it stands, asked once for one drawing (D1316): each row asks several times. */
+  const waitsNow = () => look("every wait as it stands", () => work.waiters.views());
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
   const steps = (nextSteps = createNextSteps({
     log,
@@ -4003,10 +4007,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     runner: () => runner,
     clock: workClock,
     changed: () => onHandChanged(),
-    waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
+    waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(waitsNow(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
-    waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
+    waits: (id) => waitsNow().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
     said: wordsHeld,
     since: sinceReport,
     chatAt: (id) => log.read({ stream: conversationOfTask(id), kinds: ["user_msg"], limit: 1 })[0]?.seq ?? 0,
@@ -4038,7 +4042,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     said: (id) => saidOf(id),
   });
   /** Of work with a list, the words it was opened with too: its page starts with them. */
-  const saidOf = (id: string) => keeps.wordsOf(id, pieceListsRef?.kept(id) ? { opening: true } : undefined);
+  const saidOf = (id: string) => keeps.wordsOf(id, look(`whether ${id} has a list`, () => !!pieceListsRef?.kept(id)) ? { opening: true } : undefined);
   /** Whether a session still had what was asked for in a thing at that place in the Log: it lost nothing since those words, or was given them again. */
   const hadText = (by: string, id: string, said: readonly { seq: number }[], seq: number) => ((h) => !h?.lost || h.things.has(id) || (said.length > 0 && said.every((x) => x.seq > h.lost)))(agreedRef?.heldAt(by, seq));
   /** What such a list goes by, and its check. */
@@ -4050,7 +4054,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     endless: (id: string) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))),
   };
   const checkFacts = {
-    waits: (id: string) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => w.waiterId),
+    waits: (id: string) => waitsNow().filter((w) => w.taskId === id && w.state === "armed").map((w) => w.waiterId),
     online: (id: string) => ((d) => !d || d === "local" || !!workersRef?.link(d)?.online())(tasks.get(id)?.place.device),
     held: (id: string) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     goal: (id: string) => work.untils.goal(id),
@@ -4067,7 +4071,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // Its list is done: the rounds it gave itself end with it, or its next timer would take that end back. The person's rounds are theirs to end.
     const endOwnRounds = (id: string) => ((l) => l?.by === "rounds" && l.rhythmBy === "task" && !l.at && work.loops.end(id, "condition"))(work.loops.get(id));
     pieceCheckRef = createPieceCheck({
-      log, tasks, pieces, clock: workClock, ...(opts.clock ? {} : { giveWay: giveWay() }),
+      log, kept, tasks, pieces, clock: workClock, ...(opts.clock ? {} : { giveWay: giveWay() }),
       ...checkFacts,
       runner: () => runner,
       lang: () => langNow(),
@@ -4079,7 +4083,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     log.subscribe((e) => void (e.kind === "pieces" && onHandChanged()));
     // The page all of it is held to (work-engine.md §5).
     const works = (id: string) => [id, ...pieces.helpers(id)].filter((t) => tasks.get(t)?.attention === "working");
-    const agreed = createAgreed({ log, said: saidOf, shown: (id) => pieces.kept(id), atWork: works, persona: (id) => tasks.get(id)?.persona, lang: () => langNow() });
+    const agreed = createAgreed({ log, kept, said: saidOf, shown: (id) => pieces.kept(id), atWork: works, persona: (id) => tasks.get(id)?.persona, lang: () => langNow() });
     agreedRef = agreed;
     const telling = new Set<string>();
     /** The page is another one than they read: whoever is at work hears what changed, once all that was said is on it. Nobody is woken for it. */
@@ -6407,6 +6411,7 @@ export function startCore(opts: CoreOptions = {}): Core {
 
   return {
     ...api,
+    kept,
     move,
     newTask,
     holdings,

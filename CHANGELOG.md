@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.415 - 2027-01-02
+
+<!-- whats-new
+zh: Ducter 忙的时候，任务不用再等一两分钟才开始
+en: Tasks no longer wait a minute or two to start when Ducter is busy
+-->
+
+**Tasks start without the wait**
+
+- Pressing Go or saying something to a task on Codex could take one to three minutes before anything happened, when Ducter was busy. Its agent now gets what it needs to start without waiting for that.
+- If a start still lasts more than ten seconds, the task says which agent is starting.
+
 ## 0.1.414 - 2027-01-02
 
 <!-- whats-new

@@ -33,6 +33,8 @@
   0.175). The runner starts it once more after 5 s; a second refusal is the start's failure
   (`cant.tools`, self-repair.md), never a turn sent to a session without its tools. Agents with no
   way to require a server at their start are listed in `todo.md`.
+  What the server says at a start comes from the agent's own computer, not from the home (D1321,
+  `link.md`), so a busy home can't hold an open.
 - **Practices to adopt from Raft:**
   - pure-function recycle decisions;
   - an outbox with sequence numbers for lifecycle frames;
@@ -1106,7 +1108,9 @@ the worker only holds the place (disk, checkouts, worktrees) and runs the harnes
   and how long it had been up) and when it is back (how long, how many dials). A session start
   logs its steps with their durations (the runtime, the agent's install, the open), sends them
   back with its answer, and the home writes one raw `open` line in the task's Log with its own
-  steps and the worker's (also in the home's journal when it took 30 s or more, or failed).
+  steps and the worker's (also in the home's journal when it took 30 s or more, or failed). The line
+  names each try and the pause between, the way there and back, and how long the home itself stood
+  still (D1321); a start past 10 s writes one raw `starting` line, said in the task until it has started.
 - **A start is given up on the worker first (D1005).** A start there may take the home's own wait
   less 20 s (`startDeadlineMs`); past it the worker answers a slow open (D804's new session carries
   on) and closes the session if it opens later, so no session runs there with no one listening.

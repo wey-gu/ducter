@@ -58,6 +58,8 @@ export interface ComputerToolsDeps {
   tasks: TaskRegistry & { get(id: string): { persona?: string; residency?: string } | undefined };
   /** The task may use the person's apps now (needs.app, and 用电脑 is on on its Mac). */
   attached(taskId: string): boolean;
+  /** D1321: its work needs an app, and whether it can use one isn't known yet. */
+  unsure?(taskId: string): boolean;
   /** cua-driver on the Mac this task runs on. */
   callFor(taskId: string): CuaCall;
   /** The person pressed 停下 / Stop for this task. */
@@ -164,7 +166,7 @@ export function registerComputerTools(d: ComputerToolsDeps): ComputerTools {
       return go();
     }
   };
-  const visible = (ctx: { taskId?: string }) => !!ctx.taskId && d.attached(ctx.taskId);
+  const visible = (ctx: { taskId?: string }) => !!ctx.taskId && (d.unsure?.(ctx.taskId) ? undefined : d.attached(ctx.taskId));
 
   const ready = (taskId: string) => {
     if (d.stopped(taskId)) throw new Error(COMPUTER_STOPPED);

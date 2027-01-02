@@ -158,6 +158,21 @@ export interface TaskRegistry {
 // D312: persona: the partner calling (absent: the default), or for a task-role call the partner the task is for.
 export type ToolHandler = (args: any, ctx: { role: string; taskId?: string; persona?: string }) => Promise<unknown>;
 
+/**
+ * D1321: Ducter's own tools as a task's session is told of them when it opens (who the server is, and the list).
+ * It goes along with the start, so the computer the agent runs on answers both itself (runner/src/tools-door.ts).
+ */
+export interface OwnTools {
+  server: { name: string; version: string };
+  tools: { name: string; [k: string]: unknown }[];
+}
+
+/**
+ * The list as `tools/list` answers it. Codex in its read-only sandbox declines a call not marked read-only,
+ * having no one to ask; Ducter's tools leave its environment alone, so for a session that says it is sandboxed they say so.
+ */
+export const listedFor = (tools: OwnTools["tools"], sandboxed: boolean): OwnTools["tools"] => (sandboxed ? tools.map((t) => ({ ...t, annotations: { readOnlyHint: true } })) : tools);
+
 export interface McpHub {
   // Registers a tool for a role ("partner" or "task"). Core serves them at /mcp.
   // inputSchema may be a function, read on every tools/list (a property that exists only while
@@ -170,6 +185,8 @@ export interface McpHub {
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };
+  /** D1321: what a task's session is told when it connects, as the home would answer now. Undefined while it can't say all of it yet: the agent asks the home. */
+  listingFor?(role: { taskId: string }): OwnTools | undefined;
   /** D1281: the partner's own way in for one session. Once `end` was called, nothing that session still asks for is done. */
   partnerSession?(): { config: { name: string; url: string; headers: Record<string, string> }; end(): void };
   // D778 (fencing): the runner's word on each task-role call that came over HTTP: a refusal
@@ -1330,6 +1347,8 @@ export interface SessionSpec {
    * server that didn't come up fails the start instead of leaving the task blind.
    */
   requireOwnTools?: boolean;
+  /** D1321: what Ducter's own server says to this session as it opens; taken out before the agent's start. */
+  ownTools?: OwnTools;
   /** D168: the user's plugins to turn off by id in this session only (their Mem plugin, when memory is off in Ducter). */
   disablePlugins?: string[];
   /** D393: plugins this session loads for itself only, by URL (Claude Code `--plugin-url`): Mem's plugin the home carries where the computer has none. */
@@ -1525,6 +1544,8 @@ export interface HarnessSession {
   /** D994: how long each step of this session's start took, in order (where it started:
    *  the home's own runtime, or a worker's, said back with its answer). Absent from an older worker. */
   openSteps?: OpenStep[];
+  /** D1321: the whole start as the computer it ran on measured it. */
+  openMs?: number;
 }
 
 /** D994: one step of a session's start and how long it took. */

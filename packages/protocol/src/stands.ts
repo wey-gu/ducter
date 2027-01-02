@@ -31,6 +31,9 @@ export interface TaskStop {
 type Standing = Omit<TaskStop, "came" | "ended"> & { came: Set<number> };
 interface Raw { stands?: unknown; stop?: unknown; rested?: unknown; stalls?: unknown; owed?: unknown; cause?: unknown; answer?: boolean; opening?: unknown; letGo?: unknown; carried?: unknown; endedByPerson?: unknown }
 
+/** This line of a task's is a Stop of theirs. For a page that lets go of a line with it (D1321); whether one stands now is `of`'s to say. */
+export const isStop = (raw: unknown): boolean => (raw as Raw | undefined)?.stands === true;
+
 export interface Stands {
   /** One event; the task whose answer it changed, if any. */
   fold(e: LogEvent): string | undefined;

@@ -44,3 +44,33 @@ func TestSlowOpenWords(t *testing.T) {
 		t.Errorf("started again: %+v %v", b, ok)
 	}
 }
+
+// D1321: a start that lasts says which agent it is, until it has started or
+// the task does anything.
+func TestStillStarting(t *testing.T) {
+	line := func(seq int64, raw string) protocol.LogEvent {
+		return protocol.LogEvent{Seq: seq, Kind: protocol.KindTaskEvent, Body: json.RawMessage(`{"taskId":"t1","role":"system","text":"","raw":` + raw + `}`)}
+	}
+	starting := line(1, `{"starting":{"harness":"codex"}}`)
+	said := func(more ...protocol.LogEvent) *Block {
+		out := blocksOf("codex", append([]protocol.LogEvent{starting}, more...), true)
+		for i := range out {
+			if isPassing(&out[i]) {
+				return &out[i]
+			}
+		}
+		return nil
+	}
+	for lang, want := range map[i18n.Lang]string{i18n.ZH: "还在启动 Codex…", i18n.EN: "Still starting Codex…"} {
+		app, _ := iaApp(t, lang)
+		if b := said(line(2, `{"sessionId":"x"}`)); b == nil || app.noteLine(b) != want {
+			t.Errorf("still starting: %+v", b)
+		}
+	}
+	if b := said(line(2, `{"open":{"ms":70000}}`)); b != nil {
+		t.Errorf("it has started, and the page still says it is starting: %+v", b)
+	}
+	if b := said(line(2, `{"stands":true}`)); b != nil {
+		t.Errorf("the person stopped it, and the page still says it is starting: %+v", b)
+	}
+}

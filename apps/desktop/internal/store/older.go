@@ -215,6 +215,14 @@ func (s *Store) joinOlder(sc *Store) {
 			s.FindSeq[k] = v
 		}
 	}
+	for k, v := range sc.WriteLists {
+		if s.WriteLists == nil {
+			s.WriteLists = map[string]*protocol.WriteListRun{}
+		}
+		if s.WriteLists[k] == nil {
+			s.WriteLists[k] = v
+		}
+	}
 	for k, v := range sc.DecisionCalls {
 		if s.DecisionCalls[k] == nil {
 			s.DecisionCalls[k] = v

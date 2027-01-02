@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { listAsk, listText } from "@ducter/protocol/src/write-list.ts";
+import { apnsPayload } from "../src/apns.ts";
 import type { Bodies } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
@@ -203,6 +205,30 @@ describe("push copy", () => {
     expect(acts({ goLabel: "先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线" })).toEqual(["hold"]);
     expect(acts({ goLabel: "好", question: "现在上线吗？" })).toEqual(["go", "hold"]);
     expect(acts({ goLabel: "好", question: "字".repeat(200) })).toEqual(["hold"]);
+  });
+
+  test("D1311: a write whose words don't fit has no Go in a notification: it says to open Ducter", () => {
+    const say = (more: Partial<Bodies["decision"]>, locale: "zh" | "en", platform = "android") => decisionMessage({ ...d, reversible: false, defaultOption: "hold", ...more }, { persona: "D", locale, platform, now });
+    const goes = { facts: [], text: "x" };
+    for (const lang of ["zh", "en"] as const) {
+      const items = Array.from({ length: 12 }, (_, i) => ({ title: `A book with a rather long title, number ${i + 1}`, goes }));
+      const w = listAsk(lang, { n: 12, where: "Reading list", connection: "OOMOL", place: "p" });
+      const q = { question: listText(lang, { list: { n: 12, where: "Reading list", items }, ask: w.ask, connection: "OOMOL" }), goLabel: w.goLabel, write: { connection: "OOMOL", action: "a", ask: w.ask, list: { n: 12, items } } };
+      const m = say(q, lang);
+      expect(m.actions!.map((a) => a.action)).toEqual(["hold"]);
+      expect(m.body).toBe(`${w.ask} ${lang === "zh" ? "打开 Ducter，看过再定。" : "Open Ducter to read it all and decide."}`);
+      // An iPhone's Go, Hold and Reply come with the question's id, in a plain push and in a sealed one.
+      const ios = say(q, lang, "ios");
+      expect(ios.decisionId).toBeUndefined();
+      expect((apnsPayload(ios).aps as Record<string, unknown>).category).toBeUndefined();
+      expect(ios.url).toBe("app#d=d1");
+    }
+    // One write on its own card: only where all of it reads there.
+    const one = (text: string) => ({ question: `Add a note?\n\n${text}`, goLabel: "Add it", write: { connection: "OOMOL", action: "a", ask: "Add a note?", goes: { facts: [], text } } });
+    expect(say(one("Buy milk"), "en").actions!.map((a) => a.action)).toEqual(["go", "hold"]);
+    expect(say(one("Buy milk"), "en", "ios").decisionId).toBe("d1");
+    expect(say(one("word ".repeat(60)), "en").actions!.map((a) => a.action)).toEqual(["hold"]);
+    expect(say(one("word ".repeat(60)), "en", "ios").decisionId).toBeUndefined();
   });
 
   test("D170: another agent's question says who asks, waits on silence, and has no Hold button", () => {

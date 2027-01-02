@@ -130,6 +130,9 @@ export function unsaidScope(lang: LangTag | undefined, conn: ConnGo | undefined)
   return [scope, fill(w.unsaid, { connection: conn.connection })].join(w.join);
 }
 
+/** What a service nobody vouches for leaves unsaid, by itself. */
+export const unsaidNote = (lang: LangTag | undefined, connection: string): string => fill(words(TOLD, lang).unsaid, { connection });
+
 /** D1301: the same on the kept row: where it holds, and what the service doesn't say. */
 export function unsaidKept(lang: LangTag | undefined, conn: ConnGo | undefined): { where: string; unsaid: string } | undefined {
   if (!conn?.unsaid) return undefined;

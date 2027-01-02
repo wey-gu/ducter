@@ -92,6 +92,12 @@ type App struct {
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState
+	// wlScroll is where a batch card's list is scrolled, by card (D1311).
+	wlScroll map[string]*ui.ScrollState
+	// wlShow is the list's row to bring whole into its own box, and the frames till it is laid out.
+	wlShow     string
+	wlShowWait int
+	wlAt       map[string]int // how many were written when it last moved, by card
 	// figs, when set (tests), collects every figure a frame draws and whom
 	// it stands for (D568, speaker.go).
 	figs *[]drawnFig
@@ -434,6 +440,10 @@ type App struct {
 	// livingAway remembers, per living message, whether it came while
 	// the user was away.
 	livingAway map[int64]bool
+	cameBack   comingBack // D1284
+	// askedIn is the row that drew each open question last (D1284): the line over the composer
+	// says nothing of one that is on screen.
+	askedIn map[string]int64
 	// headRows are the rows that stood first while older messages could
 	// still come (D509, older.go): they keep the look they had there.
 	headRows map[int64]bool
@@ -678,6 +688,7 @@ func New(s *store.Store, t *theme.Tokens, l *i18n.Strings) *App {
 		open:          map[string]bool{},
 		historyAsked:  map[string]bool{},
 		livingAway:    map[int64]bool{},
+		askedIn:       map[string]int64{},
 	}
 	return app
 }
@@ -1316,6 +1327,28 @@ func (a *App) DecideNow(id, option, text string) {
 	a.replyOpen[id] = false
 	a.markRead()
 	a.send(protocol.Decide{T: "decide", DecisionID: id, Option: option, Text: text})
+}
+
+// pressPlace is decidePlace from a button of the card: never a press meant for another question (D1291).
+func (a *App) pressPlace(id string, p protocol.RoundPlacePick, words string) {
+	if a.answers(id) {
+		a.decidePlace(id, p, words)
+	}
+}
+
+// decidePlace (D1283) answers a card about where an Auto works with another
+// way than its first; words is that way as the card says it. The folder sheet,
+// opened from the card, answers by it too.
+func (a *App) decidePlace(id string, p protocol.RoundPlacePick, words string) {
+	d := a.S.Decisions[id]
+	if d == nil || d.Resolved != nil || d.Pending != "" {
+		return
+	}
+	d.Pending, d.PendingText, d.AnsweredAt = "go", words, a.Now()
+	a.decideSent = append(a.decideSent, id)
+	a.replyOpen[id] = false
+	a.markRead()
+	a.send(protocol.Decide{T: "decide", DecisionID: id, Option: "go", Place: &p})
 }
 
 // decideRefused puts back the oldest answer the home refused: the error frame

@@ -243,3 +243,25 @@ func TestAnsweredAskShots(t *testing.T) {
 		}
 	}
 }
+
+// D1284: a question whose card is on screen isn't said again by the line over the composer.
+func TestDoorLineRestsWhileItsCardShows(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app := aaApp(t, lang, aaBefore)
+		about := app.L.T("door.line.about")
+		tt := ui.NewTesterWith(app.View, 1150, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.Frame()
+		tt.Frame()
+		items := app.doorItems("")
+		if len(items) != 1 || !hasText(tt, app.L.T("door.line", 1)) && app.askedIn["d1"] == 0 {
+			t.Fatalf("%s: %d items, card drawn in %d", lang, len(items), app.askedIn["d1"])
+		}
+		if _, ok := tt.Find(spoken(app.L, app.doorLineWords(items), about)); ok {
+			t.Errorf("%s: the line repeats a card that is on screen", lang)
+		}
+		// Out of view (nothing drew it): the line is there.
+		if delete(app.askedIn, "d1"); !app.doorOutOfView(items, nil) {
+			t.Errorf("%s: no line for a card nobody sees", lang)
+		}
+	}
+}

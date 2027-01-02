@@ -116,6 +116,11 @@ reply. It only reads them. You post and reply yourself; it never does.
 - **Sending, replying, drafting, labelling, archiving, deleting: your Go.** You see a
   card with what would happen; it waits on **Hold** until you decide. Through oo, anything
   Ducter can't tell is only a read counts as a change and asks you first.
+- **Several entries are one card.** Ask for twelve books on your reading list and you get one card with all twelve, each
+  opening to everything in it. **Add all 12** writes exactly those, nothing else, and nothing is allowed for next time. Then
+  the card says how many went in, which didn't and why, and which are unclear; Ducter never writes an unclear one again by
+  itself. This works for adding up to 20 entries to one place. Anything that reaches other people, or changes or deletes
+  what is there, still has a card of its own.
 - **A change that stays in your own data can go without asking.** Tap **Always do this** on its card, or say so ("adding
   to-dos to my list, don't ask me"). It holds for that one action in that one account. Many services don't say
   who can see a change or whether it can be undone. Then the card tells you so, saying it in words isn't enough, and your tap

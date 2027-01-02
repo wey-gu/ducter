@@ -18,7 +18,7 @@ import (
 // a picture) is named here; askrow_test.go fails on a new one that is not.
 func plainAsk(d *store.DecisionState) bool {
 	return genericAsk(d) && !d.Offer && d.Record == "" && d.Retries == "" && d.RoutineID == "" && d.FindID == "" && len(d.Media) == 0 &&
-		d.Keep == nil && d.Budget == nil && d.Handset == nil && d.Computer == nil && d.DeviceSignIn == nil && d.Where == nil &&
+		d.Keep == nil && d.Budget == nil && d.RoundPlace == nil && d.Handset == nil && d.Computer == nil && d.DeviceSignIn == nil && d.Where == nil &&
 		d.Closing == nil && d.MemPlugin == nil && d.PartnerDraft == nil && d.MoveIn == nil && d.Draft == nil && d.Asker == nil &&
 		d.Trust == nil && d.Saying == nil && d.Sender == nil && d.Write == nil && d.Always == nil && d.Call == nil && d.Cal == nil &&
 		d.Src == nil && d.Loop == nil && d.Handover == nil && d.Setting == nil && d.Finish == nil && d.Deploys == nil && d.Look == nil && d.Untrusted == nil && d.Wrote == "" && d.HandFrom == nil && d.Stalled == nil &&

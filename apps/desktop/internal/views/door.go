@@ -220,20 +220,26 @@ func findCurve(el, dur time.Duration) (float32, bool) {
 }
 
 // doorOutOfView: something the conversation's count counts is not on
-// screen now (a task's item always lives in On hand; a question is out of
-// view when its card's row isn't among the rows shown).
+// screen now: a question is out of view when its card's row isn't among the
+// rows shown, a task's too (its item may name only the task, and its card is
+// drawn in a living message); anything else a task waits with lives in On hand.
 func (a *App) doorOutOfView(items []needItem, rows []row) bool {
 	if len(items) == 0 {
 		return false
 	}
 	first, last := a.list.Visible()
 	for _, it := range items {
-		if it.dec == nil || it.dec.TaskID != "" {
+		dec := it.dec
+		if dec == nil && it.task != nil {
+			dec = a.S.PendingDecision(it.task.ID)
+		}
+		if dec == nil || a.askedIn[dec.DecisionID] == 0 {
 			return true
 		}
+		at := a.askedIn[dec.DecisionID]
 		i := -1
 		for n, r := range rows {
-			if e := r.entry; e != nil && (e.FirstSeq == it.dec.Seq || e.Event.Seq == it.dec.Seq) {
+			if e := r.entry; e != nil && (e.FirstSeq == at || e.Event.Seq == at) {
 				i = n
 			}
 		}

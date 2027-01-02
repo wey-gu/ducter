@@ -16,6 +16,9 @@ import { openApp } from "./apps.tsx";
 import { Menu, MenuHead, MenuItem, MenuSep } from "./menu.tsx";
 import { FirstMeetLine } from "./first-meet.tsx";
 import { importOffer, ImportOfferLine } from "./imports.tsx";
+import { RepeatGlyph } from "./row-mark.tsx";
+
+export { RepeatGlyph };
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -1042,16 +1045,6 @@ export function reviewLine(r: NonNullable<OngoingItem["reviews"]>): string[] {
   const posted = r.posted ? (r.posted === 1 ? t("og.rev.posted.1") : t("og.rev.posted", r.posted)) : "";
   return [head, posted, r.drafted ? (r.drafted === 1 ? t("og.rev.drafted.1") : t("og.rev.drafted", r.drafted)) : ""].filter(Boolean);
 }
-
-export const RepeatGlyph = ({ task }: { task: boolean }) => (
-  <svg class="pg" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-    {task ? (
-      <path d="M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM10 7v3.2l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-    ) : (
-      <path d="M5 9.5a5 5 0 0 1 8.6-3.4L15 7.5M15 4.5v3h-3M15 10.5a5 5 0 0 1-8.6 3.4L5 12.5M5 15.5v-3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-    )}
-  </svg>
-);
 
 /** D427: the health line's small drawn mark: a clock running behind, a crack, or a pebble set back in place. */
 const HealthGlyph = ({ state }: { state: NonNullable<OngoingItem["health"]>["state"] }) => (

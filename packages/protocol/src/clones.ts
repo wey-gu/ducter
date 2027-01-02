@@ -14,11 +14,12 @@
 //
 // And, asked with `probe`, whether this computer's git can read that repository at all
 // (`git ls-remote`, its own sign-in, no prompt, 15 s), so Ducter clones it where it can.
+import { statfsSync } from "node:fs";
 import { join } from "node:path";
 import { normalizeRemote } from "./folder-info.ts";
 import { defaultBranchOf, originOf, realFs, type FsLike, type RepoHint } from "./repos.ts";
 import { orderCopies } from "./copy.ts";
-import { parseGitAddress, realGitSpawn, type GitSpawn } from "./clone.ts";
+import { cloneReason, parseGitAddress, realGitSpawn, type CloneReason, type GitSpawn } from "./clone.ts";
 import { ghEnv } from "./tool-env.ts";
 
 /** Where people keep code, under their home folder (the first level and the one under it). */
@@ -33,7 +34,12 @@ export interface ClonesAnswer {
   clones: RepoHint[];
   /** With probe: this computer's git can read the repository (undefined: not asked, or couldn't say). */
   canRead?: boolean;
+  /** D1283: canRead false: why, from git's own answer, or the disk being full. Absent: an older Ducter. */
+  why?: CantRead;
 }
+export type CantRead = Exclude<CloneReason, "timeout"> | "full";
+/** D1283: with less than this free, code isn't downloaded there. */
+export const CLONE_ROOM_BYTES = 200 * 1024 * 1024;
 
 /** The host/owner/repo a remote names (`owner/repo` is GitHub's); "" when it names none. */
 export function remoteKey(raw: string): string {
@@ -82,11 +88,11 @@ export function clonesOf(remote: string, home: string, ducterProjects: string | 
   return [...byPath.values()].sort((a, b) => b.t - a.t).map(({ t: _t, ...r }) => r);
 }
 
-/** D395: this computer's git can read `remote` (its own sign-in, no prompt); undefined when it couldn't say (no git). */
-export async function canReadRemote(remote: string, o: { spawn?: GitSpawn; env?: Record<string, string | undefined>; timeoutMs?: number } = {}): Promise<boolean | undefined> {
+/** D395: this computer's git can read `remote` (its own sign-in, no prompt), or why not; nothing said when it couldn't tell (no git). */
+export async function canReadRemote(remote: string, o: { spawn?: GitSpawn; env?: Record<string, string | undefined>; timeoutMs?: number } = {}): Promise<Pick<ClonesAnswer, "canRead" | "why">> {
   const key = remoteKey(remote);
   const a = parseGitAddress(key.startsWith("github.com/") ? key.slice("github.com/".length) : remote);
-  if (!a.ok) return false;
+  if (!a.ok) return { canRead: false, why: "invalid" };
   const env: Record<string, string> = {
     ...ghEnv(o.env),
     GIT_TERMINAL_PROMPT: "0",
@@ -95,18 +101,28 @@ export async function canReadRemote(remote: string, o: { spawn?: GitSpawn; env?:
   };
   try {
     const r = await (o.spawn ?? realGitSpawn)(["ls-remote", "--quiet", "--", a.url, "HEAD"], { env, timeoutMs: o.timeoutMs ?? PROBE_MS });
-    if (r.timedOut) return undefined;
-    return r.code === 0;
+    if (r.timedOut) return {};
+    return r.code === 0 ? { canRead: true } : { canRead: false, why: cloneReason(r.err) as CantRead };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 /** D395: the answer a computer gives to "which clones of <remote> do you have" (the home's own, a worker's op). */
-export async function answerClones(a: { remote?: unknown; probe?: unknown }, o: { home: string; ducterProjects?: string; fs?: FsLike; spawn?: GitSpawn }): Promise<ClonesAnswer> {
+export async function answerClones(a: { remote?: unknown; probe?: unknown }, o: { home: string; ducterProjects?: string; fs?: FsLike; spawn?: GitSpawn; /** Bytes free under a folder. */ free?: (dir: string) => number | undefined }): Promise<ClonesAnswer> {
   const remote = typeof a.remote === "string" ? a.remote.slice(0, 300) : "";
   const clones = remote ? await orderCopies(clonesOf(remote, o.home, o.ducterProjects, o.fs ?? realFs)) : [];
   if (a.probe !== true || clones.length) return { clones };
-  const canRead = await canReadRemote(remote, o.spawn ? { spawn: o.spawn } : {});
-  return { clones, ...(canRead !== undefined ? { canRead } : {}) };
+  const said = await canReadRemote(remote, o.spawn ? { spawn: o.spawn } : {});
+  const free = said.canRead ? (o.free ?? freeUnder)(o.home) : undefined;
+  return { clones, ...(free !== undefined && free < CLONE_ROOM_BYTES ? { canRead: false, why: "full" as const } : said) };
+}
+
+function freeUnder(dir: string): number | undefined {
+  try {
+    const s = statfsSync(dir);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch {
+    return undefined;
+  }
 }

@@ -5,10 +5,10 @@
 import { render } from "preact";
 import {
   AddRow, AppTile, AskText, BackRow, BackstoryLine, BackstoryStep, Btn, CalLeaf, Chev, Chip, ChipButton, Choice, ChoiceMark, CodeChip, CodeToCopy,
-  CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, FileChip, FindField, Fold, ChangeBox, How, IconBtn, KeyCaps,
+  CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, WriteListBox, FileChip, FindField, Fold, ChangeBox, How, IconBtn, KeyCaps,
   DragGrip, KeyHint, KindMark, LinkBtn, ListRow, MenuRow, MoreButton, NavBtn, NeedsDoor, Notice, NumberField, OpenRow, OptionRow, RowAct, Pill, PlaceSeg, PlacesMenu,
   PluginCard, RailTab, RenameTitle, SectionHead, Seg, SelectionBar, SelectRow, GoRow, SetupStep, SocketButton, StepNumber, StepRow, Switch, TableRow, Tag, TaskLink, TextBox,
-  TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow, MarkRow, PageLine, ListLineRow,
+  TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow, MarkRow, FoldRow, PageLine, ListLineRow,
 } from "../src/controls.tsx";
 
 const no = () => {};
@@ -21,6 +21,7 @@ const C = (name: string, el: preact.ComponentChildren) => (
 const controls = (
   <div id="controls">
     {C("MarkRow", <MarkRow mark={null} title="搜索 Search" line="另一个 AI 正在检查" open={false} onClick={no} />)}
+    {C("FoldRow", <FoldRow label="还有 8 个有新消息 8 more with news" onClick={no} />)}
     {C("PageLine", <PageLine id="pl" text="打开比旧版快" note="两台设备同时改了" about="改这一条" onClick={no} />)}
     {C("ListLineRow", <ListLineRow mark={null} lead="做好 10 样，还剩 18 样" done={10} now={3} total={28} />)}
     {C("Btn", <Btn kind="primary" label="去做 Go" onClick={no} />)}
@@ -69,6 +70,7 @@ const controls = (
     {C("Tag", <Tag text="Auto" />)}
     {C("ChipButton", <ChipButton label="hel" onClick={no} />)}
     {C("GoesOutBox", <GoesOutBox goes={{ facts: [{ label: "收件人 To", value: "a@example.com" }], text: "你好 Hello" }} />)}
+    {C("WriteListBox", <WriteListBox about="读书清单 Reading list" items={[{ title: "三体 Dune", goes: { facts: [], text: "你好 Hello" } }, { title: "围城 Emma" }]} />)}
     {C("ChangeBox", <ChangeBox shown={[{ label: "加上 Added", text: "给客人退款 Refund a customer" }]} folded={[]} more="" less="" whole="" about="书店订单" open={false} onToggle={() => {}} />)}
     {C("BackstoryLine", <BackstoryLine quote="修好 CI" open={false} label="来龙去脉" onToggle={no} />)}
     {C("BackstoryStep", <BackstoryStep lead="你说" words="把 CI 修好" onClick={no} />)}

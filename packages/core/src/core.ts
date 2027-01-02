@@ -216,7 +216,7 @@ import { autoWhere } from "./auto-where.ts";
 import { createAutoTake } from "./auto-take.ts";
 import { computerBy } from "@ducter/protocol/src/where.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
-import { createNoRoom } from "./no-room.ts";
+import { slowedNote } from "./home-first.ts";
 import { createLoadout, isRuleHint, registerRuleTools, registerSwitchTool, registerBrainSwitchTool, registerNewTasksTool, type Loadout } from "./loadout.ts";
 import { createKindRetry, type KindRetry } from "./kind-retry.ts";
 import { createMender } from "./mend.ts";
@@ -766,8 +766,6 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
-  /** D1315: a task's program kept Ducter here from answering. */
-  slowed(p: import("@ducter/protocol/src/internal.ts").SlowedProgram): void;
   /** D1242: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
   started(): void;
   /** D1210: how this process stops when it is sent to another computer, and (D1300) when a newer one starts in its place (main.ts). */
@@ -2497,8 +2495,6 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     limitsNow: () => agentLimits.now(),
   });
-  // D1315: a task too heavy for its computer hears it, and its partner decides where it goes on.
-  const noRoom = createNoRoom({ log, loadout, runner: () => runner });
   // D157: 我要合电脑了 / Move before closing: one decision for a computer.
   const closing = createClosing({ log, tasks, loadout, runner: () => runner });
   registerClosingTool(mcp, closing, langNow);
@@ -4500,7 +4496,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
   api.talkLang = langNow;
   api.browserHeld = (taskId) => browserMend.held(taskId);
-  api.needsRoom = (taskId) => noRoom.ask(taskId);
   api.deviceLook = (id) => (id === "local" ? homeLook : workers.online().find((w) => w.deviceId === id)?.hello?.resources);
   api.tidyHold = (taskId) =>
     holdOf(taskId, {
@@ -4965,7 +4960,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     onUpdate: (id, name, f) => updatesRef?.fromWorker(id, name, f),
     onAgentUpdate: (id, name, f) => agentsRef?.fromWorker(id, name, f),
     // D809: the conversations handed to Ducter on that computer, as it sees them.
-    onSlowed: (id, list) => void noRoom.report(id, list).catch(() => undefined),
+    onHeld: (id, u) => runner?.tellAt?.(id, u.cwd, slowedNote(u)),
     onHandovers: (id, items) => void handovers.fromWorker(id, items).catch(() => undefined),
     // D227: a worker back after its Ducter restarted: an agent update it no longer runs died with it.
     // Its own Ducter's update is judged by the version it came back on, outcome said or not (D167).
@@ -6530,7 +6525,6 @@ export function startCore(opts: CoreOptions = {}): Core {
     removePartner: (id) => removeOther(id),
     partnerSessions: () => sessions,
     started: () => log.started(),
-    slowed: (p) => void noRoom.report("local", [p]).catch((err) => console.warn("[no-room]", (err as Error).message)),
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();

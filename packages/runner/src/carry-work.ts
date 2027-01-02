@@ -142,17 +142,11 @@ export async function leftWork(o: { place: Place; taskId: string; sha: string })
 /** Made again by a build or an install, or a session's own temporary files. */
 const AGAIN = ["node_modules", "target", ".venv", "venv", "__pycache__", ".next", ".turbo", ".gradle", ".cache", "tmp", ".DS_Store"];
 
-export interface FilesLook {
-  /** What in it goes along, how many files that is, and their size (counted no further than where it is surely too much). */
-  names: string[];
-  files: number;
-  bytes: number;
-  /** A clone in it stays: which, what it was a copy of, and what of it is nowhere else. */
-  clones: { name: string; origin?: string; branch?: string; open: number; unpushed?: number }[];
-}
-
-export interface FilesTaken extends Pick<FilesLook, "files" | "clones"> {
+export interface FilesTaken {
   tar?: string;
+  files: number;
+  /** A clone in it stays: which, and what it was a copy of. */
+  clones: { name: string; origin?: string; branch?: string; open: number }[];
   /** Not taken, and why. */
   why?: string;
 }
@@ -186,26 +180,24 @@ function weigh(dir: string, names: readonly string[], max: number): { bytes: num
   return { bytes, files };
 }
 
-/** What is in a task's own folder, before anything is packed. */
-export async function lookFiles(dir: string): Promise<FilesLook> {
-  const out: FilesLook = { names: [], files: 0, bytes: 0, clones: [] };
+export async function takeFiles(dir: string): Promise<FilesTaken> {
+  const out: FilesTaken = { files: 0, clones: [] };
   if (!existsSync(dir)) return out;
+  const names: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (AGAIN.includes(e.name) || e.isSymbolicLink()) continue;
     const at = join(dir, e.name);
     if (e.isDirectory() && existsSync(join(at, ".git"))) {
-      const [origin, branch, open, ahead] = await Promise.all([git(at, ["remote", "get-url", "origin"]), git(at, ["rev-parse", "--abbrev-ref", "HEAD"]), git(at, ["status", "--porcelain"]), git(at, ["rev-list", "--count", "--branches", "HEAD", "--not", "--remotes"])]);
+      const [origin, branch, open] = await Promise.all([git(at, ["remote", "get-url", "origin"]), git(at, ["rev-parse", "--abbrev-ref", "HEAD"]), git(at, ["status", "--porcelain"])]);
       // An address with a sign-in in it is never repeated.
-      out.clones.push({ name: e.name, ...(origin.ok ? { origin: origin.out.replace(/\/\/[^/@]+@/, "//") } : {}), ...(branch.ok ? { branch: branch.out } : {}), open: open.ok && open.out ? open.out.split("\n").length : 0, ...(ahead.ok && Number(ahead.out) ? { unpushed: Number(ahead.out) } : {}) });
-    } else out.names.push(e.name);
+      out.clones.push({ name: e.name, ...(origin.ok ? { origin: origin.out.replace(/\/\/[^/@]+@/, "//") } : {}), ...(branch.ok ? { branch: branch.out } : {}), open: open.ok && open.out ? open.out.split("\n").length : 0 });
+    } else names.push(e.name);
   }
-  return { ...out, ...weigh(dir, out.names, WORK_MAX * 4) };
-}
-
-export async function takeFiles(dir: string): Promise<FilesTaken> {
-  const { names, bytes, ...out } = await lookFiles(dir);
-  if (!out.files) return out;
-  if (bytes > WORK_MAX * 4) return { ...out, why: "too large to take along" };
+  if (!names.length) return out;
+  const w = weigh(dir, names, WORK_MAX * 4);
+  out.files = w.files;
+  if (!w.files) return out;
+  if (w.bytes > WORK_MAX * 4) return { ...out, why: "too large to take along" };
   const tmp = mkdtempSync(join(tmpdir(), "ducter-carry-"));
   try {
     const file = join(tmp, "files.tgz");

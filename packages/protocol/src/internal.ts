@@ -259,8 +259,6 @@ export interface CoreApi {
   onThing?(taskId: string, name: string): boolean;
   /** It has a list, or helps with work that does. */
   hasList?(taskId: string): boolean;
-  /** D1315: a task says that what comes next needs more room than its computer has (no-room.ts): what it reads back. */
-  needsRoom?(taskId: string): Promise<string>;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string; /** D1254: it was read, and nothing in it goes out: its default may go by itself. */ silent?: true } | undefined>;
@@ -878,17 +876,13 @@ export interface BodyChooser {
   load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
 }
 
-/** D1315: a task's program that kept Ducter on its computer from answering. */
-export interface SlowedProgram {
-  /** The folder it works in there: whose task it is. */
+/** D1315: a task's unit that kept Ducter on its computer from answering and is paused in turns (core/src/home-first.ts). */
+export interface SlowedUnit {
   cwd: string;
-  /** Its busiest process, and its systemd unit when it has one of its own: only then it is held back. */
+  unit: string;
+  /** Its busiest process; the bytes the unit read and wrote a second. */
   what: string;
-  unit?: string;
-  /** How fast it read and wrote while Ducter looked, in bytes. */
   perS: number;
-  since: string;
-  memTotal: number;
 }
 
 /** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
@@ -1733,12 +1727,8 @@ export interface Runner {
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
   moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
-  /** D1315: the task that works in this folder of a computer ("local": the home), or under it. */
-  taskAt?(device: string, cwd: string): string | undefined;
-  /** D1315: words of Ducter's where the task reads next, which begin no turn. Whether it is at work and reads them soon. */
-  tellNext?(taskId: string, text: string): boolean;
-  /** D1315: what of the task's wouldn't go along if it moved, each in words; none: nothing known. */
-  staysBehind?(taskId: string): Promise<string[]>;
+  /** D1315: the task that works in this folder of a computer ("local": the home) hears this before its next input, once on each computer; no turn begins. */
+  tellAt?(device: string, cwd: string, text: string): void;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once

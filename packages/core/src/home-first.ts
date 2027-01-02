@@ -1,336 +1,226 @@
-// D1315: a task's program never makes Ducter itself unreachable on the computer it runs on (Linux).
+// D1315: a task's own unit never keeps Ducter from answering on the computer it runs on (Linux).
 //
-// A small server (8 GB, no swap), 2027-01-02: a task judged light started a full build in a unit of its
-// own. At that unit's memory limit the compiler evicted and read back its own files without end, 570 GB in
-// 40 minutes. Ducter's own pages waited behind it on the one disk, and every client was cut off for half an hour.
-//
-// No limit that needs no root helps there: a user's services get no io controller, a disk without a
-// scheduler has no io priorities, and memory.low counts only as far as every control group above grants it.
-// What an ordinary user can do is pause their own programs. So:
-//  - every second Ducter reads how long its own control group stood still for disk or memory (PSI) and
-//    how late it was itself. Both together, for two windows running, is being starved; either alone isn't
-//    (a busy loop is late without waiting; a git fetch of Ducter's own waits without being late);
-//  - only then it looks for the cause: a task's program (task-programs.ts) that did at least half of all
-//    that moved on this computer's disks between the two windows. Nobody that clear: nothing happens;
-//  - that program, when it is a unit of its own, is paused (cgroup.freeze) and let go in turns. A turn that leaves
-//    Ducter well makes the next one longer, until it runs as it did; a turn that doesn't makes it short again.
-//    Nothing is ever ended. A command under an agent is only named: it may be a tool link of the agent's.
-// What is paused is on disk before it is paused, so a start after a crash lets it go; and a small shell on the
-// other end of a pipe lets it go when this process is gone, or has said nothing for longer than a pause.
+// A build at its unit's memory limit reads its own files back without end, and Ducter's pages wait behind it on the one
+// disk. No limit an ordinary user may set helps (design/system.md, "Ducter first"); pausing their own programs does:
+//  - every second Ducter looks how late it was, and how much it computed meanwhile. Late without computing is being
+//    starved; late while computing is its own work;
+//  - only then, and on the spot, it measures whether a task's unit (task-programs.ts) does at least half of all the
+//    disks move. Not over a second look: in a real starving the next one may come a minute later (D1315);
+//  - a small shell pauses that unit in turns by its own clock, so a Ducter that starves or hangs stretches neither a
+//    pause nor a run. Ducter only says "longer", "shorter" and "enough"; silent for a minute or gone, the shell lets go.
+// Nothing is ever ended.
 import { spawn } from "node:child_process";
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { SlowedProgram } from "@ducter/protocol/src/internal.ts";
-import { appendRecord, cgroupDir, describe, parseMeminfo, realFs, type MemRecord, type Proc, type WatchFs } from "./memory-watch.ts";
-import { taskPrograms, type FindOptions, type TaskProgram } from "./task-programs.ts";
+import type { SlowedUnit } from "@ducter/protocol/src/internal.ts";
+import { appendRecord, describe, parseMeminfo, readProc, realFs, writeWhole, type MemRecord, type WatchFs } from "./memory-watch.ts";
+import { pidsIn, taskPlaces, taskUnits, type TaskUnit } from "./task-programs.ts";
 
-export const BEAT_MS = 1_000;
-/** One look at whether Ducter is starved. */
-export const WINDOW_MS = 5_000;
-/** Starved: this share of a window stood still for disk or memory, and a beat came this late. Measured: see D1315. */
-export const STARVED_SHARE = 0.3;
-export const STARVED_LATE_MS = 1_000;
-/** Well again: under both of these. Between the two, things stay as they are. */
-export const WELL_SHARE = 0.1;
-export const WELL_LATE_MS = 400;
-/** The cause did at least this share of all the disk's traffic, and at least this much a second. */
-export const CAUSE_SHARE = 0.5;
-export const CAUSE_RATE = 10 * 2 ** 20;
-/** A pause. Short: a server it runs, a link it holds and the agent waiting on it all outlast it. */
-export const PAUSE_MS = 4_000;
-export const RUN_MS = 1_000;
-/** A turn this long that leaves Ducter well ends it. */
-export const RUN_FREE_MS = 8_000;
+const BEAT_MS = 1_000;
+/** Starved: a beat came this late, and Ducter's own code ran for less than this share of the time since the last. The kernel's own
+ * count of waiting (PSI) is no measure: a process that answered nothing for a minute stood still 8 to 20 % by it (D1315). */
+const STARVED_LATE_MS = 1_000;
+const BUSY_SHARE = 0.5;
+/** Who moves the disk is measured for this long. */
+const SPOT_MS = 500;
+/** Well again: no later than this. */
+const WELL_LATE_MS = 400;
+/** The cause: this share of all the disks' traffic, and this much a second. */
+const CAUSE_SHARE = 0.5;
+const CAUSE_RATE = 10 * 2 ** 20;
+/** A pause, in seconds: a server it runs and a link it holds outlast it. Then it runs 1 s, 2, 4, 8, and is free. */
+const PAUSE_S = 4;
+const LONGEST_S = 8;
+/** What couldn't be paused (a full disk) is tried again then. */
+const RETRY_MS = 60_000;
 
-/** The shell lets it go by itself this long after a pause began: Ducter hangs. */
-export const GUARD_MS = PAUSE_MS + 4_000;
-/** What couldn't be paused (a full disk) is tried again after this. */
-export const RETRY_MS = 60_000;
+// It freezes only what it finds running, and thaws only what it froze: another Ducter's pause, or the person's, is
+// waited out. A sleep is waited for in the background, so that a word is heard at once.
+const TURNS = `f=$1 pause=$2 run=1 quiet=0 mine= s= other=
+end() { trap '' TERM INT HUP USR1 USR2; [ -n "$s" ] && kill "$s"; [ -n "$mine" ] && echo 0 >"$f"; exit; }
+nap() { sleep "$1" & s=$!; while kill -0 "$s"; do wait "$s"; done; s=; }
+trap end TERM INT HUP
+trap 'quiet=0; [ "$run" -lt ${LONGEST_S} ] && run=$((run * 2))' USR1
+trap 'quiet=0 run=1' USR2
+[ -w "$f" ] || exit 1
+echo armed
+while [ "$quiet" -lt 60 ] && kill -0 "$PPID"; do
+  read -r is <"$f" || exit
+  if [ "$is" = 1 ]; then other=1; quiet=$((quiet + 1)); nap 1; continue; fi
+  if [ -z "$other" ]; then mine=1; echo 1 >"$f" || end; nap "$pause"; echo 0 >"$f"; mine=; fi
+  other=; nap "$run"; quiet=$((quiet + pause + run))
+done`;
+
+export type Turns = Record<"longer" | "shorter" | "stop", () => void>;
+/** armed: it pauses from now on. over: it has let go and ended, or never began. */
+export function turns(unit: string, armed: () => void, over: () => void, pause = PAUSE_S): Turns {
+  const p = spawn("/bin/sh", ["-c", TURNS, "sh", freezeOf(unit), String(pause)], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+  p.stdout.once("data", armed);
+  p.once("error", over);
+  // Killed outright, it couldn't let go itself.
+  p.once("exit", (_, signal) => (signal && thaw(realFs, unit), over()));
+  p.unref();
+  return { longer: () => void p.kill("SIGUSR1"), shorter: () => void p.kill("SIGUSR2"), stop: () => void p.kill("SIGTERM") };
+}
+
+const freezeOf = (unit: string) => join(unit, "cgroup.freeze");
+const frozen = (fs: WatchFs, unit: string) => fs.read(freezeOf(unit))?.trim() === "1";
+/** Lets a unit go: whether it is seen to run again, or is gone. */
+const thaw = (fs: WatchFs, unit: string) => (frozen(fs, unit) && fs.write(freezeOf(unit), "0"), !frozen(fs, unit));
 
 export const heldFile = (role: "home" | "worker") => `held-back-${role}.json`;
-const freezeOf = (unit: string) => join(unit, "cgroup.freeze");
 
-/** Outlives this process; each unit held has one. */
-export interface Guard {
-  pausing(): void;
-  running(): void;
-  done(): void;
-}
-
-// A read has no timeout in a plain sh, so each pause starts a sleeper, and the next word ends it.
-const GUARD = `trap '' TERM HUP INT
-w=
-off() { [ -n "$w" ] && { kill -9 "$w"; wait "$w"; }; w=; }
-while read -r l; do off; [ "$l" = pausing ] && { (sleep "$2"; echo 0 > "$1") & w=$!; }; done
-off; echo 0 > "$1"`;
-
-export function guard(unit: string, seconds = GUARD_MS / 1000): Guard {
-  const p = spawn("/bin/sh", ["-c", GUARD, "sh", freezeOf(unit), String(seconds)], { stdio: ["pipe", "ignore", "ignore"], detached: true });
-  p.on("error", () => {});
-  p.stdin.on("error", () => {});
-  p.unref();
-  (p.stdin as unknown as { unref?: () => void }).unref?.();
-  return { pausing: () => void p.stdin.write("pausing\n"), running: () => void p.stdin.write("running\n"), done: () => void p.stdin.end() };
-}
-
-const frozen = (fs: WatchFs, unit: string) => fs.read(freezeOf(unit))?.trim() === "1";
-
-/** Lets a unit go: whether it is seen to run again (or is gone). */
-function thaw(fs: WatchFs, unit: string): boolean {
-  if (frozen(fs, unit)) fs.write(freezeOf(unit), "0");
-  return !frozen(fs, unit);
-}
-
-function save(fs: WatchFs, file: string, units: string[]): boolean {
-  const text = JSON.stringify(units);
-  if (fs !== realFs) return fs.write(file, text);
-  try {
-    writeFileSync(`${file}.tmp`, text);
-    renameSync(`${file}.tmp`, file);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** At a start: lets go what an earlier process left paused. What didn't take stays on record, and is returned. */
+/** At a start: lets go what was paused when everything of Ducter's was killed at once. What didn't take stays on record. */
 export function letGoLeft(dataDir: string, role: "home" | "worker", fs: WatchFs = realFs): string[] {
   const file = join(dataDir, heldFile(role));
-  let units: string[] = [];
-  try {
-    const j = JSON.parse(fs.read(file) ?? "[]");
-    if (Array.isArray(j)) units = j.filter((u) => typeof u === "string");
-  } catch {}
+  const units = [...(fs.read(file) ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
   const left = units.filter((u) => !thaw(fs, u));
-  if (left.length < units.length) save(fs, file, left);
+  if (left.length < units.length) writeWhole(fs, file, left);
   return left;
 }
 
-/** Microseconds a control group stood still so far, for its disk and for its memory ("some total="). */
-function stalled(fs: WatchFs, cg: string): { io: number; mem: number } | undefined {
-  const of = (f: string) => {
-    const m = /^some .*total=(\d+)/m.exec(fs.read(join(cg, f)) ?? "");
-    return m ? Number(m[1]) : undefined;
-  };
-  const io = of("io.pressure");
-  const mem = of("memory.pressure");
-  return io === undefined && mem === undefined ? undefined : { io: io ?? 0, mem: mem ?? 0 };
+const count = (text: string | undefined, key: string) => Number(new RegExp(`^${key}:? (\\d+)`, "m").exec(text ?? "")?.[1] ?? 0);
+/** What a unit moved so far: each process's bytes and those it cancelled, and the file pages read back (also by what has ended). */
+function movedBy(fs: WatchFs, unit: string) {
+  const by = new Map(pidsIn(fs, unit).map((pid) => [pid, fs.read(`/proc/${pid}/io`)] as const).map(([pid, io]) => [pid, { n: count(io, "read_bytes") + count(io, "write_bytes"), cancelled: count(io, "cancelled_write_bytes") }]));
+  return { by, back: count(fs.read(join(unit, "memory.stat")), "workingset_refault_file") * 4096 };
 }
-
-/** Bytes all disks moved since boot (/proc/vmstat counts kilobytes). */
-function diskTraffic(fs: WatchFs): number | undefined {
-  const t = fs.read("/proc/vmstat") ?? "";
-  const of = (k: string) => Number(new RegExp(`^${k} (\\d+)`, "m").exec(t)?.[1] ?? NaN);
-  const n = (of("pgpgin") + of("pgpgout")) * 1024;
-  return Number.isFinite(n) ? n : undefined;
-}
-
-interface Moved {
-  /** By process, as `pid:start`. */
-  by: Map<string, number>;
-  /** File pages its unit evicted and read back, in bytes: counted for what has already ended in it, too. */
-  back: number;
-}
-const movedBy = (fs: WatchFs, p: TaskProgram): Moved => {
-  const by = new Map<string, number>();
-  for (const x of p.procs) {
-    const io = fs.read(`/proc/${x.pid}/io`);
-    const of = (k: string) => Number(new RegExp(`^${k}: (\\d+)`, "m").exec(io ?? "")?.[1] ?? 0);
-    // What was written and deleted before it reached the disk never moved.
-    by.set(`${x.pid}:${x.start}`, of("read_bytes") + Math.max(0, of("write_bytes") - of("cancelled_write_bytes")));
-  }
-  const back = p.unit ? Number(/^workingset_refault_file (\d+)/m.exec(fs.read(join(p.unit, "memory.stat")) ?? "")?.[1] ?? 0) * 4096 : 0;
-  return { by, back };
-};
-/** A process that wasn't there at the first look began since: all it moved counts. */
-const movedSince = (a: Moved | undefined, b: Moved): number => {
+type Moved = ReturnType<typeof movedBy>;
+/** Written and deleted again never reached the disk; the one that deletes carries that, so it is taken off the whole. */
+function movedSince(a: Moved, b: Moved): number {
   let n = 0;
-  for (const [k, v] of b.by) n += Math.max(0, v - (a?.by.get(k) ?? 0));
-  return a ? Math.max(n, b.back - a.back) : 0;
-};
-
-export interface HomeFirstOptions extends FindOptions {
-  guard?: (unit: string) => Guard;
-  now?: () => number;
-  log?: (line: string) => void;
-  /** A task's program keeps Ducter from answering: with its unit when it is held back, without when it is only named. */
-  onFound?: (p: SlowedProgram) => void;
-  /** 0: no timer (tests call beat). */
-  everyMs?: number;
+  for (const [pid, v] of b.by) n += v.n - v.cancelled - (a.by.get(pid)?.n ?? 0) + (a.by.get(pid)?.cancelled ?? 0);
+  return Math.max(n, b.back - a.back);
 }
 
-export interface HomeFirst {
-  beat(): void;
-  /** What is held back now. */
-  slowed(): SlowedProgram[];
-  /** Everything runs again, and nothing more is looked at. */
-  stop(): void;
+export interface HomeFirstOptions {
+  dataDir: string;
+  role: "home" | "worker";
+  onHeld?: (u: SlowedUnit) => void;
+  fs?: WatchFs;
+  pid?: number;
+  uid?: number;
+  place?: (cwd: string) => boolean;
+  turns?: typeof turns;
+  now?: () => number;
+  ran?: () => number;
+  wait?: (ms: number) => void;
+  log?: (line: string) => void;
 }
 
 interface Held {
-  unit: string;
-  paused: boolean;
-  /** When this turn (or pause) began, and where the counters stood. */
-  at: number;
+  turns: Turns;
   run: number;
-  was: { io: number; mem: number };
+  /** When it was last judged, how late Ducter was since, and what the unit had moved by then. */
+  at: number;
   late: number;
-  guard: Guard;
   moved: Moved;
-  view: SlowedProgram;
+  why?: string;
 }
 
-export function createHomeFirst(o: HomeFirstOptions): HomeFirst {
-  const fs = o.fs ?? realFs;
-  const now = o.now ?? Date.now;
-  const log = o.log ?? ((l: string) => console.warn(l));
-  const cg = cgroupDir(fs.read("/proc/self/cgroup"));
+export function createHomeFirst(o: HomeFirstOptions) {
+  const { fs = realFs, now = Date.now, log = console.warn, pid = process.pid, uid = process.getuid?.() ?? -1, place = taskPlaces(o.dataDir), ran = () => process.cpuUsage().user / 1000, wait = Bun.sleepSync } = o;
   const file = join(o.dataDir, heldFile(o.role));
+  const left = letGoLeft(o.dataDir, o.role, fs);
   const held = new Map<string, Held>();
-  /** Not to be looked at again before this: a command already named, a unit that couldn't be paused. */
-  const until = new Map<string, number>();
-  /** Still paused from an earlier run, or since its turn was over. */
-  let left = letGoLeft(o.dataDir, o.role, fs);
+  const retry = new Map<string, number>();
   let last: number | undefined;
-  let windowAt = 0;
-  let windowWas: { io: number; mem: number } | undefined;
-  let windowLate = 0;
-  /** Since the first starved window: who had moved what by then. */
-  let first: { at: number; disk: number | undefined; by: Map<string, Moved> } | undefined;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let ranBy = ran();
+  const disk = () => ((v) => (count(v, "pgpgin") + count(v, "pgpgout")) * 1024)(fs.read("/proc/vmstat"));
+  const record = () => writeWhole(fs, file, [...left, ...held.keys()]);
 
-  const share = (was: { io: number; mem: number }, is: { io: number; mem: number }, ms: number) => (ms > 0 ? Math.max(is.io - was.io, is.mem - was.mem) / 1000 / ms : 0);
-  const starved = (s: number, late: number) => s >= STARVED_SHARE && late >= STARVED_LATE_MS;
-  const fine = (s: number, late: number) => s < WELL_SHARE && late < WELL_LATE_MS;
-  const slowed = () => [...held.values()].map((h) => ({ ...h.view }));
-  const record = () => [...left, ...[...held.values()].map((h) => h.unit)];
-
-  const pause = (h: Held, t: number) => {
-    if (frozen(fs, h.unit)) return; // somebody else's pause isn't ours to end
-    h.guard.pausing();
-    h.paused = fs.write(freezeOf(h.unit), "1");
-    h.at = t;
-  };
-  const resume = (h: Held, t: number, is: { io: number; mem: number }) => {
-    if (!thaw(fs, h.unit)) return; // the next beat tries again
-    h.guard.running();
-    Object.assign(h, { paused: false, at: t, was: is, late: 0 });
-  };
-  const end = (key: string, why: string) => {
-    const h = held.get(key)!;
-    if (!thaw(fs, h.unit)) left.push(h.unit);
-    held.delete(key);
-    save(fs, file, record());
-    h.guard.done();
-    log(`[memory] ${h.view.what} (${h.view.unit}) ${why}; it was held back for ${Math.round((now() - Date.parse(h.view.since)) / 1000)} s`);
-  };
-
-  const begin = (p: TaskProgram, moved: Moved, bytes: number, ms: number, t: number, is: { io: number; mem: number }) => {
-    // The one that moved the most names it (a build's compiler, not the shell it began in), else the biggest.
-    const did = (x: Proc) => moved.by.get(`${x.pid}:${x.start}`) ?? 0;
-    const top = [...p.procs].sort((a, b) => did(b) - did(a) || b.rssKb - a.rssKb)[0]!;
-    const mi = parseMeminfo(fs.read("/proc/meminfo"));
-    const view: SlowedProgram = { cwd: p.cwd, what: top.name, perS: Math.round(bytes / (ms / 1000)), since: new Date(t).toISOString(), memTotal: (mi?.totalKb ?? 0) * 1024, ...(p.unit ? { unit: p.unit.split("/").pop()! } : {}) };
-    if (!p.unit) until.set(p.key, Infinity);
-    else {
-      // On disk, and with the shell, before it stops: no way this process ends leaves it paused.
-      const kept = save(fs, file, [...record(), p.unit]);
-      const h: Held | undefined = kept ? { unit: p.unit, paused: false, at: t, run: RUN_MS, was: is, late: 0, moved, view, guard: (o.guard ?? guard)(p.unit) } : undefined;
-      if (h) pause(h, t);
-      if (!h?.paused) {
-        if (h) save(fs, file, record()), h.guard.done();
-        if (!until.has(p.key)) log(`[memory] ${top.name} (${view.unit}) keeps Ducter from answering, and it couldn't be paused (is the disk full?)`);
-        return void until.set(p.key, t + RETRY_MS);
-      }
-      held.set(p.key, h);
-    }
-    const mb = (b: number) => Math.round(b / 2 ** 20);
-    const rec: MemRecord = { at: view.since, kind: "starved", availableMb: Math.round((mi?.availableKb ?? 0) / 1024), totalMb: Math.round((mi?.totalKb ?? 0) / 1024), movedMb: mb(bytes), ...(view.unit ? { unit: view.unit } : {}), top: [{ pid: top.pid, name: top.name, rssMb: Math.round(top.rssKb / 1024), cmd: top.cmd.slice(0, 160) }] };
-    log(describe(rec));
-    appendRecord(o.dataDir, rec, fs);
-    o.onFound?.({ ...view });
+  const hold = (u: TaskUnit, moved: Moved, bytes: number, ms: number, t: number) => {
+    const name = u.unit.split("/").pop()!;
+    const couldnt = () => {
+      if (!retry.has(u.unit)) log(`[memory] ${name} keeps Ducter from answering, and it couldn't be paused (is the disk full?)`);
+      retry.set(u.unit, t + RETRY_MS);
+    };
+    // On record before it is paused.
+    if (!writeWhole(fs, file, [...left, ...held.keys(), u.unit])) return couldnt();
+    let armed = false;
+    const h: Held = {
+      run: 1, at: t, late: 0, moved,
+      turns: (o.turns ?? turns)(
+        u.unit,
+        () => {
+          armed = true;
+          const busiest = [...moved.by].sort((a, b) => b[1].n - a[1].n)[0]?.[0];
+          const top = busiest === undefined ? undefined : readProc(fs, busiest);
+          const mi = parseMeminfo(fs.read("/proc/meminfo"));
+          const mb = (b: number) => Math.round(b / 2 ** 20);
+          const rec: MemRecord = { at: new Date(t).toISOString(), kind: "starved", availableMb: mb((mi?.availableKb ?? 0) * 1024), totalMb: mb((mi?.totalKb ?? 0) * 1024), movedMb: mb(bytes), unit: name, top: top ? [{ pid: top.pid, name: top.name, rssMb: mb(top.rssKb * 1024), cmd: top.cmd.slice(0, 160) }] : [] };
+          log(describe(rec));
+          appendRecord(o.dataDir, rec, fs);
+          o.onHeld?.({ cwd: u.cwd, unit: name, what: top?.name ?? name, perS: Math.round(bytes / (ms / 1000)) });
+        },
+        () => {
+          if (!held.delete(u.unit)) return;
+          record();
+          if (!armed) return couldnt();
+          log(`[memory] ${name} ${h.why ?? "was let go by itself"}; it was held back for ${Math.round((now() - t) / 1000)} s`);
+        },
+      ),
+    };
+    held.set(u.unit, h);
   };
 
-  /** A held program's turn: when it ends, and how long the next one is. */
-  const turn = (key: string, h: Held, t: number, is: { io: number; mem: number }) => {
+  /** After each whole turn. */
+  const judge = (unit: string, h: Held, t: number) => {
     const ms = t - h.at;
-    if (h.paused) return void (ms >= PAUSE_MS && resume(h, t, is));
-    if (ms < RUN_MS) return;
-    const s = share(h.was, is, ms);
-    const bad = starved(s, h.late);
-    if (!bad && ms < h.run) return;
-    // Its processes now: a build's are new ones by the second. None left: it finished.
-    const p = taskPrograms(o).find((x) => x.key === key);
-    if (!p) return end(key, "has ended");
-    const m = movedBy(fs, p);
-    const quiet = movedSince(h.moved, m) < CAUSE_RATE * (ms / 1000);
-    h.moved = m;
-    // It hardly touched the disk any more, or had its longest turn and Ducter stayed well: no longer the cause.
-    if (quiet || (h.run >= RUN_FREE_MS && fine(s, h.late))) return end(key, "runs as before");
-    if (bad) h.run = RUN_MS;
-    else if (fine(s, h.late)) h.run *= 2;
-    pause(h, t);
+    if (h.why || ms < (2 * PAUSE_S + h.run) * 1000) return;
+    const moved = movedBy(fs, unit);
+    const well = h.late < WELL_LATE_MS;
+    if (!moved.by.size) h.why = "has ended";
+    else if (movedSince(h.moved, moved) < CAUSE_RATE * h.run) h.why = "hardly uses the disk any more";
+    else if (well && h.run >= LONGEST_S) h.why = "runs as before";
+    if (h.why) return h.turns.stop();
+    h.run = well ? h.run * 2 : 1;
+    well ? h.turns.longer() : h.turns.shorter();
+    Object.assign(h, { at: t, late: 0, moved });
   };
 
   const beat = () => {
-    if (!cg) return;
     const t = now();
-    const late = last === undefined ? 0 : Math.max(0, t - last - BEAT_MS);
+    const ms = t - (last ?? t - BEAT_MS);
+    const late = Math.max(0, ms - BEAT_MS);
+    const computed = ran() - ranBy;
     last = t;
-    const is = stalled(fs, cg);
-    if (!is) return;
-    for (const [key, h] of [...held]) {
-      if (!h.paused) h.late = Math.max(h.late, late);
-      turn(key, h, t, is);
+    ranBy += computed;
+    for (const [unit, h] of [...held]) (h.late = Math.max(h.late, late)), judge(unit, h, t);
+    if (late < STARVED_LATE_MS || computed > ms * BUSY_SHARE) return;
+    const units = taskUnits({ fs, dataDir: o.dataDir, pid, uid, place }).filter((u) => !held.has(u.unit) && t >= (retry.get(u.unit) ?? 0));
+    if (!units.length) return;
+    const look = () => ({ at: now(), disk: disk(), by: units.map((u) => movedBy(fs, u.unit)) });
+    const a = look();
+    wait(SPOT_MS);
+    const b = look();
+    last = b.at;
+    const most = units.map((u, i) => ({ u, moved: b.by[i]!, n: movedSince(a.by[i]!, b.by[i]!) })).sort((x, y) => y.n - x.n)[0]!;
+    if (most.n >= (CAUSE_RATE * (b.at - a.at)) / 1000 && most.n >= (b.disk - a.disk) * CAUSE_SHARE) hold(most.u, most.moved, most.n, b.at - a.at, b.at);
+  };
+  return { beat, held: () => [...held.keys()], stop: () => held.forEach((h) => ((h.why ??= "is let go: Ducter is stopping"), h.turns.stop())) };
+}
+
+/** Linux only, where control groups are. Returns what lets everything go. */
+export function startHomeFirst(o: HomeFirstOptions): () => void {
+  if (process.platform !== "linux" || process.env.NODE_ENV === "test" || !existsSync("/proc/meminfo")) return () => {};
+  if (process.env.DUCTER_MEMORY_WATCH === "0") return void letGoLeft(o.dataDir, o.role), () => {};
+  const h = createHomeFirst(o);
+  const timer = setInterval(() => {
+    try {
+      h.beat();
+    } catch (err) {
+      console.warn(`[memory] ${(err as Error).message}`);
     }
-    if (!windowWas) return void ((windowWas = is), (windowAt = t));
-    windowLate = Math.max(windowLate, late);
-    const ms = t - windowAt;
-    if (ms < WINDOW_MS) return;
-    if (left.length) (left = left.filter((u) => !thaw(fs, u))), save(fs, file, record());
-    const bad = starved(share(windowWas, is, ms), windowLate);
-    windowWas = is;
-    windowAt = t;
-    windowLate = 0;
-    if (!bad) return void (first = undefined);
-    const disk = diskTraffic(fs);
-    const programs = taskPrograms(o).filter((p) => !held.has(p.key));
-    const by = new Map(programs.map((p) => [p.key, movedBy(fs, p)]));
-    const from = first;
-    first = { at: t, disk, by };
-    if (!from || disk === undefined || from.disk === undefined) return;
-    const all = disk - from.disk;
-    const took = t - from.at;
-    const most = programs.map((p) => ({ p, n: from.by.has(p.key) ? movedSince(from.by.get(p.key), by.get(p.key)!) : 0 })).sort((a, b) => b.n - a.n)[0];
-    if (!most || most.n < CAUSE_RATE * (took / 1000) || most.n < all * CAUSE_SHARE || t < (until.get(most.p.key) ?? 0)) return;
-    first = undefined;
-    begin(most.p, by.get(most.p.key)!, most.n, took, t, is);
-  };
-
-  const every = o.everyMs ?? BEAT_MS;
-  if (every > 0) {
-    timer = setInterval(() => {
-      try {
-        beat();
-      } catch (err) {
-        log(`[memory] ${(err as Error).message}`);
-      }
-    }, every);
-    (timer as { unref?: () => void }).unref?.();
-  }
-  return {
-    beat,
-    slowed,
-    stop() {
-      if (timer) clearInterval(timer);
-      for (const key of [...held.keys()]) end(key, "is let go: Ducter is stopping");
-    },
-  };
+  }, BEAT_MS);
+  timer.unref();
+  const stop = () => (clearInterval(timer), h.stop());
+  process.on("exit", stop);
+  return stop;
 }
 
-/** Linux only, where control groups, PSI and /proc are. What an earlier run left paused is let go first. */
-export function startHomeFirst(o: HomeFirstOptions): HomeFirst | undefined {
-  if (process.platform !== "linux" || process.env.NODE_ENV === "test" || !existsSync("/proc/meminfo")) return undefined;
-  if (process.env.DUCTER_MEMORY_WATCH === "0") return void letGoLeft(o.dataDir, o.role);
-  return createHomeFirst(o);
-}
+/** What the task hears, once on each computer. */
+export const slowedNote = (u: SlowedUnit): string =>
+  `From Ducter, about where you work: ${u.what} in your unit ${u.unit} reads and writes the disk so hard, ${(u.perS * 60 / 2 ** 30).toFixed(1)} GB a minute, that Ducter on this computer could no longer answer. ` +
+  "Ducter now pauses the unit a few seconds at a time, so it goes on, much slower, and nothing of it is lost; that ends by itself once there is room. Tests with a time limit may fail because of the pauses. " +
+  "A program that reads this much usually has too little memory and reads the same files again and again: then make it smaller (fewer jobs at once, one part at a time), or say in your report that it needs a computer with more memory. This needs no reply and no mention to the user.";

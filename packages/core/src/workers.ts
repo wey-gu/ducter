@@ -4,22 +4,11 @@
 // on a worker (runner/src/remote.ts; design/system.md "Workers").
 import type { ServerWebSocket } from "bun";
 import { createPartJoiner, createPartSender, PARTS, type PartSender } from "@ducter/protocol/src/frame-parts.ts";
-import { heardError, spanText, UnansweredError, type SlowedProgram, type WorkerInfo, type WorkerLink, type WorkerLinks, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
+import { heardError, spanText, UnansweredError, type SlowedUnit, type WorkerInfo, type WorkerLink, type WorkerLinks, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import type { Device } from "./auth.ts";
 import type { DeviceVia, ReachWay } from "@ducter/protocol/src/reach.ts";
 import { READS } from "@ducter/protocol/src/link-store.ts";
 import { parseResources, resourcesMoved } from "@ducter/protocol/src/resources.ts";
-
-/** D1315: what a worker's heartbeat says kept it from answering; anything malformed is left out. */
-export function slowedOf(raw: unknown): SlowedProgram[] {
-  if (!Array.isArray(raw)) return [];
-  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
-  return raw.slice(0, 8).flatMap((x: Partial<SlowedProgram> | null) =>
-    x && typeof x.cwd === "string" && x.cwd && typeof x.what === "string" && typeof x.since === "string" && !Number.isNaN(Date.parse(x.since))
-      ? [{ cwd: x.cwd.slice(0, 4096), what: x.what.slice(0, 80), since: x.since, perS: n(x.perS), memTotal: n(x.memTotal), ...(typeof x.unit === "string" ? { unit: x.unit.slice(0, 120) } : {}) }]
-      : [],
-  );
-}
 
 /** D293: a worker keeps its sessions this long after its socket drops; the home waits a little longer. */
 export const HOLD_MS = 120_000;
@@ -283,8 +272,8 @@ export function createWorkers(opts: {
   holdMs?: number;
   /** D809: what a worker sees of the conversations handed to Ducter there (its hello, then a `handovers` frame per change). */
   onHandovers?: (deviceId: string, items: unknown) => void;
-  /** D1315: the tasks' programs that kept Ducter there from answering, with every heartbeat. */
-  onSlowed?: (deviceId: string, list: SlowedProgram[]) => void;
+  /** D1315: a task's unit that computer holds back, on its heartbeats. */
+  onHeld?: (deviceId: string, u: SlowedUnit) => void;
   /** D1100: how long a home just started waits before it closes a session it doesn't know. */
   orphanMs?: number;
   /** D994: a line for the home's own log when a worker's link comes or goes (default console.log). */
@@ -636,7 +625,8 @@ export function createWorkers(opts: {
           // D538: the computer's own look on its heartbeat: kept for placement on every beat, told
           // to the clients only when it moved enough to show.
           const entry = live.get(ws.data.device.id);
-          if (f.slowed) opts.onSlowed?.(ws.data.device.id, slowedOf(f.slowed));
+          const u = f.slowed as SlowedUnit | undefined;
+          if (u && [u.cwd, u.unit, u.what].every((s) => typeof s === "string" && s.length < 4096) && Number.isFinite(u.perS)) opts.onHeld?.(ws.data.device.id, u);
           const res = f.res ? parseResources(f.res) : undefined;
           if (entry?.hello && res) {
             entry.hello.resources = res;

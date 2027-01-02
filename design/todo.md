@@ -4992,8 +4992,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 ## A task's heavy child and the server's memory (D524)
 
-- [x] **A program in a unit of its own is seen, and a program that starves Ducter is held back (D1315).**
-- **Ducter first, after D1315.** (1) The limits (30 % and 1 s, half the traffic) come from one case and a trial where the starving was made up: read the first real `starved` lines in `memory-watch.json` against them. *Trigger:* the first one, or a home that couldn't answer with none written. (2) **Holding commands that run directly under an agent.** They are only named: a command can't be told from a tool link the agent started in a group of its own, and the reads of compilers that have already ended aren't counted. A control group per command, made where Ducter starts the agent's shell, would answer both. *Trigger:* a `starved` line without a unit whose task didn't make it smaller, or a home that couldn't answer with such a build running. (3) A program in a container runs as somebody else and is never found. *Trigger:* one that starves a home. (4) Pausing frees no memory: a program that only holds it is the kernel's to stop (D524).
+- [x] **A task's unit that starves Ducter is held back (D1315).**
+- **Ducter first, after D1315.** Left out on purpose; the code of the first two is on the branch `ducter/needs-room`.
+  - **A task says that it doesn't fit its computer** (`needs_room` on `checkpoint`), and its partner hears who has room and what stands against a move. *Trigger:* a task held back whose report asked for a bigger computer and nobody moved it.
+  - **Commands directly under an agent** are neither named nor paused: one can't be told from a tool link the agent started in a process group of its own. A control group per command, made where Ducter starts the agent's shell, would answer it. *Trigger:* a home that couldn't answer with such a build running and no `starved` line.
+  - **A service that began outside the task's folder** is left alone; a word of who asked for it (an `Environment=` the agent's shell always passes) would tell. *Trigger:* the same, with such a unit running.
+  - **The memory watch marks a task's units** (`oom_score_adj`) as it does children. *Trigger:* a unit of a task outlives Ducter at an out-of-memory stop.
+  - **A watcher that doesn't starve with Ducter.** It notices by its own lateness, at the end of the first stall; a small process apart, with its pages locked, would notice within seconds. *Trigger:* a `starved` line whose first pause came over a minute after the home stopped answering.
+  - **A program in a container** runs as somebody else and is never found. *Trigger:* one that starves a home.
 - **A memory scope per task.** Run each task's harness in its own `systemd-run --user --scope` (or cgroup) with a share of `MemoryMax`, so one task's builds can't starve another's. Needs a wrapper around OAR's spawn per harness. *Trigger:* two tasks on one server starving each other in `memory-watch.json`, or a kill that took a harness rather than its child.
 - **Tell the task why its command died.** When the watch records a kill, a one-line runner note to the task whose child it was ("the server ran out of memory; run heavy checks one at a time"), instead of the harness guessing from exit 137. *Trigger:* a task that re-runs the same parallel checks after a kill (hel 2026-11-24 did, three times, before D524).
 
@@ -5057,8 +5063,7 @@ Codex first, once OAR is near 1.0. See `research/17`.
   card could name what was stopped. *Trigger:* the author asks what was stopped.
 - [ ] **A per-task memory fence** (`systemd-run --scope` with MemoryMax per task, D524's open item):
   room only keeps a heavy task from starting where there is none; a task that grows after it starts
-  is still fenced only by the unit (D1315 keeps Ducter answering beside it, and lets the task say it
-  doesn't fit; it sets no limit). *Trigger:* another OOM with D538 on.
+  is still fenced only by the unit. *Trigger:* another OOM with D538 on.
 - [ ] **The ask for a pinned computer without room:** "hel 内存不够，等它，还是现在在 haswell 上做？",
   like D157's asleep ask; today a pinned heavy task just waits. *Trigger:* the author waits on one.
 - [ ] **A computer's look on a phone app and the iPhone:** `DeviceView.resources` is on the frame;

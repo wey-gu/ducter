@@ -172,7 +172,6 @@ export const checkpointSchema = {
     text: { type: "string", description: "Your own note: where the work stands, what comes next, open questions." },
     gitRef: { type: "string" },
     owns: { type: "array", items: { type: "string" }, description: "A pull request you opened or took over (owner/repo#123): its reviews, CI and pushes then wake you" },
-    needs_room: { type: "boolean", description: "Needs a computer with more memory" },
   },
   required: ["text"],
 } as const;
@@ -658,7 +657,6 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
     });
     const thing = typeof args?.thing === "string" ? args.thing.trim() : "";
     if (thing && core.onThing && !core.onThing(ctx.taskId, thing)) return `Checkpoint saved, but nothing open on the list is called “${thing.slice(0, 80)}”: give its name as the list has it.`;
-    if (args?.needs_room === true && core.needsRoom) return `Checkpoint saved. ${await core.needsRoom(ctx.taskId)}`;
     return owns.length ? `Checkpoint saved. Ducter watches ${owns.join(", ")} for you: new reviews and comments, CI finishing and pushes wake you with the news.` : "Checkpoint saved.";
   });
 }

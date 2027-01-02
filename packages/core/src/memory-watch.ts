@@ -12,8 +12,6 @@
 //  - when memory runs low, logs the biggest processes under the home, sheds the home's caches and
 //    writes one line to <dataDir>/memory-watch.json, which `ducter doctor` reads;
 //  - when the cgroup counts a kill, records it with the biggest processes seen just before.
-// D1315: a task's program in a unit of its own (`systemd-run --user`) is none of the home's children:
-// it is found by where it works (task-programs.ts) and marked and named like them.
 import { existsSync, readFileSync, readdirSync, readlinkSync, writeFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
@@ -31,10 +29,8 @@ export interface Proc {
   name: string;
   rssKb: number;
   cmd: string;
-  /** From /proc/<pid>/stat (D1315): its process group; its terminal (0: none); when it started, in ticks since boot. */
-  pgrp?: number;
+  /** Its terminal; 0: none. */
   tty?: number;
-  start?: number;
 }
 
 export interface MemSample {
@@ -46,15 +42,14 @@ export interface MemSample {
 
 export interface MemRecord {
   at: string;
-  /** starved (D1315): a task's program kept Ducter from answering, and with a unit it is held back in turns; it is `top`'s only line. */
+  /** starved (D1315): a task's unit kept Ducter from answering; what it moved by then, its busiest process in `top`. */
   kind: "low" | "oom_kill" | "starved";
   availableMb: number;
   totalMb: number;
   /** For oom_kill: how many kills the cgroup counted since the last look. */
   kills?: number;
-  /** starved: what it had read and written by then, and its systemd unit when it has one. */
-  movedMb?: number;
   unit?: string;
+  movedMb?: number;
   top: { pid: number; name: string; rssMb: number; cmd: string; home?: true }[];
 }
 
@@ -63,7 +58,7 @@ export interface WatchFs {
   read(path: string): string | undefined;
   write(path: string, text: string): boolean;
   list(dir: string): string[];
-  /** Where a link points (/proc/<pid>/cwd); undefined where it may not be read. */
+  /** Where a link points (/proc/<pid>/cwd). */
   link?(path: string): string | undefined;
 }
 
@@ -151,24 +146,20 @@ export function readProc(fs: WatchFs, pid: number, pageKb = 4): Proc | undefined
   if (!stat) return undefined;
   const close = stat.lastIndexOf(")");
   const name = stat.slice(stat.indexOf("(") + 1, close);
-  const f = stat.slice(close + 2).trim().split(" ");
+  const f = stat.slice(close + 2).split(" ");
   const ppid = Number(f[1]);
-  const at = (i: number) => (f[i] !== undefined && Number.isFinite(Number(f[i])) ? Number(f[i]) : undefined);
   const pages = Number(fs.read(`/proc/${pid}/statm`)?.split(" ")[1] ?? 0);
   const cmd = (fs.read(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean).join(" ");
-  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd, pgrp: at(2), tty: at(4), start: at(19) } : undefined;
+  return Number.isFinite(ppid) ? { pid, ppid, name, rssKb: pages * pageKb, cmd, tty: Number(f[4]) || 0 } : undefined;
 }
 
-/** Every process on this computer that can be read. */
-export const allProcs = (fs: WatchFs, pageKb = 4): Proc[] =>
-  fs
+/** Every process under `root` (not `root` itself), by walking /proc's parent links. */
+export function descendants(fs: WatchFs, root: number, pageKb = 4): Proc[] {
+  const all = fs
     .list("/proc")
     .filter((d) => /^\d+$/.test(d))
     .map((d) => readProc(fs, Number(d), pageKb))
     .filter((p): p is Proc => !!p);
-
-/** Every process under `root` (not `root` itself), by walking /proc's parent links. */
-export function descendants(fs: WatchFs, root: number, pageKb = 4, all = allProcs(fs, pageKb)): Proc[] {
   const kids = new Map<number, Proc[]>();
   for (const p of all) kids.set(p.ppid, [...(kids.get(p.ppid) ?? []), p]);
   const out: Proc[] = [];
@@ -203,7 +194,7 @@ export function topOf(home: Proc | undefined, kids: Proc[], n = 5): MemRecord["t
 
 export function describe(r: MemRecord): string {
   const top = r.top.map((p) => `${p.home ? "home" : p.name} ${p.rssMb} MB (pid ${p.pid}${p.home ? "" : `: ${p.cmd}`})`).join("; ");
-  if (r.kind === "starved") return `[memory] a task's program keeps Ducter from answering and ${r.unit ? "is held back in turns" : "isn't paused, having no unit of its own"}: ${top}${r.unit ? `, in ${r.unit}` : ""}; it read and wrote ${r.movedMb ?? 0} MB meanwhile; ${r.availableMb} MB of ${r.totalMb} MB memory left`;
+  if (r.kind === "starved") return `[memory] ${r.unit} keeps Ducter from answering and is held back in turns: it read and wrote ${r.movedMb} MB meanwhile, most of it ${top}`;
   const head = r.kind === "oom_kill" ? `the kernel stopped ${r.kills ?? 1} process(es) under the home for lack of memory` : `memory is low: ${r.availableMb} MB of ${r.totalMb} MB left`;
   return `[memory] ${head}; biggest: ${top}`;
 }
@@ -217,16 +208,18 @@ export function readRecords(dataDir: string, fs: WatchFs = realFs): MemRecord[] 
   }
 }
 
-export function appendRecord(dataDir: string, r: MemRecord, fs: WatchFs) {
-  const all = [...readRecords(dataDir, fs), r].slice(-KEEP_RECORDS);
-  const file = join(dataDir, RECORD_FILE);
-  if (fs === realFs) {
-    // Whole or not at all: a half-written file would hide every earlier line from doctor.
-    try {
-      writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 1));
-      renameSync(`${file}.tmp`, file);
-    } catch {}
-  } else fs.write(file, JSON.stringify(all));
+export const appendRecord = (dataDir: string, r: MemRecord, fs: WatchFs) => void writeWhole(fs, join(dataDir, RECORD_FILE), [...readRecords(dataDir, fs), r].slice(-KEEP_RECORDS));
+
+/** Whole or not at all: a half-written file would hide every earlier line from doctor. */
+export function writeWhole(fs: WatchFs, file: string, value: unknown): boolean {
+  if (fs !== realFs) return fs.write(file, JSON.stringify(value));
+  try {
+    writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 1));
+    renameSync(`${file}.tmp`, file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface WatchOptions {
@@ -239,8 +232,6 @@ export interface WatchOptions {
   log?: (line: string) => void;
   gc?: () => void;
   pageKb?: number;
-  /** D1315: tasks' programs in units of their own, among all of them. */
-  outside?: (all: Proc[]) => Proc[];
   /** How often it looks; 0: never by itself (tests call tick). */
   everyMs?: number;
 }
@@ -266,10 +257,7 @@ export function createMemoryWatch(o: WatchOptions): MemoryWatch {
   const tick = (): MemRecord | undefined => {
     const s = sample(fs, cg);
     if (!s) return undefined;
-    const all = allProcs(fs, o.pageKb);
-    const own = descendants(fs, pid, o.pageKb, all);
-    const seen = new Set([pid, ...own.map((p) => p.pid)]);
-    const kids = [...own, ...(o.outside?.(all) ?? []).filter((p) => !seen.has(p.pid))];
+    const kids = descendants(fs, pid, o.pageKb);
     for (const k of kids) markChild(fs, k.pid);
     const top = topOf(readProc(fs, pid, o.pageKb), kids);
     const base = { at: new Date(now()).toISOString(), availableMb: mb(s.availableKb), totalMb: mb(s.totalKb) };

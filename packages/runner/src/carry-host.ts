@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Place } from "@ducter/protocol";
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
 import { putSession, takeSession, type TakenSession } from "./carry.ts";
-import { leftWork, lookFiles, openWork, putFiles, putWork, takeFiles, takeWork, type FilesLook, type FilesTaken, type WorkTaken } from "./carry-work.ts";
+import { leftWork, openWork, putFiles, putWork, takeFiles, takeWork, type FilesTaken, type WorkTaken } from "./carry-work.ts";
 
 interface Acts {
   /** Whether it can at all (an older worker can't), and whether its agents' own session files are there. */
@@ -16,8 +16,6 @@ interface Acts {
   work_take: [{ place: Place; taskId: string; base: string }, WorkTaken];
   work_put: [{ place: Place; taskId: string; sha: string; head: string; bundle: string }, Awaited<ReturnType<typeof putWork>>];
   work_left: [{ place: Place; taskId: string; sha: string }, boolean];
-  /** D1315: what files_take would take and leave, without packing anything. */
-  files_look: [{ taskId: string }, FilesLook];
   files_take: [{ taskId: string }, FilesTaken];
   files_put: [{ taskId: string; tar: string }, Awaited<ReturnType<typeof putFiles>>];
 }
@@ -52,7 +50,6 @@ export function carryHost(o: CarryHostOptions): CarryCall {
     work_take: takeWork,
     work_put: putWork,
     work_left: leftWork,
-    files_look: (a) => lookFiles(scratch(a.taskId)),
     files_take: (a) => takeFiles(scratch(a.taskId)),
     files_put: (a) => putFiles(scratch(a.taskId), a.tar),
   };

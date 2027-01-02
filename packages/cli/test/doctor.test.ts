@@ -425,14 +425,12 @@ describe("doctor on a Linux server", () => {
     expect(byId(now, "memory").detail).toContain("内存用完 3 次");
   });
 
-  test("D1315: a task's program that kept Ducter from answering is named, with whether it was slowed down", async () => {
+  test("D1315: a task's program that kept Ducter from answering is named, and nothing was stopped", async () => {
     const at = new Date(Date.now() - 3_600_000).toISOString();
-    for (const [unit, end] of [[{ unit: "build-x.service" }, "Ducter slowed it down and stopped nothing"], [{}, "Ducter left it alone: it has no unit of its own that could be slowed down"]] as const) {
-      const record = JSON.stringify([{ at, kind: "starved", availableMb: 3000, totalMb: 7782, movedMb: 2400, ...unit, top: [{ pid: 501, name: "rustc", rssMb: 2500, cmd: "/h/.cargo/bin/rustc --crate-name big" }] }]);
-      const files: Record<string, string> = { "/u/ducter.service": "OOMPolicy=continue\n", [`${opts.dataDir}/memory-watch.json`]: record };
-      const h = Object.assign(server({}, svc("active", "yes")), { read: (p: string) => files[p] });
-      expect(byId(await runDoctor(h, en, { ...opts, unitPath: "/u/ducter.service" }), "memory")).toMatchObject({ status: "warn", required: false, detail: `a task's program kept Ducter from answering 1 times in the last day (last at ${at.slice(11, 16)}): rustc --crate-name big; ${end}` });
-    }
+    const record = JSON.stringify([{ at, kind: "starved", availableMb: 3000, totalMb: 7782, movedMb: 2400, unit: "build-x.service", top: [{ pid: 501, name: "rustc", rssMb: 2500, cmd: "/h/.cargo/bin/rustc --crate-name big" }] }]);
+    const files: Record<string, string> = { "/u/ducter.service": "OOMPolicy=continue\n", [`${opts.dataDir}/memory-watch.json`]: record };
+    const h = Object.assign(server({}, svc("active", "yes")), { read: (p: string) => files[p] });
+    expect(byId(await runDoctor(h, en, { ...opts, unitPath: "/u/ducter.service" }), "memory")).toMatchObject({ status: "warn", required: false, detail: `a task's program kept Ducter from answering 1 times in the last day (last at ${at.slice(11, 16)}): rustc --crate-name big; Ducter slowed it down and stopped nothing` });
   });
 
   test("D524: no stop and an old unit: the reinstall line; no stop and a new unit: fine", async () => {

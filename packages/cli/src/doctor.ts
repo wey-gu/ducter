@@ -455,10 +455,10 @@ async function memoryCheck(host: Host, c: Mk, opts: DoctorOptions): Promise<Chec
     return c("memory", "check.memory", "warn", false, key, vars, oldUnit ? SERVER_FIX.service : undefined);
   }
   if (oldUnit) return c("memory", "check.memory", "warn", false, "check.memory.oldUnit", vars, SERVER_FIX.service);
-  // D1315: nothing was stopped, but a task's program kept Ducter from answering; one in a unit of its own was held back.
+  // D1315: nothing was stopped, but a task's unit kept Ducter from answering and was slowed down.
   const slow = recent.filter((r) => r.kind === "starved");
   const s = slow.at(-1);
-  if (s?.top?.[0]) return c("memory", "check.memory", "warn", false, s.unit ? "check.memory.slowed" : "check.memory.starved", { n: slow.length, at: s.at.slice(11, 16), who: whoRan(s.top[0].cmd) || s.top[0].name });
+  if (s) return c("memory", "check.memory", "warn", false, "check.memory.slowed", { n: slow.length, at: s.at.slice(11, 16), who: s.top[0] ? whoRan(s.top[0].cmd) || s.top[0].name : (s.unit ?? "") });
   return c("memory", "check.memory", "ok", false, "check.memory.ok");
 }
 

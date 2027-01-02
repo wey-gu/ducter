@@ -423,37 +423,6 @@ test("D157 (E3): the user moves a running task to another computer: it carries o
   await runner.dispose();
 });
 
-test("D1315: checkpoint's needs_room answers with what its partner knows; the task moves nowhere, and what would stay behind is looked up", async () => {
-  const answers: unknown[] = [];
-  const asked: string[] = [];
-  core.needsRoom = async (id) => (asked.push(id), "Your partner knows now.");
-  const port = createOarHarnessPort({
-    loadRuntime: async () =>
-      scriptedRuntime({
-        id: "claude",
-        turn: async (t) => {
-          await t.tool("mcp__ducter__checkpoint", "{}", async () => void answers.push(await core.call("checkpoint", { text: "the build doesn't fit here", needs_room: true }, "tskroom01")));
-          await new Promise((r) => t.signal.addEventListener("abort", r));
-        },
-      }),
-  });
-  const runner = createRunner(core, { harness: port, newId: () => "tskroom01" });
-  const { taskId } = await runner.openTask({ persona: "p1", title: "Build it", brief: "build and test the crate" });
-  await runner.whenStarted(taskId);
-  await waitFor(() => answers.length === 1, "the checkpoint answered");
-  expect(asked).toEqual([taskId]);
-  expect(JSON.stringify(answers[0])).toContain("Checkpoint saved. Your partner knows now.");
-  const { cwd } = runner.sessionOf!(taskId)!;
-  expect([runner.taskAt!("local", `${cwd}/repo/target`), runner.taskAt!("w1", cwd), runner.taskAt!("local", `${cwd}x`)]).toEqual([taskId, undefined, undefined]);
-  expect(await runner.staysBehind!(taskId)).toEqual([]);
-  const git = (...a: string[]) => Bun.spawnSync(["git", "-C", `${cwd}/app`, "-c", "user.name=a", "-c", "user.email=a@example.invalid", ...a]);
-  await Bun.write(`${cwd}/app/a.txt`, "1");
-  for (const a of [["init", "-q", "-b", "main"], ["add", "a.txt"], ["commit", "-qm", "x"]]) git(...a);
-  await Bun.write(`${cwd}/app/b.txt`, "2");
-  expect(await runner.staysBehind!(taskId)).toEqual(["its clone app (on main) stays behind with 1 file not committed and 1 commit not pushed"]);
-  await runner.dispose();
-});
-
 test("D1161: moved off a computer whose close is never confirmed, it starts on the other one: nothing there is waited for", async () => {
   const inputs: string[] = [];
   const w = fakeWorker(async (t) => {
@@ -1065,5 +1034,28 @@ test("D1094: a linked file on a worker is sent once, gzipped, and small ones com
   await runner.filesAhead!([join(at, "note.md")], card.taskId);
   expect(calls.length).toBe(n + 1);
   expect((await runner.fileOpen!(join(at, "note.md"))).bytes).toBe(6);
+  await runner.dispose();
+});
+
+test("D1315: the task that works in a folder hears about its unit before its next input, once on a computer, and no turn begins for it", async () => {
+  const inputs: string[] = [];
+  const turn = async (t: ScriptedTurn) => {
+    inputs.push(String(t.input));
+    await t.tool("mcp__ducter__report_to_main", "{}", () => core.call("report_to_main", { state: "done", summary: "built" }, "tskheld01"));
+  };
+  const runner = createRunner(core, { harness: createOarHarnessPort({ loadRuntime: async () => scriptedRuntime({ id: "claude", turn }) }), newId: () => "tskheld01" });
+  const { taskId } = await runner.openTask({ persona: "p1", title: "Build it", brief: "build the crate" });
+  await runner.whenStarted(taskId);
+  await waitFor(() => core.tasks.get(taskId)?.residency === "warm", "its first turn ended");
+  const { cwd } = runner.sessionOf!(taskId)!;
+  const before = inputs.length;
+  runner.tellAt!("w1", cwd, "HELD elsewhere");
+  runner.tellAt!("local", `${cwd}x`, "HELD beside");
+  for (const _ of [1, 2]) runner.tellAt!("local", `${cwd}/repo/target`, "HELD here");
+  await Bun.sleep(50);
+  expect(inputs.length).toBe(before);
+  await runner.send(taskId, "go on", "turn", "user");
+  await waitFor(() => inputs.length > before, "its next turn");
+  expect(inputs.at(-1)!.match(/HELD \w+/g)).toEqual(["HELD here"]);
   await runner.dispose();
 });

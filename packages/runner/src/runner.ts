@@ -30,7 +30,6 @@ import { SAVED_LEAST_MS } from "./saved-tidy.ts";
 import { createDiskBooks } from "./disk-account.ts";
 import { ENDED, longOver } from "./left-over.ts";
 import { BIG_FILE, scratchNote, type ScratchSize } from "./scratch-size.ts";
-import { WORK_MAX } from "./carry-work.ts";
 import { ownPlaceThere, type ReachedComputer, reaches, type TaskFolder } from "./work-elsewhere.ts";
 import type { LeftTidied } from "./left-tidy.ts";
 import { RefusedError, refuse, refusalSaid, type Refusal } from "@ducter/protocol/src/refusals.ts";
@@ -595,6 +594,8 @@ interface TaskRt {
   waiting?: StartCtx;
   /** D538: it waits for room on its computer: the look that starts it when there is. */
   roomTimer?: ReturnType<typeof setInterval>;
+  /** D1315: the computer it was told on that its unit is held back there. */
+  toldAt?: string;
   /** D157: the user moved it to another computer; its next session starts with movedOver. */
   movedFrom?: { from: string; to: string; repo: boolean; /** D505: Ducter moved it for the person's sign-in there. */ signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean } };
   /** D299: carried on from a session the person ran outside Ducter, by another agent: its first session starts with outsideOver. */
@@ -6549,35 +6550,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (merged && !waits && !t.session) return (t.archiveWhenQuiet = undefined), void archiveAfterMerge(t, merged);
       void drain(t);
     },
-    taskAt(device, cwd) {
-      const under = (dir: string | undefined) => !!dir && (cwd === dir || cwd.startsWith(`${dir}/`));
-      const here = [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device);
-      return (here.find((t) => under(t.spec.cwd)) ?? here.find((t) => cwd.includes(`/scratch/${t.id}/`) || cwd.endsWith(`/scratch/${t.id}`)))?.id;
-    },
-    tellNext(taskId, text) {
-      const t = tasks.get(taskId);
-      if (!t || t.dropped) return false;
-      sayBeforeNextInput(t, text);
-      return !!t.session && isBusy(t);
-    },
-    async staysBehind(taskId) {
-      const t = tasks.get(taskId);
-      const place = core.tasks.get(taskId)?.place;
-      if (!t || !place || (place.kind !== "none" && place.kind !== "repo")) return [];
-      const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
-      try {
-        if (place.kind === "repo") {
-          const { files } = await t.ops.carry!("work_look", { place });
-          return files ? [`${some(files, "file")} in its working copy not committed: Ducter takes them along only when they are small enough`] : [];
-        }
-        const got = await t.ops.carry!("files_look", { taskId });
-        return [
-          ...(got.bytes > WORK_MAX ? [`its own folder holds ${Math.round(got.bytes / 2 ** 20)} MB or more, and at most ${WORK_MAX / 2 ** 20} MB, packed, goes along`] : []),
-          ...got.clones.map((c) => `its clone ${c.name}${c.branch ? ` (on ${c.branch})` : ""} stays behind${c.open || c.unpushed ? ` with ${[c.open && `${some(c.open, "file")} not committed`, c.unpushed && `${some(c.unpushed, "commit")} not pushed`].filter(Boolean).join(" and ")}` : ", all of it pushed"}`),
-        ];
-      } catch {
-        return ["what is in its folder there couldn't be looked at, and some of it may stay behind"];
-      }
+    tellAt(device, cwd, text) {
+      const t = [...tasks.values()].find((t) => !t.dropped && (t.ops.device?.id ?? "local") === device && ((t.spec.cwd && `${cwd}/`.startsWith(`${t.spec.cwd}/`)) || `${cwd}/`.includes(`/scratch/${t.id}/`)));
+      if (t && t.toldAt !== device) (t.toldAt = device), sayBeforeNextInput(t, text);
     },
     sessionOf(taskId) {
       const t = tasks.get(taskId);

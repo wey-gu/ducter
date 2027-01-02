@@ -595,7 +595,7 @@ interface TaskRt {
   /** D538: it waits for room on its computer: the look that starts it when there is. */
   roomTimer?: ReturnType<typeof setInterval>;
   /** D157: the user moved it to another computer; its next session starts with movedOver. */
-  movedFrom?: { from: string; to: string; repo: boolean; /** D505: Ducter moved it for the person's sign-in there. */ signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean } };
+  movedFrom?: { from: string; to: string; repo: boolean; /** D505: Ducter moved it for the person's sign-in there. */ signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; /** D1315: Ducter moved it, too heavy for where it was. */ heavy?: true };
   /** D299: carried on from a session the person ran outside Ducter, by another agent: its first session starts with outsideOver. */
   outsideOver?: boolean;
   /** D809: what a handed-over session left for any new session of it: its own compaction summary, its standing goal. */
@@ -3093,7 +3093,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const record = recordText(fit(steps, CARRY_TEXT_TOKENS), t.id);
     const progress = record ? progressOf(t).slice(-CARRY_CHECKPOINTS) : progressOf(t);
     const words = t.movedFrom
-      ? movedOver(t.movedFrom.from, t.movedFrom.to, progress, t.movedFrom.repo, await carryOver(t), t.movedFrom.signIn, t.was?.files)
+      ? movedOver(t.movedFrom.from, t.movedFrom.to, progress, t.movedFrom.repo, await carryOver(t), t.movedFrom.signIn, t.was?.files, t.movedFrom.heavy)
       : t.handedFrom
         ? t.outsideOver
           ? outsideOver(harnessName(t.handedFrom), await carryOver(t), t.outsideSeed?.summary)
@@ -3198,7 +3198,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const first = carriedOn({
       how: "record",
       ...(by ? { by } : {}),
-      ...(t.movedFrom ? { moved: { from: t.movedFrom.from, to: t.movedFrom.to, ...(t.movedFrom.signIn ? { signIn: t.movedFrom.signIn } : {}) } } : {}),
+      ...(t.movedFrom ? { moved: { from: t.movedFrom.from, to: t.movedFrom.to, ...(t.movedFrom.signIn ? { signIn: t.movedFrom.signIn } : {}), ...(t.movedFrom.heavy ? { heavy: true as const } : {}) } } : {}),
       ...(t.was ? { was: t.was.cwd, now: t.spec.cwd, ...(t.was.files ? { files: t.was.files } : {}) } : {}),
       ...(f.left ? { progress: progressOf(t).slice(-CARRY_CHECKPOINTS) } : {}),
       carry: await carryOver(t),
@@ -6538,6 +6538,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (merged && !waits && !t.session) return (t.archiveWhenQuiet = undefined), void archiveAfterMerge(t, merged);
       void drain(t);
     },
+    taskAt(device, cwd) {
+      const under = (dir: string | undefined) => !!dir && (cwd === dir || cwd.startsWith(`${dir}/`));
+      const here = [...tasks.values()].filter((t) => (t.ops.device?.id ?? "local") === device);
+      return (here.find((t) => under(t.spec.cwd)) ?? here.find((t) => cwd.includes(`/scratch/${t.id}/`) || cwd.endsWith(`/scratch/${t.id}`)))?.id;
+    },
+    tellNext(taskId, text) {
+      const t = tasks.get(taskId);
+      if (!t || t.dropped) return false;
+      sayBeforeNextInput(t, text);
+      return !!t.session && isBusy(t);
+    },
     sessionOf(taskId) {
       const t = tasks.get(taskId);
       if (!t?.sessionId || !t.spec.cwd) return undefined;
@@ -6669,11 +6680,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (!model) delete body.model;
         // D202: the effort moves with the same agent and model; another one runs at its own default.
         if (h !== fromHarness || (model ?? "") !== (t.card.model ?? "")) delete body.effort;
+        if (to.heavy) body.needs = { ...body.needs, heavy: true }; // D1315: counted, placed and waited for as heavy work
         core.log.append({ persona: t.persona, stream: stream(taskId), origin: "user", kind: "task_open", body });
-        core.log.append({ persona: t.persona, stream: stream(taskId), origin: "user", kind: "body_selected", body: { taskId, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(body.effort ? { effort: body.effort } : {}), why: to.signIn ? { kind: "default", where: { device: to.name, kind: "signed_in", site: to.signIn.site, uses: to.signIn.uses, ...(to.signIn.always ? { always: true } : {}) } } : { kind: "you", where: { device: to.name, kind: "you" } } } });
+        core.log.append({ persona: t.persona, stream: stream(taskId), origin: "user", kind: "body_selected", body: { taskId, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(body.effort ? { effort: body.effort } : {}), why: to.signIn ? { kind: "default", where: { device: to.name, kind: "signed_in", site: to.signIn.site, uses: to.signIn.uses, ...(to.signIn.always ? { always: true } : {}) } } : to.heavy ? { kind: "default", where: { device: to.name, kind: "room", other: from } } : { kind: "you", where: { device: to.name, kind: "you" } } } });
         t.card = { ...t.card, place: resolved.place, harness: h, ...(model ? { model } : {}) };
         t.base = { ...specFor(taskId, body, resolved.cwd, true, t.dataDir), harness: h };
-        t.movedFrom = { from: here === "local" ? (to.homeName ?? "the home") : here, to: to.name, repo: place.kind === "repo", ...(to.signIn ? { signIn: to.signIn } : {}) };
+        t.movedFrom = { from: here === "local" ? (to.homeName ?? "the home") : here, to: to.name, repo: place.kind === "repo", ...(to.signIn ? { signIn: to.signIn } : {}), ...(to.heavy ? { heavy: true as const } : {}) };
         t.past = t.backFrom = undefined; // D282: the sessions it had stay on the computer it left
         if (fromHarness !== h) t.handedFrom = fromHarness;
         // #371: moved from origin's copy of its branch on the person's Go: the steps say what stayed behind.
@@ -6685,7 +6697,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const own = ownId && h === fromHarness && canThere?.sessions ? await bringSession({ harness: h, sessionId: ownId, account: leaves.account, old: leaves.ops, ops, cwd: resolved.cwd }) : undefined;
         if (own?.ok) {
           t.sessionId = ownId;
-          t.carried = carriedOn({ how: "own", moved: { from: t.movedFrom.from, to: to.name, ...(to.signIn ? { signIn: to.signIn } : {}) }, was: leaves.cwd, now: resolved.cwd, ...(files ? { files } : {}) });
+          t.carried = carriedOn({ how: "own", moved: { from: t.movedFrom.from, to: to.name, ...(to.signIn ? { signIn: to.signIn } : {}), ...(to.heavy ? { heavy: true as const } : {}) }, was: leaves.cwd, now: resolved.cwd, ...(files ? { files } : {}) });
         }
         logEvent(t, {
           role: "system",

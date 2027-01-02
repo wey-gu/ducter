@@ -1104,3 +1104,12 @@ no rule: **想让哪类活多放或少放这台，跟我说一声，或者在这
 **Nowledge Mem, optional.** While Mem is on, each computer rule is mirrored to Mem as the person's
 preference (label `computer-placement`), so their other agents know it; Mem's labelled memories this
 home didn't write are offered to the partner once each (memory.md, "Computer rules in Mem").
+
+**A task that turns out too heavy (D1315).** What a task needs is judged when it opens, and a light one may
+start a full build an hour later. When its computer has to hold its program back (`system.md`, "Ducter first"), or when
+the task says so with its saved progress (`checkpoint`, `needs_room`), Ducter looks at who has room, by the same
+measure and the person's same rules as for heavy work. It moves the task by itself only when all of this holds: the
+task has no folder and no branch (pushing one is the person's Go, #371), uses no browser, app or phone, the computer wasn't the person's
+pick or a rule's, the task didn't begin from somebody else's words, no program of its own still runs there, and the same agent and model can take it where there is
+room. Its reason is then **room**, and it counts as heavy work from there on. Otherwise the partner gets one fact, once
+a task, and `task_switch` moves it the usual way. A computer that has room as measured is no reason to move.

@@ -423,6 +423,43 @@ test("D157 (E3): the user moves a running task to another computer: it carries o
   await runner.dispose();
 });
 
+test("D1315: checkpoint's needs_room moves a task too heavy for its computer: Ducter's move, heavy work from then on", async () => {
+  const inputs: string[] = [];
+  const w = fakeWorker(async (t) => {
+    inputs.push(t.input);
+    await t.tool("mcp__ducter__report_to_main", "{}", () => core.call("report_to_main", { state: "done", summary: "built on vps-2" }, "tskmove05"));
+  }, { options: [] });
+  core.workers = { link: (d) => (d === "vps-2" || d === "w1" ? w.link : undefined), list: () => [] };
+  const asked: string[] = [];
+  const answers: unknown[] = [];
+  core.needsRoom = async (id) => (asked.push(id), "Ducter moves this task to vps-2 now.");
+  const port = createOarHarnessPort({
+    loadRuntime: async () =>
+      scriptedRuntime({
+        id: "claude",
+        turn: async (t) => {
+          await t.tool("mcp__ducter__checkpoint", "{}", async () => void answers.push(await core.call("checkpoint", { text: "the build doesn't fit here", needs_room: true }, "tskmove05")));
+          await new Promise((r) => t.signal.addEventListener("abort", r));
+        },
+      }),
+  });
+  const runner = createRunner(core, { harness: port, newId: () => "tskmove05" });
+  const card = await runner.openTask({ persona: "p1", title: "Build it", brief: "build and test the crate" });
+  await runner.whenStarted(card.taskId);
+  await waitFor(() => answers.length === 1, "the checkpoint answered");
+  expect(asked).toEqual(["tskmove05"]);
+  expect(JSON.stringify(answers[0])).toContain("Checkpoint saved. Ducter moves this task to vps-2 now.");
+  const cwd = (core.tasks.get(card.taskId) && runner.sessionOf?.(card.taskId)?.cwd) ?? `/x/scratch/${card.taskId}`;
+  expect([runner.taskAt!("local", `${cwd}/repo/target`), runner.taskAt!("w1", cwd), runner.taskAt!("local", `${cwd}x`)]).toEqual([card.taskId, undefined, undefined]);
+  expect(await runner.moveTask!(card.taskId, { device: "vps-2", name: "vps-2", homeName: "small", heavy: true })).toEqual({ ok: true });
+  await waitFor(() => core.tasks.get(card.taskId)?.attention === "done_claimed", "done on vps-2");
+  expect(inputs[0]).toContain("Ducter moved this task from small to vps-2: it was too heavy for small");
+  expect(inputs[0]).not.toContain("The user moved this task");
+  expect((core.events.filter((e) => e.kind === "task_open").at(-1)!.body as Bodies["task_open"]).needs).toEqual({ heavy: true });
+  expect((core.events.filter((e) => e.kind === "body_selected").at(-1)!.body as Bodies["body_selected"]).why).toMatchObject({ where: { device: "vps-2", kind: "room", other: "small" } });
+  await runner.dispose();
+});
+
 test("D1161: moved off a computer whose close is never confirmed, it starts on the other one: nothing there is waited for", async () => {
   const inputs: string[] = [];
   const w = fakeWorker(async (t) => {

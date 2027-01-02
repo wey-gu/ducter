@@ -259,6 +259,8 @@ export interface CoreApi {
   onThing?(taskId: string, name: string): boolean;
   /** It has a list, or helps with work that does. */
   hasList?(taskId: string): boolean;
+  /** D1315: a task says that what comes next needs more room than its computer has (no-room.ts): what it reads back. */
+  needsRoom?(taskId: string): Promise<string>;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string; /** D1254: it was read, and nothing in it goes out: its default may go by itself. */ silent?: true } | undefined>;
@@ -874,6 +876,20 @@ export interface BodyChooser {
    * others with room for heavy work now that may take this task's; undefined: it isn't, or not known.
    */
   load?(taskId: string, device: string): Promise<ComputerLoad | undefined>;
+}
+
+/** D1315: a task's program a computer holds back, so that Ducter there can answer. */
+export interface SlowedProgram {
+  /** The folder it works in there: whose task it is. */
+  cwd: string;
+  /** Its biggest process, and its systemd unit when it has one of its own. */
+  what: string;
+  unit?: string;
+  /** What it read and wrote since Ducter looked, and how fast when it was first held back, in bytes. */
+  movedB: number;
+  perS: number;
+  since: string;
+  memTotal: number;
 }
 
 /** D1216: an overloaded computer, by its name, and the free ones (most free cores first). */
@@ -1717,7 +1733,7 @@ export interface Runner {
    * #371: fromPushed: the person's Go to move a repo task from its branch as origin has it, when the
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
-  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean; /** D1315: Ducter moved it because it is too heavy for the computer it was on: heavy work from now on. */ heavy?: true }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once
@@ -1729,6 +1745,10 @@ export interface Runner {
    * D1161: the session a task would go on in, as whoever holds the task has it: its agent, id, account
    * and folder there. undefined: none yet. The Log is not asked: it says what was, on other computers and accounts too.
    */
+  /** D1315: the task that works in this folder of a computer ("local": the home), or under it. */
+  taskAt?(device: string, cwd: string): string | undefined;
+  /** D1315: words of Ducter's where the task reads next, which begin no turn. Whether it is at work and reads them soon. */
+  tellNext?(taskId: string, text: string): boolean;
   sessionOf?(taskId: string): { harness: string; id: string; cwd: string; account?: number; device: string } | undefined;
   /** D1161: the task whose session this is, now or before it changed agents. */
   taskOfSession?(id: string): string | undefined;

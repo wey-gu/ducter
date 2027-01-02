@@ -7,7 +7,9 @@ import { startCore, type Core } from "./core.ts";
 import { DEFAULT_IDENTITY, loadPersona, readBundle } from "./persona.ts";
 import { bindMemIdentity, nmemRunner, readMemIdentity, refreshLane, renameMemIdentity } from "./mem-identity.ts";
 import { homedir } from "node:os";
-import { startMemoryWatch } from "./memory-watch.ts";
+import { startHomeFirst } from "./home-first.ts";
+import { realFs, startMemoryWatch } from "./memory-watch.ts";
+import { holderPids, outsidePrograms } from "./task-programs.ts";
 import { refreshOnStart } from "./unit-refresh.ts";
 import { mkdirSync } from "node:fs";
 
@@ -271,7 +273,10 @@ export async function main(mods: BootModules = {}) {
   }, 3000).unref?.();
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
-  const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches() });
+  const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches(), outside: outsidePrograms(core.dataDir, () => [process.pid, ...holderPids(realFs, core.dataDir, "home")]) });
+  // D1315: a task's program that keeps Ducter from answering is paused in turns until there is room again.
+  const homeFirst = startHomeFirst({ dataDir: core.dataDir, role: "home", onChange: (list) => core.slowed(list) });
+  process.on("exit", () => homeFirst?.stop());
   // D524: a unit from an older Ducter gets today's settings now (daemon-reload, never a restart).
   refreshOnStart(core.dataDir);
 
@@ -289,6 +294,7 @@ export async function main(mods: BootModules = {}) {
       core.goingAway?.();
     } catch {}
     memoryWatch?.stop();
+    homeFirst?.stop();
     for (const [label, part] of [["partner", partner], ["runner", runner]] as [string, any][]) {
       const t0 = Date.now();
       try {

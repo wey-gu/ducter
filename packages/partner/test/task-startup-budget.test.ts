@@ -20,9 +20,10 @@ type Ceiling = { instructions: number; tools: number; firstTurn: number; memCont
 // D1202: + put_in_folder (0.6K tools) and its brief line (0.2K).
 // D1253: + wait_cancel (0.2K tools): a task ends a check of its own that can no longer come true.
 // D1266: + where a task with no folder works, and that work about one repository never lands in another (0.4K).
-const SHARED: Ceiling = { instructions: 12_550, tools: 17_500, firstTurn: 1_950, memContext: 1, total: 31_800 };
+// D1315: + checkpoint needs_room (0.1K tools): a task too heavy for its computer says so where it saves its progress.
+const SHARED: Ceiling = { instructions: 12_550, tools: 17_600, firstTurn: 1_950, memContext: 1, total: 31_800 };
 /** D917: D417's Mem context bundle at its cap (CONTEXT_MAX 32,000 + its wrapper: 32.18K), and the brief's line saying so (0.26K). */
-const MEM_STEPS: Ceiling = { instructions: 12_800, tools: 17_500, firstTurn: 1_950, memContext: 33_000, total: 64_100 };
+const MEM_STEPS: Ceiling = { instructions: 12_800, tools: 17_600, firstTurn: 1_950, memContext: 33_000, total: 64_100 };
 const CEILING: Record<Harness, Ceiling> = {
   // D907: 10.30K instructions, 13.22K tools, 1.78K first turn, 25.30K in all (2026-12-08,
   // after the brief's `show` bullet left what report_to_main.show already says to the tool, -0.32K; 10.62K before)

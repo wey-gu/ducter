@@ -70,6 +70,15 @@ can run its checks one at a time. After an update, Ducter brings its service set
 date by itself, and the check-up says **service settings updated** under **Stays on**. A server with little
 memory and no swap runs out sooner; adding swap, or running heavy tasks on another computer, helps.
 
+### A task's heavy work made a small server slow
+
+On a Linux computer, when a program a task started keeps the disk so busy that Ducter there can't answer, Ducter
+pauses that program for a few seconds at a time until there is room again. It goes on more slowly, and nothing
+it did is lost. Programs you started yourself are never paused. `ducter doctor` names the program under
+**Server memory (RAM)**. The task is told, and can ask to go on at another of your computers that has room. Ducter moves
+it there by itself when it works in no folder or project of yours and you didn't choose the computer; otherwise
+your partner sees to it, and asks you where it has to.
+
 ### A task says "Couldn't start"
 
 Most of the time you won't see this: when a task can't start, Ducter first tries the fix itself

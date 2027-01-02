@@ -20,8 +20,9 @@ import { createReadLog } from "./kept.ts";
 import { indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
-import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
+import { FROM_LINES, FROM_TYPED, fromMarks, LINES, LINES_AFTER, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { openOver } from "./log-over.ts";
+import { LINES_SHAPE, openStartPacks, packsIn } from "./start-packs.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { took } from "./hold-watch.ts";
 import { openReader, readerOn } from "./log-reader.ts";
@@ -29,6 +30,8 @@ import { createSearch } from "./log-search.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
+  /** D1329: packs what the next start reads, now (tests, the lab); while Ducter runs it does so by itself. */
+  pack(): Promise<void>;
   /** Frozen digests of the channel, in this database. */
   spine: SpineStore;
   /** D1242: Ducter is up: what its start held of the Log (`log-start.ts`) is let go. */
@@ -208,14 +211,21 @@ export function readAhead(path: string, ms = 40_000, now: () => number = Date.no
     db = new Database(path, { readonly: true });
     const end = now() + ms;
     const step = (sql: string, ...args: (string | number)[]) => (db!.query(sql).get(...args), steps++, now() < end);
-    const kinds = (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
+    // D1329: with the whole histories packed, those, and the newest rows one by one. More would only push them out of memory again.
+    const packed = packsIn(db);
+    if (packed) {
+      const ids = (db.query("SELECT rowid AS id FROM events_packs ORDER BY shape, upto").all() as { id: number }[]).map((r) => r.id);
+      for (const id of ids) if (!step("SELECT bytes FROM events_packs WHERE rowid = ?", id)) return { steps, all: false };
+    }
+    const kinds = packed ? [] : (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
     for (const k of kinds) if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ?`, k)) return { steps, all: false };
     // D1242: the tasks' own lines, together; a Log that has none yet has only their marks.
     const lines = db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_fill'").get() && (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left === 0;
-    if (!step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
+    if (!packed && !step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
     // One task's own reads go row by row: the rows themselves, newest first.
     const by = 5000;
-    for (let h = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h; h > 0; h -= by)
+    const head = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h;
+    for (let h = head; h > (packed ? Math.max(0, head - 20_000) : 0); h -= by)
       if (!step(`SELECT sum(length(body)) FROM events WHERE seq > ? AND seq <= ? AND ${FACTS}`, h - by, h)) return { steps, all: false };
     return { steps, all: true };
   } catch {
@@ -443,9 +453,26 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     return lo;
   };
 
+  // D1329: what a start reads whole, kept together in this same database.
+  const packs =
+    opts.starting && opts.path !== ":memory:" && hasFacts
+      ? openStartPacks({
+          db,
+          path: opts.path,
+          came,
+          head: () => headSeq,
+          through: lines.through,
+          sql: (shape) =>
+            shape === LINES_SHAPE
+              ? lines.whole() ? { sql: LINES_AFTER, args: [], rule: LINES } : undefined
+              : { sql: `SELECT * FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ? AND seq > ? ORDER BY seq LIMIT ?`, args: [shape], rule: "a kind, whole" },
+        })
+      : undefined;
+
   const dataVersion = db.query("PRAGMA data_version");
   let start: StartReads | undefined = opts.starting
     ? createStartReads({
+        ...(packs ? { packs } : {}),
         load: (kind, newest) => {
           const all = `SELECT * FROM ${hasFacts ? "events INDEXED BY events_facts" : "events"} WHERE ${FACTS} AND kind = ? ORDER BY seq`;
           return (newest === undefined ? db.query(all).all(kind) : (db.query(`${all} DESC LIMIT ?`).all(kind, newest) as Row[]).reverse()) as Row[];
@@ -655,8 +682,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       return () => listeners.delete(fn);
     },
 
+    pack: async () => packs?.now(),
+
     started() {
       start = undefined;
+      packs?.begin();
       if (!filling) fillLines();
     },
 
@@ -664,6 +694,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       clearTimeout(filling);
       clearTimeout(washing);
       reader.close();
+      packs?.close();
       if (toWash) wash();
       db.close();
     },

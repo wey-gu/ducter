@@ -73,11 +73,11 @@ export function createLiving(opts: { log: LogStore; tasks: CoreRegistry; decisio
   const opens = new Map<string, { seq: number; key: string; items: LivingItem[] }>(); // by conversation
 
   // Rebuild open/seen from history.
-  const history = log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["living_msg", "read_receipt"] });
+  // D1318: each message as it stood last. It is written anew at every change until it is read, and what it said in between was never read.
+  const history = log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["living_msg"], last: true });
   const readUpTo = new Map<string, number>();
-  for (const e of history) if (e.kind === "read_receipt") readUpTo.set(e.stream, Math.max(readUpTo.get(e.stream) ?? 0, (e.body as Bodies["read_receipt"]).upToSeq));
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["read_receipt"] })) readUpTo.set(e.stream, Math.max(readUpTo.get(e.stream) ?? 0, (e.body as Bodies["read_receipt"]).upToSeq));
   for (const e of history) {
-    if (e.kind !== "living_msg") continue;
     const items = (e.body as Bodies["living_msg"]).items;
     if (e.seq <= (readUpTo.get(e.stream) ?? 0)) items.forEach((i) => seen.add(sig(i)));
     else if (items.length) opens.set(e.stream, { seq: e.seq, key: JSON.stringify(items), items });

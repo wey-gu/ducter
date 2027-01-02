@@ -151,8 +151,9 @@ export async function profileFor(seconds: number, dataDir?: string): Promise<Pro
  * A start that held the loop: samples from the process start until `done()`; when the start took
  * longer than `slowMs`, one block of log lines says where the time went.
  */
-export function watchStart(o: { slowMs?: number; capMs?: number; log?: (line: string) => void; dataDir?: () => string | undefined } = {}) {
+export function watchStart(o: { /** ms from the process's beginning to here. */ before?: number; slowMs?: number; capMs?: number; log?: (line: string) => void; dataDir?: () => string | undefined } = {}) {
   const t0 = performance.now();
+  const before = o.before ?? t0; // what loading the program took
   const lag = lagWatch();
   const marks: [string, number][] = [];
   let finish!: () => void;
@@ -174,8 +175,10 @@ export function watchStart(o: { slowMs?: number; capMs?: number; log?: (line: st
       finish();
       const got = await sampled;
       const log = o.log ?? ((x: string) => console.log(x));
+      // D1318: at every start, so the next slow one can be read against the usual one. Counted from the process's own beginning.
+      const s1 = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+      log(`[ducter] start took ${s1(before + (marks.at(-1)?.[1] ?? wall))} (the event loop held up to ${s1(l.maxLagMs)}): ${[["process", 0] as [string, number], ...marks].map(([n, ms]) => `${n} ${s1(before + ms)}`).join(", ")}`);
       if (wall < (o.slowMs ?? 15_000)) return;
-      log(`[ducter] start took ${Math.round(wall / 1000)} s (the event loop held up to ${Math.round(l.maxLagMs / 1000)} s): ${marks.map(([n, ms]) => `${n} ${Math.round(ms / 100) / 10}s`).join(", ")}`);
       if (!got?.traces.length) return;
       const r = summarize(got.traces, got.interval, wall, { top: 12, stacks: 5 });
       for (const f of r.top) log(`[ducter]   ${String(f.self).padStart(5)}% self ${String(f.incl).padStart(5)}% in  ${f.fn}`);

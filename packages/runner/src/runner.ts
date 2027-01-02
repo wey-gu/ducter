@@ -600,6 +600,8 @@ interface TaskRt {
   waiting?: StartCtx;
   /** D538: it waits for room on its computer: the look that starts it when there is. */
   roomTimer?: ReturnType<typeof setInterval>;
+  /** D1315: the computer it was told on that its unit is held back there. */
+  toldAt?: string;
   /** D157: the user moved it to another computer; its next session starts with movedOver. */
   movedFrom?: { from: string; to: string; repo: boolean; /** D505: Ducter moved it for the person's sign-in there. */ signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean } };
   /** D299: carried on from a session the person ran outside Ducter, by another agent: its first session starts with outsideOver. */
@@ -6609,6 +6611,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const merged = t.archiveWhenQuiet;
       if (merged && !waits && !t.session) return (t.archiveWhenQuiet = undefined), void archiveAfterMerge(t, merged);
       void drain(t);
+    },
+    tellAt(device, cwd, text) {
+      const t = [...tasks.values()].find((t) => !t.dropped && (t.ops.device?.id ?? "local") === device && ((t.spec.cwd && `${cwd}/`.startsWith(`${t.spec.cwd}/`)) || `${cwd}/`.includes(`/scratch/${t.id}/`)));
+      if (t && t.toldAt !== device) (t.toldAt = device), sayBeforeNextInput(t, text);
     },
     sessionOf(taskId) {
       const t = tasks.get(taskId);

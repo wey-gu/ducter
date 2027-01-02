@@ -7,6 +7,7 @@ import { startCore, type Core } from "./core.ts";
 import { DEFAULT_IDENTITY, loadPersona, readBundle } from "./persona.ts";
 import { bindMemIdentity, nmemRunner, readMemIdentity, refreshLane, renameMemIdentity } from "./mem-identity.ts";
 import { homedir } from "node:os";
+import { slowedNote, startHomeFirst } from "./home-first.ts";
 import { startMemoryWatch } from "./memory-watch.ts";
 import { refreshOnStart } from "./unit-refresh.ts";
 import { mkdirSync } from "node:fs";
@@ -273,6 +274,7 @@ export async function main(mods: BootModules = {}) {
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
   const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches() });
+  const letGo = startHomeFirst({ dataDir: core.dataDir, role: "home", onHeld: (u) => runner?.tellAt?.("local", u.cwd, slowedNote(u)) });
   // D524: a unit from an older Ducter gets today's settings now (daemon-reload, never a restart).
   refreshOnStart(core.dataDir);
 
@@ -290,6 +292,7 @@ export async function main(mods: BootModules = {}) {
       core.goingAway?.();
     } catch {}
     memoryWatch?.stop();
+    letGo();
     for (const [label, part] of [["partner", partner], ["runner", runner]] as [string, any][]) {
       const t0 = Date.now();
       try {

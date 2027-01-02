@@ -1036,3 +1036,26 @@ test("D1094: a linked file on a worker is sent once, gzipped, and small ones com
   expect((await runner.fileOpen!(join(at, "note.md"))).bytes).toBe(6);
   await runner.dispose();
 });
+
+test("D1315: the task that works in a folder hears about its unit before its next input, once on a computer, and no turn begins for it", async () => {
+  const inputs: string[] = [];
+  const turn = async (t: ScriptedTurn) => {
+    inputs.push(String(t.input));
+    await t.tool("mcp__ducter__report_to_main", "{}", () => core.call("report_to_main", { state: "done", summary: "built" }, "tskheld01"));
+  };
+  const runner = createRunner(core, { harness: createOarHarnessPort({ loadRuntime: async () => scriptedRuntime({ id: "claude", turn }) }), newId: () => "tskheld01" });
+  const { taskId } = await runner.openTask({ persona: "p1", title: "Build it", brief: "build the crate" });
+  await runner.whenStarted(taskId);
+  await waitFor(() => core.tasks.get(taskId)?.residency === "warm", "its first turn ended");
+  const { cwd } = runner.sessionOf!(taskId)!;
+  const before = inputs.length;
+  runner.tellAt!("w1", cwd, "HELD elsewhere");
+  runner.tellAt!("local", `${cwd}x`, "HELD beside");
+  for (const _ of [1, 2]) runner.tellAt!("local", `${cwd}/repo/target`, "HELD here");
+  await Bun.sleep(50);
+  expect(inputs.length).toBe(before);
+  await runner.send(taskId, "go on", "turn", "user");
+  await waitFor(() => inputs.length > before, "its next turn");
+  expect(inputs.at(-1)!.match(/HELD \w+/g)).toEqual(["HELD here"]);
+  await runner.dispose();
+});

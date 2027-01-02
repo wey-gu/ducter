@@ -159,7 +159,9 @@ sweep looks again. Next.js's `.next` counts as a build folder.
 
 **Left on another computer (D1196).** A task that moved is asked about only where it is now, so the look at sizes
 (four times a day, and when a disk runs low) also clears what a task built on a computer it has left, once nothing
-was written there for six hours. Its files stay.
+was written there for six hours, or for one on a nearly full disk, as anywhere. Its files stay. A look from before the move
+doesn't count (D1330): a folder tidied once, built in again and then left was taken for clean for good. What a task this home
+doesn't know built goes after a day, and is looked at again once a day.
 
 ## A task's own copies (D1140)
 
@@ -393,7 +395,7 @@ with its reason and since when. One `[disk]` line per computer and day in the ho
 `ducter worktrees --json`.
 
 **What a finished task left loose** goes for good without being saved (the author, 2027-01-01): a file over 50 MB in the scratch
-of a task finished at least 7 days ago, as old itself, outside any working copy.
+of a task finished at least 7 days ago, as old itself, outside any working copy, however deep it lies (D1330; until then one more than seven folders down was neither asked about nor counted).
 
 - **Never one that something names**, read generously (`left-over.ts`): its name, its path, a folder it is in or a pattern that
   fits it, however it is written (other case, a link's `%20`), in anything its task said or reported, in any message, card, picture, record or hand-off anywhere, or in what was said to any

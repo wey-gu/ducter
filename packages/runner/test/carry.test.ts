@@ -392,7 +392,42 @@ test("D1196: what a task built on the computer it left goes at the next look, on
   };
   const [old, fresh] = [built("rs/target", 7), built("js/target", 1)];
   writeFileSync(join(dir, "main/scratch/tskcarry/notes.md"), "mine\n");
+  // D1330: it was tidied here once, and built again after: what that look left behind says nothing of these.
+  writeFileSync(join(dir, "main/scratch/tskcarry/.ducter-tidied"), `${new Date(Date.now() - 9 * 3600_000).toISOString()} 4`);
   expect(await s.runner.moveTask!(s.id, { device: "w1", name: "Worker" })).toMatchObject({ ok: true });
   await s.runner.sweepArchive!();
   expect([existsSync(old), existsSync(fresh), existsSync(join(dir, "main/scratch/tskcarry/notes.md"))]).toEqual([false, true, true]);
+});
+
+test("D1330: what a task nobody knows any more built after its last look goes too, a day old; one looked at within the day isn't walked again", async () => {
+  const s = await atWork();
+  const at = (task: string, looked: number) => {
+    const p = join(dir, "main/scratch", task, "target");
+    mkdirSync(p, { recursive: true });
+    writeFileSync(join(p, "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
+    writeFileSync(join(p, "lib.a"), "x".repeat(20_000));
+    const then = new Date(Date.now() - 30 * 3600_000);
+    utimesSync(p, then, then);
+    writeFileSync(join(p, "../.ducter-tidied"), `${new Date(Date.now() - looked * 3600_000).toISOString()} 4`);
+    return p;
+  };
+  const [old, lately] = [at("gone1", 40), at("gone2", 2)];
+  await s.runner.sweepArchive!();
+  expect([existsSync(old), existsSync(lately)]).toEqual([false, true]);
+});
+
+test("D1330: on a nearly full disk what a moved task built goes after an hour, as everybody's does", async () => {
+  const s = await atWork();
+  const [idle, fresh] = [[2, "rs/target"], [0, "js/target"]].map(([hours, n]) => {
+    const p = join(dir, "main/scratch/tskcarry", n as string);
+    mkdirSync(p, { recursive: true });
+    writeFileSync(join(p, "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
+    const at = new Date(Date.now() - (hours as number) * 3600_000);
+    utimesSync(p, at, at);
+    return p;
+  }) as [string, string];
+  expect(await s.runner.moveTask!(s.id, { device: "w1", name: "Worker" })).toMatchObject({ ok: true });
+  (core as { deviceLook?: (id: string) => unknown }).deviceLook = () => ({ diskFree: 7 * 1024 ** 3, diskTotal: 150 * 1024 ** 3 });
+  await s.runner.sweepArchive!();
+  expect([existsSync(idle), existsSync(fresh)]).toEqual([false, true]);
 });

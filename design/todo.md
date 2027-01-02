@@ -482,13 +482,13 @@ What the partner can still only answer with "open it and press". Each needs a do
 
 - [ ] **Check on hel** after the release: the main thread's CPU back near its old ~10% a day, and a
   request answered in well under a second. Trigger: due, D952 has shipped (0.1.205); the next live walk on hel.
-- [ ] **A sampler that needs no restart**: with `DUCTER_PROFILE=1` the home writes a `.cpuprofile`
-  of the next 30 s on SIGUSR2 (`<home>/profiles/`), so a hot loop on a real home is profiled where it
-  happens. Trigger: the next time a home runs hot and the synthetic home does not reproduce it.
 - [ ] **On hand's first build after a start** reads each listed task's latest step, background work and every Auto's past (seconds on a
   big home, once; the later ones are kept, D1279). Trigger: a profile that shows it.
-- [ ] **Look at D1279 on hel** a day after its release: Ducter's share of a processor before and after, and what `ducter repairs` says was shown old.
+- [ ] **Look at D1279 and D1316 on hel** a day after D1316's release: Ducter's share of a processor before and after, and what `ducter repairs` says was shown old.
   Trigger: due with the release. The comparing on a home in use (`strict.check` in `kept.ts`) ends when four weeks have shown no such line.
+- [ ] **Look-ups of a card by its number** (`ask-gate.ts`, `goals.ts`, `finish-card.ts`, `keeps.ts`, `still-true.ts`) ask for the newest 5 to 50 that
+  name it and so go through every card there is, a few ms each on a big home, once per answer. `task-sources/index.ts` asks for the one (D1316).
+  Trigger: a profile that shows one of them.
 
 ## Held work, after D924 (`handoff.md` §One ref ending settles only that ref)
 

@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/computer"
@@ -2935,12 +2936,27 @@ func (t *Task) firstSeq() int64 {
 
 // ParseTime parses an ISO time, zero when empty or bad.
 func ParseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}
+	timesMu.Lock()
+	defer timesMu.Unlock()
+	t, ok := times[s]
+	if !ok {
+		t, _ = time.Parse(time.RFC3339Nano, s) // zero when it can't be read
+		if len(times) >= timesHeld {
+			clear(times)
+		}
+		times[s] = t
 	}
 	return t
 }
+
+// The times read lately (D1317): a frame asks for the same few hundred again,
+// and reading one is a tenth of a long list's build.
+const timesHeld = 4096
+
+var (
+	timesMu sync.Mutex
+	times   = map[string]time.Time{}
+)
 
 // dropStaleFailure clears a "didn't update" the device has moved past (D167):
 // a failure stands only while the device still runs what it started from

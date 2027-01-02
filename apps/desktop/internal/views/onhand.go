@@ -766,7 +766,11 @@ func (a *App) askerRow(c *ui.Context, task *store.Task) {
 // shortTitle is a task's title as a card says it: what it is, without the
 // parenthetical details ("准备 App Store Connect（截图、描述、隐私）" →
 // "准备 App Store Connect"). The full title is on hover and in the task.
-func shortTitle(title string) string {
+func shortTitle(title string) string { return shortTitles.of(title) }
+
+var shortTitles = newWordMemo(wordsHeld, makeShortTitle)
+
+func makeShortTitle(title string) string {
 	s := strings.TrimSpace(title)
 	for _, pair := range [][2]string{{"（", "）"}, {"(", ")"}, {"【", "】"}, {"[", "]"}} {
 		for {

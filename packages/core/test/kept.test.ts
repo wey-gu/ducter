@@ -7,6 +7,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { createKept, guarded, keptMap, look, moment, past, source, strict } from "../src/kept.ts";
 import { newForget } from "../src/forget.ts";
 import { openLog } from "../src/log.ts";
+import { Database } from "bun:sqlite";
 
 const dirs: string[] = [];
 const was = { ...strict };
@@ -37,6 +38,32 @@ test("a view is made again only by an event it would have read", () => {
   expect([last("a"), made]).toEqual(["one", 1]);
   h.report("a", "two");
   expect([last("a"), made]).toEqual(["two", 2]);
+});
+
+test("D1316: a read forward that was full isn't made again by what is written after it; one that wasn't, is", () => {
+  const h = home();
+  const made = { full: 0, open: 0 };
+  const texts = (limit: number) => h.log.read({ stream: "task:a", kinds: ["report"], fromSeq: 1, limit }).map((e) => (e.body as { summary: string }).summary).join();
+  const full = h.kept.view("the first two", () => (made.full++, texts(2)));
+  const open = h.kept.view("the first three", () => (made.open++, texts(3)));
+  for (const t of ["1", "2"]) h.report("a", t);
+  expect([full(""), open("")]).toEqual(["1,2", "1,2"]);
+  for (const t of ["3", "4"]) (h.report("a", t), full(""), open(""));
+  expect([full(""), open(""), { ...made }]).toEqual(["1,2", "1,2,3", { full: 1, open: 2 }]);
+});
+
+test("D1316: what another program changes in the Log's file is seen at the next ask, once for a whole drawing", () => {
+  const h = home();
+  let made = 0;
+  const last = h.kept.view("the last report", (task) => (made++, (h.log.read({ stream: `task:${task}`, kinds: ["report"], limit: 1 })[0]?.body as { summary?: string } | undefined)?.summary));
+  const outer = h.kept.view("the line", (task) => `: ${last(task)}`);
+  h.report("a", "one");
+  expect([outer("a"), made]).toEqual([": one", 1]);
+  const other = new Database(join(dirs.at(-1)!, "log.db"));
+  other.exec(`UPDATE events SET body = replace(body, '"one"', '"gone"') WHERE kind = 'report'`);
+  other.close();
+  expect([moment(() => outer("a")), made]).toEqual([": gone", 2]);
+  expect([moment(() => outer("a")), made]).toEqual([": gone", 2]);
 });
 
 test("a view of views is made again only when one of them is another; what they share is made once", () => {

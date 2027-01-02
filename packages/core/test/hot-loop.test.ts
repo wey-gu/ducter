@@ -94,8 +94,7 @@ describe("D952: what On hand reads does not grow with the Log", () => {
     const newest = core.log.head();
     core.keeps.sheets(core.persona.id);
     expect(n.calls.filter((c) => c.stream === "channel" && (c.fromSeq ?? 0) < newest)).toEqual([]);
-    expect(n.calls.filter((c) => c.stream?.startsWith("task:")).map((c) => c.stream)).toEqual(expect.arrayContaining(["task:h3"]));
-    expect(n.calls.filter((c) => c.stream?.startsWith("task:") && c.stream !== "task:h3")).toEqual([]);
+    expect(n.calls.filter((c) => c.stream?.startsWith("task:"))).toEqual([]); // D1316: nor that task's own reports, which didn't change
     expect(n.rows).toBeLessThan(200);
     // What was read anew is on its page: h3's new wake is a round of its own.
     expect(core.keeps.page(k.keepId)!.rounds.find((r) => r.taskId === "h3" && r.wokeWhat === "The reporter answered")).toBeTruthy();

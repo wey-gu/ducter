@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { indexText } from "@ducter/protocol/src/search.ts";
 import { forwardText } from "../../src/decisions.ts";
 import { openLog, textOf } from "../../src/log.ts";
+import { wordId } from "../../src/said-so-far.ts";
 
 export interface BigLog {
   path: string;
@@ -17,6 +18,9 @@ export interface BigLog {
   /** D1279: the 20 Autos of a home in use (9 loops, 9 routines, 2 with an inbox), with the rounds, runs, letters and
    *  tasks counted there on 2026-12-31, each number times this. */
   live?: number;
+  /** D1316: that many of `live`'s loops are large work with a list: 8 things, what the person said to it (80 messages,
+   *  each read), an Auto whose words changed 300 times, and 3,000 cards of Autos in the conversation. */
+  lists?: number;
   seed?: number;
   /** The search text too: most of the file, none of what a start reads. */
   search?: boolean;
@@ -267,7 +271,7 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
       const stream = `task:${taskId}`;
       add(from, stream, "partner", "task_open", () => ({ taskId, title: text(32), project: "", place: { kind: "none" }, harness: "claude-code", brief: text(3500) }));
       add(from + 0.0002, stream, "system", "task_loop", () => ({ taskId, state: "on", reason: text(31), everyMs: 3_600_000, since: iso(from), by: "rounds", rhythmBy: "task" }));
-      kept(`l${i}`, text(27), { kind: "loop", taskId }, writes!, read!, (j) => `${taskId}:${j}`);
+      kept(`l${i}`, text(27), { kind: "loop", taskId }, i < (o.lists ?? 0) ? 0 : writes!, read!, (j) => `${taskId}:${j}`);
       for (let j = m(steps!); j > 0; j--) {
         const x = r();
         add(some(), stream, "task", "task_event", () => (x < 0.8 ? { taskId, role: "tool", tool: { name: "Bash", input: { command: text(200) }, output: text(900), ok: true } } : x < 0.93 ? { taskId, role: "assistant", text: text(120) } : { taskId, role: "user", from: x < 0.935 ? "user" : "ducter", text: text(800) }));
@@ -308,6 +312,35 @@ export function makeBigLog(o: BigLog): { events: number; tasks: number } {
       }
     });
   }
+
+  for (let i = 0; i < (o.lists ?? 0); i++) {
+    const m = (x: number) => Math.max(2, Math.round(x * (o.live ?? 1)));
+    const taskId = `tlive${i}`;
+    const stream = `task:${taskId}`;
+    const keepId = `klive_l${i}`;
+    const from = 0.46;
+    add(from, stream, "system", "pieces", () => ({ taskId, by: "read", upTo: 1, n: 8, list: "shown", changes: Array.from({ length: 8 }, (_, j) => ({ id: `p${i}_${j}`, name: `${pick(WORDS)} ${j}`, done: text(80), ...(j < 3 ? { state: "closed" } : {}) })) }));
+    const says = Array.from({ length: m(80) }, (_, j) => ({ at: from + (0.5 * (j + 1)) / m(80), own: j % 3 !== 0, text: `${text(j % 9 ? 250 : 3000)} ${i}.${j}` }));
+    says.forEach((w, j) => {
+      add(w.at, stream, w.own ? "user" : "partner", "task_event", () => ({ taskId, role: "user", from: w.own ? "user" : "partner", ...(w.own ? {} : { conversation: true, ...(j % 12 ? {} : { once: true }) }), text: w.text }));
+      add(w.at + 1e-7, stream, "system", "said_read", () => ({ taskId, word: wordId(w.text), at: iso(w.at), holds: [[0, Math.min(60, w.text.length)]], ...(j % 10 === 9 ? { over: [{ word: wordId(says[j - 4]!.text), part: 0 }] } : {}) }));
+    });
+    const said = Array.from({ length: 12 }, () => text(120));
+    for (let j = 1; j < m(300); j++) {
+      const at = from + (0.52 * j) / m(300);
+      said[int(12)] = text(120);
+      const now = said.join("\n\n");
+      add(at, `keep:${keepId}`, "system", "keep", () => ({ keepId, title: `Auto ${i}`, said: now, from: { kind: "loop", taskId }, run: "same", wakes: [{ kind: "every", everyMs: 3_600_000 }], life: "on", made: "keep_make", createdAt: iso(0.45), end: { at: iso(0.45), said: "none" } }));
+      add(at + 1e-7, `keep:${keepId}`, "user", "keep_edit", () => ({ keepId, at: iso(at), by: "you", edits: [{ field: "said" }] }));
+    }
+  }
+  if (o.lists)
+    for (let i = Math.max(4, Math.round(3000 * (o.live ?? 1))); i > 0; i--) {
+      const decisionId = id("dk_");
+      const at = 0.1 + 0.85 * r();
+      add(at, "channel", "system", "decision", () => ({ decisionId, question: text(128), goLabel: "Add it", defaultOption: "hold", reversible: true, keep: { id: `klive_l${int(9)}`, title: text(20), ask: i % 3 ? "stall" : "rule", ...(i % 3 ? {} : { rule: text(90) }) } }));
+      add(at + 1e-6, "channel", "user", "decision_resolved", () => ({ decisionId, option: "go", by: "user" }));
+    }
 
   // ---- written in the order it happened ----
   o.say?.(`${rows.length} events to write`);

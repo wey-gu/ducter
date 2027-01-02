@@ -103,7 +103,7 @@ export interface NextStepDeps {
   /** D1237: the newest message of theirs in the conversation the task belongs to. */
   chatAt?: (taskId: string) => number;
   /** D1237: the person's own words to it (what it opened with, what came since), each with when they said it (ms), however often it was passed on. */
-  own?: (taskId: string) => OwnSaid[];
+  own?: (taskId: string) => readonly OwnSaid[];
   /** The person's own words in an event of that task's, or none (person-lines.ts). */
   line?: (e: LogEvent, taskId: string) => { text: string; at: string } | undefined;
   /** D1237: its whole work is to say what is missing (a Ready check, D890): that is its answer, not a step left. */

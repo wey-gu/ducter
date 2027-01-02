@@ -34,6 +34,7 @@ type glimpse struct {
 	// head is the file's first bytes as the card fetched them: opening it shows them at once
 	// (the whole of a small file), never a second wait for what is already here.
 	head []byte
+	used uint64 // the frame that last drew it (boundGlimpses)
 }
 
 // glimpseBytes is what a card fetches of a text: a small file whole, so Open is instant.
@@ -89,9 +90,10 @@ func (a *App) glimpseOf(ref protocol.MediaRef) *glimpse {
 		m.glimpses = map[string]*glimpse{}
 	}
 	if g := m.glimpses[ref.ID]; g != nil {
+		g.used = a.frames
 		return g
 	}
-	g := &glimpse{loading: true}
+	g := &glimpse{loading: true, used: a.frames}
 	m.glimpses[ref.ID] = g
 	kind := glimpseKindOf(ref)
 	if a.Media == nil || kind == "" {
@@ -175,6 +177,7 @@ func (a *App) glimpseOf(ref protocol.MediaRef) *glimpse {
 	}, func() {
 		g.loading, g.done = false, true
 		g.lines, g.page, g.pages, g.title, g.rows, g.head, g.look = lines, page, pages, title, rows, head, look
+		a.boundGlimpses()
 	})
 	return g
 }

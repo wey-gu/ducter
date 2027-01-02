@@ -103,8 +103,9 @@ func (k *Keeper) Take(raw []byte, f protocol.ServerFrame) {
 		k.noteFor(f.Persona, f.Events)
 		return
 	case "events":
-		k.note(f.Events)
-		k.soon()
+		if k.note(f.Events) { // a task's steps are not on the last screen: nothing to write for them (D1317)
+			k.soon()
+		}
 		return
 	}
 	for _, t := range whole {
@@ -116,9 +117,11 @@ func (k *Keeper) Take(raw []byte, f protocol.ServerFrame) {
 	}
 }
 
-func (k *Keeper) note(evs []protocol.LogEvent) { k.noteFor(k.persona, evs) }
+// note keeps what of evs the last screen draws, and says whether any is.
+func (k *Keeper) note(evs []protocol.LogEvent) bool { return k.noteFor(k.persona, evs) }
 
-func (k *Keeper) noteFor(persona string, evs []protocol.LogEvent) {
+func (k *Keeper) noteFor(persona string, evs []protocol.LogEvent) bool {
+	kept := false
 	m := k.events[persona]
 	if m == nil {
 		m = map[int64]protocol.LogEvent{}
@@ -127,16 +130,17 @@ func (k *Keeper) noteFor(persona string, evs []protocol.LogEvent) {
 	for _, e := range evs {
 		k.head = max(k.head, e.Seq)
 		if e.Stream == "channel" {
-			m[e.Seq] = e
+			m[e.Seq], kept = e, true
 		}
 	}
 	if len(m) > 2*Events {
-		kept := newest(m)
+		last := newest(m)
 		clear(m)
-		for _, e := range kept {
+		for _, e := range last {
 			m[e.Seq] = e
 		}
 	}
+	return kept
 }
 
 // newest is the newest stretch in order, without the revisions a later one replaced.

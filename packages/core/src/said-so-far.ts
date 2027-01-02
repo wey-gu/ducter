@@ -13,9 +13,10 @@
 // word, however old; the newest few messages are there whatever they are; a message nobody could read
 // counts as holding. The partner's notes have a small room of their own.
 import { createHash } from "node:crypto";
-import { fill, words, type AgreedMark, type Bodies, type KeepBody, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
+import { fill, words, type AgreedMark, type Bodies, type KeepBody, type LangTag, type MediaRef } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
+import type { Kept } from "./kept.ts";
 import { cutAt, endsOf, ownSentences, sentencesOf } from "./holds-ask.ts";
 
 /** The person's answer on a card, which Ducter carries to its task. D1254: what a default took goes the same way (it is kept and accounted for alike), as a result: nobody said it. */
@@ -72,7 +73,11 @@ export interface Piece {
 export const wordId = (text: string) => createHash("sha256").update(flat(text)).digest("hex").slice(0, 12);
 
 /** What each message was read as (the newest reading of each), and which pieces a later message changed. */
-function readingsOf(log: Pick<LogStore, "read">, taskId: string) {
+interface Readings {
+  of: ReadonlyMap<string, Bodies["said_read"]>;
+  over: ReadonlyMap<string, readonly { at: string; by: string }[]>;
+}
+function readingsOf(log: Pick<LogStore, "read">, taskId: string): Readings {
   const of = new Map<string, Bodies["said_read"]>();
   const over = new Map<string, { at: string; by: string }[]>();
   for (const e of log.read({ stream: `task:${taskId}`, kinds: ["said_read"], limit: ALL })) {
@@ -116,8 +121,10 @@ export interface KeepPart {
   suggested?: true;
 }
 
-/** Every word an Auto holds now (its words by paragraph, when it speaks, its limits), with when it came in and by whose hand, from its own record. */
-export function wordsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): Map<string, KeepPart> {
+/** What of an Auto doesn't change, and its record is found by. */
+type KeepRef = Pick<KeepBody, "keepId" | "createdAt" | "from">;
+/** Every word an Auto holds now (its words by paragraph, when it speaks, its limits), with when it came in and by whose hand, from its own record. `taken`: what `takenRules` says. */
+export function wordsOfKeep(log: Pick<LogStore, "read">, k: KeepRef, taken = takenRules(log)): ReadonlyMap<string, KeepPart> {
   const opening = k.from.kind === "loop" ? openingOf(log, k.from.taskId) : undefined;
   const came = new Map<string, KeepPart>();
   let first = true;
@@ -142,13 +149,21 @@ export function wordsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): Map<strin
     first = false;
   }
   // A rule Ducter wrote and the person took on a card is not their own words.
-  const taken = new Set(log.read({ stream: "channel", kinds: ["decision"], has: ["keep"], limit: ALL }).flatMap((e) => (((d) => (d?.ask === "rule" && d.id === k.keepId && d.rule ? [d.rule.trim()] : []))((e.body as Bodies["decision"]).keep))));
-  for (const p of came.values()) if (taken.has(p.text)) (p.own = false), (p.suggested = true);
+  const its = new Set(taken[k.keepId]);
+  for (const p of came.values()) if (its.has(p.text)) (p.own = false), (p.suggested = true);
   return came;
 }
+/** The rules Ducter wrote on cards for the person to take, by Auto. Read whole and by kind: the conversation has thousands of an Auto's other cards. */
+const takenRules = (log: Pick<LogStore, "read">): Record<string, string[]> => {
+  const out: Record<string, string[]> = {};
+  for (const e of log.read({ stream: "channel", kinds: ["decision"], has: ["keep"], text: '"ask":"rule"', fromSeq: 0, limit: ALL })) {
+    const d = (e.body as Bodies["decision"]).keep;
+    if (d?.ask === "rule" && d.id && d.rule) (out[d.id] ??= []).push(d.rule.trim());
+  }
+  return out;
+};
 /** An Auto's own words, in their order. */
-export function partsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): KeepPart[] {
-  const came = wordsOfKeep(log, k);
+export function partsOfKeep(log: Pick<LogStore, "read">, k: KeepRef & Pick<KeepBody, "said">, came = wordsOfKeep(log, k)): KeepPart[] {
   return partsOf(k.said).map((text) => came.get(text) ?? { text, at: k.createdAt, seq: 0, own: false });
 }
 
@@ -158,7 +173,7 @@ export function partsOfKeep(log: Pick<LogStore, "read">, k: KeepBody): KeepPart[
  */
 export function goneOfOpening(log: Pick<LogStore, "read">, k: KeepBody): string[] {
   const opening = k.from.kind === "loop" && !k.spec ? openingOf(log, k.from.taskId) : undefined;
-  const first = opening && log.read({ stream: `keep:${k.keepId}`, kinds: ["keep"], limit: ALL })[0];
+  const first = opening && log.read({ stream: `keep:${k.keepId}`, kinds: ["keep"], fromSeq: 0, limit: 1 })[0];
   if (!first) return [];
   const linesOf = (t: string) => t.split("\n").map(flat).filter(Boolean);
   const began = partsOf((first.body as KeepBody).said ?? "").filter((t) => flat(opening.text).includes(flat(t)));
@@ -171,7 +186,7 @@ export function goneOfOpening(log: Pick<LogStore, "read">, k: KeepBody): string[
  * doors said once. By when they were said (D1198): words the partner passes on reach the task after
  * newer ones that went straight to it, and an earlier message it cites is no newer for being cited.
  */
-export function newestFirst(words: SaidWord[]): SaidWord[] {
+export function newestFirst(words: readonly SaidWord[]): SaidWord[] {
   const kept = new Map<string, SaidWord>();
   for (const w of [...words].sort((a, b) => second(b.at) - second(a.at) || b.seq - a.seq)) {
     const same = kept.get(flat(w.text));
@@ -182,9 +197,26 @@ export function newestFirst(words: SaidWord[]): SaidWord[] {
   return [...kept.values()];
 }
 
-/** Its turn of work ended after `seq`: it reported, or it rests or is over. */
-function endedAfter(events: LogEvent[], seq: number, before: number): boolean {
-  return events.some((e) => e.seq > seq && e.seq < before && (e.kind === "report" ? (e.body as Bodies["report"]).state !== "progress" : e.kind === "task_state" && !["working", "queued"].includes((e.body as Bodies["task_state"]).attention)));
+/** Where its turns of work ended (it reported, or it rests or is over), and its last report. */
+interface Ends {
+  at: readonly number[];
+  report?: number;
+}
+function endsIn(log: Pick<LogStore, "read">, taskId: string): Ends {
+  const turns = log.read({ stream: `task:${taskId}`, kinds: ["report", "task_state"], limit: ALL });
+  const report = turns.findLast((e) => e.kind === "report")?.seq;
+  return { at: turns.filter((e) => (e.kind === "report" ? (e.body as Bodies["report"]).state !== "progress" : !["working", "queued"].includes((e.body as Bodies["task_state"]).attention))).map((e) => e.seq), ...(report === undefined ? {} : { report }) };
+}
+const endedAfter = (ends: Ends, seq: number, before: number): boolean => ends.at.some((x) => x > seq && x < before);
+
+/** What the record is made of, each read of the Log by itself: from the Log, or kept (`createSaid`). */
+interface SaidFrom {
+  lines(taskId: string): readonly SaidWord[];
+  ends(taskId: string): Ends;
+  opening(taskId: string): readonly SaidWord[];
+  readings(taskId: string): Readings;
+  /** What was added to each Auto it runs or ran in. */
+  added(taskId: string): readonly KeepPart[];
 }
 
 /**
@@ -192,10 +224,57 @@ function endedAfter(events: LogEvent[], seq: number, before: number): boolean {
  * `keeps`: the Autos it runs or ran in. `atReport`: for a reader of the report that just came: what
  * was asked for that one turn still counts there.
  */
-export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: KeepBody[] = [], o: { atReport?: boolean; /** The words it was opened with too: the page of a work with a list starts with them. */ opening?: boolean } = {}): SaidWord[] {
+export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: KeepBody[] = [], o: SaidHow = {}): SaidWord[] {
+  return putTogether({ lines: (id) => linesSaid(log, id), ends: (id) => endsIn(log, id), opening: (id) => openingWords(log, id), readings: (id) => readingsOf(log, id), added: () => keeps.flatMap((k) => addedTo(k, () => partsOfKeep(log, k))) }, taskId, o);
+}
+export interface SaidHow {
+  atReport?: boolean;
+  /** The words it was opened with too: the page of a work with a list starts with them. */
+  opening?: boolean;
+}
+/** A file's words are the Auto's rules, said as they are; they were not said to this task. */
+const addedTo = (k: KeepBody, parts: () => readonly KeepPart[]): readonly KeepPart[] => (k.spec ? [] : parts().filter((p) => !p.began));
+
+export interface Said {
+  /** `saidSoFar`, with the Autos it runs or ran in. Shared: copied before anything of it is changed. */
+  words(taskId: string, o?: SaidHow): readonly Readonly<SaidWord>[];
+  partsOfKeep(k: KeepBody): readonly Readonly<KeepPart>[];
+  wordsOfKeep(k: KeepBody): ReadonlyMap<string, Readonly<KeepPart>>;
+}
+/**
+ * D1316: the same record, kept. Every drawing of Tasks asks for it, twice for a work with a list, and each time it went
+ * through the whole past of its Auto and every card of the conversation. Each read stands by itself here (kept.ts), so a
+ * word said to the task doesn't read its Auto again, nor a turn that ended its words.
+ */
+export function createSaid(o: { log: Pick<LogStore, "read">; kept: Kept; /** The Autos it runs or ran in, by id, and one of them: both noted by whoever keeps them. */ keepsOf(taskId: string): string[]; keep(keepId: string): KeepBody | undefined }): Said {
+  const { log, kept } = o;
+  const keepsOf = kept.view("the Autos a task runs in", o.keepsOf);
+  const taken = kept.view("the rules Ducter put on cards", () => takenRules(log));
+  const came = kept.view("an Auto's words, and when each came", (key) => [...wordsOfKeep(log, JSON.parse(key) as KeepRef, taken("")).values()]);
+  const wordsOf = ({ keepId, createdAt, from }: KeepRef) => new Map(came(JSON.stringify({ keepId, createdAt, from: from.kind === "loop" ? { kind: "loop", taskId: from.taskId } : { kind: from.kind } })).map((p) => [p.text, p]));
+  const added = kept.view("what was added to an Auto", (keepId) => ((k) => (k ? addedTo(k, () => partsOfKeep(log, k, wordsOf(k))) : []))(o.keep(keepId)));
+  const from: SaidFrom = {
+    lines: kept.view("the lines said to a task", (id) => linesSaid(log, id)),
+    ends: kept.view("where a task's turns ended", (id) => endsIn(log, id)),
+    opening: kept.view("the words a task was opened with", (id) => openingWords(log, id)),
+    readings: kept.view("what a task's words were read as", (id) => readingsOf(log, id)),
+    added: (id) => keepsOf(id).flatMap(added),
+  };
+  const said = kept.view("what was said about a task", (key) => {
+    const [taskId, atReport, opening] = JSON.parse(key) as [string, boolean, boolean];
+    return putTogether(from, taskId, { atReport, opening });
+  });
+  return {
+    words: (taskId, how = {}) => said(JSON.stringify([taskId, !!how.atReport, !!how.opening])),
+    partsOfKeep: (k) => partsOfKeep(log, k, wordsOf(k)),
+    wordsOfKeep: wordsOf,
+  };
+}
+
+/** Each line somebody said to the task, and the partner's notes beside them, as they stand in its Log. */
+function linesSaid(log: Pick<LogStore, "read">, taskId: string): SaidWord[] {
   const stream = `task:${taskId}`;
   const out: SaidWord[] = [];
-  let turns: LogEvent[] | undefined;
   // D1194: words that came here by mistake, as the person said.
   const notHere = new Set(log.read({ stream, kinds: ["task_event"], text: '"notHere"', limit: ALL }).map((e) => ((e.body as Bodies["task_event"]).raw as { notHere?: string } | undefined)?.notHere));
   for (const e of log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: ALL })) {
@@ -209,11 +288,6 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
     // Passed on by the partner in the conversation, or their words in the Auto's chat thread. Every
     // other partner input is a wake, a try or news: Ducter's.
     if (!own && !(b.from === "partner" && (b.conversation || isAnswer(b.raw)))) continue;
-    if (b.once) {
-      turns ??= log.read({ stream, kinds: ["report", "task_state"], limit: ALL });
-      const last = o.atReport ? turns.findLast((x) => x.kind === "report")?.seq : undefined;
-      if (endedAfter(turns, e.seq, last ?? ALL)) continue;
-    }
     const at = b.at ?? e.ts;
     const pictures = b.media?.filter((m) => m.type.startsWith("image/"));
     const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}), ...((b.raw as { outside?: unknown } | undefined)?.outside || e.origin === "import" ? { outside: true as const } : {}), ...((a) => (a ? { agreed: a } : {}))((b.raw as { agreed?: AgreedMark } | undefined)?.agreed), ...((x) => (typeof x === "string" ? { thing: x } : {}))((b.raw as { thing?: unknown } | undefined)?.thing) };
@@ -227,11 +301,17 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
     }
     out.push({ seq: e.seq, taskId, at, text, own, ...once });
   }
-  // A file's words are the Auto's rules, said as they are; they were not said to this task.
-  for (const k of keeps) if (!k.spec) for (const p of partsOfKeep(log, k)) if (!p.began) out.push({ seq: p.seq, taskId, at: p.at, text: p.text, own: p.own, keep: true });
-  if (o.opening) out.push(...openingWords(log, taskId));
+  return out;
+}
+
+function putTogether(from: SaidFrom, taskId: string, o: SaidHow): SaidWord[] {
+  let turns: Ends | undefined;
+  const ends = () => (turns ??= from.ends(taskId));
+  const out = from.lines(taskId).filter((w) => !w.once || !endedAfter(ends(), w.seq, (o.atReport ? ends().report : undefined) ?? ALL));
+  for (const p of from.added(taskId)) out.push({ seq: p.seq, taskId, at: p.at, text: p.text, own: p.own, keep: true });
+  if (o.opening) out.push(...from.opening(taskId));
   const all = newestFirst(out);
-  const { of, over } = readingsOf(log, taskId);
+  const { of, over } = from.readings(taskId);
   // D1194: words taken back (they were meant for another task) end nothing any more.
   const there = new Set(of.size ? all.flatMap((w) => (w.note ? [] : [wordId(w.text)])) : []);
   if (of.size)
@@ -256,22 +336,21 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
   const shown = new Set([...whole(all)].map((w) => w.seq));
   for (const w of all) {
     if (!w.note || all.some((x) => !x.note && x.seq === w.seq && (shown.has(x.seq) || !x.pieces || x.pieces.length))) continue;
-    turns ??= log.read({ stream, kinds: ["report", "task_state"], limit: ALL });
-    if (endedAfter(turns, w.seq, ALL)) w.spent = true;
+    if (endedAfter(ends(), w.seq, ALL)) w.spent = true;
   }
   return all;
 }
 
 /** The newest few messages are there whatever they are: what was just asked is on its way. */
 const NEWEST = 3;
-const whole = (said: SaidWord[]) => new Set(said.filter((x) => !x.note && !x.keep).slice(0, NEWEST));
+const whole = (said: readonly SaidWord[]) => new Set(said.filter((x) => !x.note && !x.keep).slice(0, NEWEST));
 
 /**
  * What of the record the work is held to now, newest first: the newest few whole, and of the others what
  * still holds, in their own words with a mark where something between is left out. `notes`: and the
  * partner's own that still help.
  */
-export function whatHolds(said: SaidWord[], notes = false): SaidWord[] {
+export function whatHolds(said: readonly SaidWord[], notes = false): SaidWord[] {
   const newest = whole(said);
   return said.flatMap((w) => (w.note ? (notes && !w.spent ? [w] : []) : newest.has(w) || !w.pieces ? [w] : w.pieces.length ? [{ ...w, text: piecesText(w) }] : []));
 }
@@ -383,7 +462,7 @@ const whereIs = (xs: SaidWord[], words: string) =>
 export const saidLine = (x: { at: string; text: string; own: boolean }, lang: LangTag, when: (at: string) => string): string => `- ${fill(x.own ? words(W, lang).own : words(W, lang).relayed, { at: when(x.at), said: x.text })}`;
 
 /** The record as an agent hears it ("" when nothing was said since it opened). What holds is never left out without saying so. */
-export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => string): string {
+export function saidText(said: readonly SaidWord[], lang: LangTag, when: (at: string) => string): string {
   const w = words(W, lang);
   const left: SaidWord[] = [];
   // A long task has thousands of lines at worst, each tried at several lengths: what doesn't change is made once.
@@ -464,10 +543,10 @@ export interface Rule {
 /** The language keys are written in: any one, always the same. */
 export const KEY_LANG: LangTag = "en";
 export const ruleOfWord = (w: SaidWord): Rule => ({ key: `word:${wordId(w.text)}`, text: w.text });
-export const changedKeys = (said: SaidWord[]) => said.flatMap((w) => (w.changed ?? []).map((c) => `${wordId(w.text)}:${c.part}`));
+export const changedKeys = (said: readonly SaidWord[]) => said.flatMap((w) => (w.changed ?? []).map((c) => `${wordId(w.text)}:${c.part}`));
 
 /** What is new or changed since the list was given ("" when nothing is). `still`: the key of every rule there is now, said or not: one that isn't said for the moment isn't gone. Words said to the task reached it as they were said: never here. */
-export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules.map((r) => r.key), saying = ""): string {
+export function recordNews(said: readonly SaidWord[], rules: Rule[], since: RecordMark, lang: LangTag, when: (at: string) => string, still: string[] = rules.map((r) => r.key), saying = ""): string {
   const w = words(W, lang);
   // Ended, as it was told, and not any more: the words that ended it were taken back.
   const ends = new Set(changedKeys(said));
@@ -488,7 +567,7 @@ export function recordNews(said: SaidWord[], rules: Rule[], since: RecordMark, l
 const clip = (t: string) => (t.length > 120 ? `${t.slice(0, 120)}…` : t);
 
 /** Pictures they gave to go by: those the work was opened with, then those that came with words that still hold, newest first. */
-export function picturesOf(log: Pick<LogStore, "read">, taskId: string, said: SaidWord[]): { at: string; ref: MediaRef }[] {
+export function picturesOf(log: Pick<LogStore, "read">, taskId: string, said: readonly SaidWord[]): { at: string; ref: MediaRef }[] {
   const open = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 }).find((e) => (e.body as Bodies["task_open"]).media?.length);
   const all = [
     ...((open?.body as Bodies["task_open"] | undefined)?.media ?? []).filter((m) => m.type.startsWith("image/")).map((ref) => ({ at: open!.ts, ref })),

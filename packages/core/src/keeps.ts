@@ -41,7 +41,7 @@ import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import { againText, ASKED, STAYS_IN, cardLines, createAutoWords, onlySlip, settingsCard, wordsCard, WORD_KEYS, type AutoWords, type AutoWordsDeps, type WordChange, type KeepWordsAsk, type WordsArg } from "./auto-words.ts";
 import type { NextAsk } from "./next-ask.ts";
 import type { NextSteps } from "./next-step.ts";
-import { beganText, changedKeys, goneOfOpening, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, partsOfKeep, ruleOfWord, saidLine, saidSoFar, saidText, wordId, wordsOfKeep, type Rule, type SaidWord } from "./said-so-far.ts";
+import { beganText, changedKeys, createSaid, goneOfOpening, KEY_LANG, recordNews, type RecordMark, openingOf, partsOf, ruleOfWord, saidLine, saidText, wordId, type Rule, type SaidWord } from "./said-so-far.ts";
 import { helperItems, type Helpers } from "./helpers.ts";
 import type { Loops } from "./loops.ts";
 import { sayOngoing, type Ongoing } from "./ongoing.ts";
@@ -240,14 +240,14 @@ export type Keeps = KeepsApi & {
    */
   standingFor(taskId: string, lang?: LangTag): string | undefined;
   /** D1192: what the person has said about a task that still holds, newest first (said-so-far.ts): any task, in rounds or not. */
-  wordsOf(taskId: string, o?: { atReport?: boolean; /** The words it was opened with too. */ opening?: boolean }): SaidWord[];
+  wordsOf(taskId: string, o?: { atReport?: boolean; /** The words it was opened with too. */ opening?: boolean }): readonly Readonly<SaidWord>[];
   /**
    * D1220: the whole record as an agent gets it once for as long as it remembers it (the runner decides
    * when): what holds, and an Auto's own end, limits and when it speaks. "" when there is nothing beyond
    * the brief. without: words on their way in this very message. since: what it was given, and `news` is
    * then what changed after.
    */
-  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** The message it goes with: a line that is in it whole is not said twice. */ saying?: string; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[]; /** Of work with a list (agreed.ts): its page, its lines by name, how news of it is headed, and the messages it holds already. */ page?: { text: string; rules: Rule[]; news: string; has: Set<number> } }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
+  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** The message it goes with: a line that is in it whole is not said twice. */ saying?: string; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[]; /** Of work with a list (agreed.ts): its page, its lines by name, how news of it is headed, and the messages it holds already. */ page?: { text: string; rules: Rule[]; news: string; has: Set<number> } }): { text: string; news: string; mark: RecordMark; said: readonly Readonly<SaidWord>[] };
   /** D829 (research/266): its rules and words as a keep/1 file, from the Keep and its mechanism's record. */
   specOf(id: string): { ok: true; spec: KeepSpec } | { ok: false; error: string };
   /** D829: bind it to a file (undefined: unbind). */
@@ -820,13 +820,15 @@ export function createKeeps(given: {
   };
   /** D1192: every Auto a task runs or ran in: what was added to one still holds after it ended. */
   const keepsOfTask = (taskId: string) => [...byId.values()].filter((k) => k.from.kind === "loop" && k.from.taskId === taskId && !k.unmade);
-  const wordsOf = (taskId: string, at?: { atReport?: boolean; opening?: boolean }): SaidWord[] => saidSoFar(log, taskId, keepsOfTask(taskId), at);
+  // D1316: kept, so a drawing that shows it doesn't read its Auto's whole past again.
+  const itsSaid = createSaid({ log, kept, keepsOf: (id) => keepsOfTask(id).map((k) => k.keepId), keep: (id) => byId.get(id) });
+  const wordsOf = itsSaid.words;
   /** What a cheap model reads as the person's words of a Keep: a task in rounds' whole record, never only what it began with. */
   const saidNow = (k: KeepBody): string => {
     if (k.spec) return k.said;
     if (k.from.kind !== "loop") {
       // D1225: each with its day, newest first, and what was said to its rounds: "go on" after "until Jan 3" was read as the older one.
-      const parts = partsOfKeep(log, k).map((p) => ({ at: p.at, text: p.text, own: !p.suggested }));
+      const parts = itsSaid.partsOfKeep(k).map((p) => ({ at: p.at, text: p.text, own: !p.suggested }));
       const rounds = k.from.kind === "routine" ? routineTasks(k.from.routineId, 12).flatMap((t) => wordsOf(t)).filter((x) => !x.note) : [];
       return [...parts, ...rounds].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((x) => saidLine(x, lang(), whenWords)).join("\n") || k.said;
     }
@@ -896,7 +898,9 @@ export function createKeeps(given: {
     }
     for (const k of byId.values()) {
       if (k.keepId === exceptKeepId || k.from.kind === "helper" || k.life === "done" || k.life === "stopped") continue;
-      if (itemsOf(k).some((x) => x.taskId === taskId)) return { keepId: k.keepId, name: k.title };
+      // D1316: asked of every pair of them at each change: what can't hold it is passed over before its items are made.
+      if (k.from.kind === "loop" ? k.from.taskId !== taskId : k.from.kind === "routine" && !routineTasks(k.from.routineId, 12).includes(taskId)) continue;
+      if (itemsOf(k, true).some((x) => x.taskId === taskId)) return { keepId: k.keepId, name: k.title };
     }
     return undefined;
   };
@@ -1435,7 +1439,7 @@ export function createKeeps(given: {
     for (const x of [overOf(k), k]) {
       if (!x) continue;
       // When each came in, and whose it is (D1192: the brief its task opened with is as old as the task).
-      const came = wordsOfKeep(log, x);
+      const came = itsSaid.wordsOfKeep(x);
       const brief = x.from.kind === "routine" ? o.routines.get(x.from.routineId)?.brief : undefined;
       const lines = [
         ...partsOf(x.said),
@@ -1548,7 +1552,7 @@ export function createKeeps(given: {
     const end = endLineOf(k); // D650: only a testable end; a rule or a no-end is not the loop's condition
     // Words of its own that aren't in the brief nor said since (a Keep's words rewritten as a whole).
     const said = wordsOf(taskId);
-    const own = k.spec ? k.said : partsOfKeep(log, k).filter((p) => !p.began && !said.some((x) => (x.keep || x.held) && wordId(x.text) === wordId(p.text))).map((p) => p.text).join("\n\n");
+    const own = k.spec ? k.said : itsSaid.partsOfKeep(k).filter((p) => !p.began && !said.some((x) => (x.keep || x.held) && wordId(x.text) === wordId(p.text))).map((p) => p.text).join("\n\n");
     const some = (...x: string[]) => x.filter(Boolean);
     return {
       lasts: some(own ? fill(w.standingSaid, { said: own }) : "", k.limits ? fill(w.limitsLine, { limits: k.limits }) : ""),
@@ -1795,6 +1799,9 @@ export function createKeeps(given: {
     return roundsOfTask(JSON.stringify([taskId, opts]));
   }
   const atWork = kept.view("whether a task is at work", (id) => AT_WORK.has(tasks.get(id)?.attention ?? ""));
+  // D1316: what its rounds are read from, each by itself: a task that only rests or works again reads neither.
+  const reportsOf = kept.view("a task's reports and waits", (taskId) => log.read({ stream: `task:${taskId}`, kinds: ["waiter", "report", "decision"], limit: READ_MAX }));
+  const marksOf = kept.view("the marks of a task's rounds", (taskId) => roundMarks(log, taskId, READ_MAX));
   const roundsOfTask = kept.view("a task's rounds", (key) => {
     const [taskId, opts] = JSON.parse(key) as [string, { first?: boolean; change?: string }];
     return taskRoundsRead(taskId, opts);
@@ -1812,11 +1819,11 @@ export function createKeeps(given: {
     let n = 0;
     // A task's questions and its wakes stand on the channel (decisions.ts, waiters.ts); its reports on its own stream.
     const shared = roundIndex.shared(taskId);
-    const own = log.read({ stream: `task:${taskId}`, kinds: ["waiter", "report", "decision"], limit: READ_MAX });
+    const own = reportsOf(taskId);
     // D550: the task's review_reports (a review loop's; others have none). One that marked a PR
     // changed makes its round changed; the newest in a round is its review standing (D650 B10).
     // D633: an outside thing that ended is the round's own line ("#11389 已合并，这件结束").
-    const { reviews, settled } = roundMarks(log, taskId, READ_MAX);
+    const { reviews, settled } = marksOf(taskId);
     const marksChange = (e: LogEvent) => {
       const prs = ((e.body as Bodies["task_event"]).tool?.input as { prs?: { changed?: unknown }[] } | undefined)?.prs;
       return Array.isArray(prs) && prs.some((x) => x?.changed === true);

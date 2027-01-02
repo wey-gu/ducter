@@ -30,6 +30,8 @@ import (
 // taskPage is the opened task's page state.
 type taskPage struct {
 	memos map[string]*taskMemo
+	// lately are the tasks opened last, newest first (openedNow).
+	lately []string
 	// colW is the task's own column, for the locator (wide only).
 	colW float32
 	// took is how long the turn being drawn worked, for its words' meta line.

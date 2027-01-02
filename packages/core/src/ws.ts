@@ -53,7 +53,7 @@ import { cleanRefs, liveRefs, refsFence, withRefs } from "@ducter/protocol/src/m
 import { cleanPoints, pagePointFence } from "@ducter/protocol/src/app-point.ts";
 import { cleanLineQuotes, lineQuotesFence, placeQuotes } from "@ducter/protocol/src/line-quote.ts";
 import { cleanQuotes } from "@ducter/protocol/src/quote.ts";
-import { onHandChange, onHandParts, type OnHandParts } from "@ducter/protocol/src/on-hand-change.ts";
+import { onHandChange, onHandParts, onHandSame, type OnHandParts } from "@ducter/protocol/src/on-hand-change.ts";
 import { appIdeas } from "./app-ideas.ts";
 
 const firstOffer = (places: readonly { place: Place }[]): Place | undefined => places.find((p) => !(p.place.kind === "repo" && p.place.clone))?.place;
@@ -64,6 +64,8 @@ export interface WsData {
   partner?: string;
   buf: LogEvent[];
   onHandDirty: boolean;
+  /** Since its last On hand it said something, or a question reached it: the next is sent even with nothing changed, for what it shows ahead of the home ends with one (D1316). */
+  spoke?: boolean;
   /** Asked for devices: gets a fresh devices frame whenever one changes. */
   devices?: boolean;
   /** D1266: the first folder New task last offered here: what an app from before sends when nobody picked one. */
@@ -470,16 +472,22 @@ export function createWsHandler(deps: WsDeps) {
     if (!p) parts.set(o, (p = onHandParts(o)));
     return p;
   };
-  const send = (ws: ServerWebSocket<WsData>, f: ServerFrame) => {
+  /** `news`: nobody asked for it, so a window that reads changes isn't sent On hand with nothing changed (D1316). */
+  const send = (ws: ServerWebSocket<WsData>, f: ServerFrame, news = false) => {
     if (f.t === "on_hand") {
       const { onHand } = f;
       const land = ws.data.land ? deps.land?.of(onHand) : undefined; // D1288
       if (land) f = { t: "on_hand", onHand: { ...onHand, land } };
       if (ws.data.changes) {
         const was = ws.data.onHandWas, all = partsOf(onHand);
-        const now = (ws.data.onHandWas = land ? { ...all, keys: new Map(all.keys).set("land", JSON.stringify(land)) } : all);
-        if (was) f = onHandChange(f.onHand, was, now);
+        const now = land ? { ...all, keys: new Map(all.keys).set("land", JSON.stringify(land)) } : all;
+        if (was) {
+          const change = (f = onHandChange(f.onHand, was, now));
+          if (news && !ws.data.spoke && onHandSame(change, was)) return;
+        }
+        ws.data.onHandWas = now;
       }
+      ws.data.spoke = false;
     }
     const s = JSON.stringify(fresh(REDACTED.has(f.t) ? redactDeep(f) : f));
     // D284: a task's history over a slow link (a VPS behind a tunnel) is mostly tool output that
@@ -493,6 +501,7 @@ export function createWsHandler(deps: WsDeps) {
     const events = ws.data.buf.splice(0);
     const prev = ws.data.sentTo ?? 0;
     for (const e of events) if (e.stream === "channel") ws.data.sentTo = Math.max(ws.data.sentTo ?? 0, e.seq);
+    if (events.some((e) => e.kind === "decision")) ws.data.spoke = true;
     send(ws, { t: "events", events, prev });
   };
 
@@ -544,7 +553,7 @@ export function createWsHandler(deps: WsDeps) {
       if (ws.data.buf.length) sendBuf(ws);
       if (ws.data.onHandDirty) {
         ws.data.onHandDirty = false;
-        send(ws, { t: "on_hand", onHand: (onHand ??= tasks.onHand()) });
+        send(ws, { t: "on_hand", onHand: (onHand ??= tasks.onHand()) }, true);
       }
     }
   };
@@ -4394,6 +4403,7 @@ export function createWsHandler(deps: WsDeps) {
         if (f?.t === "hello") ws.data.greeting = new Promise<void>((r) => (greeted = r));
         else if (!ws.data.live && ws.data.greeting) await ws.data.greeting;
         try {
+          if (f?.t !== "ping") ws.data.spoke = true;
           await handle(ws, f);
         } catch (err) {
           send(ws, { t: "error", message: `${f?.t ?? "frame"}: ${(err as Error).message}` });

@@ -45,6 +45,16 @@ export function onHandChange(o: OnHand, was: OnHandParts, now: OnHandParts): OnH
   };
 }
 
+/**
+ * D1316: nothing a window shows is another: the change is empty, or says only when and up to which event the home looked.
+ * Not sent, it stays owed: the next change is made against what the window holds.
+ */
+export function onHandSame(c: OnHandChange, was: OnHandParts): boolean {
+  if (c.drop || c.cards || c.order) return false;
+  const bare = (v: unknown) => JSON.stringify({ ...(v as object), at: 0, asOf: 0 });
+  return Object.entries(c.set ?? {}).every(([k, v]) => (k === "truth" || k === "openAsks") && was.keys.has(k) && bare(v) === bare(JSON.parse(was.keys.get(k)!)));
+}
+
 /** The whole On hand again, from the parts held and a change; the parts are brought up to date. Every object is new. */
 export function onHandWith(p: OnHandParts, c: OnHandChange): OnHand {
   for (const k of c.drop ?? []) p.keys.delete(k);

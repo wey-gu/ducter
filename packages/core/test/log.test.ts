@@ -40,16 +40,16 @@ test("supersedes round-trips and read filters work", () => {
   expect(log.read({ limit: 2 }).map((e) => e.seq)).toEqual([2, 3]);
 });
 
-test("search finds English and Chinese, including 2-char queries", () => {
+test("search finds English and Chinese, including 2-char queries", async () => {
   const { log } = fresh();
   log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "修复 foo 仓库里不稳定的测试" } });
   log.append({ stream: "task:t1", origin: "task", kind: "task_event", body: { taskId: "t1", role: "tool", tool: { name: "bash", output: "flaky test passed 10/10" }, raw: { secret: "rawonly" } } });
-  expect(log.search("不稳定").map((e) => e.seq)).toEqual([1]);
-  expect(log.search("测试").map((e) => e.seq)).toEqual([1]);
-  expect(log.search("Flaky passed").map((e) => e.seq)).toEqual([2]);
-  expect(log.search("flaky", { stream: "channel" })).toEqual([]);
-  expect(log.search("rawonly")).toEqual([]); // raw payloads are not indexed
-  expect(log.search('he said "quote')).toEqual([]); // no FTS syntax errors
+  expect((await log.search("不稳定")).hits.map((e) => e.seq)).toEqual([1]);
+  expect((await log.search("测试")).hits.map((e) => e.seq)).toEqual([1]);
+  expect((await log.search("Flaky passed")).hits.map((e) => e.seq)).toEqual([2]);
+  expect((await log.search("flaky", { stream: "channel" })).hits).toEqual([]);
+  expect((await log.search("rawonly")).hits).toEqual([]); // raw payloads are not indexed
+  expect((await log.search('he said "quote')).hits).toEqual([]); // no FTS syntax errors
 });
 
 test("subscribers see events in seq order even when a listener appends", () => {

@@ -128,10 +128,10 @@ export interface Task {
   /** D284: a task_history request is on its way, for histAsk events. */
   histPending?: boolean;
   histAsk?: number;
-  /** D320: the task's session index (one row per turn, from the home, kept live), whether a new
-   *  socket may have left it behind, and whether one is on its way. */
+  /** D320: the task's session index (one row per turn, from the home, kept live), the turn from which
+   *  a new socket may have left it behind (0: all of it), and whether one is on its way. */
   index?: SessionIndex;
-  indexStale?: boolean;
+  indexStale?: number;
   indexPending?: boolean;
   /** D320: the stretches of its stream held whole (`to` Infinity: through the newest, kept live). */
   spans: Span[];
@@ -509,13 +509,14 @@ export class Store {
         this.asksWanted.length = 0;
         // D284: a new socket: what a task's history missed meanwhile is asked again when it opens.
         for (const t of this.tasks.values()) {
-          t.histStale = t.histStale || t.historyLoaded;
+          t.histStale = t.histStale || t.historyLoaded || t.histPending; // D1319: one asked on the old socket never comes either
           t.histPending = false;
           t.histAsk = 0;
           // D320: live events reached only the old socket: what is held runs to its last event, no further.
           const last = t.events.at(-1)?.seq ?? 0;
           t.spans = t.spans.map((s) => (s.to === Infinity ? { from: s.from, to: last } : s)).filter((s) => s.from <= s.to);
-          if (t.index) t.indexStale = true;
+          // D1319: from its last turn now: one that starts after the gap would leave this one's end short for good.
+          if (t.index) t.indexStale ??= t.index.turns.at(-1)?.seq ?? 0;
           t.indexPending = false;
         }
         return;
@@ -619,7 +620,7 @@ export class Store {
         // D320: the home's index, or its turns from fromSeq on, which replace the client's from there.
         const t = this.task(f.taskId);
         t.index = indexJoin(t.index, f.index, f.fromSeq);
-        t.indexStale = false;
+        t.indexStale = undefined;
         t.indexPending = false;
         t.version++;
         return;
@@ -1353,6 +1354,12 @@ export class Store {
       const keep = t.index ? keepFor(t.index, t.events, undefined) : [{ from: t.events[t.events.length - 2000]!.seq, to: Infinity }];
       if (keep) this.evict(t.id, keep);
     }
+  }
+
+  /** D1319: a plain step (a tool's run, the agent's words) of a task nobody has open here. */
+  unseenStep(ev: LogEvent): boolean {
+    const b = ev.body as Bodies["task_event"];
+    return ev.kind === "task_event" && (b.role === "tool" || b.role === "assistant") && !this.open.has(b.taskId);
   }
 
   /** D320: the tasks open on a screen of this client (their window is kept by what is on screen). */

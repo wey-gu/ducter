@@ -3271,7 +3271,7 @@ export type ServerFrame =
   | { t: "channel_history"; events: LogEvent[]; beforeSeq: number; more: boolean }
   // D838: the conversation search's answer (same id), newest first, 30 a page. more: older hits
   // remain; beforeSeq echoed when asked.
-  | { t: "conv_find_result"; id: string; q: string; hits: ConvFindHit[]; more: boolean; beforeSeq?: number; partner?: string; all?: boolean }
+  | { t: "conv_find_result"; id: string; q: string; hits: ConvFindHit[]; more: boolean; /** D1326: it looked no further back than this time. */ backTo?: string; beforeSeq?: number; partner?: string; all?: boolean }
   // D541: another partner's newest stretch (as "channel" events, oldest first); headSeq the Log's
   // head when read, more: older events remain. A hello with persona and its cursor carries on from it.
   | { t: "partner_peek"; persona: string; events: LogEvent[]; headSeq: number; more: boolean }

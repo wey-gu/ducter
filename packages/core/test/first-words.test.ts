@@ -134,7 +134,7 @@ test("the home says them once, in the Log, to an app's first hello; 别再看了
     expect(answer.first.computer).toBeTruthy();
     expect(answer.first.starts.map((s) => s.path)).toEqual(["~/dev/website", "~/dev/hawdb", "~/notes"].map((p) => p.replace("~", "/Users/ada")));
     expect(answer.first.starts.every((s) => s.at)).toBe(true);
-    expect(core.log.search("hawdb").length).toBeGreaterThan(0);
+    expect((await core.log.search("hawdb")).hits.length).toBeGreaterThan(0);
     // 别再看了: kept, every app's first screen says so, and what was read is forgotten (in the Log and its search).
     const off = await open("desktop", (ws) => ws.send(JSON.stringify({ t: "local_agents", on: false })), (f) => !f.first.looks && !!f.first.lookDone);
     const screens = off.filter((f) => f.t === "first_screen") as Extract<ServerFrame, { t: "first_screen" }>[];
@@ -144,8 +144,8 @@ test("the home says them once, in the Log, to an app's first hello; 别再看了
     const forgotten = core.log.read({ stream: "channel", kinds: ["ai_msg"] }).at(-1)!.body as { text: string; first: { starts: unknown[]; forgot?: boolean } };
     expect(forgotten.first).toMatchObject({ starts: [], forgot: true });
     expect(forgotten.text).toBe("从 Claude Code 和 Codex 的记录里看到的那些，按你说的忘掉了。");
-    expect(core.log.search("hawdb")).toEqual([]);
-    expect(core.log.search("compaction")).toEqual([]);
+    expect((await core.log.search("hawdb")).hits).toEqual([]);
+    expect((await core.log.search("compaction")).hits).toEqual([]);
     // Off is off: a look now reads nothing and says nothing.
     const n = core.log.head();
     await open("desktop", (ws) => ws.send(JSON.stringify({ t: "local_agents_look" })));

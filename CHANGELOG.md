@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.1.424 - 2027-01-03
+
+<!-- whats-new
+zh: 网页和手机端更顺；断线重连后，任务步骤不再缺
+en: The web and phone page runs smoother, and no steps go missing after a drop
+-->
+
+**Smoother while tasks work**
+
+- Tasks working in the background hardly slow the page down any more. Questions, results and failures still show at once.
+- Going between the conversation and Tasks, and following an opened task, takes about half the time it did.
+- After a dropped connection or a reload, an opened task could lack some of its steps for good. It now has all of them.
+
+## 0.1.423 - 2027-01-03
+
+<!-- whats-new
+zh: 翻找以前的记录时，Ducter 不再停住
+en: Looking through past records no longer makes Ducter stand still
+-->
+
+**Searching never holds Ducter up**
+
+- A search with a one- or two-letter word could go through everything ever written and leave a small server answering nobody for over a minute. Searches now run beside everything else and read far less.
+- What you look for yourself goes before what a task looks for.
+- When very short words can't be looked up all the way back, Find says how far it looked.
+- If Ducter ever stands still for over two seconds, its log says what it was reading, never the words.
+
+## 0.1.422 - 2027-01-03
+
+<!-- whats-new
+zh: 更新之后第一次打开网页和手机端，马上就有内容
+en: After an update, the web and phone page opens right away
+-->
+
+**The web and phone page opens faster**
+
+- After an update, the page you had opens right away and goes over to the new version once it is here. Before, a slow line could leave it empty for many seconds.
+- Ducter sends its page at about a quarter of the size, so a device's first open is much shorter. A home set up with its own domain already sent it small.
+
 ## 0.1.421 - 2027-01-03
 
 <!-- whats-new

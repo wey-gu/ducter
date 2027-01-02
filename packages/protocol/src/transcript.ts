@@ -10,7 +10,7 @@ import { isStop } from "./stands.ts";
 import { defaultTold } from "./by-default.ts";
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
-import { redact } from "./redact.ts";
+import { redactOnce as redact } from "./redact.ts";
 import { listSaid, type ListSaid } from "./pieces.ts";
 import type { AgreedMark } from "./agreed.ts";
 import { splitLineQuotes, type SentLine } from "./line-quote.ts";

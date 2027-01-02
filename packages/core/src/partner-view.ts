@@ -258,10 +258,11 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
       if (s !== undefined) return readable(s) ? raw.read({ ...q, stream: s }).map(fromRaw) : [];
       return raw.read(q).filter(mine).map(fromRaw);
     },
-    search(query, q) {
+    async search(query, q) {
+      const kept = async (got: ReturnType<LogStore["search"]>, of: (e: LogEvent) => boolean) => ((g) => ({ ...g, hits: g.hits.filter(of).map(fromRaw) }))(await got);
       const s = toRaw(q?.stream);
-      if (s !== undefined) return readable(s) ? raw.search(query, { ...q, stream: s }).map(fromRaw) : [];
-      return raw.search(query, q).filter(mine).map(fromRaw);
+      if (s !== undefined) return readable(s) ? kept(raw.search(query, { ...q, stream: s }), () => true) : { hits: [] };
+      return kept(raw.search(query, q), mine);
     },
     head: () => raw.head(),
     ...(raw.age ? { age: () => raw.age!() } : {}),

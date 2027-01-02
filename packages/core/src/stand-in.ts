@@ -372,7 +372,7 @@ export function createStandIn(d: StandInDeps): StandIn {
     // partners, their replies on cards, and what they told a task or wrote as its brief. Their
     // conversations are scanned (few, small events); task streams are reached through the Log's own
     // search (the one log_search uses), never a new index.
-    tool("said_find", "Find the person's own words that match, last 90 days: their messages to any of their partners, their replies on cards, and what they typed into a task or wrote as its brief (each line says where). Only their words, never an agent's or a partner's.", query, (c, a) => {
+    tool("said_find", "Find the person's own words that match, last 90 days: their messages to any of their partners, their replies on cards, and what they typed into a task or wrote as its brief (each line says where). Only their words, never an agent's or a partner's.", query, async (c, a) => {
       const q = str(a.query);
       const want = words(q);
       const from = d.clock.now() - FIND_DAYS * 86_400_000;
@@ -386,7 +386,7 @@ export function createStandIn(d: StandInDeps): StandIn {
         if (g && n) hits.push({ g, n });
       };
       for (const e of d.log.read({ kinds: ["user_msg", "decision_resolved"], limit: 20_000 })) take(e);
-      for (const e of q ? d.log.search(q, { limit: 100 }) : []) if (e.kind === "task_event" || e.kind === "task_open") take(e);
+      for (const e of q ? (await d.log.search(q, { limit: 100 })).hits : []) if (e.kind === "task_event" || e.kind === "task_open") take(e);
       const top = hits.sort((x, y) => y.n - x.n || (y.g.at ?? "").localeCompare(x.g.at ?? "")).slice(0, 12).map((h) => h.g);
       return { lines: capped(keep(c, top).map(lineOf)) };
     });

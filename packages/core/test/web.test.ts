@@ -1,3 +1,4 @@
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "bun:test";
 import { startCore, type Core } from "../src/core.ts";
 import { tempDir } from "./helpers.ts";
@@ -33,6 +34,31 @@ function wsOpen(url: string, protocols: string[] | undefined, headers: Record<st
 }
 
 describe("the phone/web client", () => {
+  // D1319: what a first open, and the first one after an update, brings over a phone's network.
+  // Before, a home not behind Caddy sent 4.6 MB. Over the limit: say in the change why it is worth it.
+  test("code and styles go out squeezed, and the first screen's stay under 1.3 MB", async () => {
+    const core = boot();
+    const base = `http://127.0.0.1:${core.port}`;
+    const get = (path: string, h: Record<string, string>) => fetch(base + path, { headers: { ...REMOTE, ...h }, decompress: false } as RequestInit);
+    const size: Record<string, number> = { br: 0, gzip: 0 };
+    for (const name of ["app.js", "app.css"]) {
+      const plain = new Uint8Array(await (await get(`/app/${name}`, { "accept-encoding": "identity" })).arrayBuffer());
+      for (const how of ["br", "gzip"] as const) {
+        const r = await get(`/app/${name}`, { "accept-encoding": how === "br" ? "gzip, deflate, br, zstd" : "gzip, deflate" });
+        expect([r.headers.get("content-encoding"), r.headers.get("vary")]).toEqual([how, "accept-encoding"]);
+        const body = Buffer.from(await r.arrayBuffer());
+        size[how]! += body.length;
+        expect(Buffer.compare(how === "br" ? brotliDecompressSync(body) : gunzipSync(body), plain)).toBe(0);
+        const same = await get(`/app/${name}`, { "accept-encoding": how, "if-none-match": r.headers.get("etag")! });
+        expect(same.status).toBe(304);
+      }
+    }
+    expect(size.br).toBeLessThan(1_300_000);
+    expect(size.gzip).toBeLessThan(1_450_000);
+    // A picture is small already, and a part of a file is asked for as it is.
+    expect((await get("/app/art/needsyou.webp", { "accept-encoding": "br" })).headers.get("content-encoding")).toBeNull();
+  });
+
   test("the app and the pairing landing are public; the code never reaches the server", async () => {
     const core = boot();
     const base = `http://127.0.0.1:${core.port}`;

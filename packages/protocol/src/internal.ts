@@ -52,6 +52,9 @@ export interface AppendInput<K extends EventKind = EventKind> {
   supersedes?: number;
 }
 
+/** What a search of the Log found (D1326). */
+export interface LogFound { hits: LogEvent[]; backTo?: string }
+
 export interface LogStore {
   append<K extends EventKind>(e: AppendInput<K>): LogEvent<K>;
   /** has: only events whose body names at least one of these JSON keys (`"key"`), checked by the store before any is parsed (D1055).
@@ -65,8 +68,11 @@ export interface LogStore {
   wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
   /** D1318: another word once anything already in the Log was changed or taken back, or another program wrote to it: what was read before is read anew. Never for what Ducter adds. */
   age?(): string;
-  // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
-  search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
+  /**
+   * FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/log-search.ts); best match first. Beside the loop, one at a
+   * time; `signal`: whoever asked is gone; `first`: the person waits for it, so it goes before any tool's. `backTo`: it looked no further back than this time (words too short for an index).
+   */
+  search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number; signal?: AbortSignal; first?: boolean }): Promise<LogFound>;
   head(): number;
   subscribe(fn: (e: LogEvent) => void): () => void;
   /**
@@ -158,7 +164,7 @@ export interface TaskRegistry {
 }
 
 // D312: persona: the partner calling (absent: the default), or for a task-role call the partner the task is for.
-export type ToolHandler = (args: any, ctx: { role: string; taskId?: string; persona?: string }) => Promise<unknown>;
+export type ToolHandler = (args: any, ctx: { role: string; taskId?: string; persona?: string; /** D1326: ends when whoever called is gone. */ gone?: AbortSignal }) => Promise<unknown>;
 
 /**
  * D1321: Ducter's own tools as a task's session is told of them when it opens (who the server is, and the list).

@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
-import { confirmLock, copyTables, type EngineOpts, handOver, newLock, readConfig, readNext, readStatus, runBackup, setUpBackup, writeConfig } from "../src/backup-home.ts";
+import { confirmLock, copyTables, type EngineOpts, handOver, newLock, putTables, readConfig, readNext, readStatus, runBackup, setUpBackup, writeConfig } from "../src/backup-home.ts";
 import { anewWriter } from "../src/backup-writer.ts";
 import { readLeft, writeLeft } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
@@ -316,6 +316,11 @@ test("what the Log keeps twice for a quick start isn't sent every night", async 
   copyTables(join(d, "ducter.db"), join(dir, "tables.db"));
   using db = new Database(join(dir, "tables.db"));
   expect((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((x) => x.name).filter((x) => /^(events|task_lines)/.test(x))).toEqual([]);
+  // Sent after all, by an older Ducter that doesn't know them: not put back.
+  db.exec("CREATE TABLE events_over (seq INTEGER PRIMARY KEY); INSERT INTO events_over VALUES (7)");
+  using back = new Database(join(dir, "back.db"));
+  putTables(back, join(dir, "tables.db"));
+  expect(back.query("SELECT 1 FROM sqlite_master WHERE name = 'events_over'").get()).toBeNull();
 });
 
 // ---------- the first night in a place with a key that was in use before (the fifteenth check) ----------

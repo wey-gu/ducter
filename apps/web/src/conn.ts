@@ -164,8 +164,9 @@ const ASKS = new Set([...MSG, "task_history", "task_index", "file_open", "wb"]);
 const BACKOFF = [500, 1000, 2000, 4000, 5000];
 const BACKOFF_LONG = 15_000;
 const LONG_DOWN = 60_000;
-export const backoff = (attempt: number, downFor: number, rand = Math.random) => {
-  const base = downFor >= LONG_DOWN ? BACKOFF_LONG : BACKOFF[Math.min(attempt, BACKOFF.length - 1)]!;
+export const backoff = (attempt: number, downFor: number, rand = Math.random, seen = false) => {
+  // D1320: with somebody looking at the page it never slows down to 15 s.
+  const base = downFor >= LONG_DOWN && !seen ? BACKOFF_LONG : BACKOFF[Math.min(attempt, BACKOFF.length - 1)]!;
   return Math.round(base * (0.8 + 0.4 * rand()));
 };
 /** D1057: how long a home that said it is restarting is dialled every second. */
@@ -184,6 +185,11 @@ export const WELCOME_WAIT_MS = 8_000;
  *  Without it a home that takes 9 s to welcome is dialled every 8 s and never kept (hel, 0.1.204),
  *  and every dial it can't keep up with is one more hello it must answer. */
 export const patience = (base: number, slowest: number, missed = 0) => Math.min(LIVE_DEAD, Math.max(base, 2 * slowest) * 2 ** missed);
+
+/** D1320: a dial younger than this is left alone when the person comes back (one return says so in up to three events). */
+export const FRESH_DIAL_MS = 1_000;
+/** ...and has this long to open. */
+export const YOUNG_DIAL_MS = 2_500;
 
 /** D284: the page can unzip a gzipped frame (Safari 16.4+, every current browser). */
 const CAN_GUNZIP = typeof DecompressionStream !== "undefined";
@@ -215,6 +221,8 @@ export class Connection {
   slowest = 0;
   /** Dials let go in a row without their welcome (each doubles the next wait). */
   private missed = 0;
+  /** The last dial never opened. */
+  private unopened = false;
   private dialAt = 0;
   private pingAt = 0;
   /** Called with each frame written to a welcomed socket (the app tracks actions in flight). */
@@ -257,7 +265,7 @@ export class Connection {
       // visibilitychange doesn't always come): the same as coming back to the tab.
       addEventListener("ducterresume", this.wake);
       // D543: the window coming to the front (a desktop browser, an iPad's split view) too.
-      addEventListener("focus", this.wake);
+      addEventListener("focus", this.focused);
       // D-new: iOS restores a page from its back/forward cache without a visibilitychange; the
       // socket from before the restore may be half-open, so it proves itself like a return.
       addEventListener("pageshow", this.onPageShow);
@@ -267,16 +275,22 @@ export class Connection {
   stop() {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.young);
     this.ws?.close();
     this.nextAt = 0;
     if (typeof document === "object") document.removeEventListener("visibilitychange", this.wake);
     if (typeof removeEventListener === "function") {
       removeEventListener("online", this.online);
       removeEventListener("ducterresume", this.wake);
-      removeEventListener("focus", this.wake);
+      removeEventListener("focus", this.focused);
       removeEventListener("pageshow", this.onPageShow);
     }
   }
+
+  /** D1320: the window clicked again was never away: a dial under way (a slow home's) is left to finish. */
+  private focused = () => {
+    if (!this.ws || this.welcomed) this.wake();
+  };
 
   private onPageShow = (e: PageTransitionEvent) => {
     if (e.persisted) this.wake();
@@ -286,6 +300,22 @@ export class Connection {
   private wake = () => {
     if ((typeof document === "object" && document.visibilityState === "hidden") || this.stopped) return;
     if (!this.ws || this.ws.readyState === WebSocket.CLOSED) this.retryNow();
+    // D1320: a dial still without its welcome was made before they came back, maybe into a network that is gone:
+    // it is let go, and what it taught about waiting with it. Left alone, it held the page for up to 45 s, and
+    // the next dial waited 15 s more: closing the app and opening it was the only quick way back.
+    else if (!this.welcomed) {
+      const ws = this.ws;
+      const anew = () => {
+        this.missed = this.slowest = 0;
+        this.unopened = false;
+        this.abandon(ws);
+        this.retryNow();
+      };
+      if (Date.now() - this.dialAt >= FRESH_DIAL_MS) return anew();
+      // Made in the moment before: it has a short while to open, in case the network came back after it.
+      clearTimeout(this.young);
+      this.young = setTimeout(() => this.ws === ws && !this.stopped && ws.readyState === WebSocket.CONNECTING && anew(), YOUNG_DIAL_MS);
+    }
     // D543: an open socket after a sleep may be half-open (nothing closes it): it proves itself.
     else if (this.ws.readyState === WebSocket.OPEN) this.probe();
   };
@@ -293,11 +323,13 @@ export class Connection {
   /** D532: the network came back: a socket from before it went may be dead while it looks open. */
   private online = () => {
     if (this.stopped) return;
-    this.missed = 0; // a new network: a dial into it starts from the plain wait
+    this.missed = 0;
+    this.unopened = false; // a new network: a dial into it starts from the plain wait
     if (this.ws?.readyState === WebSocket.OPEN && Date.now() - this.heardAt > 5_000) return void this.abandon(this.ws);
     this.wake();
   };
 
+  private young?: ReturnType<typeof setTimeout>;
   private probing?: ReturnType<typeof setTimeout>;
   /** The home answers {t:"ping"} (welcome.ping). */
   private pings = false;
@@ -356,15 +388,26 @@ export class Connection {
     // D284: a large frame (a task's history) comes gzipped where the page can unzip it.
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
+      if (this.ws === ws) {
+        this.unopened = false;
+        clearTimeout(this.helloWait);
+        this.helloWait = setTimeout(() => {
+          if (this.welcomed || this.ws !== ws) return;
+          this.missed++;
+          this.abandon(ws);
+        }, patience(this.waits.welcome, this.slowest, this.missed));
+      }
       ws.send(JSON.stringify({ ...this.hello(), ...(CAN_GUNZIP && !this.plain ? { gzip: true } : {}), changes: true })); // D1095
       if (this.ws === ws) this.helloOwed++;
     };
     clearTimeout(this.helloWait);
     this.helloWait = setTimeout(() => {
       if (this.welcomed || this.ws !== ws) return;
-      this.missed++;
+      // D1320: never opened, so it tells nothing of a slow home (one that comes free opens whichever dial is
+      // there then): the next dials get twice as long, for a very slow line, and never more.
+      this.unopened = true;
       this.abandon(ws);
-    }, patience(this.waits.welcome, this.slowest, this.missed));
+    }, this.waits.welcome * (this.unopened ? 2 : 1));
     ws.onmessage = (m) => {
       this.heardAt = Date.now();
       const data = m.data as string | ArrayBuffer;
@@ -425,7 +468,7 @@ export class Connection {
     if (!this.downSince) this.downSince = Date.now();
     this.setStatus(this.attempt === 0 && this.status === "connecting" ? "connecting" : "offline");
     // D1057: a home that said it is restarting is dialled every second for a few minutes.
-    const wait = Date.now() < this.backSoon ? Math.round(1000 * (0.8 + 0.4 * Math.random())) : backoff(this.attempt++, Date.now() - this.downSince);
+    const wait = Date.now() < this.backSoon ? Math.round(1000 * (0.8 + 0.4 * Math.random())) : backoff(this.attempt++, Date.now() - this.downSince, Math.random, typeof document === "object" && document.visibilityState === "visible");
     this.nextAt = Date.now() + wait;
     this.timer = setTimeout(() => ((this.nextAt = 0), this.open()), wait);
     if (refused) this.onRefused?.();

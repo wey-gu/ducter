@@ -102,6 +102,7 @@ export function startHolder(o: {
       return home.here;
     },
     toolsBase: door.base,
+    holdTools: door.holds,
     journalLast: (key) => store.journal.last(key) || undefined,
     ...(keys ? { keys } : {}),
     ...(o.log ? { log: o.log } : {}),

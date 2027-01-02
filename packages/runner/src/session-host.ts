@@ -3,6 +3,7 @@
 // process that holds sessions needs nothing else a computer does for the home.
 import { isNotNow, NO_SESSION, SessionGoneError, spanText, stepsText, type HarnessEvent, type HarnessPort, type HarnessSession, type OwnCommands, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import type { AcpSession } from "./acp.ts";
+import type { HeldTools, ToolsDoor } from "./tools-door.ts";
 import { startBefore, startDeadlineMs } from "./open-wait.ts";
 import { isSlowStart } from "@ducter/protocol/src/start-again.ts";
 import { pressureNow } from "@ducter/protocol/src/pressure.ts";
@@ -17,6 +18,8 @@ export interface SessionHostOptions {
   deviceToken: string;
   /** D1100: the address here where a session's agent reaches Ducter's tools (tools-door.ts); absent, the home's own. */
   toolsBase?: string;
+  /** D1321: that address tells a session of Ducter's tools itself, from what came with its start. */
+  holdTools?: ToolsDoor["holds"];
   /** D1103: the home is this computer: only Ducter's own address is another one here, everything else on it stays as it is. */
   here?: boolean;
   /** D1100: the last number of a session's journal here, while it is kept (session-link.ts). */
@@ -114,6 +117,8 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
   const harnessOf = new Map<string, string>(); // session key -> its AI agent (D156)
   const cwdOf = new WeakMap<HarnessSession, string>(); // the folder each works in
   const opening = new Set<{ cwd: string }>();
+  const toolsOf = new Map<string, HeldTools>(); // session key -> Ducter's tools as told here (D1321)
+  const letGoOfTools = (key: string) => (toolsOf.get(key)?.end(), toolsOf.delete(key));
   /** D206: a picture the home sent with a message, kept in <dataDir>/media-in under its own name. */
   const keepPicture = (i: { name?: unknown; mediaType?: unknown; data?: unknown }) => {
     const name = basename(String(i.name ?? "")).replace(/[^A-Za-z0-9._-]/g, "") || "picture";
@@ -228,6 +233,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
     unsaid(key, s, kept.get(s)?.words.splice(0) ?? [], "its session ended first");
     kept.delete(s);
     if (sessions.get(key) === s) sessions.delete(key);
+    letGoOfTools(key);
     o.send({ t: "end", key, ...(error ? { error } : {}) });
   }
 
@@ -251,7 +257,8 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
   const ops: SessionHost["ops"] = {
     async start(a) {
       // D539: the keys this task holds here go into its environment here; the home never sent a value.
-      const spec = o.here && o.toolsBase ? toolsThroughDoor(a.spec, o.mainBase, o.toolsBase) : rewriteMcp(a.spec, o.mainBase, o.deviceToken, o.toolsBase);
+      const { ownTools, ...given } = a.spec as SessionSpec;
+      const spec = o.here && o.toolsBase ? toolsThroughDoor(given, o.mainBase, o.toolsBase) : rewriteMcp(given, o.mainBase, o.deviceToken, o.toolsBase);
       // D994: what this start did and how long each step took, in this computer's log and
       // back to the home with the answer (research/316: a 9-minute resume said nothing anywhere).
       const t0 = now();
@@ -260,6 +267,10 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       let s: HarnessSession;
       const mine = { cwd: String(a.spec?.cwd ?? "") };
       opening.add(mine);
+      const way = ownTools && o.toolsBase ? spec.mcp.find((m) => m.name === ownTools.server.name && "url" in m && m.url.startsWith(`${o.toolsBase}/`)) : undefined;
+      const told = way && "headers" in way && way.headers?.Authorization ? o.holdTools?.(way.headers.Authorization, ownTools!) : undefined;
+      if (told) toolsOf.set(a.key, told);
+      const asked = performance.now();
       try {
         s = await startBefore(o.harness.start(o.keys ? o.keys.withKeys(spec) : spec), (o.startDeadlineMs ?? startDeadlineMs)(spec), String(a.spec?.harness ?? "the agent"), (late) => {
           // The home was told this start took too long and carries on with a new session: one that
@@ -269,6 +280,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
         });
       } catch (err) {
         // D1247: out of time says what this computer was short of; its words may hold a path, and add nothing.
+        letGoOfTools(a.key);
         const slow = isSlowStart(err);
         const short = slow ? pressureNow() : undefined;
         o.log?.(`session start (${what}) failed after ${spanText(now() - t0)}: ${slow ? `it didn't start in time${short ? ` (${short})` : ""}` : String(err instanceof Error ? err.message : err).slice(0, 300)}`);
@@ -276,8 +288,12 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       } finally {
         opening.delete(mine);
       }
-      const steps = s.openSteps ?? [];
-      o.log?.(`session start (${what}) took ${spanText(now() - t0)}${steps.length ? `: ${stepsText(steps)}` : ""}`);
+      told?.opened();
+      const took = now() - t0;
+      // D1321: when the agent had Ducter's tools: what its open took after that is its own.
+      const listed = told?.listedAt();
+      const steps = [...(s.openSteps ?? []), ...(listed === undefined ? [] : [{ step: "Ducter's tools listed after", ms: Math.round(listed - asked) }])];
+      o.log?.(`session start (${what}) took ${spanText(took)}${steps.length ? `: ${stepsText(steps)}` : ""}`);
       sessions.set(a.key, s);
       cwdOf.set(s, mine.cwd);
       harnessOf.set(a.key, String(a.spec?.harness ?? ""));
@@ -286,7 +302,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       if (asks) (s as AcpSession).onPermission((p) => o.send({ t: "perm", key: a.key, p }));
       // Answer first, then stream: the main registers its listener when the answer lands.
       setTimeout(() => void pump(a.key, s), 0);
-      return { ...facts(s), ...(steps.length ? { steps } : {}) };
+      return { ...facts(s), ...(steps.length ? { steps, ms: Math.round(took) } : {}) };
     },
     // D1100: a session the home knows from before it restarted: what it is now, or null when it is gone.
     // One that ended while nobody listened still has its last words in the journal.

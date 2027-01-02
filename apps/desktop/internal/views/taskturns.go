@@ -255,7 +255,7 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		if i < folded && !saidOut(b) && b.K != "list" {
 			continue // folded: only what it said to the person shows (D585)
 		}
-		if b.K == "note" && b.Say == "retry" {
+		if isPassing(b) {
 			continue // the working line says it while it is the latest
 		}
 		if b.K == "qfold" {
@@ -859,7 +859,7 @@ func (a *App) workingLineShows(task *store.Task, turns []Turn, blocks []Block) b
 	if seq == 0 {
 		return true
 	}
-	if n := len(blocks); n > 0 && blocks[n-1].K == "note" && blocks[n-1].Say == "retry" {
+	if n := len(blocks); n > 0 && isPassing(&blocks[n-1]) {
 		return true
 	}
 	if len(turns) == 0 {
@@ -882,7 +882,7 @@ func (a *App) workingLine(c *ui.Context, task *store.Task, turns []Turn, blocks 
 	retry := ""
 	if n := len(blocks); n > 0 {
 		// D271: only what the state proves: a retry, else what it is on.
-		if last := &blocks[n-1]; last.K == "note" && last.Say == "retry" {
+		if last := &blocks[n-1]; isPassing(last) {
 			retry = a.noteLine(last)
 		}
 	}

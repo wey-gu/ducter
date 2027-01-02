@@ -59,6 +59,7 @@ export const transcriptWords: { zh: Record<string, string>; en: Record<string, s
     "told.adopted": "在 Ducter 里接着做",
     "note.interrupted": "中断了",
     "note.retry": "重试中（第 %s 次）",
+    "note.starting": "还在启动 %s…",
     "plan.title": "计划",
     "plan.progress": "%d/%d 完成",
     // D325: while it works, Return steers (it reads it at its next step) and ⌥ Return holds the
@@ -173,6 +174,7 @@ export const transcriptWords: { zh: Record<string, string>; en: Record<string, s
     "told.adopted": "Picked up in Ducter",
     "note.interrupted": "Interrupted",
     "note.retry": "Retrying (attempt %s)",
+    "note.starting": "Still starting %s…",
     "plan.title": "Plan",
     "plan.progress": "%d of %d done",
     "composer.steer.place": "Add something; it sees it at its next step…",

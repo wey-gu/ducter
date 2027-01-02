@@ -137,6 +137,10 @@ export interface RunnerOptions {
   offlineGraceMs?: number;
   /** D985: the wait before a session whose Ducter tools didn't come up is started once more (default 5 s). */
   toolsRetryMs?: number;
+  /** D1321: how long a start lasts before the task says which agent is still starting (default 10 s). */
+  sayStartingMs?: number;
+  /** D1321: the clock that tells how long this home stood still (tests). */
+  standNow?: () => number;
   /** D1155: how long a session may take to answer a send (tests). */
   sendAnswerMs?: number;
   /**
@@ -238,6 +242,8 @@ const RECALL_MS = 6_000;
 const TOOLS_RETRY_MS = 5_000;
 /** D994: a session start this long or longer is also said in the home's own log. */
 export const OPEN_SLOW_MS = 30_000;
+/** D1321: a start this long says itself in the task. */
+const SAY_STARTING_MS = 10_000;
 /** D339: how long words wait for a stopped turn's end before they go anyway. */
 const STOP_SETTLE_MS = 15_000;
 /** D1155: how often a turn being stopped is looked at, and how long its session is idle before it counts as over. */
@@ -2711,15 +2717,16 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const moves = t.moving ? 1 : 0; // one it is opened by, never one that came since
     // D994: each step of the start timed here, and the worker's (or this runtime's) own
     // steps beside them, in one Log line; a slow one also in the home's own log (research/316).
-    const t0 = performance.now();
+    const clock = opts.startNow ?? (() => performance.now());
+    const t0 = clock();
     // D1155: whatever asks for it: a session that never finishes a turn is not opened for ever.
     if ((t.starts ?? 0) >= MAX_STARTS) throw new Error(`${harnessName(t.base.harness)} was started ${MAX_STARTS} times and never finished a turn`);
     t.starts = (t.starts ?? 0) + 1;
     await prepareSpec(t);
     // D156: its agent is being updated on this machine: start once the updater is done (at most 15 min).
     let held = 0; // only this wait is one for an update; whatever else goes by before the start is preparing
-    const holds = performance.now();
-    for (const end = Date.now() + 15 * 60_000; harnessHold.has(t.spec.harness) && !t.ops.device && Date.now() < end; held = performance.now() - holds) await Bun.sleep(1000);
+    const holds = clock();
+    for (const end = Date.now() + 15 * 60_000; harnessHold.has(t.spec.harness) && !t.ops.device && Date.now() < end; held = clock() - holds) await Bun.sleep(1000);
     let spec: SessionSpec = resume && t.sessionId ? { ...t.spec, resumeSessionId: t.sessionId } : t.spec;
     // D804: an agent loading a long session answers its opening readbacks late; a fresh open keeps the runtime's wait.
     const wait = o.waitMs ?? (spec.resumeSessionId ? RESUME_OPEN_MS : undefined);
@@ -2737,15 +2744,24 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const own = core.mcp.configFor({ taskId: t.id, gen: t.gen });
       spec = { ...spec, mcp: spec.mcp.map((m) => (m.name === plain.name && "url" in m && m.url === plain.url ? own : m)) };
     }
+    // D1321: every part of what follows by its name, in order, so none of a slow start is left unsaid.
+    const parts: OpenStep[] = [];
+    const part = (step: string, from: number, least = 0) => ((ms) => void (ms >= least && parts.push({ step, ms })))(Math.round(clock() - from));
     const go = async () => {
       t.starting = (t.starting ?? 0) + 1;
       let coming: Promise<HarnessSession>;
+      let began = 0;
       try {
-        await lastClosed(t);
+        const last = clock();
+        await lastClosed(t).finally(() => part("its last session closing", last, 100));
         if (disposed) throw new Error("Ducter is stopping");
         if (t.dropped) throw new Error("this task was dropped");
         if (lent(t)) throw new LentError(); // the last look, whoever asked for it and by whatever way
-        coming = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(spec) : spec);
+        // D1321: what the agent asks as it connects is answered on its own computer, from this: as it is now, for each try.
+        const ownTools = core.mcp.listingFor?.({ taskId: t.id });
+        const its = ownTools ? { ...spec, ownTools } : spec;
+        began = clock();
+        coming = harnessFor(t).start(refs.length && !t.ops.device && core.keyCopy ? core.keyCopy.withKeys(its) : its);
       } catch (err) {
         t.starting--;
         if (isKept(err)) t.starts!--; // nothing was opened
@@ -2753,11 +2769,28 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       const over = () => void t.starting!--;
       coming.then(over, over);
-      return orLeft(t, coming, (s) => onWhich.set(s, standsOn(t)) && shutting(t, s.close(), async () => void (await isShut(t, s))));
+      try {
+        const s = await orLeft(t, coming, (s) => onWhich.set(s, standsOn(t)) && shutting(t, s.close(), async () => void (await isShut(t, s))));
+        part(t.ops.device ? `start on ${t.ops.device.name}` : "start", began);
+        // What its computer didn't spend on it: the way there and back, the process that holds it begun.
+        const away = s.openMs === undefined ? 0 : Math.round(clock() - began - s.openMs);
+        if (away >= 500) s.openSteps = [...(s.openSteps ?? []), { step: "on the way", ms: away }];
+        return s;
+      } catch (err) {
+        part(`try ${parts.filter((p) => p.step.startsWith("try ")).length + 1}${t.ops.device ? ` on ${t.ops.device.name}` : ""} failed`, began);
+        throw err;
+      }
     };
     let session: HarnessSession;
     if (disposed) throw new Error("Ducter is stopping"); // the next home opens it
-    const asked = performance.now();
+    const asked = clock();
+    const stood = stoodStill();
+    // Somebody ended what it is for: stopped, dropped, moved or taken to a terminal.
+    const left = () => disposed || t.dropped || t.stops !== stops || (t.moving ?? 0) > moves || lent(t);
+    // Not before it lasts, and gone from the page with the next thing the task says.
+    const saying = setTimeout(() => !left() && logEvent(t, { role: "system", from: "runner", text: `still starting ${harnessName(t.spec.harness)}`, raw: { starting: { harness: t.spec.harness } } }), opts.sayStartingMs ?? SAY_STARTING_MS);
+    (saying as { unref?: () => void }).unref?.();
+    const done = (o: { steps?: OpenStep[]; error?: string; said?: boolean }) => (clearTimeout(saying), openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: clock() - asked, parts: parts.splice(0), held: stood.ms(), ...o }));
     // D1247: an agent that ran out of time as it started is started again at once, on what its computer has read
     // by now. A Stop, a cancel or a move lets the start under way end as any does; only no other one begins.
     const goAgain = () =>
@@ -2765,27 +2798,37 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         opening,
         ...(resume && o.opening ? { keep: 1 } : {}),
         ...(opts.startNow ? { now: opts.startNow } : {}),
-        wanted: () => !(opening.over = disposed || t.dropped || t.stops !== stops || (t.moving ?? 0) > moves || lent(t)),
+        wanted: () => !(opening.over = left()),
         slow: (s) => startWasSlow(t, s, opening),
       });
+    const failed = (err: unknown) => done({ error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
     try {
       session = await goAgain();
     } catch (err) {
-      openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: performance.now() - asked, error: String((err as Error)?.message ?? err), said: isMarkedSlow(err) });
+      const tried = [...parts];
+      failed(err);
       // D985: its agent refused a session without Ducter's own tools (Codex's required
       // server didn't come up: a computer just restarted, its link to the home still settling). Once
       // more after a short wait; a second refusal is the start's failure, never a session run blind.
       if (!toolsDown(String((err as Error)?.message ?? err)) || t.dropped || disposed || opening.spent >= START_AGAIN_WITHIN_MS) throw err;
       logEvent(t, { role: "system", from: "runner", text: `Ducter's tools didn't come up in the session; starting it once more`, raw: { toolsDown: 1 } });
+      const from = clock();
       await Bun.sleep(toolsRetryMs);
       if (t.dropped || disposed) throw err;
-      session = await goAgain();
+      parts.push(...tried);
+      part("pause", from);
+      session = await goAgain().catch((again) => {
+        failed(again);
+        throw again;
+      });
+    } finally {
+      stood.end();
     }
     if (disposed && !session.linkKey) {
       void session.close().catch(() => {}); // it would end with this home, unheard
       throw new Error("Ducter is stopping");
     }
-    openSlow(t, { resume: !!spec.resumeSessionId, prepare: asked - t0 - held, wait: held, start: performance.now() - asked, steps: session.openSteps });
+    done({ steps: session.openSteps });
     if (!spec.resumeSessionId) (t.context = undefined), (t.saveAsked = false), loadForgotten(t); // a fresh context
     lostJobs(t);
     t.calls?.clear();
@@ -2947,19 +2990,35 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     logEvent(t, { role: "system", from: "runner", text: `${harnessName(t.spec.harness)} was slow to start; starting it again`, raw: { startAgain: { harness: t.spec.harness, ms: s.ms } } });
   }
 
+  /** D1321: how long this process had no time for anything from here on: each look that comes late, by how much. */
+  function stoodStill(everyMs = 250): { ms(): number; end(): void } {
+    const now = opts.standNow ?? (() => performance.now());
+    let at = now();
+    let late = 0;
+    const look = () => {
+      const t = now();
+      if (t - at - everyMs > everyMs) late += t - at - everyMs;
+      at = t;
+    };
+    const timer = setInterval(look, everyMs);
+    (timer as { unref?: () => void }).unref?.();
+    return { ms: () => (look(), late), end: () => clearInterval(timer) };
+  }
+
   /**
    * D994: how a session start went, step by step: always in the task's Log (a raw line no
    * transcript shows), and in the home's own log when it took OPEN_SLOW_MS or more or failed.
    * `start` is the whole harness start as seen here (on a worker: the round trip, its steps inside).
    */
-  function openSlow(t: TaskRt, o: { resume: boolean; prepare: number; wait: number; start: number; steps?: OpenStep[]; error?: string; said?: boolean }) {
+  function openSlow(t: TaskRt, o: { resume: boolean; prepare: number; wait: number; start: number; /** D1321: what `start` was made of, in order; how long this home itself stood still meanwhile. */ parts: OpenStep[]; held: number; steps?: OpenStep[]; error?: string; said?: boolean }) {
     const ms = Math.round(o.prepare + o.wait + o.start);
-    const here: OpenStep[] = [{ step: "prepare", ms: Math.round(o.prepare) }, ...(o.wait >= 1 ? [{ step: "agent update", ms: Math.round(o.wait) }] : []), { step: t.ops.device ? `start on ${t.ops.device.name}` : "start", ms: Math.round(o.start) }];
+    const here: OpenStep[] = [{ step: "prepare", ms: Math.round(o.prepare) }, ...(o.wait >= 1 ? [{ step: "agent update", ms: Math.round(o.wait) }] : []), ...(o.parts.length ? o.parts : [{ step: t.ops.device ? `start on ${t.ops.device.name}` : "start", ms: Math.round(o.start) }])];
+    const stood = o.held >= 1000 ? Math.round(o.held) : 0;
     const device = t.ops.device ? { device: t.ops.device.id } : {};
-    logEvent(t, { role: "system", from: "runner", raw: { open: { ms, resume: o.resume, harness: t.spec.harness, steps: here, ...(o.steps?.length ? { inside: o.steps } : {}), ...device, ...(o.error ? { failed: preview(o.error, 300) } : {}) } } });
+    logEvent(t, { role: "system", from: "runner", raw: { open: { ms, resume: o.resume, harness: t.spec.harness, steps: here, ...(o.steps?.length ? { inside: o.steps } : {}), ...(stood ? { held: stood } : {}), ...device, ...(o.error ? { failed: preview(o.error, 300) } : {}) } } });
     if ((ms < OPEN_SLOW_MS && !o.error) || o.said) return;
     const inside = o.steps?.length ? ` (${stepsText(o.steps)})` : "";
-    console.log(`[runner] ${t.id} ${t.spec.harness}${o.resume ? " resume" : ""} session start ${o.error ? "failed after" : "took"} ${spanText(ms)}: ${stepsText(here)}${inside}${o.error ? `: ${preview(o.error, 200)}` : ""}`);
+    console.log(`[runner] ${t.id} ${t.spec.harness}${o.resume ? " resume" : ""} session start ${o.error ? "failed after" : "took"} ${spanText(ms)}: ${stepsText(here)}${inside}${stood ? `; Ducter itself stood still for ${spanText(stood)} of it` : ""}${o.error ? `: ${preview(o.error, 200)}` : ""}`);
   }
 
   /**

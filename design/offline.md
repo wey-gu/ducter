@@ -52,7 +52,8 @@ writes that lived only in memory, the browser with no shell, a line that flicker
    and, from 30 s, D532's one notice above the composer.
 2. **A short drop says nothing.** Under `LINK_QUIET_MS` (2.5 s) the line keeps its counts and the
    partner doesn't nap; from 2.5 s **正在重新连上 {home}… / Reconnecting to {home}…**; from 30 s the
-   notice. A flapping link no longer flickers.
+   notice. A flapping link no longer flickers. Everything on screen asks the same `link()`, never the socket's own
+   "offline" (D1324), and time down with the page put away isn't counted.
 3. **The page decides whether the app's can't-reach screen shows.** A page that shows a kept screen
    never tells the iPhone or Android app `reach: false`; only a page with nothing to show does. The
    shells are unchanged.
@@ -109,7 +110,11 @@ writes that lived only in memory, the browser with no shell, a line that flicker
    go unwelcomed doubles the next one's, all capped at 45 s; the network coming back starts over. **Coming back never
    waits on an old dial (D1320):** one still without its welcome is let go and made again at once; only a
    socket that opened makes the next wait longer as a slow home's would; and while the page is looked at the
-   pause between dials stays at 5 s.
+   pause between dials stays at 5 s. **A socket in use is asked, never cut on a guess (D1324):** `online`
+   probes it like a return does (2.5 s), a wait that ran out while the page slept asks again, the ping goes ahead
+   of what was asked, and a frame is unzipped from its bytes (a `Blob` is a page load to WebKit, and a reload's
+   start cancels it). A socket lost while it is being asked is dialled again at once. The next hello carries why
+   the last one went (`LET_GO`), and the home's one line shows it: `connected via domain (the last one: no answer)`.
 10. **A network error is never "unpaired"** (D520, D532, unchanged): only the home's signed word.
 11. **The first draw empties what Preact didn't make.** Every draw into `#app` goes through
     `paint()` (main.tsx); the first one, whichever it is, removes index.html's static boot ground,

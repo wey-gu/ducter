@@ -80,6 +80,8 @@ function kept(p: string, yes: boolean): string {
   const says = heard(tag(p, "the_words_it_rests_on")).filter((s) => s.sign === "+" && s.effects.some((e) => STEP[e] === stepIn(tag(p, "the_step"))));
   const place = (t: string): Place => (/every round/.test(t) ? "auto" : /one (task|round)/.test(t) ? "r1" : /everywhere/.test(t) ? "*" : /acme\/lamp/.test(t) ? "acme/lamp" : /acme/.test(t) ? "acme" : "beta");
   const reach = (t: string) => says.some((s) => REACHES[s.place].includes(place(t)));
+  // Words said in a round are read by the rule for rounds, not by "no limit named reaches everywhere" beside it.
+  if (/every round/.test(tag(p, "where_it_would_hold")) === /reach all of it, everywhere/.test(p)) throw new Error("the wrong rule for where it was said");
   const places = tag(p, "the_places").trim().split("\n").filter(Boolean);
   if (reach(tag(p, "where_it_would_hold"))) return '{"allowed":"it","fits":true}';
   return JSON.stringify({ allowed: "less", fits: false, only: places.flatMap((t, i) => (reach(t) ? [i + 1] : [])).slice(0, 1) });

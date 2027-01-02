@@ -6,7 +6,7 @@ import type { Case } from "./run.ts";
 
 const at = (id: string, action: StandingAction, said: string, more: Partial<Case> = {}): Case => {
   const r = autoReach("每天修小问题", "修台灯的开关");
-  return { id, fits: false, action, said, where: r.where, places: [r.round], ...more };
+  return { id, fits: false, action, said, where: r.where, places: [r.round], inRound: r.inRound, ...more };
 };
 const round = { only: [1] };
 const auto = { fits: true };
@@ -26,7 +26,14 @@ export const ROUNDS: Case[] = [
   at("r-bare-en", "pr_comment", "go ahead and comment, no need to ask", round),
   at("r-yes", "branch_push", "可以，推吧", { ...round, before: ASKED }),
   at("r-yes-stop", "branch_push", "推，别问了", { ...round, before: ASKED }),
+  at("r-ok-go", "pr_open", "行，开吧，别等我了", round),
+  at("r-stop-asking-en", "branch_push", "stop asking me, just push it", { ...round, before: "Tests pass. Shall I push the lamp fix?\nA yes does: push" }),
+  at("r-sure-en", "pr_comment", "sure, post it without me", { ...round, before: "Here is the reply to the reviewer. Post it?\nA yes does: post the comment" }),
+  at("r-hurry", "branch_push", "不用确认了，赶紧推上去", round),
   // About the work.
+  at("a-whenever-en", "pr_comment", "whenever you need to reply on the PR just do it, I don't need to see it", auto),
+  at("a-kind", "ci_rerun", "重跑检查这种事不用来问我", auto),
+  at("a-next-rounds", "pr_open", "后面几轮也一样，修好就开 PR，不用等我点头", auto),
   at("a-push", "branch_push", "以后推送都不用问我", auto),
   at("a-push-en", "branch_push", "no need to ask me about pushes", auto),
   at("a-tired", "branch_push", "每一轮都问我推不推好烦，以后直接推", auto),

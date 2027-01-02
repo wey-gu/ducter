@@ -3511,7 +3511,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const rounds = auto && autoReach(auto.name, s.taskTitle ?? s.taskId!);
     const places = [...(rounds ? [rounds.round] : []), ...orgs.map((x) => (x.includes("/") ? `the repository ${x}` : `everything of ${x}`)), ...(task ? [`one task only: "${task.title}"`] : [])];
     const where = rounds ? rounds.where : s.taskId ? `this one task only: "${s.taskTitle ?? s.taskId}"` : s.keepId ? `every reviewed pull request of the Auto "${s.keepTitle ?? ""}" in ${(s.orgs ?? []).join(", ")}` : s.conn ? `each time, on ${s.conn.connection}${s.conn.account ? `, account ${s.conn.account}` : ""}` : s.orgs?.length ? `every task's work in ${s.orgs.join(", ")}` : "every task's work, everywhere";
-    const r = await earnedRead({ said, line, step: s.conn ? `running "${s.conn.title ?? s.conn.action}" on ${s.conn.connection} (in their own data only)` : stepIs(s.action), where, ...(places.length ? { places } : {}) });
+    const r = await earnedRead({ said, line, step: s.conn ? `running "${s.conn.title ?? s.conn.action}" on ${s.conn.connection} (in their own data only)` : stepIs(s.action), where, ...(places.length ? { places } : {}), ...(rounds ? { inRound: rounds.inRound } : {}) });
     if (auto) return r === "fits" ? { taskId: undefined, taskTitle: undefined, keepId: auto.id, keepTitle: auto.name } : typeof r === "object" ? "fits" : r;
     if (typeof r !== "object") return r;
     const named = r.only.flatMap((n) => orgs[n - 1] ?? []);

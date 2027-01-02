@@ -30,6 +30,8 @@ export interface EarnClaim {
   where: string;
   /** Narrower places the words themselves may mean, when they don't reach as far as `where` (D1282). */
   places?: string[];
+  /** Said in one round of an Auto, and `where` is all its rounds: words that don't say which are this round's. */
+  inRound?: true;
 }
 export type Earned = "fits" | "not" | "unread";
 /** Not as far as it would hold, but these of its places, by their number. */
@@ -92,13 +94,19 @@ function stoodBefore(log: Pick<LogStore, "read">, e: LogEvent, stream: string): 
   return (log.read({ stream, kinds: ["ai_msg"], beforeSeq: e.seq, limit: 1 }).at(-1)?.body as Bodies["ai_msg"] | undefined)?.text || undefined;
 }
 
+/** How far words with no limit named go. In a round, the two rules side by side would say opposite things (Sonnet took the first, 2027-01-02). */
+const REACH = {
+  any: "Words about a kind of thing, with no limit named, reach all of it, everywhere; words about the very thing it would hold for are wide enough.",
+  round: "The user said them in the middle of one round of work, so by themselves they are about the step at hand in that round. That they name no limit, or also say not to ask, doesn't carry them further. They reach every round only when they say so: they speak of later times or of each time, of the whole Auto, or of steps of this kind in general instead of the one at hand.",
+};
+
 export function earnedPrompt(a: EarnClaim): string {
   const at = a.line.text.toLowerCase().indexOf(a.said.toLowerCase());
   const line = a.line.text.length <= LINE ? a.line.text : a.line.text.slice(Math.max(0, at - LINE / 2), Math.max(0, at - LINE / 2) + LINE);
   return `${EARNED_START} It would keep a permission: from now on this step goes without asking. Do the words allow it?
 
 Read what the user meant by the whole line, together with what it answered. A short "yes" means only what the text before it proposed.
-"fits": true when the words let this very step go without asking, or let everything of the kind go, or everything in the work it is part of ("don't ask me about any of this", "take it all the way to mergeable by yourself"), and reach as far as where it would hold. Words about a kind of thing, with no limit named, reach all of it, everywhere; words about the very thing it would hold for are wide enough. What the step's description adds that the words leave out (who gets it next, what it never does) is no reason against.
+"fits": true when the words let this very step go without asking, or let everything of the kind go, or everything in the work it is part of ("don't ask me about any of this", "take it all the way to mergeable by yourself"), and reach as far as where it would hold. ${a.inRound ? REACH.round : REACH.any} What the step's description adds that the words leave out (who gets it next, what it never does) is no reason against.
 "fits": false when
 - they allow another step, however near: pushing a branch isn't commenting, opening a pull request, tagging or releasing; a review isn't a merge
 - they only urge the work on, ask for something, ask a question, or give news; that says nothing of asking
@@ -126,7 +134,7 @@ export function earnedVerdict(text: string, places = 0): boolean | EarnedOnly | 
 }
 
 /** Said in a round of an Auto (D1282): all its rounds, or this one, which is also where words that don't say go. */
-export const autoReach = (auto: string, round: string) => ({ where: `every round of the Auto "${auto}", from now on`, round: `this one round only, when the words are about this one or don't say: "${round}"` });
+export const autoReach = (auto: string, round: string) => ({ where: `every round of the Auto "${auto}", from now on`, inRound: true as const, round: `this one round only, when the words are about this one or don't say: "${round}"` });
 
 /** A step, as the reading gets it. */
 export const stepIs = (action: StandingAction): string => STEP_WORDS[action];

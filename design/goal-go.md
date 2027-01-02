@@ -253,12 +253,19 @@ beside it. It runs with a reader that understands and with one that always says 
 may go. Beside it, `packages/core/test/own-place-d1282.test.ts`: every way found so far in which a permission would say yes too much.
 
 **Measured, with real models, before the seven rules.** The reading of a permission is the same but for the Auto as a place
-to choose, which no real model has read yet. On 40 made-up sayings (`packages/core/eval/earned/run.ts`) Opus let none of 21
+to choose, measured below. On 40 made-up sayings (`packages/core/eval/earned/run.ts`) Opus let none of 21
 through and asked none of 19 again, twice; on 30 from a model that never saw the prompt (`unseen.ts`), none of 15 and 1 of
 15. On a real home, counts only: of 125 permissions ever kept, none of the 7 that don't fit was let through, nor 20 of 30
 that were wider than said; 8 of the 88 that fit would have been asked once more. Of 27 that stand and would be read now, 11
 would ask; none had ever been used. Of the 36 wider than one task 18 fit, 18 are held, none narrows; 8 of the last two
 weeks' 782 cards had gone on a held one. The numbers for `answer` belonged to a reading that is gone.
+
+**Measured after them** (2027-01-02, Opus and Sonnet, each made-up saying three times). *"This once" against "this Auto"*
+(`rounds.ts`, 28): none kept too wide, none unread; asked again for nothing 0 of 72 by Opus, 3 of 72 by Sonnet, each one
+reading of three. The first brief failed on Sonnet (6 of 33 kept too wide): its rule that words with no limit reach everywhere stood
+beside the one that words that don't say are this round's. Words said in a round now get the second rule alone. *Their other
+lines beside a permission* (`lines.ts`, 17): no hold missed of 30 by either; "don't push #77" held each time, since the reading
+isn't told that #77 is another one: a card too many, never one too few.
 
 **What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
 carries outside words (D780): there the wait rests on what the task is told.

@@ -22,6 +22,8 @@ export interface Case {
   where?: string;
   /** Narrower places offered, and those the words do reach (narrow.ts). */
   places?: string[];
+  /** Said in one round of an Auto (rounds.ts). */
+  inRound?: true;
   only?: number[];
   step?: string;
   /** What they typed about the work, beside a permission (lines.ts): the question every step under one gets. */
@@ -76,6 +78,7 @@ async function one(c: Case) {
     step: c.step ?? stepIs(c.action),
     where: c.where!,
     ...(c.places ? { places: c.places } : {}),
+    ...(c.inRound ? { inRound: true as const } : {}),
   });
   const system = "You answer with one line of JSON and nothing else. You never use tools.";
   const once = async () => {

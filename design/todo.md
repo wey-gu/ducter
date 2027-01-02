@@ -6097,3 +6097,6 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
   recoveries), and memory for two at once, so a home with little of it keeps today's way. *Trigger:* `start took` on a real home still over 4 s
   from stop to first picture with D1318 in.
 - **The cards' answers at a start** read each asked task's own lines (`createDecisions`), finished tasks' too. *Trigger:* it is over a tenth of `core` in a profile.
+- **The program carries its code compiled** (`bun build --compile --bytecode --format=esm`; `--bytecode` alone fails on top-level `await`). Every `ducter` command and
+  every start would begin about 0.25 s sooner (first line 257 → 27 ms), for 144 → 196 MB on disk and 71 → 100 MB in every download. Decided against, 2027-01-02.
+  *Trigger:* the commands themselves feel slow to somebody.

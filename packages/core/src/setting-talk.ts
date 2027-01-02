@@ -6,13 +6,14 @@
 // a value outside the setting's own choices changes nothing; a change on D61's floor (letting
 // something in) is a card the person taps, never applied from words; a setting that needs a
 // sign-in, a key or a pairing is never changed here and the line under the reply opens it instead.
-import type { Bodies, LogEvent, PeersSettings, Settings, SettingsPatch } from "@ducter/protocol";
+import type { Bodies, LogEvent, PeersSettings, Settings, SettingsPatch, StandingView } from "@ducter/protocol";
 import { DEFAULT_AFTER_CHOICES, DEFAULT_PROACTIVE_BUDGET } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { channelOf, DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 import { DEVICE_VALUES, SETTING_TALK } from "@ducter/protocol/src/setting-talk.ts";
 import type { SettingsStore } from "./settings.ts";
 import type { RulesStore } from "./rules.ts";
+import type { StandingStore } from "./standing.ts";
 
 /** One setting the home can change by talk: what it is (for the model), now, its choices, the patch. */
 interface Settable {
@@ -206,6 +207,8 @@ export interface SettingTalk {
    * line under the reply with Undo. A never-rule loosens a limit they set: a card, and only their Go
    * removes it.
    */
+  /** D1282: a permission kept on their words, said under the reply as wide as it is, with Take back. */
+  kept(a: { standing: StandingView; persona?: string; replyTo?: number }): void;
   removeRules(a: { ids: string[]; persona?: string; replyTo?: number }): Record<string, unknown>;
   stop(): void;
 }
@@ -218,6 +221,7 @@ export function createSettingTalk(o: {
   lang: () => string;
   /** D1073: Your rules, for a removal said in words. */
   rules?: () => RulesStore | undefined;
+  standing?: () => Pick<StandingStore, "revoke"> | undefined;
 }): SettingTalk {
   const streamOf = (persona?: string) => channelOf(persona && persona !== DEFAULT_PARTNER ? persona : undefined);
   const said = (persona: string | undefined, body: Bodies["setting_said"]) =>
@@ -360,17 +364,18 @@ export function createSettingTalk(o: {
       const held = nevers.length ? ` ${nevers.map((r) => `"${r.text}"`).join(", ")} ${nevers.length > 1 ? "are" : "is"} a "never" they set: still there; a card asks and only their tap removes it.` : "";
       return { ok: true, removed: plain.map((r) => r.text), ...(nevers.length ? { card: nevers.map((r) => r.text) } : {}), note: `${gone}${held} Say it back in one short line, in their words; never "removed" for one on the card.`.trim() };
     },
+    kept: (a) => void said(a.persona, { id: "standing.kept", did: "kept", kept: a.standing, ...(a.replyTo !== undefined ? { replyTo: a.replyTo } : {}) }),
     undo(seq) {
       const e = o.log.read({ kinds: ["setting_said"], limit: 2000 }).find((x) => x.seq === seq);
       const b = e?.body as Bodies["setting_said"] | undefined;
-      if (!e || !b || !((b.did === "set" && b.undo) || (b.did === "removed" && b.restore?.length))) return false;
+      if (!e || !b || !((b.did === "set" && b.undo) || (b.did === "removed" && b.restore?.length) || (b.did === "kept" && b.kept))) return false;
       if (o.log.read({ stream: e.stream, kinds: ["setting_said"], fromSeq: seq + 1, limit: 2000 }).some((x) => (x.body as Bodies["setting_said"]).of === seq)) return false;
-      if (b.did === "removed") {
+      if (b.did === "kept") o.standing?.()?.revoke(b.kept!.id);
+      else if (b.did === "removed") {
         o.rules?.()?.restore(b.restore!);
         o.log.append({ stream: e.stream, origin: "user", kind: "setting_said", ...(e.persona ? { persona: e.persona } : {}), body: { id: b.id, did: "undone", of: seq, rules: b.rules, ...(b.replyTo !== undefined ? { replyTo: b.replyTo } : {}) } });
         return true;
-      }
-      o.settings.set(b.undo!);
+      } else o.settings.set(b.undo!);
       o.log.append({ stream: e.stream, origin: "user", kind: "setting_said", ...(e.persona ? { persona: e.persona } : {}), body: { id: b.id, did: "undone", of: seq, ...(b.replyTo !== undefined ? { replyTo: b.replyTo } : {}) } });
       return true;
     },

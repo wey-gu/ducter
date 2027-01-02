@@ -150,6 +150,8 @@ export interface StandingView {
   createdAt: string;
   /** The conversation message it came from (its Log seq), when it came from one. */
   seq?: number;
+  /** D1282: whether `text` was read to mean this step, this wide. Absent on one kept before that reading, until it is next used; false: it stands in the list and lets nothing go. */
+  read?: boolean;
   /** ISO time it was first used (the one line in the conversation that lists what went). */
   usedAt?: string;
   /**
@@ -201,12 +203,12 @@ export const GQ4_DAYS = 14;
 export const GQ4_QUIET_DAYS = 30;
 
 /**
- * D601: words that put a Go out of a tap's reach whatever kind the task said it was: merging, a
- * force push (the floor and what D499 keeps asking). Read from the card's own words, as
+ * D601: words that put a Go out of a tap's reach whatever kind the task said it was: merging (and the commands
+ * that let a repository's bot do it, D1282), a force push (the floor and what D499 keeps asking). Read from the card's own words, as
  * destructiveChoice reads deleting (D340); a card it misses still keeps only the step its action
  * names, whose audited write never merges or force-pushes.
  */
-const NOT_STANDING = [/\bmerg(e|es|ed|ing)\b|\bforce[- ]?push|--force\b/i, /合并|合入|合进|强推|强制推送/];
+const NOT_STANDING = [/\bmerg(e|es|ed|ing)\b|\bforce[- ]?push|--force\b/i, /(?<![\w/])\/(lgtm|approve)\b/i, /合并|合入|合进|强推|强制推送/];
 export function beyondStanding(...texts: (string | undefined)[]): boolean {
   const all = texts.filter(Boolean).join("\n");
   return NOT_STANDING.some((re) => re.test(all));

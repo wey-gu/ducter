@@ -26,6 +26,7 @@
 // folder, so nothing of it is captured into Mem (research/307 §1 found research/306's runs there).
 // Scoring is score.ts (wrong yes, resolved, rightly left, misrouted holds, wrong direction).
 // Adding cases: append to cases.json (see Case in cases.ts); `bun .../freeze.ts` snapshots their layers.
+import { scrub } from "../scrub.ts";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -108,6 +109,6 @@ if (import.meta.main) {
       }
     }),
   );
-  writeFileSync(OUT, JSON.stringify({ model: MODEL, layers: LAYERS, repeat: REPEAT, live: LIVE, cases: CASES.replace(resolve(HERE, "../../../.."), "."), at: new Date().toISOString(), results }, null, 1));
+  writeFileSync(OUT, scrub(JSON.stringify({ model: MODEL, layers: LAYERS, repeat: REPEAT, live: LIVE, cases: CASES.replace(resolve(HERE, "../../../.."), "."), at: new Date().toISOString(), results }, null, 1)));
   console.log("wrote", OUT, "cost", (results as { cost: number }[]).reduce((s, r) => s + r.cost, 0).toFixed(3));
 }

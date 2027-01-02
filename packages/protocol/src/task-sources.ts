@@ -208,6 +208,11 @@ export interface PreRead extends PreReadSummary {
   /** D394: read by a task of the person's (a review that runs every so often), at this head. */
   byTask?: string;
   head?: string;
+  /** D1282: each Not now on a review of this pull request, at the commit it was for, since they last let one go; and when that was. */
+  nos?: { head?: string; at: string }[];
+  went?: string;
+  /** When the round that drafted it began (its task's report before). */
+  from?: string;
 }
 
 /** D394: where a review task's requests stand after its last round (the Ongoing card's line). */

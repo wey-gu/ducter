@@ -769,6 +769,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
     }
     case "source_write": {
       const b = e.body as Bodies["source_write"];
+      if (b.lost) return `[a write-back nobody can confirm] ${b.op} on ${b.item.kind === "github" ? `${b.item.where}${b.item.label}` : `"${b.item.title}"`}: ${clip(b.error ?? "", 200)}. It may be there or not. Tell the user so in one plain line, and that they can look there; never write it again yourself.`;
       return `[write-back didn't go through] ${b.op} on ${b.item.kind === "github" ? `${b.item.where}${b.item.label}` : `"${b.item.title}"`}: ${clip(b.error ?? "", 200)}. Tell the user in one plain line; don't retry another way.`;
     }
     case "decision_resolved": {
@@ -853,6 +854,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         return `[the user took back the send in their own words with Undo: ${c.action} on ${c.connection} to ${c.words.recipients.map((r) => r.address).join(", ")}; nothing was sent. Acknowledge it in one short line in their language; don't send it again unless they ask.]`;
       if (c.words && c.state === "failed")
         return `[the send in the user's own words did not go: ${c.action} on ${c.connection} to ${c.words.recipients.map((r) => r.address).join(", ")}: ${c.error ?? "no reason"}. Its text: "${clip(c.words.text, 300)}". Tell them plainly in one short line, in their language, and offer to send it again; never send it again unasked.]`;
+      if (c.cut && c.list) return `[Ducter had stopped in the middle of writing your list without asking: ${c.action} on ${c.connection}. ${listTold(c.list)} Tell the user in one or two plain lines, in their language, how many are in and which aren't or may not be. Never write again what is there; ask for the rest with connection_call only if it is still wanted.]`;
       if (c.op !== "write" || !c.decisionId || c.state === "needs_go") return "";
       if (c.list?.came) return `[your staged list ran: ${c.action} on ${c.connection}, each at most once; decision ${c.decisionId}. ${listTold(c.list)} Tell the user in one or two plain lines, in their language${tallyOf(c.list.came).went === c.list.n ? "" : ": how many are in, and which aren't or may not be"}.]`;
       if (c.state === "done") {
@@ -1460,6 +1462,7 @@ function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
       // D815: so a later turn knows a setting changed by talk, and that the person took it back.
       const b = e.body as Bodies["setting_said"];
       if (b.did === "set") return `[${t} you changed the setting ${b.id} as they asked]`;
+      if (b.did === "undone" && b.id === "standing.kept") return `[${t} the user took back the permission you had just kept: it asks again]`;
       if (b.did === "undone") return `[${t} the user tapped Undo: the setting ${b.id} is back as it was]`;
       return null;
     }

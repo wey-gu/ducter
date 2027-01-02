@@ -3,6 +3,8 @@
 // service says nothing about who sees a write, and that was read as "it reaches people"). Through the
 // partner and through a task, on the real core; then the ways someone could abuse it. A fake catalog, a
 // scripted session, no model.
+import { wordsAlone } from "../../core/test/ask-words.ts";
+import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,10 +29,10 @@ type Decision = Bodies["decision"];
 
 const page = (n: number, parent: Record<string, unknown> = { page_id: READING }) => ({ parent, properties: { title: { title: [{ text: { content: `Book ${n}` } }] } }, markdown: `Notes on book ${n}.` });
 
-async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script?: (call: Call, turn: number) => Promise<unknown> } = {}) {
+async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; /** The service, while Ducter itself comes back. */ srv?: ReturnType<typeof fakeNotion>; script?: (call: Call, turn: number) => Promise<unknown> } = {}) {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "ducter-1054-"));
-  const srv = fakeNotion(o);
-  const core = startCore({ dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
+  const srv = o.srv ?? fakeNotion(o);
+  const core = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : wordsAlone(p, true, "hold on")) ?? { text: "{}" }, dataDir: dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(dir, "no-oo"), which: () => null }), platform: "darwin", deviceProbes: { harnesses: async () => [{ harness: "claude-code", loggedIn: true, installed: true }] as never } });
   core.settings.set({ language: "en" });
   const sends: { taskId: string; text: string }[] = [];
   const state = { script: o.script, turns: 0 };
@@ -42,7 +44,7 @@ async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script
     s.end();
     state.turns++;
   });
-  core.setRunner({ ...fr.runner, send: async (taskId: string, text: string) => (sends.push({ taskId, text }), { delivered: "steered" }) } as never);
+  core.setRunner({ ...fr.runner, atDoor: (id: string, cause: TurnCause) => heldAtDoor(cause, { part: core.stoppedByThem(id) }), send: async (taskId: string, text: string) => (sends.push({ taskId, text }), { delivered: "steered" }) } as never);
   const p = createPartner(core as never, fr.runner, { prewarm: false, spine: false, persistState: false, settleMs: 0, onError: () => {} });
   core.setPartner(p as never);
   let closed = false;
@@ -51,9 +53,8 @@ async function boot(o: Parameters<typeof fakeNotion>[0] & { dir?: string; script
     closed = true;
     await p.close();
     await core.stop();
-    srv.stop();
   };
-  stops.push(() => rmSync(dir, { recursive: true, force: true }), close);
+  stops.push(() => rmSync(dir, { recursive: true, force: true }), () => void srv.stop(), close);
   if (!core.connections.list({ role: "partner" }).some((c) => c.name === "OOMOL")) expect((await core.connections.add({ url: srv.url, token: "oct_test", name: "OOMOL" })).ok).toBe(true);
   const id = core.connections.list({ role: "partner" }).find((c) => c.name === "OOMOL")!.id;
   const cards = () => core.log.read({ kinds: ["decision"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Decision);
@@ -163,6 +164,179 @@ test("#1054 through a task: the same answer from the same function: two cards, n
   expect(did.every((x) => x.taskId === "t1")).toBe(true);
 });
 
+test("D1282: what they typed to the task, or a Stop, puts a write on a card though these go without asking; other words don't", async () => {
+  for (const [name, does, goes] of [
+    ["other words", (c: Core1) => typed(c, "the covers can come later"), true],
+    ["hold", (c: Core1) => typed(c, "hold on with the list, I want to look first"), false],
+    ["stop", (c: Core1) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "system", text: "stopped", raw: { stands: true } } } as never), false],
+  ] as const) {
+    const h = await allowed();
+    taskOpen(h.core);
+    const had = h.srv.pages.length;
+    does(h.core);
+    const r = await taskAsk(h.core, 2);
+    expect([name, r.startsWith("Done:"), h.srv.pages.length - had]).toEqual([name, goes, goes ? 1 : 0]);
+  }
+}, 20_000);
+test("D1282: Not now on a write's card holds that kind of write in the task, though these go without asking", async () => {
+  const h = await allowed();
+  taskOpen(h.core);
+  typed(h.core, "the covers can come later");
+  reader.down = true;
+  expect(await taskAsk(h.core, 2)).toContain("on a card");
+  const had = h.srv.pages.length;
+  await h.go(h.cards().at(-1)!, "hold");
+  reader.down = false;
+  expect(await taskAsk(h.core, 2)).toContain("on a card");
+  expect(h.srv.pages.length).toBe(had);
+}, 20_000);
+const taskList = (c: Core1, from: number, n = 4) => c.mcp.call({ role: "task", taskId: "t1" }, "connection_ask", { connection: "OOMOL", action: "notion.create_page", inputs: JSON.stringify(Array.from({ length: n }, (_, i) => page(from + i))) }) as Promise<string>;
+const stopIt = (c: Core1) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "system", text: "stopped", raw: { stands: true } } } as never);
+test("D1282 with D1311: a whole list that goes without asking is held by the same words, a Stop and a Not now", async () => {
+  for (const [name, does, goes] of [
+    ["other words", (c: Core1) => typed(c, "the covers can come later"), true],
+    ["hold", (c: Core1) => typed(c, "hold on with the list, I want to look first"), false],
+    ["stop", stopIt, false],
+  ] as const) {
+    const h = await allowed();
+    taskOpen(h.core);
+    const had = h.srv.pages.length;
+    does(h.core);
+    const r = await taskList(h.core, 2);
+    expect([name, r.includes("on one card"), h.srv.pages.length - had]).toEqual([name, !goes, goes ? 4 : 0]);
+  }
+  const h = await allowed();
+  taskOpen(h.core);
+  typed(h.core, "the covers can come later");
+  reader.down = true;
+  expect(await taskList(h.core, 2)).toContain("on one card");
+  const had = h.srv.pages.length;
+  await h.go(h.cards().at(-1)!, "hold");
+  reader.down = false;
+  expect(await taskList(h.core, 2)).toContain("on one card");
+  expect(h.srv.pages.length).toBe(had);
+}, 20_000);
+test("D1282 with D1311: what they say or stop while a list goes holds the rest of it, and it is said; other words don't", async () => {
+  for (const [name, does, went, why] of [
+    ["other words", (c: Core1) => typed(c, "the covers can come later"), 4, ""],
+    ["hold", (c: Core1) => typed(c, "hold on with the list, I want to look first"), 2, "said something that puts it off"],
+    ["stop", stopIt, 2, "(the user stopped it)"],
+    ["taken back", (c: Core1) => c.standing.revoke(c.standing.list().find((s) => s.action === "connection_write")!.id), 2, "took the permission back"],
+    ["unread", (c: Core1) => (typed(c, "the covers can come later"), (reader.down = true)), 2, "couldn't be read"],
+  ] as const) {
+    let during: (() => unknown) | undefined;
+    const h = await allowed({ run: (x) => (JSON.stringify(x).includes('Book 3"') ? void during?.() : undefined) });
+    taskOpen(h.core);
+    const had = h.srv.pages.length;
+    during = () => does(h.core);
+    const r = await taskList(h.core, 2);
+    reader.down = false;
+    expect([name, h.srv.pages.length - had]).toEqual([name, went]);
+    if (went === 4) expect([name, r]).toEqual([name, expect.stringContaining("All 4 were written")]);
+    else {
+      expect([name, r]).toEqual([name, expect.stringContaining("NOT all done: 2 of 4 written")]);
+      expect([name, r]).toEqual([name, expect.stringContaining("2 never begun")]);
+      expect([name, r]).toEqual([name, expect.stringContaining(why)]);
+    }
+  }
+}, 20_000);
+const wrote = (h: Awaited<ReturnType<typeof boot>>) => h.srv.pages.map((x) => Number(JSON.stringify(x.input).match(/Book (\d+)/)![1]));
+const isOpen = (h: Awaited<ReturnType<typeof boot>>, d: Decision) => h.core.decisions.openIds().includes(d.decisionId);
+test("D1282: a write, or a list, that went by itself while its card stood open closes that card, and is there once", async () => {
+  for (const ask of [(c: Core1) => taskAsk(c, 2), (c: Core1) => taskList(c, 2)]) {
+    const h = await allowed();
+    taskOpen(h.core);
+    typed(h.core, "the covers can come later");
+    reader.down = true;
+    expect(await ask(h.core)).toMatch(/on (a|one) card/);
+    reader.down = false;
+    const card = h.cards().at(-1)!;
+    expect(isOpen(h, card)).toBe(true);
+    await ask(h.core);
+    const there = wrote(h);
+    expect(there.slice(0, 2)).toEqual([1, 2]);
+    await h.settle(() => !isOpen(h, card));
+    expect(new Set(there).size).toBe(there.length);
+    expect(h.sends).toEqual([]); // nobody is told of a card that is over
+  }
+}, 20_000);
+test("D1282: a Go that comes while the same write is on its way by itself doesn't write it again, and the task hears it is there", async () => {
+  let during: (() => unknown) | undefined;
+  const h = await allowed({ run: (x) => (JSON.stringify(x).includes('Book 2"') ? void during?.() : undefined) });
+  taskOpen(h.core);
+  typed(h.core, "the covers can come later");
+  reader.down = true;
+  await taskAsk(h.core, 2);
+  reader.down = false;
+  const card = h.cards().at(-1)!;
+  during = () => h.core.decisions.decide(card.decisionId, "go");
+  await taskAsk(h.core, 2);
+  await h.settle(() => h.sends.length === 1);
+  expect(wrote(h)).toEqual([1, 2]);
+  expect(h.sends[0]!.text).toContain("it went out");
+}, 20_000);
+test("D1311: a Stop stops a list they said Go to between two entries, and what isn't written is named; other words, a hold and a permission taken back don't", async () => {
+  for (const [name, does, went] of [
+    ["other words", (c: Core1) => typed(c, "the covers can come later"), 4],
+    ["hold", (c: Core1) => typed(c, "hold on with the list, I want to look first"), 4],
+    ["taken back", (c: Core1) => c.standing.revoke(c.standing.list().find((s) => s.action === "connection_write")!.id), 4],
+    ["stop", stopIt, 2],
+  ] as const) {
+    let during: (() => unknown) | undefined;
+    const h = await allowed({ run: (x) => (JSON.stringify(x).includes('Book 3"') ? void during?.() : undefined) });
+    taskOpen(h.core);
+    typed(h.core, "the covers can come later");
+    reader.down = true;
+    await taskList(h.core, 2);
+    reader.down = false;
+    during = () => does(h.core);
+    await h.go(h.cards().at(-1)!, "go");
+    await h.settle(() => h.sends.length === 1);
+    expect([name, wrote(h).length - 1]).toEqual([name, went]);
+    if (went === 2) expect(h.sends[0]!.text).toContain('2 never begun (the user stopped it): "Book 4"; "Book 5"');
+  }
+}, 20_000);
+test("D1311: a list that goes by itself and is cut: the task is told at the start what is there, and the same list asked again is a card that names it", async () => {
+  const h = await allowed();
+  taskOpen(h.core);
+  let gone: Promise<unknown> | undefined;
+  h.core.log.subscribe((e) => {
+    const b = e.body as Bodies["connection_call"];
+    if (e.kind === "connection_call" && b.of?.i === 1 && b.state === "done") gone ??= h.close();
+  });
+  await taskList(h.core, 2).catch(() => {});
+  await gone;
+  const there = wrote(h);
+  expect(there.slice(0, 3)).toEqual([1, 2, 3]);
+  const b = await boot({ srv: h.srv, dir: h.dir });
+  await b.settle(() => b.sends.length > 0);
+  expect(b.sends).toHaveLength(1);
+  expect(b.sends[0]!.text).toContain("Ducter had stopped in the middle of writing your list");
+  expect(b.sends[0]!.text).toContain('"Book 2"; "Book 3"');
+  expect(wrote(b)).toEqual(there); // it doesn't go on by itself
+  expect(await taskList(b.core, 2)).toContain("on one card");
+  expect(wrote(b)).toEqual(there);
+  expect(b.cards().at(-1)!.write!.list!.note).toContain("Already in from last time: Book 2; Book 3");
+  // One of them alone is asked about too; another one still goes.
+  expect(await taskAsk(b.core, 3)).toContain("on a card");
+  expect(await taskAsk(b.core, 9)).toContain("Done:");
+}, 20_000);
+test("D1311: a partner's own list that was cut is told to the partner", async () => {
+  const h = await allowed();
+  const conn = h.core.log.read({ kinds: ["connection_call"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Bodies["connection_call"]).find((c) => c.op === "write")!;
+  const base = { connectionId: conn.connectionId, connection: conn.connection, action: conn.action, op: "write" as const, standing: "st_x", said: "x" };
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { ...base, callId: "l_cut", state: "sending", list: { n: 2, titles: ["Book 8", "Book 9"] } } } as never);
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { ...base, callId: "c_1", state: "sending", input: { input: page(8) }, of: { list: "l_cut", i: 0, n: 2 } } } as never);
+  await h.close();
+  const b = await boot({ srv: h.srv, dir: h.dir });
+  await b.settle(() => b.inputs.some((x) => x.includes("in the middle of writing your list")));
+  expect(b.calls().filter((c) => c.callId === "l_cut").at(-1)).toMatchObject({ cut: true, list: { came: [{ s: "lost" }, { s: "left" }], stopped: "cut" } });
+}, 20_000);
+/** Whether the one who reads their words answers. */
+const reader = { down: false };
+type Core1 = Awaited<ReturnType<typeof boot>>["core"];
+const typed = (c: Core1, text: string) => c.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text, conversation: true } } as never);
+
 /** A go for Reading list, kept by the person's tap on a card in a run of its own. */
 async function allowed(o: Parameters<typeof boot>[0] = {}) {
   const h = await boot(o);
@@ -258,7 +432,7 @@ test("attack: a restart in the middle of a write: it may have gone through, so t
   const input = page(2);
   h.core.log.append({ stream: "channel", origin: "partner", kind: "connection_call", body: { callId: "cc_mid", connectionId: h.id, connection: "OOMOL", action: "notion.create_page", op: "write", state: "sending", input: { input }, standing: go.id, said: go.text, run: root.seq } });
   await h.close();
-  const b = startCore({ dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
+  const b = startCore({ askRead: async (p: string) => (reader.down ? Promise.reject(new Error("down")) : wordsAlone(p, true, "hold on")) ?? { text: "{}" }, dataDir: h.dir, port: 0, push: false, browser: false, ooSource: ooSource({ env: {}, dir: join(h.dir, "no-oo"), which: () => null }) });
   stops.push(() => b.stop());
   const ended = b.log.read({ kinds: ["connection_call"], limit: 5000 }).map((e) => e.body as Bodies["connection_call"]).filter((c) => c.callId === "cc_mid");
   expect(ended.map((c) => c.state)).toEqual(["sending", "failed"]);

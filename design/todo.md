@@ -6045,6 +6045,8 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
+- **"Reviewed, then /lgtm" said once (D1282 E)** lets no `/lgtm` go by itself: only the permission to finish what was reviewed does (`pr_finish`), whose card they have to meet first. *Trigger:* the person asks why a `/lgtm` they had let go still asks; then offer that card on those words.
+- **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
 
 ## A line that promises and starts nothing, after D1266
 
@@ -6099,3 +6101,11 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **A thread's late answer after a restart (D1298).** The first answer to an @-mention lands in its thread however late, but where the words were said is kept in memory only: Ducter restarted in between, it goes to the person's own chat.
 - **"Leave this thread" is not kept (D1298).** Told 「你别管这里了」, the partner agrees, and Ducter still takes the person's next words there. Needs a verb for the partner (an eval goes with it, D175).
 - **The Mac's view tests take 8 minutes of a CI run.** Go's own limit cut one run short (2027-01-01); it is 16 minutes now. Measure which tests spend it (`go test -json`) and on what, before the next one is added: a test over a second says what it catches (D1101).
+
+## A step that leaves (D1282)
+
+- [ ] **A comment nobody can confirm, asked for again and again, makes a card each time**, with the same words on each; Not now on one
+  leaves the others, and the next ask makes one more. *Do:* one open card for the same words, and a Not now that holds them.
+  *Trigger:* two such cards seen at once.
+- [ ] **A Go on a review's card after the next round has read the same pull request again** posts that round's review, at the newer
+  commit, not the one the card was made for. *Do:* keep what the card was made with. *Trigger:* one seen, or the next change to rounds.

@@ -138,7 +138,7 @@ export async function main(mods: BootModules = {}) {
   let core: Core;
   try {
     // D204: the projects in this computer's Ducter folder are offered on the New task card (core.ts).
-    core = startCore({ persona, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
+    core = startCore({ persona, personsOwn: true, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
   } catch (err) {
     if (err instanceof NewerLog) {
       console.error(`[ducter] ${err.message}`);

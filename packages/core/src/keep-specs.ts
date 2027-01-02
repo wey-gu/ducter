@@ -963,6 +963,7 @@ export function createKeepSpecs(o: {
     const edits = [{ file: c.file, find: c.find, replace: c.replace }, ...(c.also ?? []).slice(0, RULE_ALSO_MAX)];
     for (const e of edits.slice(1)) if (!e.find || e.find === e.replace) return { ok: false, error: `In also (${e.file}): find is the exact text to replace, and replace must differ from it.` };
     if (!ruleFileOf(b, c.file).length && !(c.also?.length || isLinkable(c.file))) return { ok: false, error: `${c.file} isn't this Auto's file (${b.path}) or a document it names${b.neo?.policy?.length ? ` (${b.neo.policy.join(", ")})` : ""}.` };
+    await settledWrite(b.repo);
     if (!coversWrite(b.repo)) {
       askWrites(b.repo);
       return { ok: false, waitsForWrites: true, error: `Ducter may not write to ${b.repo} yet: the user has a card asking for that. Once they allow it, ask again.` };
@@ -1138,13 +1139,15 @@ export function createKeepSpecs(o: {
   /** D831 §4.6: one standing go per repository before Ducter writes anything to it. */
   function askWrites(repo: string) {
     if (o.standing?.covers("auto_write", { taskId: "", repo })) return;
-    if (o.standing && !o.standing.once(`auto_write:${repo}`)) return;
     if (openAutoAsk((a) => a.kind === "writes" && a.repo === repo)) return;
+    const doubt = o.standing?.doubt("auto_write", { taskId: "", repo }); // D1282: asked again once, with the words it stood on
+    if (o.standing && !o.standing.once(`auto_write:${repo}`) && !doubt) return;
     const x = w();
     const home = homeSlug(o.home()) || "home";
-    ask(undefined, "file", fill(x.writesAsk, { home, repo }), x.writesGo, x.writesHold, { kind: "writes", repo });
+    ask(undefined, "file", [fill(x.writesAsk, { home, repo }), doubt].filter(Boolean).join("\n\n"), x.writesGo, x.writesHold, { kind: "writes", repo });
   }
 
+  const settledWrite = async (repo: string) => o.standing?.settled("auto_write", { taskId: "", repo });
   const coversWrite = (repo: string) => !!o.standing?.covers("auto_write", { taskId: "", repo });
 
   // ---------- D891: a write that didn't go ----------
@@ -1229,6 +1232,7 @@ export function createKeepSpecs(o: {
     if (!k || !b || stopped) return;
     const me = await meNow();
     if (!me.login) return; // signed out: nothing is written, D829
+    await settledWrite(b.repo);
     if (!coversWrite(b.repo)) return;
     const standing = forceStanding ?? (ended(k) ? { kind: "ended" as const } : standingOf(b));
     const st = statusOf(standing, me, b);
@@ -1276,6 +1280,7 @@ export function createKeepSpecs(o: {
     const b = k.spec;
     const p = b.pending!;
     if (p.state === "foreign" || p.state === "kept" || !p.fields.length) return;
+    await settledWrite(b.repo);
     if (!coversWrite(b.repo)) {
       askWrites(b.repo);
       if (keeps.get(id)?.spec?.pending?.state !== "none") keeps.bind(id, { ...b, pending: { ...p, state: "none" } });

@@ -9,6 +9,7 @@ import { startCore } from "../src/core.ts";
 import { forwardText, plainAsk } from "../src/decisions.ts";
 import { createDid } from "../src/did.ts";
 import { taskBrief } from "../../runner/src/brief.ts";
+import { askAtDoor, reads } from "./fake-reads.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -19,7 +20,7 @@ afterEach(async () => {
 
 function boot() {
   const t = tempDir();
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5 });
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, askRead: reads((q) => (/分支/.test(q) ? ["push_own_branch"] : /评审/.test(q) ? ["approve_or_merge_by_hand"] : ["rerun_ci"])) });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   const told: { taskId: string; text: string }[] = [];
@@ -46,24 +47,27 @@ const until = async (ok: () => boolean) => {
 
 test("nothing kept: the ask stays on its card; kept for this task: Go for them, told to the task, in Done for you", async () => {
   const { core, told } = boot();
-  const d = ask(core, "在 PR #10932 评论 `/test pull-mem-playwright-e2e` 重跑该偶发失败的 E2E 检查？");
+  const d = ask(core, "在 PR #10932 评论 `/test pull-mem-playwright-e2e` 重跑该偶发失败的 E2E 检查？", { step: "ci_rerun" });
   expect(core.askOf!(d.decisionId)).toMatchObject({ taskId: "b7gw6r2e", owner: "nowledge-co", open: true });
-  const no = core.answerFor!(d.decisionId, "ci_rerun");
+  const no = await core.answerFor!(d.decisionId);
   expect(no.ok).toBe(false);
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
 
   // 「你自己推进到能合并就好，这些都别问我」, kept by the partner for this task.
   core.standing.hear("tool:1", { kind: "grant", action: "ci_rerun", quote: "你自己推进到能合并就好，这些都别问我", taskId: "b7gw6r2e", taskTitle: "审改 Mem 长文案并开 PR" }, new Date().toISOString());
   expect(core.goesFor!("b7gw6r2e").map((s) => s.action)).toEqual(["ci_rerun"]);
-  expect(core.answerFor!(d.decisionId, "pr_comment").ok).toBe(false); // another step: still the person's
-  const ok = core.answerFor!(d.decisionId, "ci_rerun");
+  // Nothing on record says that this pull request is the task's own: the permission doesn't reach it (D1282).
+  expect((await core.answerFor!(d.decisionId)).ok).toBe(false);
+  core.log.append({ stream: "task:b7gw6r2e", origin: "task", kind: "checkpoint", body: { taskId: "b7gw6r2e", text: "opened the PR", owns: ["nowledge-co/mem#10932"] } } as never);
+  // What the partner calls the step says nothing: what the question's yes does is read, and that is let go (D1282).
+  const ok = await core.answerFor!(d.decisionId);
   expect(ok.ok).toBe(true);
   const r = core.decisions.resolution(d.decisionId)!;
   expect(r).toMatchObject({ option: "go", by: "said", action: "ci_rerun", said: "你自己推进到能合并就好，这些都别问我" });
   await until(() => told.length === 1);
   expect(told[0]!.text).toContain("Go: 重跑 E2E");
   expect(told[0]!.text).toContain("without asking");
-  expect(core.answerFor!(d.decisionId, "ci_rerun").ok).toBe(false); // answered once
+  expect((await core.answerFor!(d.decisionId)).ok).toBe(false); // answered once
 
   const did = createDid({ log: core.log, tasks: core.tasks }).query({});
   const item = did.items.find((x) => x.taskId === "b7gw6r2e");
@@ -80,16 +84,16 @@ test("nothing kept: the ask stays on its card; kept for this task: Go for them, 
   expect(core.goesFor!("b7gw6r2e")).toEqual([]);
 });
 
-test("a standing go bounded by owners covers that owner's tasks only; the floor is never answered", () => {
+test("a standing go bounded by owners covers that owner's tasks only; the floor is never answered", async () => {
   const { core } = boot();
   core.standing.hear("tool:2", { kind: "grant", action: "branch_push", quote: "acme 的分支直接推", orgs: ["acme"] }, new Date().toISOString());
-  const d1 = ask(core, "把分支推上去更新 PR？");
-  expect(core.answerFor!(d1.decisionId, "branch_push").ok).toBe(false); // nowledge-co isn't acme
+  const d1 = ask(core, "把分支推上去更新 PR？", { step: "branch_push" });
+  expect((await core.answerFor!(d1.decisionId)).ok).toBe(false); // nowledge-co isn't acme
   core.standing.hear("tool:3", { kind: "grant", action: "branch_push", quote: "nowledge-co 的分支直接推", orgs: ["nowledge-co"] }, new Date().toISOString());
-  expect(core.answerFor!(d1.decisionId, "branch_push").ok).toBe(true);
+  expect((await core.answerFor!(d1.decisionId)).ok).toBe(true);
   // pr_review is the review routine's (review_report), never a task's ask.
   const d2 = ask(core, "把评审发出去？");
-  expect(core.answerFor!(d2.decisionId, "pr_review").ok).toBe(false);
+  expect((await core.answerFor!(d2.decisionId)).ok).toBe(false);
   // The floor: a card of its own kind, a delete, something another AI flagged.
   expect(plainAsk({ ...d2, pay: { site: "x", amount: "1", currency: "USD", card: "c", handle: "h" } } as Bodies["decision"])).toBe(false);
   expect(plainAsk({ ...d2, question: "删除旧分支？", goLabel: "删除" })).toBe(false);
@@ -110,7 +114,7 @@ test("the go forwarded to the task names the step and the words, and that the re
 // kept go too, and its task's brief lists the go; another partner's task asks stay out of its reach.
 test("a second partner answers its own task's ask under a kept go; another partner's ask isn't its to answer", async () => {
   const t = tempDir();
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, partners: true });
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, partners: true, askRead: reads(() => ["rerun_ci"]) });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   core.setPartnerFactory(() => ({ onTrigger: () => {} }));
@@ -128,7 +132,7 @@ test("a second partner answers its own task's ask under a kept go; another partn
   const view = core.partnerView(p2);
   view.log.append({ stream: "task:t9", origin: "partner", kind: "task_open", body: { taskId: "t9", title: "修好家里的网站", project: "", place: { kind: "repo", device: "local", repoPath: "/r/site", clone: "kikko/site", branch: "ducter/fix" }, harness: "claude-code", brief: "Fix it." } });
   core.tasks.setState("t9", "working", "hot");
-  core.log.append({ persona: p2, stream: "task:t9", origin: "task", kind: "report", body: { taskId: "t9", state: "needs_input", summary: "E2E flaked.", evidence: [], questions: [{ id: "q", text: "重跑 E2E？", blocking: true, default: "重跑", reversible: true }] } });
+  core.log.append({ persona: p2, stream: "task:t9", origin: "task", kind: "report", body: { taskId: "t9", state: "needs_input", summary: "E2E flaked.", evidence: [], questions: [{ id: "q", text: "重跑 E2E？", blocking: true, default: "重跑", reversible: true, step: "ci_rerun" }] } });
   const d = core.log.read({ stream: `channel:${p2}`, kinds: ["decision"], limit: 50 }).at(-1)!.body as Bodies["decision"];
   core.standing.hear("tool:1", { kind: "grant", action: "ci_rerun", quote: "这些都别问我", taskId: "t9", taskTitle: "修好家里的网站" }, new Date().toISOString());
 
@@ -138,9 +142,9 @@ test("a second partner answers its own task's ask under a kept go; another partn
   const other = core.partnerView(p3);
   expect(other.askOf?.(d.decisionId)).toBeUndefined();
   expect(other.goesFor?.("t9") ?? []).toEqual([]);
-  expect(other.answerFor?.(d.decisionId, "ci_rerun").ok ?? false).toBe(false);
+  expect((await other.answerFor?.(d.decisionId))?.ok ?? false).toBe(false);
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
   // Its own: Go for the person, on their word.
-  expect(view.answerFor?.(d.decisionId, "ci_rerun")).toMatchObject({ ok: true });
+  expect(await view.answerFor?.(d.decisionId)).toMatchObject({ ok: true });
   expect(core.decisions.resolution(d.decisionId)).toMatchObject({ option: "go", by: "said", action: "ci_rerun", said: "这些都别问我" });
 });

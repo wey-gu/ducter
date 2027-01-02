@@ -21,7 +21,7 @@ function setup() {
   const log = openLog({ path, persona: "default", clock });
   const tasks = createRegistry(log, clock);
   const forwarded: [string, string][] = [];
-  const decisions = createDecisions({ log, tasks, clock, onDecision: (id, text) => void forwarded.push([id, text]) });
+  const decisions = createDecisions({ log, tasks, clock, onDecision: (id, text) => void forwarded.push([id, text]), settles: async (qs) => qs.map((_, i) => i) });
   const living = createLiving({ log, tasks, decisions, clock });
   return { path, clock, log, tasks, decisions, living, forwarded };
 }
@@ -333,6 +333,7 @@ test("D585: the person's own words in a task close its question without waking t
   // hel 2026-11-22: 「都有哪些 space?」 typed in the task resolved the card and woke the partner, which
   // answered it in the conversation while the task answered it too.
   decisions.answeredByMessage("t1", "都有哪些 space?", "user");
+  await tick();
   const r = kinds(log, "decision_resolved").at(-1)!;
   expect(r.body).toMatchObject({ option: "reply", by: "user", inTask: true });
   expect(triggersPartner(r)).toBe(false);
@@ -344,7 +345,9 @@ test("D585: the person's own words in a task close its question without waking t
   // The partner's own task_send answering a question closes it as before, without inTask.
   report(log, "t1", { state: "needs_input", summary: "Which branch?", questions: [{ id: "q2", text: "Which branch?", blocking: true, default: "main", reversible: true }] });
   await tick();
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "main" } }); // D1282: the partner passes on what the person said
   decisions.answeredByMessage("t1", "main", "partner");
+  await tick();
   expect((kinds(log, "decision_resolved").at(-1)!.body as Bodies["decision_resolved"]).inTask).toBeUndefined();
 
   // The answer made as a progress report in the person's own turn: on the task, not again in the living message.
@@ -404,6 +407,10 @@ test("a word to a task never settles its untrusted push card; an ordinary questi
   expect(card("tu").untrusted?.step).toBe("pr_open");
   decisions.answeredByMessage("tu", "keep the card, don't bypass", "partner");
   decisions.answeredByMessage("tp", "main", "partner");
+  expect(decisions.isPending(card("tp").decisionId)).toBe(true); // D1282: nobody has answered yet
+  log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "main" } }); // D1282: the partner passes on what the person said
+  decisions.answeredByMessage("tp", "main", "partner");
+  await tick();
   expect(decisions.isPending(card("tu").decisionId)).toBe(true);
   expect(decisions.isPending(card("tp").decisionId)).toBe(false);
 });

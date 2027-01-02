@@ -40,7 +40,9 @@ export interface ItemCame {
   why?: string;
 }
 /** Why the rest never began: two in a row didn't work, the connection is gone or not allowed, another account answers there now, or Ducter was away too long. */
-export type ListStop = "errors" | "gone" | "account" | "late";
+export type ListStop = "errors" | "gone" | "account" | "late" | "stopped";
+/** And for one that went with nobody asked (D1282): they put it off or took the permission back meanwhile, such words couldn't be read, or Ducter itself stopped in the middle. */
+export type ListHeld = ListStop | "said" | "unread" | "cut";
 
 /** On connection_call: the whole batch's own record (its items have `of`). */
 export interface ListRecord {
@@ -50,7 +52,9 @@ export interface ListRecord {
   lang?: LangTag;
   /** Once it ended: each one's. */
   came?: ItemCame[];
-  stopped?: ListStop;
+  stopped?: ListHeld;
+  /** Each of its writes has its own line in Done for you: it can be taken back by itself. */
+  apart?: true;
 }
 
 /** How a batch goes, for the card: the newest one is the truth. */
@@ -139,11 +143,15 @@ export function listLine(lang: LangTag | undefined, v: { n: number; went: number
   return fill(all ? (v.where ? w.all : w.allAt) : v.where ? w.some : w.someAt, { n: v.n, went: v.went, where: v.where ?? "", connection: v.connection });
 }
 
-const STOPS: Record<ListStop, string> = {
+const STOPS: Record<ListHeld, string> = {
   errors: "two in a row didn't go, so Ducter stopped there",
   gone: "the connection is gone or no longer allows it",
   account: "another account answers there now than the one on the card, or Ducter couldn't tell which",
   late: "Ducter was away too long to go on by itself",
+  stopped: "the user stopped it",
+  said: "the user took the permission back or said something that puts it off; go by their newest words",
+  unread: "what the user said meanwhile couldn't be read; asked for again, the rest goes on a card if it still can't be",
+  cut: "Ducter restarted in the middle, and doesn't go on by itself",
 };
 
 /** For a model: what came of a batch. It opens with how many were written, and says "all" only when it was all. */

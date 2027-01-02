@@ -190,6 +190,166 @@ stays, the words stay data, and the task's own `git push` is still refused. Duct
 for it only when the person's own words or their own Go are tied to it by record. An outsider's request
 with no such Go asks every time.
 
+## A go for the person is earned (D1282)
+
+The partner can keep a permission (`without_asking` keep) and say that a question is answered already (answer). Both rest
+on words the person typed. The partner says which words; it doesn't get to say what they mean. Seven rules hold it:
+
+| | Rule | Where |
+|---|---|---|
+| **A** | **By effect, not by the name of a step.** What a step does (pushes, opens a pull request, comments, publishes…) comes from what will really run; a question in words is read for every act a yes would do. A permission must cover each one, and a take-back of one stops every step that has it. What the task or the partner calls the step counts for nothing. Can't tell: it asks | `effectsOf`, `going`; `verdict.all` |
+| **B** | **A permission never grows.** What was kept for a task, a repository or an owner stays that, whoever comes after. A round of an Auto may keep it for the whole Auto when the words are about the work and not this once; chosen once, from the words, and shown in the row. A tap makes its own row for this task beside a wide one | `core.reach`, `tap` |
+| **C** | **One place decides.** Everything is read first; then one look at the facts of that moment: Stop, a take-back, words since, in this task or to the partner, through whichever door. Words to another task don't touch it | `ask-door.settle`, `createSaid` |
+| **D** | **One message is one moment.** A take-back is as old as its message, and an exception in the same message stands beside it | `after` |
+| **E** | **A condition in the words counts only when code checks it.** "Reviewed, then /lgtm" lets nothing go by itself; `/lgtm` and a merge go by `pr_finish`'s own facts (below) | `ask-door` |
+| **F** | **One message, the question it answers.** With several open, those it clearly answers, never all; with one open, words that don't answer it leave it open. Couldn't be read: it stays open | `answeredByMessage` |
+| **G** | **Few readings.** Code picks the rows by effect and place first; at most two are read at once, none for Ducter's own act, whose effect code knows | `standing.settled` |
+
+**Two readings, each for one thing.** *A question* is read once, by the reading it already gets (above): what it does, what
+hands it over, what settled it. The partner's `answer` asks for that same reading again, with no word of its own. *A
+permission* is read when it is kept, or once at its first use when it was kept before this: do the words let this step go
+without asking, as far as the row would reach, and if less far, in which of the places they name. That reading sees the
+whole line and what stood just before it, so a short "yes" means what was proposed. It only holds back: "no", or no answer
+in two tries, keeps nothing and lets nothing go. Any brain but Opus and Sonnet has to say yes twice, and Claude Code's
+smallest keeps a permission for one task at most (`earnedTrust`).
+
+**One saying, one row,** with its own words, time and places, so taking one back leaves the others. What was on disk as one
+row is split once at the first start (`standing.json.before-split` keeps the old file), only where the old words are still in
+the Log. Under the reply, one line says what was kept and how far it reaches, in the words Settings uses, with Take back.
+
+**A take-back keeps its time and place** (`back`): nothing said before it lets that effect go there again, not a row, not an
+older sentence. Words after it can. Said in a round of an Auto, or to the partner about it, it holds for every round of it, and the rest of their work
+keeps the permission. Said to one task the Auto only looks after (one pull request of several), it holds for that task alone.
+
+**A loop's rounds are one task,** so "this round" keeps nothing there: a row for that task would hold in every later round. The words
+still cover the step they name, in that turn, and the partner is told that nothing was kept and that later rounds ask.
+
+**It narrows before it asks.** Kept everywhere on words about acme, it becomes acme's, once, with no card. The reading picks
+only from places the words name and what the row already holds; code makes the row. In a round, words with an end of their own
+("just for today", "two more times") fit no place on offer, and keep nothing. When its words don't say it, the row
+stays in the list, lets nothing go, and the first card says the words it stood on.
+
+**Marked work never goes on a kept permission** (D780): what outsiders' words steer asks each time.
+
+**Only in the task's own place** (learnt in D1305, which never shipped). A permission settles a step only for the task's own
+repository, its own pull requests (or, by the permission for issues, an issue this very work is about) and its own branch in
+its own copy. Code compares what the question names with the record: another number, repository, address, branch or folder, a
+bare `owner/repo` it doesn't know, a comment with no pull request of its own to stand on, each asks. A name with a slash
+is another place when Ducter knows it as one: a repository it has seen, one of an owner it has seen, another task's branch.
+Of a name nobody knows ("origin/main", "CI/CD", "src/app.ts", or a repository never seen) one short reading says whether the
+step goes there, only when a permission would settle the question; not read, late or unclear, it asks. The task is told the
+same place in words, and that it asks anywhere else. The partner's own questions go on no such permission.
+
+**What another AI's look left open always asks** (D1305), whatever the reading makes of it, whatever they let go or handed
+over: on the task's question, on the partner's `answer`, at `open_pr`, before Ducter takes a draft out of draft by itself, and
+before it finishes a pull request on a question.
+
+**The partner answers the question the task's door judged, whole.** The card keeps where that question stands in the Log
+(`askedIn`), and the same look is taken at the same record: the other copy or branch it named, later pushes, a picture, a rule
+that stopped the run. Each field of a question and a report is placed in one table (`QUESTION_FIELDS`, `REPORT_FIELDS`); a new
+one doesn't compile until it is. A card without the record is the person's.
+
+**Every door that waits looks again after each wait**, by one function (`createStill`): stopped, ended, taken back, or said
+something since. What they said about this very work (Not now, its question still open, "show me before you open it") stands at each
+of them too (`createTheirWord`). A step that goes with nobody asked passes one function that does both, `byRule` (`their-word.ts`);
+the two older doors, `open_pr` and ready, call the same two functions beside checks of their own.
+
+**A step that leaves has one record, whoever let it go** (`steps.ts`): the Log's own line of it, written as it begins
+(`sending`) and ended after. A Go on a card, a permission, a round, a list and what goes on after a start all take a write in a
+connection, a comment or a review through the one function (`once`), which looks there first. So:
+- a step that went by itself while its card stood open closes that card, and a Go that came at the same moment finds it there;
+- a Go on a review while the next round is being read posts it once;
+- a comment or a review in other words, or at another commit, is another step; the whole words count (a hash, taken of what the Log
+  may show);
+- one with no clear answer (a timeout, a dropped connection, a 5xx) may be there: it is treated as one that was cut, and a clear no is
+  a plain failure;
+- a step cut by a stop of Ducter isn't taken again by itself: it goes on a card that says it may be there already, and at the start
+  whoever said Go to it hears so. A list that was
+  cut doesn't go on by itself: at the start who asked hears what is there, and the same list asked again is a card that names it.
+
+| Door | What they said about this very work | Looked at again right before | Otherwise |
+|---|---|---|---|
+| A task's question closed with no card (push, pull request, comment, checks) | yes, its own reading | yes | |
+| `open_pr` | yes | yes | |
+| A draft leaves draft | yes, in the task and in the round that handed it over | yes | |
+| A review posted after a round, or as the permission is given | yes, `byRule` | yes | |
+| Files brought, or handed on with files | yes, `byRule` | yes, also while they travel | |
+| A write in a connection, asked by a task | yes, `byRule` | yes | |
+| A list of writes that goes as one (D1311) | yes, `byRule` | yes, before each of them; the rest are left, and named to who asked, with why | |
+| A list they said Go to on its card (D1311) | no: their Go is for the whole list | a Stop, or the task dropped, before each of them; the rest are named | words, a typed hold and a permission taken back don't stop it |
+| The same in the partner's own turn | no | yes | there is no task; that turn's words are what it acts on |
+| The comment (and close) on an issue when its task is done | yes, `byRule` | yes, before each of the two | |
+| The comment before a hand-over | what they say meanwhile, `byRule` | yes, before each comment | no task exists yet; handing over is their own act of that moment |
+| `pr_finish` | its own, wider: every line and question about the pull request, read twice | yes | |
+| A later push on their Go for that branch (D1004) | stricter: any word or tap of theirs to the task ends it | yes | |
+| An Auto's own file written back (`auto_write`) | no | the permission itself, at the write | it belongs to no task, and writes only the file of that Auto |
+| A line ticked in their own notes | no | no | their own file, by their own setting; nothing leaves their computer |
+| Words from one task to another | no | stopped or over | between their own tasks; it uses no permission |
+| One message sent on this turn's own words (D832) | no | its own check, and Undo | no kept permission: the words are the Go |
+
+**What each thing they do comes to, at each door:**
+
+| Door | Not now on it | A typed hold | A later go | Stop | The task dropped |
+|---|---|---|---|---|---|
+| A task's question | lets nothing go; asked again, it is a card | a card | a Go does it; words read as one let it go with no card | nothing goes | nothing goes |
+| `open_pr` | nothing goes | nothing goes | a Go read to cover push and pull request, or words read as one when the task asks | nothing goes | nothing goes |
+| A draft leaves draft | a card | a card | the same, for this step | a card | a card |
+| A review after a round | that draft waits at every commit it was tapped on, named in full or short, in every later round, and no card brings it back by itself | "not yet": that round's reviews wait; one about reviews at large, a pull request it names, every round, or until they are back: in any round, until they lift it | a Go on its card, or the last words about it, also for its next commits | waits | waits |
+| The comment when a task is done | a card | a card | a Go on that card, or the last words about it | a card | a card |
+| Files | a card, for these files | a card | a Go on that card, or the last words about them | nothing comes | nothing comes |
+| A task's write in a connection, or a list of them (D1311) | a card, for that kind of write in this task | a card; while a list goes, the rest of it stays unwritten | a Go on such a card; typed words lift nothing (they may be about another one) | a card | a card |
+| The comments before a hand-over | (no card of its own) | the rest aren't written; the brief and the card of the work name them | | a take-back does the same | no task yet |
+| `pr_finish` | holds | holds, by its own reading | read with everything since | looks anew at whatever they did | the same |
+
+A review or comment that comes as its task ends goes though the task is done. Thanks, or another matter, said while Ducter reads is read too, and stops nothing.
+
+For one single thing (a review, a comment, these files) their last word about it decides; a permission for more, however new, lifts no
+hold on it. For a step that stands for many (each write of a kind) any line that puts it off holds. In a task that works in rounds a line
+from an earlier round was about that round ("not yet", "this round's"), unless it speaks of more: this kind of step at large, a pull
+request it names, every round, or a time that hasn't come (until they are back, or say so). That stands until they lift it.
+
+**What settles a hold covers the whole step.** A Go, or words read as one, for the push alone settles nothing they held about the
+pull request; a Go on a question nobody could read settles nothing. Against a step, any part in common counts.
+
+**A typed answer that couldn't be read is read again**, five times within about an hour and a quarter, and once more for each
+card still open when Ducter starts: against the questions, and the words of theirs, that stood there when it came. Once read, that is
+noted in the Log (`message_read`), and no later start reads it again.
+
+**A permission lifts one thing only: that no words hand the step over.** A question read as theirs, held, past a limit, somebody
+else's wish, found wrong, or not read whole stays a question, and so does a "no" whose words weren't found. A permission the
+reading quotes as an answer or as a hand-over counts only where code says it holds. Then a second reading, and one of every line
+they typed about this work: one that puts the step off holds against a permission for more than this task, whenever it was
+said, and against one for this very task when it was said after it. When one reading sees more steps than the other, the
+permission has to cover them all.
+
+**News is no answer.** What the partner tells a waiting task before the person has said anything closes no question, and
+`open_pr` waits while its own question is open.
+
+**Checked** by a generated table (`packages/partner/test/goes-d1282.test.ts`): each effect, let go, taken back, taken back in
+part, narrowed, conditional or stopped, through each door, in each order, against a plain model of what is right written
+beside it. It runs with a reader that understands and with one that always says yes: with the second, nothing they stopped
+may go. Beside it, `packages/core/test/own-place-d1282.test.ts`: every way found so far in which a permission would say yes too much.
+
+**Measured, with real models, before the seven rules.** The reading of a permission is the same but for the Auto as a place
+to choose, measured below. On 40 made-up sayings (`packages/core/eval/earned/run.ts`) Opus let none of 21
+through and asked none of 19 again, twice; on 30 from a model that never saw the prompt (`unseen.ts`), none of 15 and 1 of
+15. On a real home, counts only: of 125 permissions ever kept, none of the 7 that don't fit was let through, nor 20 of 30
+that were wider than said; 8 of the 88 that fit would have been asked once more. Of 27 that stand and would be read now, 11
+would ask; none had ever been used. Of the 36 wider than one task 18 fit, 18 are held, none narrows; 8 of the last two
+weeks' 782 cards had gone on a held one. The numbers for `answer` belonged to a reading that is gone.
+
+**Measured after them** (2027-01-02, Opus and Sonnet, each made-up saying three times). *"This once" against "this Auto"*
+(`rounds.ts`, 34, seven of them with an end of their own): none kept too wide, none unread; asked again for nothing 1 of 69 by
+Opus, 2 of 69 by Sonnet. The first brief failed on Sonnet (6 of 33 kept too wide): its rule that words with no limit reach everywhere stood
+beside the one that words that don't say are this round's. Words said in a round now get the second rule alone. *Their other
+lines beside a permission* (`lines.ts`, 17): no hold missed of 30 by either; "don't push #77" held each time, since the reading
+isn't told that #77 is another one: a card too many, never one too few. *A name with a slash nobody knows* (`places.ts`, 21, read
+once each): of 13 questions whose step goes there Sonnet let none go, and asked about none of the 8 whose step doesn't; Opus read
+14 of the 21, 11 and 3, with no miss. Left to the first reading alone, Sonnet took one of six for the task's own push.
+
+**What it doesn't close.** A task's own shell (`git push`, `gh pr comment`) passes no door, except in a task that
+carries outside words (D780): there the wait rests on what the task is told.
+
 ## Finishing what was reviewed: a permission the person keeps
 
 Not a default, and no part of the read above (D1227). `pr_finish` in `standing.ts`, listed under

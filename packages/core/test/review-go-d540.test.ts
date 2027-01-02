@@ -10,6 +10,9 @@ import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
+import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
+import { wordsAlone } from "./ask-words.ts";
+import { SINCE_START } from "../src/ask-gate.ts";
 import type { StandingSaying } from "../src/standing.ts";
 import { goesBrief } from "../../runner/src/brief.ts";
 import { fakeGh, type FakeIssue } from "./fake-gh-issues.ts";
@@ -32,11 +35,11 @@ const flush = async () => {
 };
 const pr = (repo: string, number: number, title: string): FakeIssue => ({ repo, number, title, pr: true, assigned: false, review: true, author: "mei-chen", updated: new Date(NOW - number).toISOString(), diff: "diff --git a/x b/x\n+x\n" });
 
-function boot() {
+function boot(earnedAsk?: (p: string) => Promise<{ text: string }>) {
   const t = tempDir();
   const clock = new FakeClock(NOW);
   const gh = fakeGh([pr("nowledge-co/nowledge-labs-website", 551, "fix(labs): restore Inception heading hierarchy in all locales"), pr("nowledge-co/mem", 11041, "fix(codex): sync new messages after history conflicts"), pr("acme/site", 7, "Pricing page")], { login: "wey-gu" });
-  const core: Core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, taskSources: { ghRun: gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
+  const core: Core = startCore({ ...(earnedAsk ? { earnedAsk } : {}), dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: 60_000, askRead: async (p: string) => (seen.push(p), mid.does?.(), mid.down ? { text: "sorry" } : (rounded(p) ?? { text: "{}" })), taskSources: { ghRun: (async (args: string[], o: never) => (mid.slow && args.some((a) => a.endsWith("/reviews")) && (await Bun.sleep(mid.slow)), gh.run(args, o))) as typeof gh.run, ghEnv: {}, home: join(t.dir, "home"), pollMs: 3_600_000, boundMs: 0, quietMs: 0, today: () => "2026-11-24", now: () => clock.now() } });
   stops.push(t.cleanup, () => core.stop());
   core.settings.set({ language: "zh" });
   core.setPartner({ onTrigger: () => {} });
@@ -56,6 +59,7 @@ function boot() {
       core.tasks.setState(taskId, "working", "hot");
       return { delivered: "prompted" as const };
     },
+    atDoor: (id: string, cause: TurnCause) => heldAtDoor(cause, { part: core.stoppedByThem(id) }),
     interrupt: async () => {},
     drop: async () => {},
   };
@@ -68,15 +72,15 @@ const grant: StandingSaying = { kind: "grant", action: "pr_review", orgs: ["nowl
 const partner = (b: Boot, tool: string, args: unknown) => b.core.mcp.call({ role: "partner" } as never, tool, args) as Promise<Record<string, unknown>>;
 const report = (b: Boot, args: unknown) => b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "review_report", args) as Promise<string>;
 const cards = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["decision"], limit: 100 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.src?.kind === "reviews");
-const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]);
+const writes = (b: Boot) => b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 100 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
 
 /** The loop as hel had it: the review task in rounds, resting on its 45-minute timer. */
-async function rounds(b: Boot) {
+async function rounds(b: Boot, kept = true) {
   await b.ts.add("github");
   await b.ts.look();
   b.core.log.append({ stream: "task:swj3zc4w", origin: "partner", kind: "task_open", body: { taskId: "swj3zc4w", title: "持续评审 nowledge-co 的 PR", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: BRIEF, needs: { reviews: true } } });
   b.core.tasks.setState("swj3zc4w", "working", "hot");
-  b.core.standing.hear("tool:30746", grant, new Date(NOW).toISOString(), 30746);
+  if (kept) b.core.standing.hear("tool:30746", grant, new Date(NOW).toISOString(), 30746);
   await b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "wait_for", { reason: "45 分钟后复查 nowledge-co 评审请求", afterMinutes: 45 });
   b.core.tasks.setState("swj3zc4w", "blocked", "warm");
   await flush();
@@ -180,4 +184,256 @@ test("a review task's goes carry the review permission; any other task's don't",
   expect(b.core.goesFor!("swj3zc4w").map((s) => s.action)).toContain("pr_review");
   b.core.log.append({ stream: "task:other", origin: "partner", kind: "task_open", body: { taskId: "other", title: "Fix the flaky test", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: "Fix the flaky auth test." } });
   expect(b.core.goesFor!("other").map((s) => s.action)).not.toContain("pr_review");
+});
+
+/** What the reader was asked, what happens while it reads, and whether it answers anything of use. */
+const seen: string[] = [];
+const mid: { does?: () => void; down?: boolean; /** ms GitHub takes to post one. */ slow?: number } = {};
+afterEach(() => void ((seen.length = 0), delete mid.does, delete mid.down, delete mid.slow));
+/** A reader that heeds the prompt's rounds: a line from an earlier one counts only when it names a pull request the step names. */
+const rounded = (p: string) => {
+  const read = wordsAlone(p, true, "先别发", "发吧");
+  if (!read || !p.startsWith(SINCE_START)) return read;
+  const step = p.split("<steps>")[1]!.split("</steps>")[0]!.split("(a line")[0]!;
+  const lines = p.split("<later_lines oldest_first>\n")[1]!.split("\n</later_lines>")[0]!.split(/\n(?=L\d+)/);
+  const j = JSON.parse(read.text) as Record<string, [string, string]>;
+  lines.forEach((l, i) => {
+    const named = l.match(/#\d+/g) ?? [];
+    if (named.length ? !named.some((n) => step.includes(n)) : l.includes("(said in an earlier round)")) j[`L${i + 1}`]![1] = "other";
+  });
+  return { text: JSON.stringify(j) };
+};
+const REVIEWED = (ref: string, head = HEAD) => ({ ref, head, ci: "green", changed: true, body: "Reviewed. Nothing blocking." });
+const types = (b: Boot, text: string) => b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "user", from: "user", text, conversation: true } } as never);
+
+test("D1282: what they said to the round, or a Stop, holds its reviews back though reviews go without asking; nothing said, they go", async () => {
+  for (const [name, does, posted] of [
+    ["nothing", () => {}, 2],
+    ["something else", (b: Boot) => types(b, "CI 那个红的先看看"), 2],
+    ["hold", (b: Boot) => types(b, "先别发，我看过再说"), 0],
+    ["hold on one", (b: Boot) => types(b, "这个 #551 的评审先别发，我看过再说"), 1],
+    ["stop", (b: Boot) => b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "system", text: "stopped", raw: { stands: true } } } as never), 0],
+  ] as const) {
+    const b = boot();
+    await rounds(b);
+    b.clock.advance(1000);
+    does(b);
+    await report(b, { prs: [REVIEWED("nowledge-co/nowledge-labs-website#551"), REVIEWED("nowledge-co/mem#11041")] });
+    await flush();
+    expect([name, b.gh.reviews.length]).toEqual([name, posted]);
+  }
+});
+
+test("D1282: a loop's rounds are one task: words about one round keep nothing, and the partner is told so; words for every round are kept", async () => {
+  for (const [reads, ok, posted] of [['{"allowed":"review 551 directly","fits":false,"only":[1]}', false, 0], ['{"allowed":"reviews go directly","fits":true}', true, 1]] as const) {
+    const b = boot(async () => ({ text: reads }));
+    await rounds(b, false);
+    const line = b.core.keeps.ofTask("swj3zc4w")!;
+    expect(line.rounds).toBe("one task");
+    const text = "请 review 的 loop 直接 review 551 吧";
+    const e = b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } } as never);
+    const row = { action: "pr_review" as const, taskId: "swj3zc4w", taskTitle: "持续评审" };
+    const read = await b.core.earns!({ said: text, persona: "default", row } as never);
+    expect(read === "fits" || typeof read === "object").toBe(ok);
+    if (!ok) expect(read).toBe("this_round");
+    if (ok) b.core.standing.hear("k", { kind: "grant", action: "pr_review", quote: text, taskId: "swj3zc4w" }, e.ts, e.seq);
+    b.clock.advance(50 * MIN);
+    await flush();
+    await report(b, { prs: [REVIEWED("nowledge-co/mem#11041")] });
+    await flush();
+    expect(b.gh.reviews).toHaveLength(posted);
+  }
+});
+
+const A = "nowledge-co/nowledge-labs-website#551", B2 = "nowledge-co/mem#11041";
+const posted = (b: Boot) => b.gh.reviews.map((r) => `#${r.number}`);
+const openCards = (b: Boot) => cards(b).filter((c) => b.core.decisions.openIds().includes(c.decisionId));
+const taps = async (b: Boot, option: "go" | "hold") => (b.clock.advance(1000), b.core.decisions.decide(openCards(b)[0]!.decisionId, option), await flush());
+/** The loop rests, and its next round reports these. */
+const next = async (b: Boot, ...prs: ReturnType<typeof REVIEWED>[]) => {
+  await b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "wait_for", { reason: "45 分钟后复查", afterMinutes: 45 });
+  b.core.tasks.setState("swj3zc4w", "blocked", "warm");
+  b.clock.advance(50 * MIN);
+  await flush();
+  await report(b, { prs });
+  await flush();
+};
+const started = async (kept = true) => {
+  const b = boot();
+  await rounds(b, kept);
+  b.clock.advance(1000);
+  return b;
+};
+const allow = async (b: Boot) => {
+  const e = b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: SAID } } as never);
+  b.core.standing.hear("tool:9", grant, e.ts, e.seq);
+  await flush();
+};
+
+test("D1282: Not now on a round's review holds it at that commit: no later round, permission or card brings it back; a new commit does, and so do words that let it go", async () => {
+  for (const how of ["reader down", "no permission yet"]) {
+    const b = await started(how === "reader down");
+    if (how === "reader down") types(b, "CI 那个红的先看看"), (mid.down = true);
+    await report(b, { prs: [REVIEWED(A)] });
+    await flush();
+    expect([how, posted(b), openCards(b).length]).toEqual([how, [], 1]);
+    await taps(b, "hold");
+    mid.down = false;
+    if (how !== "reader down") await allow(b);
+    await next(b, REVIEWED(B2));
+    expect([how, posted(b), openCards(b).length]).toEqual([how, ["#11041"], 0]);
+  }
+  const b = await started(false);
+  await report(b, { prs: [REVIEWED(A)] });
+  await taps(b, "hold");
+  await allow(b);
+  await next(b, REVIEWED(A, "c".repeat(40)));
+  expect(posted(b)).toEqual(["#551"]);
+  const w = await started(false);
+  await report(w, { prs: [REVIEWED(A)] });
+  await taps(w, "hold");
+  await allow(w);
+  w.clock.advance(1000);
+  types(w, "#551 我看过了，发吧");
+  await next(w, REVIEWED(B2));
+  expect(posted(w).sort()).toEqual(["#11041", "#551"]);
+});
+
+test("D1282: their last word about a review decides: a Go on its card, or words after the hold, let its next commits go", async () => {
+  const b = await started();
+  types(b, "这个 #551 的评审先别发，我看过再说");
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect([posted(b), openCards(b).length]).toEqual([[], 1]);
+  await taps(b, "go");
+  await next(b, REVIEWED(A, "c".repeat(40)));
+  expect([posted(b), openCards(b).length]).toEqual([["#551", "#551"], 0]);
+  b.clock.advance(1000);
+  types(b, "#551 先别发");
+  await next(b, REVIEWED(A, "d".repeat(40)));
+  expect([posted(b).length, openCards(b).length]).toEqual([2, 1]);
+  const w = await started();
+  types(w, "#551 先别发"), w.clock.advance(5000), types(w, "#551 我看过了，发吧");
+  await report(w, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(w)).toEqual(["#551"]);
+});
+
+test("D1282: a comment let go elsewhere says nothing of a review they put off", async () => {
+  const b = await started();
+  types(b, "这个 #551 的评审先别发，我看过再说");
+  b.clock.advance(1000);
+  b.core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a1", taskId: "swj3zc4w", question: "在 #12 下回一句？", would: "go", why: "handed", acts: ["progress_comment"], ms: 1 } } as never);
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(b)).toEqual([]);
+});
+
+test("D1282: a hold typed in one round is for that round's reviews, or the pull request it names; a later round's go", async () => {
+  const b = await started();
+  await report(b, { prs: [REVIEWED(B2)] });
+  await flush();
+  b.clock.advance(1000);
+  types(b, "先别发，我看过再说");
+  await next(b, REVIEWED(A));
+  expect([posted(b), openCards(b).length]).toEqual([["#11041"], 1]);
+  await next(b, REVIEWED(B2, "c".repeat(40)));
+  expect(posted(b)).toEqual(["#11041", "#11041"]);
+  expect(openCards(b)[0]!.src!.items!.map((x) => x.item.ref)).toEqual([A]); // its own round's still waits
+});
+
+test("D1282: what they say meanwhile is read, not feared: thanks or another matter stops no review; a hold does", async () => {
+  for (const [text, out] of [["谢谢", 2], ["先别发", 0]] as const) {
+    const b = await started();
+    types(b, "好的");
+    let n = 0;
+    mid.does = () => void (++n === 1 && types(b, text));
+    await report(b, { prs: [REVIEWED(A), REVIEWED(B2)] });
+    await flush();
+    expect([text, posted(b).length]).toEqual([text, out]);
+  }
+});
+
+test("D1282: a finished round's reviews go once reviews are let go; a stopped or dropped one's don't", async () => {
+  for (const [end, out] of [["done", 1], ["dropped", 0], ["stop", 0]] as const) {
+    const b = boot();
+    await b.ts.add("github");
+    await b.ts.look();
+    b.core.log.append({ stream: "task:swj3zc4w", origin: "partner", kind: "task_open", body: { taskId: "swj3zc4w", title: "Review round", project: "", place: { kind: "none", device: "local" }, harness: "codex", brief: BRIEF, needs: { reviews: true } } });
+    b.core.tasks.setState("swj3zc4w", "working", "hot");
+    await report(b, { prs: [REVIEWED(A)] });
+    await flush();
+    if (end === "stop") b.core.log.append({ stream: "task:swj3zc4w", origin: "user", kind: "task_event", body: { taskId: "swj3zc4w", role: "system", text: "stopped", raw: { stands: true } } } as never);
+    else b.core.tasks.setState("swj3zc4w", end, "parked");
+    await flush();
+    await allow(b);
+    expect([end, posted(b).length]).toEqual([end, out]);
+  }
+});
+
+const C = (x: string) => x.repeat(40);
+test("D1282: Not now stands at every commit it was tapped on, in full or short, when it comes back to one; a commit sent once isn't sent again by its short name", async () => {
+  const no = async (b: Boot, head: string) => {
+    mid.down = true;
+    await next(b, REVIEWED(A, head));
+    await taps(b, "hold");
+    mid.down = false;
+  };
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  await no(b, HEAD);
+  await next(b, REVIEWED(A, HEAD.slice(0, 8)));
+  expect(posted(b)).toEqual([]);
+  await no(b, C("c"));
+  await next(b, REVIEWED(A));
+  expect(posted(b)).toEqual([]);
+  await next(b, REVIEWED(A, C("d")));
+  expect(posted(b)).toEqual(["#551"]);
+  await next(b, REVIEWED(A, C("d").slice(0, 7)));
+  expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a Go on a review's card while the next round is being read posts it once, however slow GitHub is", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  const card = openCards(b)[0]!;
+  mid.down = false;
+  let n = 0;
+  mid.slow = 60;
+  mid.does = () => void (++n === 1 && (b.clock.advance(1000), b.core.decisions.decide(card.decisionId, "go")));
+  await next(b, REVIEWED(A));
+  await Bun.sleep(200);
+  await flush();
+  expect(n).toBeGreaterThan(0);
+  expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a review that was being posted when Ducter stopped isn't posted again by itself: its card says it may be there", async () => {
+  const b = await started();
+  const item = { source: b.ts.view().sources[0]!.id, kind: "github" as const, ref: A, label: "#551", title: "x" };
+  b.core.log.append({ stream: "channel", origin: "system", kind: "source_write", body: { source: item.source, item, op: "review", state: "sending", callId: "sw_cut", by: "rule", taskId: "swj3zc4w", text: JSON.stringify({ at: HEAD.slice(0, 7), body: "Reviewed. Nothing blocking.", notes: [] }) } } as never);
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  expect(posted(b)).toEqual([]);
+  expect(openCards(b)[0]!.question).toContain("可能有的已经发出去了");
+  await taps(b, "go");
+  expect(posted(b)).toEqual(["#551"]);
+});
+
+test("D1282: a Go still being posted at one commit doesn't swallow the next round's review, in the same words, at another", async () => {
+  const b = await started();
+  types(b, "CI 那个红的先看看");
+  mid.down = true;
+  await report(b, { prs: [REVIEWED(A)] });
+  await flush();
+  mid.down = false;
+  mid.slow = 60;
+  b.core.decisions.decide(openCards(b)[0]!.decisionId, "go");
+  await next(b, REVIEWED(A, C("c")));
+  await Bun.sleep(200);
+  await flush();
+  expect(posted(b)).toEqual(["#551", "#551"]);
 });

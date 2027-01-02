@@ -7,9 +7,12 @@ import type { CoreApi } from "@ducter/protocol/src/internal.ts";
 import { registerTaskTools } from "@ducter/runner/src/tools.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
+import { createGoals } from "../src/goals.ts";
+import { createTheirWord } from "../src/their-word.ts";
 import { createReadyGo, type PrNow } from "../src/ready-go.ts";
 import { openLog } from "../src/log.ts";
 import { openStanding } from "../src/standing.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 let cleanups: (() => void)[] = [];
@@ -20,7 +23,7 @@ afterEach(() => {
 const HEAD = "6e40aaca4c0000000000000000000000000000aa";
 const PR = "o/mem#15528";
 
-function boot(over: { others?: Record<string, PrNow>; now?: Partial<PrNow>; passed?: boolean | "fails"; from?: string[]; repos?: string[]; handed?: Partial<HandoffBody>[]; mark?: (head: string) => { ok: boolean; message: string; ref?: string } } = {}) {
+function boot(over: { reader?: (p: string) => Promise<{ text: string }>; others?: Record<string, PrNow>; now?: Partial<PrNow>; passed?: boolean | "fails"; from?: string[]; repos?: string[]; handed?: Partial<HandoffBody>[]; mark?: (head: string) => { ok: boolean; message: string; ref?: string } } = {}) {
   const t = tempDir();
   const log = openLog({ path: join(t.dir, "d.db"), persona: "default" });
   cleanups.push(t.cleanup, () => log.close());
@@ -29,8 +32,10 @@ function boot(over: { others?: Record<string, PrNow>; now?: Partial<PrNow>; pass
   const marked: string[] = [];
   const read: string[][] = [];
   const handoffs = (over.handed ?? [{}]).map((h) => ({ handoffId: "h", key: "k", from: { task: "round1" }, to: { helper: "b" }, item: { kind: "pr", ref: PR }, said: "", state: "taken", givenAt: "", at: "", taskId: "rev", ...h })) as unknown as HandoffBody[];
+  const goals = createGoals({ log, handoffs: () => [], auto: () => undefined, autoOfRoutine: () => undefined, repoOf: () => "o/mem" });
   const go = createReadyGo({
     log,
+    theirWord: createTheirWord({ log, goals, handoffs: () => handoffs, owned: () => [PR], repoOf: () => "o/mem", standing: () => [], ask: () => over.reader }),
     goFor: (k, repo) => standing.readyGoes(k).find((s) => s.orgs!.includes(repo.toLowerCase())),
     goesOf: (k) => standing.readyGoes(k),
     autoOf: (id) => (id.startsWith("round") ? "kp_a" : undefined),
@@ -107,6 +112,36 @@ test("everything outside their words asks as before", async () => {
   const moved = boot({ mark: () => ({ ok: false, message: "newer commit" }) });
   expect(await moved.ask("rev", OK)).toBeUndefined();
   expect(moved.log.read({ kinds: ["job_status"], limit: 5 })).toHaveLength(0);
+});
+
+test("D1282: what another AI's look left open, or a rule that stopped the run, asks at this door too", async () => {
+  const q = { id: "q", text: "#15528 转 Ready？", blocking: true, reversible: true, step: "pr_ready" };
+  const take = async (more: object) => {
+    const b = boot();
+    await b.go.take("rev", { taskId: "rev", state: "needs_input", summary: OK, evidence: [], questions: [q], ...more } as never);
+    return b.marked.length;
+  };
+  expect(await take({ look: { by: "codex", found: ["x"], left: ["the migration drops a column"] } })).toBe(0);
+  expect(await take({ stop: { gate: "review", why: "no independent review" } })).toBe(0);
+  expect(await take({ look: { by: "codex", found: ["x"], left: [] } })).toBe(1);
+});
+
+test("D1282: words typed to the reviewing task, or to the round that handed it over, hold it back; a Not now on it does too", async () => {
+  const reader = async (p: string) => wordsAlone(p, true, "先别转 Ready") ?? { text: "{}" };
+  const type = (b: ReturnType<typeof boot>, id: string, text: string) => b.log.append({ stream: `task:${id}`, origin: "user", kind: "task_event", body: { taskId: id, role: "user", from: "user", text } } as never);
+  for (const [id, text, r, goes] of [["rev", "这个先别转 Ready，我看完再说", reader, false], ["round1", "这个先别转 Ready，我看完再说", reader, false], ["rev", "这个先别转 Ready，我看完再说", undefined, false], ["rev", "标题改短一点", reader, true]] as const) {
+    const b = boot(r && { reader: r });
+    type(b, id, text);
+    await b.ask("rev", OK);
+    expect([id, text, !!r, b.marked.length]).toEqual([id, text, !!r, goes ? 1 : 0]);
+  }
+  const b = boot();
+  b.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d1", taskId: "rev", question: "#15528 转 Ready？", goLabel: "转", defaultOption: "hold", reversible: true } } as never);
+  await b.ask("rev", OK);
+  expect(b.marked).toEqual([]);
+  b.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "hold", by: "user" } } as never);
+  await b.ask("rev", OK);
+  expect(b.marked).toEqual([]);
 });
 
 test("kept only for one Auto and whole repositories; the general lookups never match it; taken back by id", () => {

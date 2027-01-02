@@ -406,6 +406,8 @@ export interface CoreApi {
     /** 撤销 / Undo on a fresh line: true when the setting went back. */
     undo(seq: number): boolean;
     /** D1073 (#782): rules the person said to drop this turn. */
+    /** D1282: a permission just kept, said under the reply as wide as it is. */
+    kept(a: { standing: import("./standing.ts").StandingView; persona?: string; replyTo?: number }): void;
     removeRules(a: { ids: string[]; persona?: string; replyTo?: number }): Record<string, unknown>;
   };
   /**
@@ -428,11 +430,11 @@ export interface CoreApi {
     hear(
       key: string,
       s:
-        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; conn?: import("./standing.ts").ConnGo }
-        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; conn?: { connectionId: string; action: string; account?: string } },
+        | { kind: "grant"; action: import("./standing.ts").StandingAction; orgs?: string[]; quote: string; taskId?: string; taskTitle?: string; keepId?: string; keepTitle?: string; conn?: import("./standing.ts").ConnGo }
+        | { kind: "revoke"; action: import("./standing.ts").StandingAction; quote: string; taskId?: string; orgs?: string[]; conn?: { connectionId: string; action: string; account?: string } },
       at: string,
       seq?: number,
-    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[] } | undefined;
+    ): { kept?: import("./standing.ts").StandingView; revoked?: import("./standing.ts").StandingView[]; auto?: string } | undefined;
     /** D499: the permission covering this step of this task, if any. */
     covers?(action: import("./standing.ts").StandingAction, at: { taskId: string; owner?: string; repo?: string }): import("./standing.ts").StandingView | undefined;
     /** D596: true the first time this key is asked on this home (kept in standing.json), then false. */
@@ -442,7 +444,7 @@ export interface CoreApi {
     /** D1120: one Auto's reviewed PRs in named repositories may leave draft without asking; its kept words; taken back by id. */
     keepReady?(a: { keepId: string; keepTitle: string; repos: string[]; quote: string; at: string; seq?: number }): import("./standing.ts").StandingView | undefined;
     readyGoes?(keepId: string): import("./standing.ts").StandingView[];
-    revoke?(id: string): boolean;
+    revoke?(id: string, at?: string): boolean;
   };
   /** D1227: puts up the card that keeps `pr_finish`, for owners or repositories said by their whole names; undefined: one wasn't. */
   finishCard?(a: { orgs: string[]; said: string; persona?: string; seq?: number }): { orgs: string[]; already?: true } | undefined;
@@ -452,7 +454,14 @@ export interface CoreApi {
    */
   /** D965: the stand-in (代你答): take back an answer it gave; whether its guard stopped it; settle what is in flight (tests). */
   standIn?: { undo(decisionId: string): { ok: true; again: string } | { ok: false; error: string }; narrowed(): boolean; kinds(): import("./stand-in.ts").StandInKindView[]; prepared(): import("./stand-in.ts").StandInPrepared[]; move(kind: string, dir: "up" | "down"): { ok: true } | { ok: false; error: string }; idle(): Promise<void>; stop(): void };
-  answerFor?(decisionId: string, action: import("./standing.ts").StandingAction): { ok: true; standing: import("./standing.ts").StandingView; question: string } | { ok: false; error: string };
+  /** D1282: the partner says their words answer this open question: it is read once more, as any is, and goes when they do. */
+  answerFor?(decisionId: string, words?: { persona: string; /** They have written something no turn has read yet. */ unread?: () => boolean }): Promise<{ ok: true; said: string; question: string } | { ok: false; error: string }>;
+  /** D1282: a question of this task is open, and the person has said nothing since it was asked. */
+  stillTheirs?(taskId: string): boolean;
+  /** D1282: when they said these words (their latest such line), or undefined: no line of theirs. */
+  lineOf?(said: string, persona: string): { at: string; seq?: number } | undefined;
+  /** D1282: how far their words let this permission go: all of it, only so far (one reading, chosen once, never wider than the row but for the Auto whose round it was said in), or why nothing is kept: nobody (they never said it), newer (they wrote while it was read), one_task (the model in use may keep it for one task only). */
+  earns?(a: { said: string; persona: string; row: Omit<import("./standing.ts").StandingView, "id" | "createdAt" | "text"> }): Promise<"fits" | "not" | "unread" | "nobody" | "newer" | "one_task" | "this_round" | Pick<import("./standing.ts").StandingView, "orgs" | "taskId" | "taskTitle" | "keepId" | "keepTitle">>;
   /**
    * D601: 以后这类直接做 / Always do this on a card that offers it: keeps the standing permission
    * where the card acted (by "tap") and says Go to it once.
@@ -988,8 +997,10 @@ export interface ConnectionsApi {
    * by one on its Go (runApproved), each with its own record.
    */
   stageList?(connection: string, action: string, inputs: unknown[], decisionId: string, o: { account?: string; /** Which account it is, so another one behind the same name writes nothing. */ who?: string; list: { where?: string; titles: string[]; lang?: import("./lang.ts").LangTag }; taskId?: string; run?: number }): { ok: true; callId: string; write: { connection: string; action: string } } | { ok: false; error: string };
-  /** D1311: a batch a kept go covered, over: its one record. */
-  listEnded?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1311: a batch a kept go covers, its one record: as it begins (nothing in `came` yet), and over. */
+  listRecord?(connection: string, action: string, list: import("./write-list.ts").ListRecord, go: { id: string; standing: string; said: string; tapped?: boolean; taskId?: string; run?: number }): void;
+  /** D1282: what a task (or the partner) asked on a card went by itself since: that card is over. */
+  closeWent?(connection: string, action: string, taskId?: string): void;
   /** D1311: at a start: batches whose Go was given and that never ended go on with what never began; what had begun is not known, and never run again. */
   recoverLists?(): Promise<number>;
   /** Runs the write staged on decisionId, once, only if the user said Go. */
@@ -1021,7 +1032,7 @@ export interface ConnectionsApi {
    * recorded as a connection_call with the go's id and words, in Done for you. `lost`: the service
    * didn't answer, so it may or may not have happened.
    */
-  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number } }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
+  runCovered?(connection: string, action: string, input: unknown, account: string | undefined, go: { standing: string; said: string; tapped?: boolean; inverse?: string; what?: string; run?: number; taskId?: string; pin?: string; /** D1311: one of a batch. */ of?: { list: string; i: number; n: number }; /** Where in the Log its asker began: gone since, it isn't written again. */ since?: number }, stream?: string): Promise<(ConnectionOutcome & { lost?: boolean; callId?: string; summary?: string; /** D1301: it was refused, in the service's own words. */ says?: boolean; /** D1301: it ran, and nobody can tell whether all of it was written. */ unsure?: true })>;
   /** D774 (#353): Never for one write: an exact policy.deny entry on that connection (on) or taken back (off). */
   setNever?(connection: string, action: string, on: boolean): boolean;
   /**
@@ -1112,12 +1123,14 @@ export interface WriteChecked {
   facts?: WriteFacts;
   covered?: import("./standing.ts").StandingView;
   always?: import("./standing.ts").AlwaysAsk;
+  /** D1282: why it is asked although they had said something. */
+  doubt?: string;
   /**
-   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try;
+   * Why a kept go doesn't run it now. read: something outside was read; failed, lost: its last try; there: a list that was cut wrote it;
    * burst: this run wrote many, and `more` is the one question; stopped: that question is open or
    * they said to stop.
    */
-  held?: "read" | "failed" | "lost" | "burst" | "stopped";
+  held?: "read" | "failed" | "lost" | "there" | "burst" | "stopped";
   more?: import("./standing.ts").WriteMore;
   /** D1301: the place the paused run writes to by its name; the connection's for a write its service vouches for. */
   where?: string;

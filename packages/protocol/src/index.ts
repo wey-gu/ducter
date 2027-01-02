@@ -784,6 +784,12 @@ export interface Bodies {
     // card), which does this one now and keeps a standing permission there; with often (GQ4) it leads
     // with 这类你已经点过两次了，以后直接做？. Set by code only (never by a task, never on the floor).
     always?: AlwaysAsk;
+    // D1282: the line at the end of `question` that quotes older words of theirs (askedText leaves it out).
+    doubt?: string;
+    /** D1282: the question this card was made of, where its report stands in the Log and which of its questions it is: everything it was judged by, whole. Absent on an older card: nobody but the person answers it. */
+    askedIn?: { seq: number; n: number };
+    // D1282: the step the task said this Go takes: while it is open, that step stays shut at its own door.
+    asks?: { step: StandingAction };
     // 前因后果 / How we got here: how this subject got to this question, as Log facts (the person's
     // origin words, the task's report gists since, the person's earlier answers, the partner's
     // lines). Computed by core at ask time; travels with the card to every surface.
@@ -1076,7 +1082,9 @@ export interface Bodies {
     source: string;
     item: SourceItemRef;
     op: SourceOp;
-    state: "done" | "failed";
+    /** sending (D1282): a comment or a review, before it goes; the line that ends it has the same callId. */
+    state: "sending" | "done" | "failed";
+    callId?: string;
     by: "go" | "rule" | "undo";
     decisionId?: string;
     taskId?: string;
@@ -1085,6 +1093,10 @@ export interface Bodies {
     said?: string;
     /** comment: the words that went out (cut to 600). */
     text?: string;
+    /** D1282: a hash of the whole words of a comment or a review: another one has other words. */
+    words?: string;
+    /** failed, with no clear answer: it may be there. */
+    lost?: true;
     /** What the app gave back (the comment's address). */
     link?: string;
     error?: string;
@@ -1271,7 +1283,7 @@ export interface Bodies {
   move_in: import("./move-in.ts").MoveInBody;
   // D1073 (#782): did "removed": rules the person said to drop (id "rules"), each by its words, with
   // restore holding them whole for Undo (back as they were, same ids); "undone" of it puts them back.
-  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed"; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
+  setting_said: { id: string; did: "set" | "undone" | "device" | "where" | "removed" | /** D1282: a permission kept on their words (`kept`, id "standing.kept"); Undo takes it back. */ "kept"; kept?: StandingView; replyTo?: number; undo?: SettingsPatch; to?: string; of?: number; rules?: string[]; restore?: RuleView[] };
   // D652: the person said a memory is wrong, and what Ducter did with that. Mem's feedback verb
   // (memory_feedback, MCP only today) is where it goes; until nmem has one this is the record of the
   // intent (sent false), replayed when the CLI grows the verb (design/todo.md's trigger). Never a
@@ -1526,6 +1538,8 @@ export interface Bodies {
   goal: import("./goal.ts").GoalBody;
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
+  /** D1282: a message to a task (by its place in the Log) was read against the questions open then; a start doesn't read it again. */
+  message_read: { taskId: string; seq: number };
   ask_reading: import("./ask-read.ts").AskReadingBody;
   // D1227: a pull request Ducter finishes on the person's kept permission, one step of it at a time.
   pr_finish: import("./ask-read.ts").PrFinishBody;
@@ -1647,6 +1661,10 @@ export interface Bodies {
     says?: boolean;
     /** D1311: a batch of writes on one Go: this record is the batch's own (staged, sending, and how it ended); each of its writes has its own, with `of`. */
     list?: import("./write-list.ts").ListRecord;
+    /** D1282: its Go came after it had gone by itself: nothing was written for it. */
+    already?: true;
+    /** D1311: this batch's record, ended at a start: Ducter had stopped in the middle of it. */
+    cut?: true;
     /** D1311: one write of a batch: the batch's id (its decision, or its own where a go covered them all), and which one. */
     of?: { list: string; i: number; n: number };
     /** D774 (#353): the Undo of a write done without asking (its callId): the inverse, run on the person's tap. */

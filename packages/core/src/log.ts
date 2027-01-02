@@ -17,11 +17,14 @@ import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { createReadLog } from "./kept.ts";
-import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
+import { indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
+import { took } from "./hold-watch.ts";
+import { openReader, readerOn } from "./log-reader.ts";
+import { createSearch } from "./log-search.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
@@ -64,7 +67,6 @@ export function schemaIn(path: string): number | undefined {
   using db = new Database(path, { readwrite: true });
   return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
 }
-const CANDIDATES = 50; // per ranked list, before fusion
 
 const MAX_INDEXED_CHARS = 16_000;
 
@@ -460,6 +462,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   let redone = 0;
   const wasRedone = () => (redone++, reads.redone());
 
+  const reader = opts.path === ":memory:" ? readerOn(db) : openReader(opts.path);
+  const search = createSearch<Row>({ reader, head: () => headSeq });
+
+  /** D1326: a read by what it asks for, never by the words it looks for. */
+  const shapeOf = (q: NonNullable<Parameters<LogStore["read"]>[0]>) =>
+    [(q.kinds ?? ["every kind"]).slice(0, 6).join("+"), q.stream ? `in one ${/^task:/.test(q.stream) ? "task" : "stream"}` : "in all", q.has?.length && "with a key", q.text && "with a text", q.lines && "of the tasks' lines"].filter(Boolean).join(" ");
+
   const read: LogStore["read"] = (q = {}) => {
     const held = start?.read(q);
     if (held) return watchReads.fn?.(q, held, true, opts.path), reads.read(q, held), held;
@@ -506,6 +515,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
           : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
       return db.query(sql).all(...args, limit) as Row[];
     };
+    const began = performance.now();
     // D1273: a mark few lines carry, in every task or in one: only the lines that have it are gone through.
     const few = ofLines ? (has?.length ? has.map((k) => JSON.stringify(k)) : text ? [text] : []) : [];
     const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
@@ -526,6 +536,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       (ofLines ? lines.read(() => ask(marked ? FROM_MARKED : text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
       ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(marked ? [MARKED] : []), ...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
     const got = rows.map(toEvent);
+    took(() => shapeOf(q), performance.now() - began, got.length);
     watchReads.fn?.(q, got, false, opts.path);
     reads.read(q, got);
     return got;
@@ -561,57 +572,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       return (db.query(`SELECT seq, stream, kind, body AS text, ${step} AS step FROM events WHERE seq >= ? AND seq < ? AND (NOT ${step}${steps ? " OR instr(body, 'scratch/') > 0" : ""})`).all(fromSeq, beforeSeq) as { seq: number; stream: string; kind: string; step: number; text: string }[]).map((x) => ({ ...x, step: !!x.step }));
     },
 
-    search(query, { stream, limit = 20, beforeSeq } = {}) {
-      const terms = query.trim().split(/\s+/).filter(Boolean);
-      if (!terms.length) return [];
-      const scope: string[] = [];
-      const scopeArgs: (string | number)[] = [];
-      if (stream) (scope.push("AND e.stream = ?"), scopeArgs.push(stream));
-      if (beforeSeq != null) (scope.push("AND e.seq < ?"), scopeArgs.push(beforeSeq));
-      const where = scope.join(" ");
-
-      // 1. Exact: every term as a substring, newest first. Trigram MATCH; terms shorter than 3
-      //    chars (common in Chinese) cannot use it, so those fall back to LIKE.
-      const args: (string | number)[] = [];
-      let match: string;
-      if (terms.every((t) => [...t].length >= 3)) {
-        match = "events_fts MATCH ?";
-        args.push(terms.map((t) => `"${t.replaceAll('"', '""')}"`).join(" AND "));
-      } else {
-        match = terms.map(() => "events_fts.text LIKE ? ESCAPE '\\'").join(" AND ");
-        for (const t of terms) args.push(`%${t.replace(/[\\%_]/g, (c) => "\\" + c)}%`);
-      }
-      const exact = db
-        .query(`SELECT e.seq, e.kind FROM events_fts JOIN events e ON e.seq = events_fts.rowid WHERE ${match} ${where} ORDER BY e.seq DESC LIMIT ?`)
-        .all(...args, ...scopeArgs, CANDIDATES) as { seq: number; kind: string }[];
-
-      // 2. Ranked: BM25 over CJK bigrams and words, any term matching.
-      const q = bigramQuery(query);
-      let ranked: { seq: number; kind: string }[] = [];
-      if (q) {
-        try {
-          ranked = db
-            .query(`SELECT e.seq, e.kind FROM events_bg JOIN events e ON e.seq = events_bg.rowid WHERE events_bg MATCH ? ${where} ORDER BY bm25(events_bg) LIMIT ?`)
-            .all(q, ...scopeArgs, CANDIDATES) as { seq: number; kind: string }[];
-        } catch {
-          ranked = []; // a query FTS5 can't parse: the exact list still answers
-        }
-      }
-      if (!exact.length && !ranked.length) return [];
-
-      // 3. Fuse by reciprocal rank, with recency as a light third list; the user's words get a boost.
-      const kinds = new Map<number, string>([...exact, ...ranked].map((r) => [r.seq, r.kind]));
-      const order = fuseRanks(
-        [
-          { seqs: exact.map((r) => r.seq), weight: 1 },
-          { seqs: ranked.map((r) => r.seq), weight: 1 },
-          { seqs: [...kinds.keys()].sort((a, b) => b - a), weight: 0.3 },
-        ],
-        (seq) => (kinds.get(seq) === "user_msg" ? 1.15 : 1),
-      ).slice(0, limit);
-      const rows = db.query(`SELECT * FROM events WHERE seq IN (${order.map(() => "?").join(",")})`).all(...order) as Row[];
-      const bySeq = new Map(rows.map((r) => [r.seq, r]));
-      return order.map((s) => bySeq.get(s)).filter((r): r is Row => !!r).map(toEvent);
+    // D1326: never on the loop: log-search.ts.
+    search: async (query, o) => {
+      let was = redone;
+      let { rows, backTo } = await search(query, o);
+      // Something was forgotten meanwhile: what was found may still have its words.
+      while (redone !== was) (was = redone), ({ rows, backTo } = await search(query, o));
+      return { hits: rows.map(toEvent), ...(backTo ? { backTo } : {}) };
     },
 
     head: () => headSeq,
@@ -673,6 +640,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     close() {
       clearTimeout(filling);
       clearTimeout(washing);
+      reader.close();
       if (toWash) wash();
       db.close();
     },

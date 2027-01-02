@@ -127,8 +127,8 @@ for (const [where, pick] of [["a folder", folder], ["a bucket", inBucket]] as co
     expect(l.backups.map((b) => b.entries)).toEqual([41, 40, 40]);
     expect(events(other)).toEqual(events(data));
     const log = openLog({ path: join(other, "ducter.db"), persona: "p" });
-    expect(log.search("蓝色的门").length).toBeGreaterThan(5);
-    expect(log.search("one more").map((e) => e.seq)).toContain(41);
+    expect((await log.search("蓝色的门")).hits.length).toBeGreaterThan(5);
+    expect((await log.search("one more")).hits.map((e) => e.seq)).toContain(41);
     expect(log.sessionLinks!.get("t1")).toMatchObject({ device: "d1", n: 7 });
     log.close();
     for (const f of ["media/a.jpg", "media/odd \\ name.txt", "empty.json", "persona.json"]) expect(readFileSync(join(other, f))).toEqual(readFileSync(join(data, f)));
@@ -1086,7 +1086,7 @@ test("a stretch of the Log that went bad: the rest comes back, its numbers are h
   const hole = (i: number) => i >= second.from - 1 && i < second.to;
   expect(now.map((e, i) => (hole(i) ? e[5] : e))).toEqual(was.map((e, i) => (hole(i) ? "missing" : e)));
   const log = openLog({ path: join(other, "ducter.db"), persona: "p" });
-  expect(log.search("later").length).toBeGreaterThan(5);
+  expect((await log.search("later")).hits.length).toBeGreaterThan(5);
   log.close();
   // Its own nights go on, each says what it lacks, and what is bad there isn't overwritten with the hole.
   const bytes = readFileSync(join(root(), second.piece));
@@ -1318,7 +1318,7 @@ test("a name that would be a path on Windows is left out there, and the rest arr
   expect(r).toMatchObject({ ok: true, without: { n: 1, some: ["media/odd \\ name.txt"] } });
 });
 
-test("a name that isn't text is said, never passed over", () => {
+test("a name that isn't text is said, never passed over", async () => {
   expect([isGarbled("caf\uFFFD.jpg"), isGarbled("café.jpg")]).toEqual([true, false]);
   if (process.platform !== "linux") return; // no other system has such names
   const data = home();
@@ -1596,7 +1596,7 @@ test("a home that came back with a hole: each backup of it says what it lacks, t
   expect(events(other).slice(0, was.length)).toEqual(was);
   const log = openLog({ path: join(other, "ducter.db"), persona: "p" });
   const first_ = openLog({ path: join(data, "ducter.db"), persona: "p" });
-  expect(log.search("more", { limit: 500 }).map((x) => x.seq).sort()).toEqual(first_.search("more", { limit: 500 }).map((x) => x.seq).sort()); // found again, too
+  expect((await log.search("more", { limit: 500 })).hits.map((x) => x.seq).sort()).toEqual((await first_.search("more", { limit: 500 })).hits.map((x) => x.seq).sort()); // found again, too
   [log, first_].forEach((x) => x.close());
   await nightOf(other, 21);
   ({ backups } = await lookFrom(words));

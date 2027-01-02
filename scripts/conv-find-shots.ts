@@ -19,7 +19,7 @@ const chrome = [
 ].filter((x): x is string => !!x && existsSync(x))[0];
 if (!chrome) throw new Error("no Chrome here for the web pictures");
 
-type State = "empty" | "results" | "all" | "none" | "landed" | "palette";
+type State = "back" | "backhits" | "empty" | "results" | "all" | "none" | "landed" | "palette";
 
 const wait = (ms: number) => Bun.sleep(ms);
 
@@ -96,6 +96,10 @@ async function shot(w: number, lang: "zh" | "en", dark: boolean, state: State) {
     else if (state === "none") {
       await type("zzzz-nothing");
       await wait(400);
+    } else if (state === "back" || state === "backhits") {
+      // D1326: two letters no index knows, in a conversation longer than the home looks back: none found, and a few.
+      await type(state === "back" ? "qz" : "jx");
+      await wait(900);
     } else if (state === "palette") {
       await evalJS(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
       await wait(350);

@@ -73,8 +73,8 @@ export function createFakeCore(dataDir: string): FakeCore {
       const all = events.filter((e) => e.seq >= (o.fromSeq ?? 0) && (!o.stream || e.stream === o.stream) && (!o.kinds || o.kinds.includes(e.kind)));
       return o.limit === undefined ? all : o.fromSeq === undefined ? all.slice(-o.limit) : all.slice(0, o.limit);
     },
-    search(q) {
-      return events.filter((e) => JSON.stringify(e.body).includes(q));
+    async search(q) {
+      return { hits: events.filter((e) => JSON.stringify(e.body).includes(q)) };
     },
     head: () => events.length,
     subscribe(fn) {

@@ -3683,7 +3683,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       .catch(wordsWhole)
       .finally(() => (condensing = undefined)));
 
+  /** D1326: what the message under way asks the Log for: looked up once the message is written, beside the loop, and put where it goes. */
+  let toRecall: { text: string; from: number; turnSeq: number } | undefined;
+  const RECALL_HERE = "\u0000recall\u0000";
+  async function recalled(input: string): Promise<string> {
+    const ask = toRecall;
+    toRecall = undefined;
+    if (!ask) return input;
+    const r = await autoRecall(core.log, ask.text, ask.from).catch(() => null);
+    if (r) spineStore?.recalled({ query: r.query, hits: r.admitted.map((h) => h.seq), admitted: r.admitted.length > 0, turnSeq: ask.turnSeq });
+    const block = r ? renderRecall(r) : undefined;
+    return block ? input.replace(RECALL_HERE, () => block) : input.replace(new RegExp(`\\n*${RECALL_HERE}`), "");
+  }
   function buildInput(batch: LogEvent[], fresh: boolean, matters: readonly Matter[], note?: string): string {
+    toRecall = undefined;
     // Things the user did by button since our last turn (merge, open PR): context, not triggers.
     const noted = fresh ? [] : userActions.splice(0);
     // D539 (D528): the person's zone, so every time this turn reads (and says) is theirs, never UTC.
@@ -3793,12 +3806,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (recallOn && spine && lastUser && view) {
       const text = (lastUser.body as Bodies["user_msg"]).text;
       const from = view.window[0]?.seq ?? lastUser.seq;
-      const r = autoRecall(core.log, text, from);
-      if (r) {
-        spineStore?.recalled({ query: r.query, hits: r.admitted.map((h) => h.seq), admitted: r.admitted.length > 0, turnSeq: lastUser.seq });
-        const block = renderRecall(r);
-        if (block) deltas.push(block);
-      }
+      toRecall = { text, from, turnSeq: lastUser.seq };
+      deltas.push(RECALL_HERE);
     }
     // D368 (G2): the person's day's focus from Mem's Working Memory, an L4 delta: once per session and
     // again when it changes (a new day is a new one). Background for the partner, never said as read.
@@ -4179,7 +4188,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const writing = now();
     const quoted = batch.some(isTheirWord) && leftOver.length > 0;
-    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind), ...(redo ? [] : [...batch.map(stepsRead), unopened(batch) && !saysWhatToTell(batch) ? UNASKED_NOTE : undefined])].filter(Boolean).join("\n"));
+    const input = await recalled(buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind), ...(redo ? [] : [...batch.map(stepsRead), unopened(batch) && !saysWhatToTell(batch) ? UNASKED_NOTE : undefined])].filter(Boolean).join("\n")));
     laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);

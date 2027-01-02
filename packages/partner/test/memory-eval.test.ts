@@ -27,7 +27,7 @@ test("the corpus is sound: every anchor is the user's exact words, every replace
 test("fake run: everything that binds stays in view or one search away, nothing stale, nothing invented", async () => {
   const w = buildWorld(dir);
   const spine = await runSpine(w, oracleWriter(w));
-  const r = fakeReport(w, spine);
+  const r = await fakeReport(w, spine);
   console.log(JSON.stringify(r, null, 1));
   // Several parts closed, and the oldest rolled up into an epoch.
   expect(r.digests.segments).toBeGreaterThanOrEqual(4);

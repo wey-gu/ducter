@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.423 - 2027-01-03
+
+<!-- whats-new
+zh: 翻找以前的记录时，Ducter 不再停住
+en: Looking through past records no longer makes Ducter stand still
+-->
+
+**Searching never holds Ducter up**
+
+- A search with a one- or two-letter word could go through everything ever written and leave a small server answering nobody for over a minute. Searches now run beside everything else and read far less.
+- What you look for yourself goes before what a task looks for.
+- When very short words can't be looked up all the way back, Find says how far it looked.
+- If Ducter ever stands still for over two seconds, its log says what it was reading, never the words.
+
 ## 0.1.422 - 2027-01-03
 
 <!-- whats-new

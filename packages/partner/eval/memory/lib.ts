@@ -171,8 +171,8 @@ export function contextFor(w: World, spine: Spine, c: Condition): string {
 }
 
 /** The search tool, as the model sees it: best matches with their seq. */
-export function searchLines(w: World, query: string, limit = 5): string[] {
-  return w.log.search(query, { stream: "channel", limit }).map((e) => `#${e.seq} ${renderHistoryLine(e, w.ctx) ?? JSON.stringify(e.body).slice(0, 300)}`);
+export async function searchLines(w: World, query: string, limit = 5): Promise<string[]> {
+  return (await w.log.search(query, { stream: "channel", limit })).hits.map((e) => `#${e.seq} ${renderHistoryLine(e, w.ctx) ?? JSON.stringify(e.body).slice(0, 300)}`);
 }
 
 const norm = (s: string) => s.replace(/\s+/g, "");
@@ -190,13 +190,13 @@ export interface FakeReport {
   recall: { fired: number; admitted: number; precise: number };
 }
 
-export function fakeReport(w: World, spine: Spine): FakeReport {
+export async function fakeReport(w: World, spine: Spine): Promise<FakeReport> {
   const ctxs = Object.fromEntries(CONDITIONS.map((c) => [c, contextFor(w, spine, c)])) as Record<Condition, string>;
   const reach = Object.fromEntries(CONDITIONS.map((c) => [c, { inView: 0, reachable: 0, n: 0 }])) as FakeReport["reach"];
   const byType: FakeReport["byType"] = {};
   for (const p of probes) {
     if (p.trap || !p.evidence.length) continue;
-    const hits = norm(p.query ? searchLines(w, p.query).join("\n") : "");
+    const hits = norm(p.query ? (await searchLines(w, p.query)).join("\n") : "");
     for (const c of CONDITIONS) {
       const r = reach[c];
       r.n++;
@@ -249,7 +249,7 @@ export function fakeReport(w: World, spine: Spine): FakeReport {
   let precise = 0;
   for (const p of probes) {
     if (!recallIntent(p.q)) continue;
-    const r = autoRecall(w.log, p.q, from);
+    const r = await autoRecall(w.log, p.q, from);
     if (!r) continue;
     fired++;
     admitted += r.admitted.length;

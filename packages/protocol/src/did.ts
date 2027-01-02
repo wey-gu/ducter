@@ -113,6 +113,8 @@ export interface DidItem {
   amount?: string;
   /** read: how many looks that day; files: how many files changed. */
   count?: number;
+  /** D1311: a batch of writes that went on one Go: what came of each, by its title. */
+  list?: { n: number; where?: string; items: ({ title: string } & import("./write-list.ts").ItemCame)[] };
   /** files: what a folder task changed. */
   files?: { added: number; changed: number; removed: number };
   /** It went out but the far side's answer is unknown (a call no one answered, a send not confirmed). */

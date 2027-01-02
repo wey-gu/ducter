@@ -1021,6 +1021,9 @@ func (b *Bridge) sendCard(seq int64, d protocol.Decision, lead string) {
 	if d.Write != nil && d.Write.Goes != nil { // D1134: its exact words, here too
 		goes = "\n\n" + d.Write.Goes.Plain() + "\n"
 	}
+	if d.Write != nil && d.Write.Full != "" { // D1311: how many, where and every title
+		d.Question = d.Write.Full
+	}
 	switch {
 	case secret(d):
 		text = say(lang, "ask.safe")

@@ -147,6 +147,16 @@ describe("zh lines break between words (D827)", () => {
     expect(unbreak(phraseBreaks(s))).toBe(s);
   });
 
+  test("a long quoted name may break after its opening words, a short one is said whole", () => {
+    const shown = (s: string) => s.replaceAll(String.fromCharCode(0x200b), "|").replaceAll(String.fromCharCode(0x2060), "");
+    const long = "往「读书清单'2027 上半年'：朋友推荐的、自己想读的…」里加这 3 条？";
+    for (const f of [keepClauses, (s: string) => phraseBreaks(s), (s: string) => phraseBreaks(s, true)]) {
+      expect(shown(f(long))).toStartWith("往「读书清单|'2027");
+      expect(unbreak(f(long))).toBe(long);
+      expect(shown(f("往「清单 'A'」里加这 3 条？"))).not.toContain("清单|");
+    }
+  });
+
   test("text without Chinese is untouched by the page's pass", () => {
     for (const s of ["Two ways to fix CI. Try the smaller change first?", "", "https://ducter.ai/install.sh"]) expect(phraseBreaks(s)).toBe(s);
   });

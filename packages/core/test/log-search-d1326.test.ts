@@ -26,7 +26,7 @@ beforeAll(() => {
     else log.append({ stream: `task:t${i % 40}`, origin: "task", kind: i % 7 ? "task_event" : "checkpoint", body: { taskId: `t${i % 40}`, text } } as never);
   }
   db = new Database(path, { readonly: true });
-});
+}, 60_000); // thousands of writes: over 5 s on a busy disk
 afterAll(() => (log.close(), db.close(), t.cleanup()));
 
 /** The search as it was before D1326, word for word. */

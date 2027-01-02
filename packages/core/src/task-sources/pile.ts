@@ -1100,7 +1100,7 @@ export function createPile(d: PileDeps): Pile {
       };
       st.reads[ref] = read;
       const keys = Object.keys(st.reads);
-      if (keys.length > 40) delete st.reads[keys[0]!];
+      if (keys.length > 200) delete st.reads[keys.find((k) => !st.reads[k]!.nos?.length) ?? keys[0]!]; // a Not now is never forgotten for room
       save();
       return read;
     },

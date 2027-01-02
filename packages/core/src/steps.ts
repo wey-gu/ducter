@@ -8,7 +8,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { stableJson } from "./connections.ts";
 
 export type Step =
-  | { on: "connection"; connectionId: string; action: string; input: unknown; account?: string; taskId?: string; }
+  | { on: "connection"; connectionId: string; action: string; input: unknown; account?: string; taskId?: string }
   /** text: a review, which is another one with other words; a comment for a task is the one comment, however it is worded. */
   | { on: "source"; op: Bodies["source_write"]["op"]; ref: string; taskId?: string; text?: string };
 /** lost: it began, and no answer says what came of it. */

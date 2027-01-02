@@ -254,6 +254,14 @@ something since. What they said about this very work (Not now, its question stil
 of them too (`createTheirWord`). A step that goes with nobody asked passes one function that does both, `byRule` (`their-word.ts`);
 the two older doors, `open_pr` and ready, call the same two functions beside checks of their own.
 
+**A step that leaves has one record, whoever let it go** (`steps.ts`): the Log's own line of it, written as it begins
+(`sending`) and ended after. A Go on a card, a permission, a round, a list and what goes on after a start all take a write in a
+connection, a comment or a review through the one function (`once`), which looks there first. So:
+- a step that went by itself while its card stood open closes that card, and a Go that came at the same moment finds it there;
+- a Go on a review while the next round is being read posts it once;
+- a step cut by a stop of Ducter isn't taken again by itself: it goes on a card that says it may be there already. A list that was
+  cut doesn't go on by itself: at the start who asked hears what is there, and the same list asked again is a card that names it.
+
 | Door | What they said about this very work | Looked at again right before | Otherwise |
 |---|---|---|---|
 | A task's question closed with no card (push, pull request, comment, checks) | yes, its own reading | yes | |
@@ -262,7 +270,8 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 | A review posted after a round, or as the permission is given | yes, `byRule` | yes | |
 | Files brought, or handed on with files | yes, `byRule` | yes, also while they travel | |
 | A write in a connection, asked by a task | yes, `byRule` | yes | |
-| A list of writes that goes as one (D1311) | yes, `byRule` | yes, before each of them; the rest are left, and named to who asked | |
+| A list of writes that goes as one (D1311) | yes, `byRule` | yes, before each of them; the rest are left, and named to who asked, with why | |
+| A list they said Go to on its card (D1311) | no: their Go is for the whole list | a Stop, or the task dropped, before each of them; the rest are named | words, a typed hold and a permission taken back don't stop it |
 | The same in the partner's own turn | no | yes | there is no task; that turn's words are what it acts on |
 | The comment (and close) on an issue when its task is done | yes, `byRule` | yes, before each of the two | |
 | The comment before a hand-over | what they say meanwhile, `byRule` | yes, before each comment | no task exists yet; handing over is their own act of that moment |
@@ -280,7 +289,7 @@ the two older doors, `open_pr` and ready, call the same two functions beside che
 | A task's question | lets nothing go; asked again, it is a card | a card | a Go does it; words read as one let it go with no card | nothing goes | nothing goes |
 | `open_pr` | nothing goes | nothing goes | a Go read to cover push and pull request, or words read as one when the task asks | nothing goes | nothing goes |
 | A draft leaves draft | a card | a card | the same, for this step | a card | a card |
-| A review after a round | that draft waits at that commit, in every later round, and no card brings it back by itself | that round's reviews wait, or the pull request it names, in any round | a Go on its card, or the last words about it, also for its next commits | waits | waits |
+| A review after a round | that draft waits at every commit it was tapped on, named in full or short, in every later round, and no card brings it back by itself | "not yet": that round's reviews wait; one about reviews at large, a pull request it names, every round, or until they are back: in any round, until they lift it | a Go on its card, or the last words about it, also for its next commits | waits | waits |
 | The comment when a task is done | a card | a card | a Go on that card, or the last words about it | a card | a card |
 | Files | a card, for these files | a card | a Go on that card, or the last words about them | nothing comes | nothing comes |
 | A task's write in a connection, or a list of them (D1311) | a card, for that kind of write in this task | a card; while a list goes, the rest of it stays unwritten | a Go on such a card; typed words lift nothing (they may be about another one) | a card | a card |
@@ -291,7 +300,8 @@ A review or comment that comes as its task ends goes though the task is done. Th
 
 For one single thing (a review, a comment, these files) their last word about it decides; a permission for more, however new, lifts no
 hold on it. For a step that stands for many (each write of a kind) any line that puts it off holds. In a task that works in rounds a line
-from an earlier round was about that round, unless it names a pull request or speaks of every round from now on.
+from an earlier round was about that round ("not yet", "this round's"), unless it speaks of more: this kind of step at large, a pull
+request it names, every round, or a time that hasn't come (until they are back, or say so). That stands until they lift it.
 
 **What settles a hold covers the whole step.** A Go, or words read as one, for the push alone settles nothing they held about the
 pull request; a Go on a question nobody could read settles nothing. Against a step, any part in common counts.

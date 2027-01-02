@@ -9,7 +9,8 @@ export const BIG_FILE = 50 * 1024 * 1024;
 const TOP = 60;
 /** A folder with more names than this isn't asked about: everything in it stays. */
 const BESIDE = 200;
-const DEPTH = 7;
+/** D1330: no rule says how deep a file may lie (unpacked packages put theirs at ten); this only ends a tree that never does. */
+const DEPTH = 64;
 const SKIP = new Set([".git", "node_modules", "target", ".next"]);
 
 export interface BigFile {

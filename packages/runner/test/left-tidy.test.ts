@@ -156,6 +156,13 @@ test("handed over is read generously: its name with or without its ending, any f
   for (const w of ["docker start shop-db", "0123456789ab has your data"]) expect(box(plain(w), false)).toBe(true);
 });
 
+posix("D1330: a big file is seen however deep it lies; one in a working copy down there is not", async () => {
+  const deep = "release/linux/app/usr/share/one/two/three/four/five";
+  big(`${deep}/server`), big(`${deep}/clone/image.bin`);
+  mkdirSync(join(data, "scratch/t1", deep, "clone/.git"));
+  expect((await seen()).map((f) => f.path)).toEqual([`${deep}/server`]);
+});
+
 posix("a file copied in yesterday with its old date, or changed in any way since, isn't old", async () => {
   const p = big("holiday.mov");
   const now = Date.now() + HOUR;

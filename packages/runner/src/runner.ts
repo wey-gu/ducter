@@ -4680,7 +4680,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // D1196: it works on another computer now. What it built here is nobody's: no sweep of the task's own reaches it.
         // D1303: nor one of a task this home doesn't know (any more), after a day.
         if (!t || !card || (t.ops.device?.id ?? "local") !== id) {
-          const gone = await ops.scratchTidy(s.task, undefined, t && card ? SCRATCH_IDLE_MS : SCRATCH_WAITING_MS).catch(() => undefined);
+          // D1330: a look from before it left says nothing of what was built after it. When a task nobody knows last built, nobody knows: once a day.
+          const since = t && card ? core.log.read({ stream: stream(s.task), kinds: ["task_open"], limit: 1 }).at(-1)?.ts : new Date(now().getTime() - SCRATCH_WAITING_MS).toISOString();
+          const wait = !t || !card ? SCRATCH_WAITING_MS : diskLow(r) ? SCRATCH_LOW_MS : SCRATCH_IDLE_MS;
+          const gone = await ops.scratchTidy(s.task, since, wait).catch(() => undefined);
           if (gone?.removed.length) console.warn(`[tidy] ${s.task}: ${gone.removed.length} build folders it left on ${on} went (${Math.round(gone.bytes / 1048576)} MB)`);
           continue;
         }

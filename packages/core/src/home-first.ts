@@ -18,11 +18,15 @@ import { pidsIn, taskPlaces, taskUnits, type TaskUnit } from "./task-programs.ts
 
 const BEAT_MS = 1_000;
 /** Starved: a beat came this late, and Ducter's own code ran for less than this share of the time since the last. The kernel's own
- * count of waiting (PSI) is no measure: a process that answered nothing for a minute stood still 8 to 20 % by it (D1315). */
+ * count of waiting (PSI) is no measure: a process that answered nothing for a minute stood still 8 to 20 % by it. Nor is its system time: fetching its pages back took 20 to 54 % of a starved beat (D1315). */
 const STARVED_LATE_MS = 1_000;
 const BUSY_SHARE = 0.5;
 /** Who moves the disk is measured for this long. */
 const SPOT_MS = 500;
+/** That holds the loop, so the next time comes no sooner. */
+const LOOK_MS = 10_000;
+/** Later than this, the computer slept. */
+const SLEPT_MS = 120_000;
 /** Well again: no later than this. */
 const WELL_LATE_MS = 400;
 /** The cause: this share of all the disks' traffic, and this much a second. */
@@ -35,11 +39,12 @@ const LONGEST_S = 8;
 const RETRY_MS = 60_000;
 
 // It freezes only what it finds running, and thaws only what it froze: another Ducter's pause, or the person's, is
-// waited out. A sleep is waited for in the background, so that a word is heard at once.
+// waited out. A sleep is waited for in the background, so that a word is heard at once. It says what it is about to
+// pause, and what runs again; on any way out (no process left for its sleep) it lets go.
 const TURNS = `f=$1 pause=$2 run=1 quiet=0 mine= s= other=
-end() { trap '' TERM INT HUP USR1 USR2; [ -n "$s" ] && kill "$s"; [ -n "$mine" ] && echo 0 >"$f"; exit; }
-nap() { sleep "$1" & s=$!; while kill -0 "$s"; do wait "$s"; done; s=; }
-trap end TERM INT HUP
+end() { trap '' TERM INT HUP USR1 USR2; trap - EXIT; [ -n "$s" ] && kill "$s"; [ -n "$mine" ] && echo 0 >"$f" && echo runs; exit; }
+nap() { sleep "$1" >/dev/null & s=$!; while kill -0 "$s"; do wait "$s"; done; s=; }
+trap end TERM INT HUP EXIT
 trap 'quiet=0; [ "$run" -lt ${LONGEST_S} ] && run=$((run * 2))' USR1
 trap 'quiet=0 run=1' USR2
 [ -w "$f" ] || exit 1
@@ -47,18 +52,20 @@ echo armed
 while [ "$quiet" -lt 60 ] && kill -0 "$PPID"; do
   read -r is <"$f" || exit
   if [ "$is" = 1 ]; then other=1; quiet=$((quiet + 1)); nap 1; continue; fi
-  if [ -z "$other" ]; then mine=1; echo 1 >"$f" || end; nap "$pause"; echo 0 >"$f"; mine=; fi
+  if [ -z "$other" ]; then mine=1; echo paused; echo 1 >"$f" || end; nap "$pause"; echo 0 >"$f" || end; mine=; echo runs; fi
   other=; nap "$run"; quiet=$((quiet + pause + run))
 done`;
 
 export type Turns = Record<"longer" | "shorter" | "stop", () => void>;
-/** armed: it pauses from now on. over: it has let go and ended, or never began. */
-export function turns(unit: string, armed: () => void, over: () => void, pause = PAUSE_S): Turns {
+/** armed: it pauses from now on. over: it has ended, or never began; whether its own pause is still there. */
+export function turns(unit: string, armed: () => void, over: (stuck: boolean) => void, pause = PAUSE_S): Turns {
   const p = spawn("/bin/sh", ["-c", TURNS, "sh", freezeOf(unit), String(pause)], { stdio: ["ignore", "pipe", "ignore"], detached: true });
+  let mine = false;
   p.stdout.once("data", armed);
-  p.once("error", over);
-  // Killed outright, it couldn't let go itself.
-  p.once("exit", (_, signal) => (signal && thaw(realFs, unit), over()));
+  p.stdout.on("data", (d) => (mine = String(d).trimEnd().endsWith("paused")));
+  p.once("error", () => over(false));
+  // Killed outright, it couldn't let go itself. After its last word: another's pause is not ours to end.
+  p.once("close", () => over(mine && !thaw(realFs, unit)));
   p.unref();
   return { longer: () => void p.kill("SIGUSR1"), shorter: () => void p.kill("SIGUSR2"), stop: () => void p.kill("SIGTERM") };
 }
@@ -121,11 +128,12 @@ interface Held {
 export function createHomeFirst(o: HomeFirstOptions) {
   const { fs = realFs, now = Date.now, log = console.warn, pid = process.pid, uid = process.getuid?.() ?? -1, place = taskPlaces(o.dataDir), ran = () => process.cpuUsage().user / 1000, wait = Bun.sleepSync } = o;
   const file = join(o.dataDir, heldFile(o.role));
-  const left = letGoLeft(o.dataDir, o.role, fs);
+  let left = letGoLeft(o.dataDir, o.role, fs);
   const held = new Map<string, Held>();
   const retry = new Map<string, number>();
   let last: number | undefined;
   let ranBy = ran();
+  let lookFrom = 0;
   const disk = () => ((v) => (count(v, "pgpgin") + count(v, "pgpgout")) * 1024)(fs.read("/proc/vmstat"));
   const record = () => writeWhole(fs, file, [...left, ...held.keys()]);
 
@@ -153,8 +161,9 @@ export function createHomeFirst(o: HomeFirstOptions) {
           appendRecord(o.dataDir, rec, fs);
           o.onHeld?.({ cwd: u.cwd, unit: name, what: top?.name ?? name, perS: Math.round(bytes / (ms / 1000)) });
         },
-        () => {
+        (stuck) => {
           if (!held.delete(u.unit)) return;
+          if (stuck) left.push(u.unit);
           record();
           if (!armed) return couldnt();
           log(`[memory] ${name} ${h.why ?? "was let go by itself"}; it was held back for ${Math.round((now() - t) / 1000)} s`);
@@ -186,8 +195,11 @@ export function createHomeFirst(o: HomeFirstOptions) {
     const computed = ran() - ranBy;
     last = t;
     ranBy += computed;
+    const still = left.filter((u) => !thaw(fs, u));
+    if (still.length < left.length) (left = still), record();
+    if (late > SLEPT_MS) return;
     for (const [unit, h] of [...held]) (h.late = Math.max(h.late, late)), judge(unit, h, t);
-    if (late < STARVED_LATE_MS || computed > ms * BUSY_SHARE) return;
+    if (late < STARVED_LATE_MS || t < lookFrom || computed > ms * BUSY_SHARE) return;
     const units = taskUnits({ fs, dataDir: o.dataDir, pid, uid, place }).filter((u) => !held.has(u.unit) && t >= (retry.get(u.unit) ?? 0));
     if (!units.length) return;
     const look = () => ({ at: now(), disk: disk(), by: units.map((u) => movedBy(fs, u.unit)) });
@@ -195,6 +207,7 @@ export function createHomeFirst(o: HomeFirstOptions) {
     wait(SPOT_MS);
     const b = look();
     last = b.at;
+    lookFrom = b.at + LOOK_MS;
     const most = units.map((u, i) => ({ u, moved: b.by[i]!, n: movedSince(a.by[i]!, b.by[i]!) })).sort((x, y) => y.n - x.n)[0]!;
     if (most.n >= (CAUSE_RATE * (b.at - a.at)) / 1000 && most.n >= (b.disk - a.disk) * CAUSE_SHARE) hold(most.u, most.moved, most.n, b.at - a.at, b.at);
   };

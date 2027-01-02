@@ -437,7 +437,7 @@ export async function cmdWorker(o: {
   // D524: a worker runs tasks too: its children go before it when memory runs out, and an older unit gets today's settings.
   startMemoryWatch({ dataDir });
   // D1315: what it holds back rides on the heartbeat for ten minutes: the link drops just then, and the home says it once.
-  startHomeFirst({ dataDir, role: "worker", onHeld: (u) => ((hello.slowed = u), void setTimeout(() => (hello.slowed = undefined), 600_000).unref()) });
+  startHomeFirst({ dataDir, role: "worker", onHeld: (u) => ((hello.slowed = u), void setTimeout(() => hello.slowed === u && (hello.slowed = undefined), 600_000).unref()) });
   refreshOnStart(dataDir);
   // D539: the keys Ducter keeps on this computer for its tasks here (copied with the person's Go).
   const keptKeys = runnerMod.createKeyShelf({ dataDir });

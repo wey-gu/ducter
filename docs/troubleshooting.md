@@ -75,7 +75,8 @@ memory and no swap runs out sooner; adding swap, or running heavy tasks on anoth
 On a Linux computer, a task's build can keep the disk so busy that Ducter there can't answer. When the build runs as
 a systemd unit of its own in the task's folder, Ducter pauses it a few seconds at a time until there is room again.
 That starts once Ducter has noticed, usually within a minute. The build goes on more slowly, and nothing it did is
-lost; a test with a time limit may fail because of the pauses. Any other program is left alone. `ducter doctor` names
+lost; a test with a time limit may fail because of the pauses. A server a
+task started for you that way in its folder counts as the task's too. Any other program is left alone. `ducter doctor` names
 the build under **Server memory (RAM)**, and the task is told, so it can work in smaller parts.
 
 ### A task says "Couldn't start"

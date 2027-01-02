@@ -65,9 +65,9 @@ function machine() {
   };
   const clock = { t: Date.parse("2027-01-02T09:00:00Z") };
   /** The shell as it acts, by this clock: armed at once, 4 s paused, then a run. */
-  const shells: { unit: string; run: number; said: string[]; at: number; over?: () => void }[] = [];
+  const shells: { unit: string; run: number; said: string[]; at: number; over?: () => void; gone: () => void }[] = [];
   const shell: typeof turns = (unit, armed, over) => {
-    const s = { unit, run: 1, said: [] as string[], at: clock.t, over: () => void ((s.over = undefined as never), put(`${unit}/cgroup.freeze`, "0\n"), over()) };
+    const s = { unit, run: 1, said: [] as string[], at: clock.t, over: () => void ((s.over = undefined as never), put(`${unit}/cgroup.freeze`, "0\n"), over(false)), gone: () => void ((s.over = undefined as never), over(true)) };
     order.push("shell");
     shells.push(s);
     put(`${unit}/cgroup.freeze`, "1\n");
@@ -256,6 +256,37 @@ describe("a unit that starves Ducter is held back", () => {
   });
 });
 
+test("a beat over two minutes late is a computer that slept: nobody is measured or held for it", () => {
+  const x = small();
+  x.beat(), x.beat({ late: 121_000, mb: 1200 });
+  expect(x.h.held()).toEqual([]);
+  x.beat({ starved: true });
+  expect(x.h.held()).toHaveLength(1);
+});
+
+test("somebody else starves it: the measuring, which holds the loop, comes at most every ten seconds", () => {
+  const x = small();
+  x.m.proc(700, 1, "backup", { unit: "/system.slice/backup.service", cwd: "/" });
+  let looks = 0;
+  const from = x.m.clock.t;
+  for (let i = 0; i < 20; i++) x.beat({ late: 1000, mb: 0, beside: () => (looks++, x.m.moves(700, 2000)) });
+  expect([looks > 1, looks <= (x.m.clock.t - from) / 10_000 + 1]).toEqual([true, true]);
+});
+
+test("a shell that is gone with the unit still paused: it stays on record, and is let go as soon as that takes", () => {
+  const x = small();
+  starve(x);
+  const record = () => JSON.parse(x.m.files.get(`/h/.ducter/${heldFile("home")}`)!);
+  const w = x.m.fs.write;
+  x.m.fs.write = (p, s) => !p.endsWith("cgroup.freeze") && w(p, s);
+  x.m.shells[0]!.gone();
+  x.beat();
+  expect([x.h.held(), x.m.frozen(), record()]).toEqual([[], true, [`${CG}${UNIT}`]]);
+  x.m.fs.write = w;
+  x.beat();
+  expect([x.m.frozen(), record()]).toEqual([false, []]);
+});
+
 test("a full disk: nothing is paused that isn't on record; tried once a minute, said once", () => {
   const x = small();
   const w = x.m.fs.write;
@@ -334,6 +365,31 @@ describe("the shell itself", () => {
       expect(await until(over)).toBe(true);
       expect(is()).toBe("1");
     }, "1"));
+
+  /** The shell of a folder, by its command line. */
+  const pidOf = (dir: string) => Number(Bun.spawnSync(["pgrep", "-f", `sh ${dir}/`]).stdout.toString().split("\n")[0]);
+
+  test("killed outright, its own pause is let go, and somebody else's is not", async () => {
+    for (const was of ["0", "1"])
+      await lab(async ({ dir, is, begin, over }) => {
+        await begin(30);
+        expect(await until(() => is() === "1")).toBe(true);
+        process.kill(pidOf(dir), "SIGKILL");
+        expect(await until(over)).toBe(true);
+        expect(is()).toBe(was);
+      }, was);
+  });
+
+  // Linux, where one process can be given a limit; root has none.
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0 || !Bun.which("prlimit"))("no process left for its sleep: the unit isn't left paused", () =>
+    lab(async ({ dir, is, begin, over }) => {
+      await begin(1);
+      expect(await until(() => is() === "1")).toBe(true);
+      expect(await until(() => is() === "0")).toBe(true);
+      expect(Bun.spawnSync(["prlimit", `--pid=${pidOf(dir)}`, "--nproc=1"]).exitCode).toBe(0);
+      expect(await until(over)).toBe(true);
+      expect(is()).toBe("0");
+    }));
 
   test("its Ducter gone, it lets go by the end of the pause and ends", () =>
     lab(async ({ dir, is }) => {

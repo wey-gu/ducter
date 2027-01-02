@@ -73,7 +73,7 @@ func TestWriteBatchCard(t *testing.T) {
 			{name: "open20", n: 20, want: []string{L.T("wl.n", 20)}},
 			{name: "item", n: 12, open: 5, want: []string{batchBooks[lang][4][1], L.T("wl.n", 12)}},
 			{name: "writing", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, nil, 5)}, want: []string{L.T("wl.going", 5, 12)}, not: []string{L.T("wl.all", 12)}},
-			{name: "all", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, nil, 12), Ended: true}, want: []string{L.T("wl.all", 12)}, not: []string{batchBooks[lang][0][0]}},
+			{name: "all", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, nil, 12), Ended: true}, want: []string{L.T("wl.all", 12), map[i18n.Lang]string{i18n.ZH: "加这 12 条", i18n.EN: "Add all 12"}[lang]}, not: []string{batchBooks[lang][0][0]}},
 			{name: "some", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, map[int]string{3: "failed"}, 12), Ended: true}, want: []string{L.T("wl.went", 11), L.T("wl.refused", 1), L.T("wl.s.failed")}, not: []string{L.T("wl.all", 12)}},
 			{name: "unclear", n: 12, run: &protocol.WriteListRun{Came: batchCame(12, map[int]string{1: "failed", 2: "lost", 3: "left", 4: "left", 5: "left", 6: "left", 7: "left", 8: "left", 9: "left", 10: "left", 11: "left"}, 12), Ended: true, Stopped: "errors"}, want: []string{L.T("wl.went", 1), L.T("wl.unsure", 1), L.T("wl.left", 9), autospace(L.T("wl.stop.errors"))}, not: []string{L.T("wl.all", 12)}},
 		} {

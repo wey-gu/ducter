@@ -801,6 +801,10 @@ textarea,
 .boot-wait.static > * {
   animation-delay: 3s;
 }
+/* D1319: no 0.7 MB face for a line that leaves as the code arrives: asked for now, it only made the code later. */
+.boot-wait.static h1 {
+  font-family: var(--font);
+}
 /* D543: the static ground is only ever the page's whole content; beside anything the app drew it
    is gone (main.tsx removes it on the first draw; this holds even if a draw path ever misses it). */
 #app > .boot-wait.static:not(:only-child) {

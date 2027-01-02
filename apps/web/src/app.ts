@@ -41,7 +41,7 @@ import { isLayerEntry } from "./layer-history.ts";
 import { haptic, inApp, nativeCall, nativeInfo, tellReach, tellWays } from "./native.ts";
 import { copy } from "./conv-copy.ts";
 import { applyLend, LEND_WAIT_MS, lendError, type LendKind, type LendState } from "./lend-view.ts";
-import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage, placeOf, Store, title, windowAsk, type DecisionState, type Entry } from "./store.ts";
+import { attention, doneTodayOf, finished, LANE, laneOf, looksSecret, olderPage, placeOf, Store, title, windowAsk, type DecisionState, type Entry, taskOf } from "./store.ts";
 import { harnessName, learnModelLabels, modelName, noteAgentNames, shownDeviceName, spoken, stamp, withoutStaleAgentUpdate, withoutStaleFailure } from "./format.ts";
 import { noteAcpAgents } from "./coin.tsx";
 import { canFillNow, currentSplit, wideNow } from "./fold.ts";
@@ -1631,6 +1631,12 @@ class AppState {
       return this.changed();
     }
     const before = new Map([...this.S.tasks].map(([id, t]) => [id, attention(t)]));
+    // D1319: a state or a report of a task whose steps aren't sent here follows steps this page doesn't hold.
+    if (f.t === "events" && this.stepsSaid !== undefined && this.stepsSaid !== "all")
+      for (const ev of f.events) {
+        const t = ev.stream === "channel" ? undefined : this.S.tasks.get(taskOf(ev));
+        if (t && t.id !== this.stepsSaid && !stepOf(ev)) this.S.missedSome(t);
+      }
     this.S.apply(f);
     if (this.heldAnswers.size) this.dropSettledAnswers();
     // D866: a device's own setting said from this page changes it here.
@@ -1765,6 +1771,8 @@ class AppState {
     if (f.t === "events") for (const ev of f.events) if (!this.livingAway.has(ev.seq) && (ev.kind === "living_msg" || ev.kind === "away_line")) this.livingAway.set(ev.seq, (ev.seq <= this.S.headSeq && ev.seq > this.S.readUpTo) || (typeof document === "object" && document.hidden));
     this.followUserLanguage();
     this.drainActionResults();
+    // D1319: a task on screen had steps that weren't sent: its history brings them.
+    if (f.t === "events" && f.missed) for (const id of new Set(f.events.map(stepOf))) if (id && this.S.open.has(id)) this.history(id);
     if (f.t === "events" && f.events.length && f.events.every((e) => ((id) => id && !this.S.open.has(id))(stepOf(e)))) return this.changedSoon();
     this.changed();
   }
@@ -4538,6 +4546,7 @@ class AppState {
     this.openedLately(id);
     if (!t?.historyLoaded) void this.hydrateTask(id);
     if (!this.S.welcomed) return;
+    this.saySteps(); // D1319: first, so nothing falls between the history and the steps after it
     // D1068: the newest window first (unless it is here or on its way), then the session index
     // (D320: all of it, or from its last turn after a new socket), so a task opened the first
     // time never waits behind its index being made on the home.

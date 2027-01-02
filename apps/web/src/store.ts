@@ -300,7 +300,7 @@ export function agedOut(t: Task, now = Date.now()): boolean {
   return (finished(t) || ended(t)) && now - Date.parse(t.card?.updatedAt ?? t.events.at(-1)?.ts ?? "") > 24 * 3600_000;
 }
 
-function taskOf(ev: LogEvent): string {
+export function taskOf(ev: LogEvent): string {
   const b = ev.body as { taskId?: string };
   if (["task_open", "task_state", "task_event", "report", "checkpoint", "body_selected"].includes(ev.kind) && b.taskId) return b.taskId;
   return ev.stream.startsWith("task:") ? ev.stream.slice(5) : "";
@@ -1354,7 +1354,7 @@ export class Store {
   }
 
   /** What came after the task's last event here may be missing: asked again when it opens (D284, D1319). */
-  private missedSome(t: Task) {
+  missedSome(t: Task) {
     t.histStale = t.histStale || t.historyLoaded;
     // D320: what is held runs to its last event, no further.
     const last = t.events.at(-1)?.seq ?? 0;

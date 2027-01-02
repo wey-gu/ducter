@@ -83,3 +83,39 @@ test("the page's language is written only when it changes: each write has the br
   expect(main).toContain("if (document.documentElement.lang !== A.L.style.intl) document.documentElement.lang = A.L.style.intl;");
   expect(main.match(/documentElement\.lang = /g)?.length).toBe(1);
 });
+
+test("the pebbles beside a message are made only where app.css would show them: with a mouse", () => {
+  const reply = readFileSync(join(import.meta.dir, "../src/reply.tsx"), "utf8");
+  const css = readFileSync(join(import.meta.dir, "../static/app.css"), "utf8");
+  const where = "(hover: hover) and (pointer: fine)";
+  expect(reply).toContain(`matchMedia("${where}")`);
+  expect(reply).toContain("if (!k || !pointerHovers()) return null;");
+  // The one place that shows them: another would show nothing on a phone.
+  const shown = [...css.matchAll(/\n *\.hover-reply \{[^}]*display: (?!none)/g)];
+  expect(shown.length).toBe(1);
+  expect(css.slice(0, shown[0]!.index).match(/@media [^{]+/g)!.at(-1)!.trim()).toBe(`@media ${where}`);
+});
+
+test("what a page wasn't sent is asked for: by the task on screen at once, and by a result once it is shown", () => {
+  g.matchMedia = () => ({ matches: false });
+  const asked: string[] = [];
+  Object.assign(A, { S: new Store(), sheet: null, live: undefined, homeCan: ["steps_for"], route: { name: "conv" }, stepsSaid: undefined });
+  A.S.welcomed = true;
+  A.send = ((f: { t: string; taskId?: string }) => void asked.push([f.t, f.taskId].filter(Boolean).join(" "))) as never;
+  for (const id of ["a", "b"]) A.S.apply({ t: "task_history", taskId: id, events: [step(id, 1)], more: false } as never);
+  A.saySteps();
+  // opened again: the home is told first, and the history follows once it says some weren't sent
+  A.route = { name: "task", id: "a" } as never;
+  A.S.open.add("a");
+  asked.length = 0;
+  A.history("a");
+  expect(asked[0]).toBe("steps_for");
+  expect(asked).not.toContain("task_history a");
+  A.receive({ t: "events", events: [step("a", 9)], missed: true });
+  expect(asked).toContain("task_history a");
+  // b worked and finished unseen: its result counts files from the whole of it
+  A.receive({ t: "events", events: [{ ...step("b", 12), kind: "report", body: { taskId: "b", state: "done", summary: "x", questions: [], evidence: [] } } as never] });
+  A.history("b");
+  expect(asked).toContain("task_history b");
+  A.S.open.clear();
+});

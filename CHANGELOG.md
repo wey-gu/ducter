@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.418 - 2027-01-02
+
+<!-- whats-new
+zh: 评审卡片上你点的是哪一份，发出去的就是哪一份
+en: Go on a review card posts exactly the review you were shown
+-->
+
+**Your Go posts what you saw**
+
+- If a review is rewritten while its card is open, Go no longer posts the new one unseen. Ducter says which review changed, and the new one comes on its own.
+- Not now on a review is no longer forgotten after many later ones.
+
 ## 0.1.417 - 2027-01-02
 
 <!-- whats-new

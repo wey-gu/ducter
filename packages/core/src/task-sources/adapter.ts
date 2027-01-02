@@ -40,6 +40,8 @@ export class RateLimited extends Error {
 
 export interface WriteResult {
   ok: boolean;
+  /** Nobody knows whether it is there: no clear answer came, now or the last time (then nothing was written now). */
+  unsure?: true;
   /** What the app gave back (a comment's address). */
   link?: string;
   /** A short reason in English (Details only), or one of the known refusals below. */

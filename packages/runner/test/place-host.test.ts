@@ -711,6 +711,7 @@ const ONE_SIDE: Record<string, string> = {
   "HarnessSession.took": "a link's: session-link.test.ts",
   "HarnessSession.older": "a link's: below",
   "HarnessSession.look": "a link's: below",
+  "HarnessSession.openMs": "a link's: open-fast-d1321.test.ts",
 };
 
 /** The computer's own ops, that core calls by name (New task, projects, checks, merging a PR). */

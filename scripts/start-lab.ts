@@ -91,7 +91,7 @@ if (what === "make") {
     DUCTER_HOST: "127.0.0.1",
     DUCTER_MEMORY: "off",
     DUCTER_BRIDGE: "off",
-    DUCTER_OUTSIDE: "off",
+    DUCTER_OUTSIDE: "0",
     DUCTER_UPDATE_CHECK: "off",
     DUCTER_SAVED_KEY: "file",
     DUCTER_PUSH: "off",

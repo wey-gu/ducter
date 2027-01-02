@@ -6,6 +6,8 @@
 // closed there, and writes back only a comment, a close or a tick, each behind the person's Go or a
 // standing go they accepted, each in the Log (Done for you). Nothing outside ever starts work by
 // itself: new to-dos are offered (or taken only under the standing go the person said yes to).
+import type { ByRule } from "../their-word.ts";
+import { createSteps, KEPT_TEXT, type Step, type Steps } from "../steps.ts";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -168,8 +170,10 @@ export interface TaskSourcesDeps {
   computer?: () => string | undefined;
   /** Tell a task something in Ducter's words (runner.send(..., "ducter")). */
   tell?: (taskId: string, text: string) => void;
+  /** D1282: the one record of every step that leaves. */
+  steps?: Steps;
   /** D413: what the person said may go without asking (不用问我的): the review posting it covers. */
-  standing?: { allows(ref: string): StandingView | undefined; firstUse(id: string): boolean; allowsComment?(ref: string): StandingView | undefined; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
+  standing?: { byRule: ByRule; allows(ref: string, taskId?: string): StandingView | undefined; firstUse(id: string): boolean; /** D1282: read before it is used; why it is asked all the same. */ settled?(ref: string, taskId?: string): Promise<void>; settledComment?(ref: string): Promise<void>; doubt?(step: "pr_review" | "issue_comment", ref: string, taskId?: string): string; allowsComment?(ref: string): StandingView | undefined; /** D601: a review round's card's Always post. */ dress?(d: Bodies["decision"]): import("@ducter/protocol").AlwaysAsk | undefined };
   /** Stop a task (Go on "closed there; stop?"). */
   stop?: (taskId: string) => Promise<void>;
   /** Today in the person's zone (the Tasks ✅ date). */
@@ -271,6 +275,7 @@ const newId = () => `src_${randomBytes(4).toString("hex")}`;
 const SAID = {
   zh: {
     // research/244 rule 4: every card names its to-do in words, its title before any number.
+    maybe: "上次没等到明确的回应，可能已经发出去了。",
     commentQ: "在 {where}{label}「{title}」下留言？",
     closeQ: "在 {where}{label}「{title}」下留言并关掉它？",
     commentGo: "留言",
@@ -300,6 +305,7 @@ const SAID = {
     reviewGoMany: "去 review",
   },
   en: {
+    maybe: "There was no clear answer last time, so this may already be there. ",
     commentQ: "Comment on {where}{label} “{title}”?",
     closeQ: "Comment on {where}{label} “{title}” and close it?",
     commentGo: "Comment",
@@ -458,28 +464,59 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
   };
 
   const decision = (body: Bodies["decision"]) => d.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
-  const srcCard = (decisionId: string): Bodies["decision"] | undefined => {
+  const srcCardAt = (decisionId: string) => {
     // The newest alone: asked at every answer, and a read that looks for more goes through every card (D1316). A later card
     // may name this one inside it (an answer it goes by): it is passed over.
     const before = (beforeSeq?: number) => d.log.read({ kinds: ["decision"], text: `"decisionId":${JSON.stringify(decisionId)}`, ...(beforeSeq ? { beforeSeq } : {}), limit: 1 })[0];
     let e = before();
     while (e && (e.body as Bodies["decision"]).decisionId !== decisionId) e = before(e.seq);
-    const b = e?.body as Bodies["decision"] | undefined;
-    return b?.src ? b : undefined;
+    return e;
+  };
+  const srcCard = (decisionId: string): Bodies["decision"] | undefined => ((b) => (b?.src ? b : undefined))(srcCardAt(decisionId)?.body as Bodies["decision"] | undefined);
+  const steps = d.steps ?? createSteps({ log: d.log });
+  /** The comment (or close) a task's open cards ask for went by itself: those cards are over, as they had let it. */
+  const closeWent = (item: SourceItemRef, taskId: string) => {
+    for (const e of d.log.read({ kinds: ["decision"], text: item.ref, limit: 200 })) {
+      const b = e.body as Bodies["decision"];
+      if (b.src?.kind !== "write" || b.src.taskId !== taskId || b.src.item.ref !== item.ref || b.src.close || !steps.went({ on: "source", op: "comment", ref: item.ref, taskId, text: b.src.text }, e.seq)) continue;
+      if (!d.log.read({ kinds: ["decision_resolved"], text: b.decisionId, limit: 20 }).some((x) => (x.body as Bodies["decision_resolved"]).decisionId === b.decisionId)) d.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.decisionId, option: "hold", by: "ended", settled: true, posted: true } });
+    }
   };
 
+  // At a start: a comment or a review that was on its way when Ducter stopped may be there; who asked hears it, as of one that failed.
+  // The newest 5,000 lines in one read, however many were ever sent (D1318).
+  const ways = new Map<string, LogEvent>();
+  for (const e of d.log.read({ kinds: ["source_write"], limit: 5000 })) if ((e.body as Bodies["source_write"]).callId) ways.set((e.body as Bodies["source_write"]).callId!, e);
+  for (const e of ways.values()) {
+    const b = e.body as Bodies["source_write"];
+    if (b.state !== "sending") continue;
+    d.log.append({ stream: e.stream, origin: "system", kind: "source_write", body: { ...b, state: "failed", lost: true, error: "Ducter stopped while it was being sent" } });
+  }
+
   // ---------- writes: the only path out ----------
-  async function write(item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }): Promise<WriteResult> {
+  async function write(item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string; /** Where in the Log its asker began, when no card asked. */ since?: number }): Promise<WriteResult> {
     const s = byId(item.source);
-    let r: WriteResult;
-    if (!s) r = { ok: false, error: "that to-do source was removed" };
-    else
+    // Said twice, a comment or a review stands there twice: gone since its card was made (or its asker began), or maybe there
+    // from a try that was cut, it isn't written again by itself. A close or a tick changes nothing the second time.
+    const twice = op === "comment" || op === "review";
+    const step: Step = { on: "source", op, ref: item.ref, ...(how.taskId ? { taskId: how.taskId } : {}), ...(how.text ? { text: how.text } : {}) };
+    if (twice && how.by === "rule" && steps.cut(step)) return { ok: false, unsure: true, error: "it was tried before and no clear answer came back, so it may be there already" };
+    const from = (how.decisionId ? srcCardAt(how.decisionId)?.seq : undefined) ?? how.since ?? d.log.head();
+    if (!twice) return writeNow(s, item, op, how);
+    const got = await steps.once(step, from, () => writeNow(s, item, op, how, `sw_${randomBytes(6).toString("hex")}`));
+    if ("ran" in got) return got.ran;
+    return got.went.state === "done" ? { ok: true, ...(got.went.link ? { link: got.went.link } : {}) } : { ok: false, unsure: true, error: "it was tried before and no answer came back" };
+  }
+  async function writeNow(s: Stored | undefined, item: SourceItemRef, op: SourceOp, how: Parameters<typeof write>[2], callId?: string): Promise<WriteResult> {
+    const answer = async (): Promise<WriteResult> => {
+      if (!s) return { ok: false, error: "that to-do source was removed" };
       try {
-        r = await adapterOf(s).write(item.ref, op, how.text);
+        return await adapterOf(s).write(item.ref, op, how.text);
       } catch (err) {
-        r = { ok: false, error: (err as Error).message.slice(0, 200) };
+        return { ok: false, ...(callId ? { unsure: true as const } : {}), error: (err as Error).message.slice(0, 200) };
       }
-    d.log.append({
+    };
+    const line = (state: Bodies["source_write"]["state"], r?: WriteResult) => d.log.append({
       stream: "channel",
       origin: "system",
       kind: "source_write",
@@ -487,17 +524,23 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
         source: item.source,
         item,
         op,
-        state: r.ok ? "done" : "failed",
+        state,
+        ...(callId ? { callId } : {}),
         by: how.by,
         ...(how.decisionId ? { decisionId: how.decisionId } : {}),
         ...(how.taskId ? { taskId: how.taskId } : {}),
         ...(how.standing ? { standing: how.standing } : {}),
         ...(how.said ? { said: how.said.slice(0, 120) } : {}),
-        ...(how.text ? { text: how.text.slice(0, 600) } : {}),
-        ...(r.link ? { link: r.link } : {}),
-        ...(r.error ? { error: r.refused ? `${r.refused}: ${r.error}` : r.error } : {}),
+        ...(how.text ? { text: how.text.slice(0, KEPT_TEXT) } : {}),
+        ...(callId ? { words: steps.words(how.text ?? "") } : {}),
+        ...(r?.link ? { link: r.link } : {}),
+        ...(r?.unsure ? { lost: true as const } : {}),
+        ...(r?.error ? { error: r.refused ? `${r.refused}: ${r.error}` : r.error } : {}),
       },
     });
+    if (callId) line("sending");
+    const r = await answer();
+    line(r.ok ? "done" : "failed", r);
     // D359: the pile's count ticks down at once (557 → 556); the next look counts it again for real.
     if (r.ok && (op === "close" || op === "tick")) {
       const x = status.get(item.source);
@@ -789,6 +832,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
   const fromPile = new Set<string>();
   const okSources = () => st.sources.filter((s) => status.get(s.id)?.state === "ok" && (s.kind === "github" || s.kind === "obsidian"));
   const pile = createPile({
+    maybeThere: (ref, text) => steps.cut({ on: "source", op: "review", ref, text }),
     dataDir: d.dataDir,
     log: d.log,
     tasks: d.tasks,
@@ -838,7 +882,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
           if (items[0]) api!.bind(taskId, items[0], "you");
         },
         write: (item, op, how) => write(item, op, how),
-        ...(d.standing?.allowsComment ? { commentAllowed: (ref: string) => d.standing!.allowsComment!(ref) } : {}),
+        ...(d.standing?.allowsComment ? { byRule: d.standing.byRule, commentSettled: async (ref: string) => d.standing!.settledComment?.(ref), commentDoubt: (ref: string) => d.standing!.doubt?.("issue_comment", ref) ?? "", commentAllowed: (ref: string) => d.standing!.allowsComment!(ref) } : {}),
         checks: async (prRef) => {
           const s = okSources().find((x) => x.kind === "github");
           const a = s ? adapterOf(s) : undefined;
@@ -924,7 +968,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
         d.tell?.(
           src.taskId,
           r.option === "go"
-            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} couldn't be posted` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
+            ? `[Ducter] The person said Go: ${res.done} review${res.done === 1 ? "" : "s"} went to GitHub${res.failed ? `, ${res.failed} not confirmed as posted` : ""}${res.changed ? `, ${res.changed} ${res.changed === 1 ? "was" : "were"} rewritten after that card was made and not posted: the new one comes on its own` : ""}. Don't post them yourself.${r.always && card.always ? ` They also tapped "Always post": from now on Ducter posts what your review_report drafts in ${card.always.where.join(", ")} without asking, and asks only for the rest; don't ask about them.` : ""} Carry on with your rounds.`
             : "[Ducter] The person held the drafted reviews: nothing was posted. They stay drafted on those pull requests; don't post them yourself.",
         );
       return;
@@ -1212,17 +1256,28 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
       const close = p.close === true;
       const lang = p.lang ?? langOf(c);
       // Under the standing go: comment (and close, if the person chose that) without a card.
-      if (s.whenDone === "comment" || s.whenDone === "close") {
+      const since = d.log.head();
+      const own = { id: `source:${s.id}`, text: "Say on the issue what was done, without asking me first", createdAt: "" };
+      const step = `comment on ${item.ref}${close && s.whenDone === "close" ? " and close it" : ""}, saying what was done`;
+      const kept = s.whenDone !== "comment" && s.whenDone !== "close" ? undefined : !d.standing ? { holds: () => true, yet: async () => true } : await d.standing.byRule({ taskId: c!.taskId, acts: ["progress_comment"], q: { question: `Comment on ${item.ref}?`, does: "Comment", step, one: true, same: (b) => b.src?.kind === "write" && b.src.item.ref === item.ref }, afterDone: true, go: () => (s.whenDone === "comment" || s.whenDone === "close" ? own : undefined) });
+      if (kept?.holds()) {
         const wrote: { op: SourceOp; link?: string }[] = [];
-        const r = await write(item, "comment", { by: "rule", taskId: c!.taskId, text });
+        const r = await write(item, "comment", { by: "rule", taskId: c!.taskId, text, since });
+        if (r.unsure) {
+          const body = writeCard(item, text, close, c!.taskId, lang);
+          decision({ ...body, question: `${SAID[lang].maybe}${body.question}` });
+          return { ok: true, decisionId: body.decisionId };
+        }
+        if (r.ok) closeWent(item, c!.taskId);
         if (!r.ok) return { ok: false, error: r.error ?? "couldn't comment" };
         wrote.push({ op: "comment", ...(r.link ? { link: r.link } : {}) });
-        if (close && s.whenDone === "close") {
+        const shut = close && s.whenDone === "close" && (await kept.yet());
+        if (shut) {
           const r2 = await write(item, "close", { by: "rule", taskId: c!.taskId });
           if (r2.ok) wrote.push({ op: "close" });
         }
         // Close without the person's say: never. It stays a card.
-        if (close && s.whenDone !== "close") {
+        if (close && !shut) {
           const body = writeCard(item, "", true, c!.taskId, lang);
           // The comment already went: this card only closes.
           decision({ ...body, question: fill(SAID[lang].closeOnlyQ, { where: item.where ?? "", label: item.label, title: item.title }), goLabel: SAID[lang].closeOnlyGo, holdLabel: SAID[lang].leaveOpen });

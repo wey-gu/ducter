@@ -21,6 +21,7 @@
 // (--no-judge): a rule is kept when the scenario's checks pass. Every scenario runs --repeat times
 // (D574: the verdict is the majority). The report goes to
 // packages/partner/eval/results/<date>-rules-recut[-label].md.
+import { scrub } from "../scrub.ts";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -139,7 +140,7 @@ async function main() {
         md.push(`| ${a} | ${x.id} | ${x.pass ? "yes" : "**no**"} | ${x.why.replace(/\|/g, "\\|").slice(0, 300)} |`);
     md.push("", `Per-arm partner-eval files: ${ARMS_RUN.map((a) => runs[a].file.replace(/^.*\//, "")).join(", ")}.`);
     const file = join(RESULTS, `${date}-rules-recut${LABEL ? `-${LABEL}` : ""}.md`);
-    writeFileSync(file, md.join("\n") + "\n");
+    writeFileSync(file, scrub(md.join("\n") + "\n"));
     console.log(`→ ${file}`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });

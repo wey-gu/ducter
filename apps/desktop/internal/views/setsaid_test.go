@@ -261,3 +261,48 @@ func TestSetSaidRuleRemoved(t *testing.T) {
 		}
 	}
 }
+
+// D1282: a permission kept on their words says the step and exactly how wide; Take back sends setting_undo.
+func TestSetSaidKept(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for _, dark := range []bool{false, true} {
+			for _, w := range []int{1000, 1400} {
+				L := i18n.New(lang)
+				pick := func(z, e string) string {
+					if lang == i18n.ZH {
+						return z
+					}
+					return e
+				}
+				app, sent := iaApp(t, lang)
+				app.Local = hints.Open(t.TempDir())
+				app.Status = client.Connected
+				app.Receive(settingsFrame())
+				app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+					d329Ev(1, "user", protocol.KindUserMsg, protocol.UserMsg{Text: pick("检查挂了你直接重跑；acme 的分支也直接推，都别再问我了", "Just rerun checks when they fail, and push acme's branches too. Stop asking me.")}),
+					d329Ev(2, "partner", protocol.KindSettingSaid, protocol.SettingSaid{ID: "standing.kept", Did: "kept", ReplyTo: 1, Kept: &protocol.StandingView{ID: "st_1", Action: "ci_rerun"}}),
+					d329Ev(3, "partner", protocol.KindSettingSaid, protocol.SettingSaid{ID: "standing.kept", Did: "kept", ReplyTo: 1, Kept: &protocol.StandingView{ID: "st_2", Action: "branch_push", Orgs: []string{"acme"}}}),
+					d329Ev(4, "partner", protocol.KindAIMsg, protocol.AIMsg{Text: pick("好，检查挂了我直接重跑，acme 的分支我直接推。", "Will do: I'll rerun failed checks and push acme's branches myself."), ReplyTo: 1}),
+				}})
+				tt := d329Tester(app, w, 760, dark)
+				step, where := app.standingWords(protocol.StandingView{Action: "ci_rerun"})
+				if _, auto := app.standingWords(protocol.StandingView{Action: "branch_push", KeepID: "k1", KeepTitle: "Morning fixes"}); auto != L.T("standing.where.task", "Morning fixes") {
+					t.Fatalf("an Auto's permission reads %q", auto)
+				}
+				_, owner := app.standingWords(protocol.StandingView{Action: "branch_push", Orgs: []string{"acme"}})
+				for _, x := range []string{L.T("setsaid.kept", step), where, owner, L.T("standing.revoke")} {
+					if x == "" || !hasText(tt, x) {
+						t.Fatalf("%s %d: no %q in %q", lang, w, x, tt.Texts())
+					}
+				}
+				setSaidShot(t, tt, fmt.Sprintf("kept-%d", w), dark, lang, L.T("setsaid.kept", step))
+				if err := tt.Click(L.T("standing.revoke")); err != nil {
+					t.Fatal(err)
+				}
+				if u, ok := lastSent[protocol.SettingUndo](*sent); !ok || (u.Seq != 2 && u.Seq != 3) {
+					t.Fatalf("%s: sent %#v", lang, *sent)
+				}
+			}
+		}
+	}
+}

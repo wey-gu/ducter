@@ -5,6 +5,7 @@
 // plan first reads and reports a typed plan, its card turns it into held parts; side by side three at
 // a time; as one task one task that "Fixes" each; review together sends every comment behind one Go.
 // Fake gh, fake model, fake runner: never the real GitHub, never a real model.
+import { wordsAlone } from "./ask-words.ts";
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
@@ -70,12 +71,13 @@ function fakeAsk(calls: { finds: number }): Ask {
 
 /** D395: the author's computers: a server home with no clone, a Mac worker that has it (or none, and the Mac can read it). */
 type Where = { macHas?: string; macReads?: boolean };
-function boot(where?: Where, prs?: Record<string, "open" | "merged" | "closed">) {
+function boot(where?: Where, prs?: Record<string, "open" | "merged" | "closed">, askRead?: (p: string) => Promise<{ text: string }>) {
   const t = tempDir();
   const gh = fakeGh(issues(), { login: "lin-dev" });
   const calls = { finds: 0 };
   let clock = NOW;
   const core = startCore({
+    ...(askRead ? { askRead } : {}),
     dataDir: join(t.dir, "data"),
     port: 0,
     push: false,
@@ -624,7 +626,7 @@ test("D415: a note that asks to comment first: one card, nothing starts; Go comm
   expect(said.some((t) => t.includes("留了言"))).toBe(false);
   const info = b.core.log.read({ stream: "task:t1", kinds: ["subject_info"], limit: 20 }).map((e) => e.body as Bodies["subject_info"]);
   expect(info.at(-1)).toMatchObject({ taskId: "t1", text: "按你说的，先在 #398、#412 下留了言：「我的 ducter agent 要开始做了」，然后开始做。" });
-  const writes = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]);
+  const writes = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending");
   expect(writes.map((w) => [w.op, w.by, w.decisionId])).toEqual([["comment", "go", r.asked], ["comment", "go", r.asked]]);
 });
 
@@ -651,8 +653,43 @@ test("D415: 只开始，不留言 starts without a comment; inside a standing pe
   expect(decisions(b).length).toBe(n);
   expect(b.gh.comments.map((c) => c.number)).toEqual([377]);
   expect(b.gh.comments[0]!.body.startsWith("my agent is on it")).toBe(true);
-  const w = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).at(-1)!;
+  const w = b.core.log.read({ stream: "channel", kinds: ["source_write"], limit: 20 }).map((e) => e.body as Bodies["source_write"]).filter((w) => w.state !== "sending").at(-1)!;
   expect(w).toMatchObject({ op: "comment", by: "rule", standing: expect.any(String) });
+});
+
+test("D1282: said while the comments before a hand-over go out: thanks stops none; a take-back or a hold stops the rest, and the brief and the card name them", async () => {
+  for (const shape of ["one", "side_by_side", "plan"] as const)
+    for (const [what, sent] of [["thanks", 3], ["take-back", 1], ["hold", 1], ["fails", 2]] as const) {
+      const b = boot(undefined, undefined, async (p) => wordsAlone(p, true, "先别留言") ?? { text: "{}" });
+      await sorted(b);
+      const text = "以后在 acme 的 issue 里留言不用问我，直接发";
+      const said = b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
+      b.core.standing.hear(`tool:${said.seq}`, { kind: "grant", action: "issue_comment", orgs: ["acme"], quote: text }, said.ts, said.seq);
+      await until(() => b.core.standing.list().some((s) => s.action === "issue_comment"));
+      if (what === "fails") b.gh.failComment.add("acme/mem#412");
+      let spoke = false;
+      const say = (t: string) => void b.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: t } });
+      const off = b.core.log.subscribe((e) => {
+        if (e.kind !== "source_write" || spoke) return;
+        spoke = true;
+        if (what === "thanks") say("谢谢，辛苦啦");
+        if (what === "hold") say("先别留言了，我自己去说");
+        if (what === "take-back") b.core.standing.revoke(b.core.standing.list()[0]!.id);
+      });
+      await b.ho.hand({ refs: ["acme/mem#398", "acme/mem#412", "acme/mem#377"], shape, note: "先在 issue 里留言说 my agent is on it，再开始" });
+      await b.ho.idle();
+      off();
+      expect([shape, what, b.gh.comments.length]).toEqual([shape, what, sent]);
+      const brief = b.opened[0]!.brief;
+      const line = b.core.log.read({ kinds: ["subject_info"], limit: 50 }).map((e) => (e.body as Bodies["subject_info"]).text ?? "").filter((t) => t.includes("按你说的"));
+      expect([shape, what, line.length]).toEqual([shape, what, 1]);
+      const missed = what === "thanks" ? [] : what === "fails" ? ["#412"] : ["#412", "#377"];
+      if (!missed.length) expect(brief).not.toContain("is not on");
+      for (const m of missed) {
+        expect(brief.split("is not on")[1]!.split("\n")[0]).toContain(m);
+        expect(line[0]!.split("。").at(-2)).toContain(m);
+      }
+    }
 });
 
 test("D415: own subjects: put, find by membership, take out, rename, merge, remove; a re-sort never undoes them", async () => {

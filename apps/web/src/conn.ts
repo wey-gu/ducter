@@ -3,7 +3,7 @@
 // has said welcome. Messages (send, task_send) and answers to cards (decide) don't wait here: the
 // app keeps them in its own outbox (outbox.ts, D543), durable on this device, until the home has
 // them, and sends them again after every welcome (core dedupes by clientId; a closed card says how).
-import type { BrowserScreenHints, ClientFrame, ClientShape, ServerFrame } from "@ducter/protocol";
+import type { BrowserScreenHints, ClientFrame, ClientShape, LetGo, ServerFrame } from "@ducter/protocol";
 import { onHandParts, onHandWith, shapeFromBrowser, type OnHandParts } from "@ducter/protocol";
 
 export interface DeviceRecord {
@@ -161,7 +161,7 @@ const MSG = new Set(["send", "task_send", "decide", "pile_hand"]);
 const ASKS = new Set([...MSG, "task_history", "task_index", "file_open", "wb"]);
 /** D532 (the Mac's D520): quick at first, at most 5 s apart, 15 s once down for a minute; ±20%
  *  jitter, so devices behind one proxy don't all knock at once when their home comes back. */
-const BACKOFF = [500, 1000, 2000, 4000, 5000];
+const BACKOFF = [500, 500, 1000, 2000, 4000, 5000]; // D1324: three tries before anything is said (LINK_QUIET_MS)
 const BACKOFF_LONG = 15_000;
 const LONG_DOWN = 60_000;
 export const backoff = (attempt: number, downFor: number, rand = Math.random, seen = false) => {
@@ -190,11 +190,31 @@ export const patience = (base: number, slowest: number, missed = 0) => Math.min(
 export const FRESH_DIAL_MS = 1_000;
 /** ...and has this long to open. */
 export const YOUNG_DIAL_MS = 2_500;
+/** D1324: coming back, or the network back: an open socket has this long to answer (a slow home's longer, as ever). */
+export const BACK_PROBE_MS = 2_500;
+/** A wait that ends this late ran out while the page was asleep or busy: it says nothing of the line. */
+const LATE_MS = 1_000;
+/** A socket gone this soon after they came back went while they were away. */
+const JUST_BACK_MS = 5_000;
 
 /** D284: the page can unzip a gzipped frame (Safari 16.4+, every current browser). */
 const CAN_GUNZIP = typeof DecompressionStream !== "undefined";
-/** A gzipped frame's JSON. */
-export const gunzip = (buf: ArrayBuffer): Promise<string> => new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+/** A gzipped frame's JSON, straight from its bytes. D1324: never through a Blob: WebKit reads one as a load of the
+ *  page, and a reload of the page cancels every load the moment it starts ("The I/O read operation failed"). */
+export const gunzip = async (buf: ArrayBuffer): Promise<string> => {
+  const z = new DecompressionStream("gzip");
+  const w = z.writable.getWriter();
+  // A bad frame fails the read below; its writes failing too is the same news.
+  w.write(new Uint8Array(buf)).catch(() => {});
+  w.close().catch(() => {});
+  const r = z.readable.getReader();
+  const words = new TextDecoder();
+  for (let s = ""; ; ) {
+    const { done, value } = await r.read();
+    if (done) return s + words.decode();
+    s += words.decode(value, { stream: true });
+  }
+};
 
 export class Connection {
   status: ConnStatus = "connecting";
@@ -205,6 +225,11 @@ export class Connection {
   /** D1183: a frame this page got and couldn't take, for the next hello; and frames asked for unzipped since. */
   notTaken = "";
   private plain = false;
+  /** D1324: why the last socket that was welcomed went (or how this page began), said in the next hello. */
+  private why: LetGo | "" = globalThis.performance?.getEntriesByType?.("navigation").some((n) => (n as PerformanceNavigationTiming).type === "reload") ? "reloaded" : "opened";
+  /** The page is behind (hidden), and when it last came to the front. */
+  private behind = false;
+  private backAt = 0;
   private welcomed = false;
   /** #382: the hellos said on this socket that no welcome has answered yet. The home answers each
    *  hello with one welcome, in order, so a welcome that leaves one owed answers an earlier hello
@@ -297,8 +322,13 @@ export class Connection {
   };
 
   /** Coming back to the phone: reconnect now instead of waiting out the backoff. */
-  private wake = () => {
-    if ((typeof document === "object" && document.visibilityState === "hidden") || this.stopped) return;
+  private wake = (e?: Event) => {
+    if (typeof document === "object" && document.visibilityState === "hidden") return void (this.behind = true);
+    if (this.stopped) return;
+    if (this.behind || e) this.backAt = Date.now();
+    // D1324: down while nobody looked isn't a long outage on screen: what is said of it counts from now.
+    if (this.behind && this.downSince) this.downSince = Date.now();
+    this.behind = false;
     if (!this.ws || this.ws.readyState === WebSocket.CLOSED) this.retryNow();
     // D1320: a dial still without its welcome was made before they came back, maybe into a network that is gone:
     // it is let go, and what it taught about waiting with it. Left alone, it held the page for up to 45 s, and
@@ -308,7 +338,7 @@ export class Connection {
       const anew = () => {
         this.missed = this.slowest = 0;
         this.unopened = false;
-        this.abandon(ws);
+        this.abandon(ws, "came back");
         this.retryNow();
       };
       if (Date.now() - this.dialAt >= FRESH_DIAL_MS) return anew();
@@ -317,16 +347,16 @@ export class Connection {
       this.young = setTimeout(() => this.ws === ws && !this.stopped && ws.readyState === WebSocket.CONNECTING && anew(), YOUNG_DIAL_MS);
     }
     // D543: an open socket after a sleep may be half-open (nothing closes it): it proves itself.
-    else if (this.ws.readyState === WebSocket.OPEN) this.probe();
+    else if (this.ws.readyState === WebSocket.OPEN) this.probe(Math.min(this.waits.probe, BACK_PROBE_MS));
   };
 
-  /** D532: the network came back: a socket from before it went may be dead while it looks open. */
-  private online = () => {
+  /** D532: the network came back: a socket from before it went may be dead while it looks open. D1324: or alive, and
+   *  only quiet (an idle one hears a pong every 15 s): it is asked, never cut for its silence. */
+  private online = (e?: Event) => {
     if (this.stopped) return;
     this.missed = 0;
     this.unopened = false; // a new network: a dial into it starts from the plain wait
-    if (this.ws?.readyState === WebSocket.OPEN && Date.now() - this.heardAt > 5_000) return void this.abandon(this.ws);
-    this.wake();
+    this.wake(e);
   };
 
   private young?: ReturnType<typeof setTimeout>;
@@ -350,10 +380,13 @@ export class Connection {
 
   private listen(ws: WebSocket, ms: number) {
     clearTimeout(this.probing);
+    const wait = patience(ms, this.slowest);
+    const due = Date.now() + wait;
     this.probing = setTimeout(() => {
-      this.probing = undefined;
-      if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.abandon(ws);
-    }, patience(ms, this.slowest));
+      // D1324: its answer may be waiting behind this very timer: asked once more.
+      if (Date.now() - due > LATE_MS) return (this.probing = undefined), this.probe(ms);
+      this.abandon(ws, Date.now() - this.backAt < wait + JUST_BACK_MS ? "no answer on return" : "no answer");
+    }, wait);
   }
 
   /** Pings sent and pongs heard on this socket (they come in order), and the pong that ends the probe. */
@@ -394,10 +427,10 @@ export class Connection {
         this.helloWait = setTimeout(() => {
           if (this.welcomed || this.ws !== ws) return;
           this.missed++;
-          this.abandon(ws);
+          this.abandon(ws, "no welcome");
         }, patience(this.waits.welcome, this.slowest, this.missed));
       }
-      ws.send(JSON.stringify({ ...this.hello(), ...(CAN_GUNZIP && !this.plain ? { gzip: true } : {}), changes: true })); // D1095
+      ws.send(JSON.stringify({ ...this.hello(), ...(CAN_GUNZIP && !this.plain ? { gzip: true } : {}), ...(this.why ? { why: this.why } : {}), changes: true })); // D1095
       if (this.ws === ws) this.helloOwed++;
     };
     clearTimeout(this.helloWait);
@@ -406,7 +439,7 @@ export class Connection {
       // D1320: never opened, so it tells nothing of a slow home (one that comes free opens whichever dial is
       // there then): the next dials get twice as long, for a very slow line, and never more.
       this.unopened = true;
-      this.abandon(ws);
+      this.abandon(ws, "no welcome");
     }, this.waits.welcome * (this.unopened ? 2 : 1));
     ws.onmessage = (m) => {
       this.heardAt = Date.now();
@@ -426,7 +459,7 @@ export class Connection {
           // It then asks for plain frames, so a page that can't unzip at all still hears everything.
           const text = typeof data === "string" ? data : await gunzip(data).catch((e) => void (this.notTaken = `a frame didn't unzip: ${String(e?.message ?? e).slice(0, 80)}`));
           if (this.ws !== ws) return;
-          if (text === undefined) return (this.plain = true), this.abandon(ws);
+          if (text === undefined) return (this.plain = true), this.abandon(ws, "bad frame");
           this.take(text);
         })
         .catch((err) => {
@@ -443,19 +476,23 @@ export class Connection {
    * let go at once: close() on a half-open socket waits for a closing handshake that never comes
    * (Chrome held it 5 s to a minute in the measurements), so the page carries on as if it closed.
    */
-  private abandon(ws: WebSocket) {
+  private abandon(ws: WebSocket, why: LetGo) {
     if (this.ws !== ws) return;
     ws.onmessage = null;
     try {
       ws.close();
     } catch {}
-    this.closed(ws);
+    this.closed(ws, why);
   }
 
   private helloWait?: ReturnType<typeof setTimeout>;
 
-  private closed(ws: WebSocket) {
+  private closed(ws: WebSocket, why?: LetGo) {
     if (this.ws !== ws) return;
+    const hidden = typeof document === "object" && document.visibilityState === "hidden";
+    this.why ||= why ?? (hidden || Date.now() - this.backAt < JUST_BACK_MS ? "put away" : "dropped");
+    // D1324: somebody waits on this socket's answer (they came back, sent, opened something): dialled again at once.
+    const waited = !!this.probing && this.welcomed;
     // Let go: its own close event, if it ever comes, is no longer this page's business.
     this.ws = undefined;
     clearTimeout(this.helloWait);
@@ -468,7 +505,7 @@ export class Connection {
     if (!this.downSince) this.downSince = Date.now();
     this.setStatus(this.attempt === 0 && this.status === "connecting" ? "connecting" : "offline");
     // D1057: a home that said it is restarting is dialled every second for a few minutes.
-    const wait = Date.now() < this.backSoon ? Math.round(1000 * (0.8 + 0.4 * Math.random())) : backoff(this.attempt++, Date.now() - this.downSince, Math.random, typeof document === "object" && document.visibilityState === "visible");
+    const wait = waited ? 0 : Date.now() < this.backSoon ? Math.round(1000 * (0.8 + 0.4 * Math.random())) : backoff(this.attempt++, Date.now() - this.downSince, Math.random, typeof document === "object" && document.visibilityState === "visible");
     this.nextAt = Date.now() + wait;
     this.timer = setTimeout(() => ((this.nextAt = 0), this.open()), wait);
     if (refused) this.onRefused?.();
@@ -500,6 +537,7 @@ export class Connection {
       this.welcomed = true;
       clearTimeout(this.helloWait);
       this.attempt = 0;
+      this.why = "";
       this.downSince = 0;
       this.nextAt = 0;
       // D1057: back after a restart: a later drop is a plain one again.
@@ -532,7 +570,7 @@ export class Connection {
       const late = now - this.dueAt > LIVE_EVERY + 10_000;
       this.dueAt = now;
       if (late) this.heardAt = now;
-      else if (now - this.heardAt > LIVE_DEAD) return this.abandon(ws);
+      else if (now - this.heardAt > LIVE_DEAD) return this.abandon(ws, "silent");
       this.ping(ws);
     }, LIVE_EVERY);
   }
@@ -550,10 +588,11 @@ export class Connection {
       return; // a message goes out from the app's pending list after the welcome
     }
     if (this.ws?.readyState === WebSocket.OPEN) {
+      // D543: something the person waits on goes out: within PROBE_MS the socket shows it is alive. D1324: asked
+      // just before it, or the pong stands behind the whole answer, and a slow line is cut in the middle of one.
+      if (ASKS.has(f.t)) this.probe();
       this.ws.send(JSON.stringify(f));
       if (this.welcomed) this.onWritten?.(f);
-      // D543: something the person waits on went out: within PROBE_MS the socket shows it is alive.
-      if (ASKS.has(f.t)) this.probe();
     } else if (KEEP.has(f.t)) this.outbox.push(f);
   }
 

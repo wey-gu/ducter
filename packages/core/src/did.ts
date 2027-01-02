@@ -163,7 +163,7 @@ export function createDid(d: DidDeps): Did {
         if (e.kind === "connection_call") {
           const b = e.body as Bodies["connection_call"];
           if (b.undoOf && b.state === "done") undone.add(b.undoOf);
-          if (b.list?.came) batches.add(b.decisionId ?? b.callId);
+          if (b.list?.came && !b.list.apart) batches.add(b.decisionId ?? b.callId);
         }
         // D961: two memories the partner settled that the person's Undo kept both.
         if (e.kind === "mem_settled") {
@@ -207,6 +207,7 @@ export function createDid(d: DidDeps): Did {
             // D832 (research/271 §4.1): a send in the person's own words: its go is their quote,
             // its whole text is kept; one taken back inside its window shows as 撤回了 / Undone.
             const undoneWords = !!b.words && b.state === "denied" && b.error === "undone";
+            if (b.already || (b.list && (!b.list.came || b.list.apart))) break;
             if (b.of && batches.has(b.of.list)) break; // D1311: shown with its batch
             if ((b.state !== "done" && !undoneWords) || !inRange(e.ts)) break;
             if (b.words) {

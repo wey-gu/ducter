@@ -1208,6 +1208,8 @@ type SettingSaid struct {
 	Of      int64  `json:"of,omitempty"`
 	// D1073 (#782): did "removed": the rules dropped, each in its own words (restore stays on the home).
 	Rules []string `json:"rules,omitempty"`
+	// D1282: did "kept": the permission kept on their words; Undo takes it back.
+	Kept *StandingView `json:"kept,omitempty"`
 }
 
 // DeploysAsk (D1227): the repository it asks about; Go says it doesn't.

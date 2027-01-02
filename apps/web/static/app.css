@@ -16805,6 +16805,10 @@ svg .wave.w2.on {
 /* D866: a setting line's value (开着, Compact, This one: Off) is a few words that never
    break; the setting's name is what shrinks and wraps. */
 .set-said > .nq { flex-shrink: 0; white-space: nowrap; }
+/* D1282: a kept permission is a sentence: on a phone it takes its own line, how wide and Take back go under it. */
+.noted-line.set-said.kept { flex-wrap: wrap; row-gap: 0; }
+.set-said.kept > .wide { display: flex; align-items: last baseline; gap: 14px; min-width: 0; }
+.set-said.kept .qlink { flex-shrink: 0; white-space: nowrap; }
 
 /* D329: the Nowledge Mem app closed: its sentence, then the one way to open it, under the head. */
 .mem-closed-line { color: var(--ink-muted); line-height: 1.5; }

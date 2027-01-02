@@ -7,6 +7,7 @@ import { startCore, type Core } from "./core.ts";
 import { DEFAULT_IDENTITY, loadPersona, readBundle } from "./persona.ts";
 import { bindMemIdentity, nmemRunner, readMemIdentity, refreshLane, renameMemIdentity } from "./mem-identity.ts";
 import { homedir } from "node:os";
+import { slowedNote, startHomeFirst } from "./home-first.ts";
 import { startMemoryWatch } from "./memory-watch.ts";
 import { refreshOnStart } from "./unit-refresh.ts";
 import { mkdirSync } from "node:fs";
@@ -137,7 +138,7 @@ export async function main(mods: BootModules = {}) {
   let core: Core;
   try {
     // D204: the projects in this computer's Ducter folder are offered on the New task card (core.ts).
-    core = startCore({ persona, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
+    core = startCore({ persona, personsOwn: true, firstWords: {}, ...(mods.self ? { self: mods.self } : {}) });
   } catch (err) {
     if (err instanceof NewerLog) {
       console.error(`[ducter] ${err.message}`);
@@ -239,6 +240,7 @@ export async function main(mods: BootModules = {}) {
   }
   partner ??= stubPartner(core);
   core.setPartner(partner);
+  core.mcp.allRegistered(); // core's, the runner's and the partner's: a task resumed before this asks for the list itself (D1321)
   startWatch.mark("partner");
   // D312: another partner answers in its own session, made on its first message (preview).
   if (partnerMod && core.partners.on()) {
@@ -272,6 +274,7 @@ export async function main(mods: BootModules = {}) {
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
   const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches() });
+  const letGo = startHomeFirst({ dataDir: core.dataDir, role: "home", onHeld: (u) => runner?.tellAt?.("local", u.cwd, slowedNote(u)) });
   // D524: a unit from an older Ducter gets today's settings now (daemon-reload, never a restart).
   refreshOnStart(core.dataDir);
 
@@ -289,6 +292,7 @@ export async function main(mods: BootModules = {}) {
       core.goingAway?.();
     } catch {}
     memoryWatch?.stop();
+    letGo();
     for (const [label, part] of [["partner", partner], ["runner", runner]] as [string, any][]) {
       const t0 = Date.now();
       try {

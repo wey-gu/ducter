@@ -9,12 +9,21 @@ import { startCore, type Core } from "../../core/src/core.ts";
 import { createPartner, type PartnerHandle } from "../src/partner.ts";
 import { fakeRunner } from "./fakes.ts";
 
+/** A question's reading (D1222): the act, and the line that says not to ask, whoever wrote it. */
+const questions = async (p: string) => {
+  const q = /<question[^>]*>([\s\S]*?)<\/question>/.exec(p)?.[1];
+  // The line read alone, as the user typed it: it does ask for the step.
+  if (q === undefined) return { text: '{"1":true}' };
+  const line = p.split("\n").findLast((l) => /^W\d+ /.test(l) && /别问我|不用再问/.test(l));
+  return { text: JSON.stringify({ acts: [/重跑/.test(q) ? "rerun_ci" : "push_own_branch"], kind: "step", handed: /^W\d+/.exec(line ?? "")?.[0] ?? null, settled: null, held: null, outside: false, can: "asker", same: null, changed: null, way: null, undo: null, finding: false, theirs: false, limit: false, unread: null, topic: "一步" }) };
+};
+
 let dir: string;
 let core: Core;
 let partner: PartnerHandle;
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "ducter-without-asking-"));
-  core = startCore({ dataDir: dir, port: 0, push: false, platform: "darwin" });
+  core = startCore({ prMergeGh: { run: async () => ({ code: 0, out: "true", err: "" }) }, askRead: questions, earnedAsk: async () => ({ text: '{"allowed":"it","fits":true}' }), dataDir: dir, port: 0, push: false, platform: "darwin" });
   partner = createPartner(core as never, fakeRunner(() => {}).runner, { prewarm: false, spine: false, persistState: false, onError: () => {} });
 });
 afterAll(async () => {
@@ -42,6 +51,7 @@ test("kept with their own words; a paraphrase or an action without an audited wr
 
 test("a reply to a card counts as their words; owners bound it; take_back ends it", async () => {
   for (const s of core.standing.list()) core.standing.revoke(s.id); // 收回 on the Partner page
+  await Bun.sleep(2); // said after it: words of the very moment it was taken back keep nothing (D1282)
   core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_1", option: "reply", by: "user", text: "你自己推进到能合并就好，这些都别问我" } });
   const r = await call({ do: "keep", action: "pr_review", owners: ["@Nowledge-Co"], said: "这些都别问我" });
   expect(r.ok).toBe(true);
@@ -64,12 +74,13 @@ test("answer: a task's ask under their words for that task; a report's words nev
   // A task's own words are never the person's permission.
   expect((await call({ do: "answer", action: "ci_rerun", ask: d.decisionId, said: "用户说过不用问" })).ok).toBe(false);
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
-  // Their words about this task (typed straight to it): kept for it, and the ask goes.
+  // Their words about this task (typed straight to it): the ask goes on them, this once.
   core.log.append({ stream: "task:bs1", origin: "user", kind: "task_event", body: { taskId: "bs1", role: "user", from: "user", text: "你自己推进到能合并就好，这些都别问我" } });
   const r = await call({ do: "answer", action: "ci_rerun", ask: d.decisionId, said: "这些都别问我" });
   expect(r.ok).toBe(true);
   expect(core.decisions.resolution(d.decisionId)).toMatchObject({ option: "go", by: "said", action: "ci_rerun" });
-  expect(core.standing.list()).toEqual([expect.objectContaining({ action: "ci_rerun", taskId: "bs1", taskTitle: "推进 PR #10932" })]);
+  expect(core.standing.list()).toEqual([]); // D1282: an answer keeps nothing
+  expect((await call({ do: "keep", action: "ci_rerun", task: "bs1", said: "这些都别问我" })).ok).toBe(true);
   // Kept for one task, with task: its own steps only.
   expect((await call({ do: "keep", action: "branch_push", task: "bs1", said: "这些都别问我" })).ok).toBe(true);
   expect(core.goesFor!("bs1").map((s) => s.action).sort()).toEqual(["branch_push", "ci_rerun"]);
@@ -125,6 +136,7 @@ test("pr_finish: words put up the card and keep nothing; a wider or a guessed ow
   expect([core.standing.list(), cards().length]).toEqual([[], 1]);
   core.decisions.decide(cards()[0]!.decisionId, "go");
   expect(core.standing.list()).toEqual([expect.objectContaining({ action: "pr_finish", orgs: ["acme-labs"], text: said })]);
+  await Bun.sleep(2); // a tap and a line typed after it are never the same millisecond
   core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "PR 还是先问我" } });
   expect((await call({ do: "take_back", action: "pr_finish", said: "PR 还是先问我" })).ok).toBe(true);
   expect(core.standing.list()).toEqual([]);

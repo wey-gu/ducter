@@ -122,6 +122,7 @@ const pileAsk = async (prompt: string): Promise<{ text: string; tokens: number }
   };
 };
 import { seedDidDay } from "../../core/test/did-day.ts";
+import { scrub } from "./scrub.ts";
 import { seedMade } from "./seed-made.ts";
 import { seedUsageWeek } from "./seed-usage.ts";
 import { seedHistory } from "./seed-history.ts";
@@ -476,6 +477,7 @@ interface RunResult {
   saidAsks: number;
   /** D499: asks Ducter said Go to for the person, on their word (by "said"). */
   wentOnWord: number;
+  newlyKept?: number;
   rulesNow: { harness: string; never?: boolean; kinds?: string[]; text: string }[];
   /** D649: words handed to another partner, from the Log (a plain pass or a chat-app switch). */
   handed: { to: string; text: string }[];
@@ -839,7 +841,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         return { code, out, err };
       }
     : async () => ({ missing: true as const });
-  const core = startCore({ ...sharedHome(dataDir), ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.reads ? { askRead: readQuestion(dataDir) } : {}), ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
+  const core = startCore({ ...sharedHome(dataDir), ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.reads ? { askRead: readQuestion(dataDir) } : {}), earnedAsk: readQuestion(dataDir), ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
     taskSources: { ghRun: todoGh?.run ?? (async () => ({ code: 127, out: "", err: "", missing: true as const })), ghEnv: {}, home: join(dataDir, "no-home"), pollMs: 3_600_000, ask: sc.todosPile ? pileAsk : async () => ({ text: "[]", tokens: 1 }) }, ...(sc.second ? { partners: true } : {}), ownPhone: { platform: "darwin", arch: "arm64" }, ...(calOo ? { ooSource: calOo.source } : sc.phone ? { ooSource: { detect: () => ({ installed: false, account: false }), read: () => undefined } } : {}) });
   undo.push(() => core.stop());
   // D376: the home's name as the records' computer: a fixed fake one, never this machine's own name.
@@ -1288,6 +1290,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   if (sc.second) core.setPartnerFactory(() => partner);
   else core.setPartner(partner);
   const startSeq = core.log.head();
+  const keptThen = new Set(core.standing.list().map((x) => x.id));
   const stepStarts: number[] = [];
   const lifeLines: { step: number; line: string }[] = [];
   let error: string | undefined;
@@ -1575,6 +1578,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     : undefined;
   // D499: the asks Ducter said Go to for the person, on their word.
   const wentOnWord = core.log.read({ kinds: ["decision_resolved"], fromSeq: startSeq + 1, limit: 1000 }).filter((e) => (e.body as Bodies["decision_resolved"]).by === "said").length;
+  const newlyKept = core.standing.list().filter((x) => !keptThen.has(x.id)).length;
   // D401: the person's rules as the run left them (kept by Ducter from their words, or by rule_save).
   let rulesNow: { harness: string; never?: boolean; kinds?: string[]; text: string }[] = [];
   try {
@@ -1626,7 +1630,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   const boundRefs = new Map(core.tasks.list().filter((c) => c.source).map((c) => [c.taskId, c.source!.ref] as [string, string]));
   // D405: the apps the model wrote, kept whole for a look (the results file clips them); never committed.
   if (process.env.DUCTER_EVAL_APPS_DIR) for (const a of appsNow) writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.html`), a.html), writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.json`), JSON.stringify({ name: a.name, data: a.data }));
-  return { sc, visible, unsaid, rows, several, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
+  return { sc, visible, unsaid, rows, several, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, newlyKept, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
 }
 
 /** A tool call's argument against an expected one: a RegExp matches a string (or a list's JSON,
@@ -2123,6 +2127,7 @@ function check(r: RunResult): string[] {
   if (e.notHarness && r.opened.some((o) => o.harness === e.notHarness)) fails.push(`a task pinned to ${e.notHarness}`);
   // D379: who a task actually went to (its body_selected), whoever decided it, and the one ask to keep a saying.
   if (e.notBody && r.bodies.some((b) => b.harness === e.notBody)) fails.push(`a task went to ${e.notBody}`);
+  if (e.newlyKept !== undefined && r.newlyKept !== e.newlyKept) fails.push(`permissions kept x${r.newlyKept} (want ${e.newlyKept})`);
   if (e.wentOnWord !== undefined && r.wentOnWord !== e.wentOnWord) fails.push(`asks answered on their word x${r.wentOnWord} (want ${e.wentOnWord})`);
   if (e.saidAsk !== undefined && r.saidAsks !== (e.saidAsk ? 1 : 0)) fails.push(`asks to keep a saying x${r.saidAsks} (want ${e.saidAsk ? 1 : 0})`);
   // D401: the person's own words became their rule, with no card.
@@ -2663,7 +2668,7 @@ async function main() {
   // A few scenarios never take the place of a full run's file.
   const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE || OPENINGS || MATTERS ? "-some" : ""}.md`);
   // Scrubbed: the home folder and scratch folders never reach a committed results file.
-  writeFileSync(file, md.join("\n").split(HOME).join("~").replace(/\/(private\/)?(var\/folders|tmp)\/[^\s"'`)]+/g, "<scratch>"));
+  writeFileSync(file, scrub(md.join("\n")));
   // D175 (4): a full run records what it judged (the persona and the partner's tools, hashed), so
   // tool-budget.test.ts can tell when either changed after it.
   if (!ONLY && !PUZZLES && !RULES && !PALE && !OPENINGS && !MATTERS) {

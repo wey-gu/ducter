@@ -128,6 +128,8 @@ interface RemoteInit {
   /** The permission it waits for (D1232): a home that started again takes the question up too. */
   perm?: AcpPermission;
   steps?: unknown;
+  /** D1321: the whole start as it measured it. */
+  ms?: unknown;
   busy?: boolean;
   /** D1165: absent from a computer before it. */
   canCompact?: boolean;
@@ -219,6 +221,7 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
     ...(link.numbered?.() ? { linkKey: key, took: (n: number) => link.ack?.(key, n) } : {}),
     // D994: the worker's own steps of this start (a worker before it says none).
     ...(Array.isArray(init.steps) ? { openSteps: init.steps.filter((x): x is OpenStep => !!x && typeof x.step === "string" && typeof x.ms === "number") } : {}),
+    ...(typeof init.ms === "number" ? { openMs: init.ms } : {}),
     get id() {
       return id;
     },

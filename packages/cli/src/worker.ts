@@ -5,6 +5,7 @@
 // them on this disk with this machine's harnesses (design/system.md "Workers").
 import { createPartJoiner, createPartSender, PARTS } from "@ducter/protocol/src/frame-parts.ts";
 import { openLinkStore, type LinkStore } from "@ducter/protocol/src/link-store.ts";
+import { startHomeFirst } from "@ducter/core/src/home-first.ts";
 import { startMemoryWatch } from "@ducter/core/src/memory-watch.ts";
 import { refreshOnStart } from "@ducter/core/src/unit-refresh.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -402,6 +403,7 @@ export async function cmdWorker(o: {
     // D538: what this computer has and has free now (memory, cores, disk, the kernel's stops), also
     // on every heartbeat (the ping), so placement sees it without asking anyone.
     resources: undefined as unknown,
+    slowed: undefined as unknown,
   };
   const probe = createResourceProbe({ dir: o.dataDir });
   const lookRes = () => probe.look().then((r) => void (hello.resources = r)).catch(() => {});
@@ -434,6 +436,8 @@ export async function cmdWorker(o: {
   await agentUpdater.leftovers().catch(() => {});
   // D524: a worker runs tasks too: its children go before it when memory runs out, and an older unit gets today's settings.
   startMemoryWatch({ dataDir });
+  // D1315: what it holds back rides on the heartbeat for ten minutes: the link drops just then, and the home says it once.
+  startHomeFirst({ dataDir, role: "worker", onHeld: (u) => ((hello.slowed = u), void setTimeout(() => hello.slowed === u && (hello.slowed = undefined), 600_000).unref()) });
   refreshOnStart(dataDir);
   // D539: the keys Ducter keeps on this computer for its tasks here (copied with the person's Go).
   const keptKeys = runnerMod.createKeyShelf({ dataDir });
@@ -447,7 +451,7 @@ export async function cmdWorker(o: {
     sendUp = send;
     // D293: one host for the life of this process; its sessions outlive a dropped socket for the
     // grace. mainBase follows the way in use, for the sessions started after a switch.
-    const host = runnerMod.createWorkerHost({ dataDir, harness, log: (line) => console.log(style.dim(line)), get mainBase() { return s.url; }, deviceToken: s.token, toolsBase: door.base, journalLast: (key) => linkStore.journal.last(key) || undefined, send, keys: keptKeys, browser: { ducter: browse.ducter }, extraOps: { ...browse.ops, ...records.ops, ...handoverOps, mem_plugins: async () => (await inspectMemPlugins(nmemInspectExec(process.env))) ?? null, mem_connect: (a: { harnesses?: unknown }) => mem.connectTools(Array.isArray(a?.harnesses) ? a.harnesses.filter((x): x is string => typeof x === "string") : []), mem_plugin_update: async (a: { harness?: unknown }) => (typeof a?.harness === "string" ? ((await runMemPluginUpdate(a.harness, realMemUpdateSys(dataDir))) ?? null) : null), acp: async (a: { op?: { t?: unknown } }) => (a?.op && ACP_OPS.has(String(a.op.t)) ? acpOp(acpAgents, a.op as AcpOp, { which: (c) => whichNow(c) }) : null) }, abilities: browse });
+    const host = runnerMod.createWorkerHost({ dataDir, harness, log: (line) => console.log(style.dim(line)), get mainBase() { return s.url; }, deviceToken: s.token, toolsBase: door.base, holdTools: door.holds, journalLast: (key) => linkStore.journal.last(key) || undefined, send, keys: keptKeys, browser: { ducter: browse.ducter }, extraOps: { ...browse.ops, ...records.ops, ...handoverOps, mem_plugins: async () => (await inspectMemPlugins(nmemInspectExec(process.env))) ?? null, mem_connect: (a: { harnesses?: unknown }) => mem.connectTools(Array.isArray(a?.harnesses) ? a.harnesses.filter((x): x is string => typeof x === "string") : []), mem_plugin_update: async (a: { harness?: unknown }) => (typeof a?.harness === "string" ? ((await runMemPluginUpdate(a.harness, realMemUpdateSys(dataDir))) ?? null) : null), acp: async (a: { op?: { t?: unknown } }) => (a?.op && ACP_OPS.has(String(a.op.t)) ? acpOp(acpAgents, a.op as AcpOp, { which: (c) => whichNow(c) }) : null) }, abilities: browse });
     awake = () => host.turning() > 0; // D1149: the newest host counts
     const closeIdle = host.closeIdle;
     host.closeIdle = async () => (await browse.stopAll().catch(() => {}), closeIdle());
@@ -656,7 +660,7 @@ async function stayConnected(
       const pinger = createPinger({
         clock: realClock,
         // D538: the computer's own look rides on the heartbeat (an older home ignores it).
-        ping: () => up({ t: "ping", ...(hello.resources ? { res: hello.resources } : {}) }),
+        ping: () => up({ t: "ping", ...(hello.resources ? { res: hello.resources } : {}), ...(hello.slowed ? { slowed: hello.slowed } : {}) }),
         // A half-open socket after a network change, or a wake from sleep: drop it and dial again.
         kill: (why) => {
           if (why === "woke") backoff = 1000;

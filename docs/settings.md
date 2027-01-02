@@ -256,7 +256,9 @@ own behind **More** — shown only once an AI agent is signed in.
   don't answer. Asks you first: anything sent to people, anything it can't undo, signing in, and
   paying. Paying and signing in always ask. Tell your partner reviews may go without asking ("just
   post reviews, don't ask me") and they appear under **Without asking**, with your words and **Take
-  back**. You don't have to say it: a question about one of these comes with **Always do this** beside
+  back**. Only what your words say is kept: "pushes don't need asking" lets your partner push a branch, not comment or
+  tag a release, and said about one pull request it holds for that one. If you say it again for something else, that
+  gets its own row. You don't have to say it: a question about one of these comes with **Always do this** beside
   its Go (**Always post** on a review round's), which does this one now and stops asking about that
   kind in that GitHub account or organization; it shows as **You tapped “Always do this”** with the
   day. Say Go to the same kind twice in two weeks and the next question offers it first. A change in one of

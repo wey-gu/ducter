@@ -208,6 +208,11 @@ export interface PreRead extends PreReadSummary {
   /** D394: read by a task of the person's (a review that runs every so often), at this head. */
   byTask?: string;
   head?: string;
+  /** D1282: each Not now on a review of this pull request, at the commit it was for, since they last let one go; and when that was. */
+  nos?: { head?: string; at: string }[];
+  went?: string;
+  /** When the round that drafted it began (its task's report before). */
+  from?: string;
 }
 
 /** D394: where a review task's requests stand after its last round (the Ongoing card's line). */
@@ -351,7 +356,7 @@ export interface SourceAsk {
    */
   urgent?: true;
   /** batch, picks: the to-dos (batch: with the line each one gets). */
-  items?: { item: SourceItemRef; text?: string }[];
+  items?: { item: SourceItemRef; text?: string; /** reviews (D1323): the draft the card shows, by a hash of it, and its commit: a Go posts that one. */ draft?: { words: string; head?: string } }[];
   /*
    * D394: reviews  {n} 个 PR 的评审写好了，发到 GitHub？ a review task's round: its drafted reviews,
    *                each opened as its pre-read (items), posted on Go as one COMMENT review each.

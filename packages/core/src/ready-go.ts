@@ -68,6 +68,8 @@ export function createReadyGo(o: {
   asksFirst?: (taskId: string) => boolean;
   /** D1222: taken when the reading begins; false once they said or changed anything since. */
   still?: (taskId: string) => () => boolean;
+  /** D1282: what they said or tapped about this very work against it (their-word.ts); undefined: nothing. */
+  theirWord: (taskId: string, acts: readonly string[], by: StandingView, q: { question: string; does: string }) => Promise<string | undefined>;
 }): ReadyGo {
   /** Told once that no passing review names the present commit; asked again, it is the person's card. */
   const told = new Set<string>();
@@ -127,6 +129,9 @@ export function createReadyGo(o: {
         told.add(key);
         return `Not sent to the user: they already said ${pr} may leave draft without asking once another task than its writer has reviewed its present commit (${now.head.slice(0, 10)}) and nothing is left to fix, and Ducter found no such review. Get it reviewed (or fix what the review found), with the reviewer naming that commit in its report, then ask again with step pr_ready. Meanwhile go on with the rest. If only the user can settle it, ask once more and it goes to them.`;
       }
+      // Said to this task, or to the round that handed it over: about this very work, it counts for more than the words kept for the Auto.
+      const q1 = { question: q.text, does: q.default?.trim() || q.text };
+      for (const id of new Set([taskId, ...o.handoffs().flatMap((h) => (h.from.task && h.taskId === (reviewer ?? taskId) && handsOver(h, pr.split("#")[0]!, n) ? [h.from.task] : []))])) if (await inTime(o.theirWord(id, ["mark_ready"], go, q1), end)) return undefined;
       if (o.asksFirst?.(taskId) || still?.() === false || !o.goFor(auto, pr.split("#")[0]!)) return undefined; // said while it was read
       const r = await o.mark(taskId, pr, now.head);
       if (!r.ok || !r.ref) return undefined;
@@ -146,6 +151,8 @@ export function createReadyGo(o: {
       return `The user lets this work's pull requests in ${goes.flatMap((g) => g.orgs ?? []).join(", ")} leave draft without asking, once another task than the writer has reviewed the present commit and nothing is left to fix (their words: "${goes.at(-1)!.text}"). Whoever finishes that review asks as usual, report_to_main needs_input with step pr_ready, one question per pull request and nothing else in it; Ducter checks it and marks it ready with no card. When you hand a pull request over for review, say this, and never tell them to keep it a draft once its review passes. Approving follows the repository's rules; never merge.`;
     },
     async take(taskId, body, end) {
+      // What another AI's look left open, or a rule that stopped the run, is the person's to weigh (D1305).
+      if (body.look?.left.length || body.stop) return undefined;
       if (body.state !== "needs_input" || o.asksFirst?.(taskId) || o.from(taskId).some((x) => x !== "agent")) return undefined;
       const said: string[] = [];
       const left: Bodies["report"]["questions"] = [];

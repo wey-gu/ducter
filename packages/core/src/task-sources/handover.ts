@@ -25,6 +25,7 @@ import { ruleFor } from "../rules.ts";
 import { briefOf, placeForRepo } from "./index.ts";
 import { langOfItem, subjectKey, type Ask, type Pile } from "./pile.ts";
 import type { WriteResult } from "./adapter.ts";
+import type { ByRule } from "../their-word.ts";
 import { aboutTokens, assignedByStandIn, chips, chipText, codeBecause, filterBy, keyOf, labelHit, meaningPrompt, meaningRows, mergeFacets, parseMeaning, parseRead, pileFacts, readFacets, readPrompt, titleHas, type Facet } from "./find.ts";
 
 export const HANDOVER_FILE = "task-sources-handover.json";
@@ -70,6 +71,8 @@ const W = {
     commentHold: "只开始，不留言",
     commentDefault: "我的 Ducter agent 开始做这个了。",
     commented: "按你说的，先在 {labels} 下留了言：「{text}」，然后开始做。",
+    notCommented: "{labels} 下没留上，或者没等到明确的回应。",
+    gap: "",
     failed: "没交出去：{error}。待办回到列表了，可以再交一次。",
     heldAway: "「{title}」还没开始：{computer} 连不上。它先排着，那台电脑回来就开始。",
     heldWaits: "「{title}」还没开始：{error}。它先排着，能开始了就会开始。",
@@ -107,6 +110,8 @@ const W = {
     commentHold: "Start without commenting",
     commentDefault: "My Ducter agent is starting on this.",
     commented: "As you said, I commented on {labels} first (\u201c{text}\u201d), then started.",
+    notCommented: "The comment didn't go through on {labels}, or got no clear answer.",
+    gap: " ",
     failed: "Couldn't hand it over: {error}. The to-dos are back on your list; hand them over again.",
     heldAway: "“{title}” hasn't started: {computer} can't be reached. It's held, and starts when that computer is back.",
     heldWaits: "“{title}” hasn't started: {error}. It's held, and starts as soon as it can.",
@@ -155,9 +160,13 @@ export interface HandoverDeps {
   tell: (taskId: string, text: string) => void;
   /** Binds a task to its to-dos (the first is its chip; all are its own). */
   bind: (taskId: string, items: SourceItemRef[]) => void;
-  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string }) => Promise<WriteResult>;
+  write: (item: SourceItemRef, op: SourceOp, how: { by: Bodies["source_write"]["by"]; decisionId?: string; taskId?: string; text?: string; standing?: string; said?: string; /** Where in the Log its asker began, when no card asked. */ since?: number }) => Promise<WriteResult>;
+  /** The one way through for a step nobody is asked about; without it, it asks. */
+  byRule?: ByRule;
   /** D415: a standing permission (D413) that lets a comment on this issue go without asking. */
-  commentAllowed?: (ref: string) => { id: string; text: string } | undefined;
+  commentSettled?: (ref: string) => Promise<void>;
+  commentDoubt?: (ref: string) => string;
+  commentAllowed?: (ref: string) => import("@ducter/protocol").StandingView | undefined;
   /** A PR's checks (GitHub's), when they can be read. */
   checks?: (prRef: string) => Promise<ReviewRow["checks"]>;
   /**
@@ -298,6 +307,10 @@ export function commentFirst(note: string | undefined): { text?: string } | unde
   return text ? { text } : {};
 }
 
+type Commented = NonNullable<GroupHandView["commented"]>;
+/** What came of the comment their note asked for, in the brief: where it is, and where it isn't. */
+const commentedLine = (c: Commented | undefined): string =>
+  `${c?.refs.length ? `Ducter already left the comment the person's note asked for, on ${c.refs.join(", ")}: "${c.text}". Don't comment again.\n\n` : ""}${c?.left?.length ? `The comment the person's note asked for is not on ${c.left.join(", ")} as far as Ducter knows: it wasn't sent, or no clear answer came. Don't send it yourself; say so in your report.\n\n` : ""}`;
 /** D415: an issue's to-do (never a PR, never a vault line) can be commented on before the work. */
 const commentable = (i: SourceItemRef) => i.kind === "github" && !i.pr;
 
@@ -332,8 +345,8 @@ function decided(p: PileItem | undefined): string {
   return `\nIt needed the person's call ("${p.ask}"). Handing it over is their answer: go the way that is suggested or most reasonable, unless their note says otherwise, and say in your report which way you went.`;
 }
 
-export function partBrief(items: (SourceItem | SourceItemRef)[], o: { note?: string; itemNote?: string; refBlock?: string; verdicts?: (PileItem | undefined)[]; commented?: { refs: string[]; text: string } }): string {
-  const said = o.commented?.refs.length ? `Ducter already left the comment the person's note asked for, on ${o.commented.refs.join(", ")}: "${o.commented.text}". Don't comment again.\n\n` : "";
+export function partBrief(items: (SourceItem | SourceItemRef)[], o: { note?: string; itemNote?: string; refBlock?: string; verdicts?: (PileItem | undefined)[]; commented?: Commented }): string {
+  const said = commentedLine(o.commented);
   const head = noteBlock(o.note, o.itemNote, o.refBlock) + said;
   if (items.length === 1) {
     const i = items[0]!;
@@ -345,7 +358,7 @@ export function partBrief(items: (SourceItem | SourceItemRef)[], o: { note?: str
   return `${head}One task for these ${items.length} to-dos together: they are about the same thing, so fix them in one change.\n\n${all}${fx.length ? `\n\nWhen it's done, open one pull request whose description has a line for each: ${fx.map((f) => `"${f}"`).join(", ")}.` : ""}`;
 }
 
-export function planBrief(items: (SourceItem | SourceItemRef)[], o: { note?: string; refBlock?: string; subject?: string; lang: Lang; repo?: string; commented?: { refs: string[]; text: string } }): string {
+export function planBrief(items: (SourceItem | SourceItemRef)[], o: { note?: string; refBlock?: string; subject?: string; lang: Lang; repo?: string; commented?: Commented }): string {
   const lang = LANG_NAME[o.lang];
   const list = items
     .map((i) => {
@@ -354,7 +367,7 @@ export function planBrief(items: (SourceItem | SourceItemRef)[], o: { note?: str
     })
     .join("\n");
   return [
-    `${noteBlock(o.note, undefined, o.refBlock)}${o.commented?.refs.length ? `Ducter already left the comment the person's note asked for, on ${o.commented.refs.join(", ")}: "${o.commented.text}". Don't comment again.\n\n` : ""}You are the first part of a hand-over of ${items.length} to-dos${o.subject ? ` about ${o.subject}` : ""}: read them and plan the work. Change nothing.`,
+    `${noteBlock(o.note, undefined, o.refBlock)}${commentedLine(o.commented)}You are the first part of a hand-over of ${items.length} to-dos${o.subject ? ` about ${o.subject}` : ""}: read them and plan the work. Change nothing.`,
     "",
     `Read every to-do below with its comments and linked pull requests (gh issue view <n> --repo <owner/repo> --comments)${o.repo ? `, the code of ${o.repo} at its default branch` : ", the code they are about"}, and the person's note. Do not edit files, commit, push, comment, label or close anything.`,
     "",
@@ -437,7 +450,7 @@ export interface Handover {
    * D415: commented: the comment the note asked for already went (or was declined: refs empty), so
    * it isn't asked again; asked: the hand-over waits on that card (nothing started yet).
    */
-  hand(o: { refs: string[]; note?: string; notes?: Record<string, string>; shape?: HandShape; group?: string; device?: string; harness?: string; subject?: string; bySubject?: boolean; setId?: string; commented?: { refs: string[]; text: string }; /** #295 phase 3: the note's references, fenced (refsFence), resolved by the caller. */ refBlock?: string }): Promise<{ ok: boolean; groupId?: string; taskId?: string; handed: number; shape?: HandShape; error?: string; asked?: string; planning?: boolean; groupName?: string }>;
+  hand(o: { refs: string[]; note?: string; notes?: Record<string, string>; shape?: HandShape; group?: string; device?: string; harness?: string; subject?: string; bySubject?: boolean; setId?: string; commented?: Commented; /** #295 phase 3: the note's references, fenced (refsFence), resolved by the caller. */ refBlock?: string }): Promise<{ ok: boolean; groupId?: string; taskId?: string; handed: number; shape?: HandShape; error?: string; asked?: string; planning?: boolean; groupName?: string }>;
   /** D415: 先在这几个下面留一句，再开始？ answered. */
   answerComment(card: Bodies["decision"], r: Bodies["decision_resolved"]): Promise<void>;
   /** The conversation's find: a set card under the partner's line. */
@@ -853,16 +866,31 @@ export function createHandover(d: HandoverDeps): Handover {
     return fill(W[lang].oneTitle, { title: t.length > 48 ? `${t.slice(0, 47).join("").trimEnd()}…` : t.join(""), n: its.length - 1 });
   };
 
+  /** On the card of the work: where the comment is, and where it isn't. */
+  const tellCommented = (taskId: string, c: Commented, items: readonly SourceItemRef[]) => {
+    const w = W[d.lang()];
+    const names = (refs: readonly string[] | undefined) => items.filter((i) => refs?.includes(i.ref)).map((i) => i.label).join(w.sep);
+    const text = [c.refs.length ? fill(w.commented, { labels: names(c.refs), text: c.text }) : "", c.left?.length ? fill(w.notCommented, { labels: names(c.left) }) : ""].filter(Boolean).join(w.gap);
+    if (text) d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "subject_info", body: { taskId, text } });
+  };
   /** D415: the comment the note asked for, on each, through the one audited write (Done for you). */
-  async function commentOn(targets: SourceItemRef[], text: string, how: { by: "go" | "rule"; decisionId?: string; standing?: { id: string; text: string } }): Promise<{ refs: string[]; text: string }> {
+  async function commentOn(targets: SourceItemRef[], text: string, how: { by: "go" | "rule"; decisionId?: string; standing?: { id: string; text: string }; yet?: () => Promise<boolean> }): Promise<Commented> {
     const refs: string[] = [];
+    const left: string[] = [];
+    let stopped = false;
     for (const i of targets) {
+      // What they say between two of them is read: only what holds them stops the rest.
+      stopped ||= !!how.yet && !(await how.yet());
+      if (stopped) {
+        left.push(i.ref);
+        continue;
+      }
       const r = await d.write(refOfItem(i), "comment", { by: how.by, text, ...(how.decisionId ? { decisionId: how.decisionId } : {}), ...(how.standing ? { standing: how.standing.id, said: how.standing.text } : {}) }).catch(() => ({ ok: false }) as WriteResult);
-      if (r.ok) refs.push(i.ref);
+      (r.ok ? refs : left).push(i.ref);
     }
     // D667 (research/247 Brief A): the comment the note asked for is information, not speech.
     // The caller puts it on the card of the work it starts; it is never an ai_msg of its own.
-    return { refs, text };
+    return { refs, text, ...(left.length ? { left } : {}) };
   }
 
   /** D415: 先在这几个下面留一句，再开始？ answered: Go comments and starts; the other way starts without. */
@@ -873,7 +901,7 @@ export function createHandover(d: HandoverDeps): Handover {
     d.pile.release(w.refs);
     save();
     const { text, ...args } = w;
-    let commented: { refs: string[]; text: string } = { refs: [], text };
+    let commented: Commented = { refs: [], text };
     if (r.option === "go") {
       const targets = (card.src?.items ?? []).map((x) => x.item);
       commented = await commentOn(targets, text, { by: "go", decisionId: card.decisionId });
@@ -895,19 +923,21 @@ export function createHandover(d: HandoverDeps): Handover {
     // else one card asks (留言并开始 / 只开始，不留言) and nothing starts until it is answered.
     const ask = o.commented === undefined ? commentFirst(note) : undefined;
     const targets = ask ? items.filter(commentable) : [];
-    let standing: { text: string; covered: { id: string; text: string }[] } | undefined;
+    let standing: Job["standing"];
     if (ask && targets.length) {
       const lang0 = d.lang();
       const text = (ask.text ?? W[lang0].commentDefault).slice(0, 300);
-      const covered = d.commentAllowed ? targets.map((i) => d.commentAllowed!(i.ref)) : [];
-      if (covered.length === targets.length && covered.every(Boolean)) standing = { text, covered: covered as { id: string; text: string }[] };
+      // No task of its own yet: what they say to their partner meanwhile is about it.
+      const goes = () => targets.map((i) => d.commentAllowed?.(i.ref)).reduce((a, s) => a && s);
+      const kept = await d.byRule?.({ acts: ["progress_comment"], q: { question: text, does: "Comment", step: `write a comment on ${targets.map((i) => i.ref).join(", ")} before the work on it starts` }, first: async () => void (await Promise.all(targets.map((i) => d.commentSettled?.(i.ref)))), go: goes });
+      if (kept) standing = { text, go: kept.go, yet: kept.yet };
       else {
         const decisionId = newId("d_");
         const w = W[lang0];
         st.waiting = { ...(st.waiting ?? {}), [decisionId]: { ...o, text } };
         d.pile.hold(items.map((i) => i.ref));
         save();
-        d.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: targets.length === 1 ? fill(w.commentQ1, { label: `${targets[0]!.where ?? ""}${targets[0]!.label}` }) : fill(w.commentQ, { n: targets.length }), goLabel: w.commentGo, holdLabel: w.commentHold, defaultOption: "hold", reversible: false, src: { kind: "hand_comment", item: refOfItem(targets[0]!), items: targets.map((i) => ({ item: refOfItem(i), text })), text, ...(note ? { quote: note.slice(0, 200) } : {}) } } });
+        d.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: [targets.length === 1 ? fill(w.commentQ1, { label: `${targets[0]!.where ?? ""}${targets[0]!.label}` }) : fill(w.commentQ, { n: targets.length }), targets.map((i) => d.commentDoubt?.(i.ref)).find(Boolean)].filter(Boolean).join("\n\n"), goLabel: w.commentGo, holdLabel: w.commentHold, defaultOption: "hold", reversible: false, src: { kind: "hand_comment", item: refOfItem(targets[0]!), items: targets.map((i) => ({ item: refOfItem(i), text })), text, ...(note ? { quote: note.slice(0, 200) } : {}) } } });
         console.debug(`[handover] hand reply ${took(tReply)}ms: ${items.length} to-dos, asks about the comment first`);
         return { ok: true, handed: 0, asked: decisionId };
       }
@@ -977,7 +1007,7 @@ export function createHandover(d: HandoverDeps): Handover {
       ...(device && devName ? { where: { device, name: devName } } : {}),
       ...(harness ? { harness } : {}),
       cap: HAND_CAP,
-      ...(o.commented?.refs.length ? { commented: o.commented } : {}),
+      ...(o.commented?.refs.length || o.commented?.left?.length ? { commented: o.commented } : {}),
     };
     const g = g0.create(persona, name, { order: shape === "side_by_side" ? "side_by_side" : "one_by_one", hand: hv });
     d.pile.hold(liveRefs);
@@ -996,8 +1026,8 @@ export function createHandover(d: HandoverDeps): Handover {
     /** #295 phase 3: the note's references, fenced, read after the note in every brief. */
     refBlock?: string;
     notes: Record<string, string>;
-    commented?: { refs: string[]; text: string };
-    standing?: { text: string; covered: { id: string; text: string }[] };
+    commented?: Commented;
+    standing?: { text: string; go: import("@ducter/protocol").StandingView; yet: () => Promise<boolean> };
     targets?: SourceItem[];
     setId?: string;
     bySubject?: boolean;
@@ -1027,13 +1057,14 @@ export function createHandover(d: HandoverDeps): Handover {
       /** D667 (research/247 Brief A): the comment the note asked for joins the card of the work. */
       const sayCommented = (taskId: string) => {
         const c = commented;
-        if (!taskId || !c?.refs.length) return;
-        const labels = job.items.filter((i) => c.refs.includes(i.ref)).map((i) => i.label).join(W[lang].sep);
-        d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "subject_info", body: { taskId, text: fill(W[lang].commented, { labels, text: c.text }) } });
+        if (!taskId || !c || (job.g && job.kind === "group" && commentedSaid.has(job.g.id))) return;
+        if (job.g && job.kind === "group") commentedSaid.add(job.g.id);
+        tellCommented(taskId, c, job.items);
       };
       if (job.standing && job.targets) {
         const t = nowMs();
-        commented = await commentOn(job.targets, job.standing.text, { by: "rule", standing: job.standing.covered[0]! });
+        commented = await commentOn(job.targets, job.standing.text, { by: "rule", standing: job.standing.go, yet: job.standing.yet });
+        if (job.g && job.kind === "group") groups()?.setHand(job.g.id, { commented });
         job.times.comment = took(t);
       }
       // The full to-dos and the how are read side by side; neither has to finish before the other.
@@ -1600,10 +1631,9 @@ export function createHandover(d: HandoverDeps): Handover {
       for (const i of bind) d.pile.handed(i.ref, taskId);
       if (group.hand) groups()?.setHand(group.id, { parts: { ...(group.hand.parts ?? {}), [taskId]: bind.map((i) => i.ref) } });
       const c = group.hand?.commented;
-      if (c?.refs.length && !commentedSaid.has(group.id)) {
+      if (c && !commentedSaid.has(group.id)) {
         commentedSaid.add(group.id);
-        const labels = (group.hand?.items ?? []).filter((i) => c.refs.includes(i.ref)).map((i) => i.label).join(W[d.lang()].sep);
-        d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "subject_info", body: { taskId, text: fill(W[d.lang()].commented, { labels, text: c.text }) } });
+        tellCommented(taskId, c, group.hand?.items ?? []);
       }
     },
     async idle() {

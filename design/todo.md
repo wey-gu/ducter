@@ -4995,6 +4995,14 @@ Codex first, once OAR is near 1.0. See `research/17`.
 
 ## A task's heavy child and the server's memory (D524)
 
+- [x] **A task's unit that starves Ducter is held back (D1315).**
+- **Ducter first, after D1315.** Left out on purpose; the code of the first two is on the branch `ducter/needs-room`.
+  - **A task says that it doesn't fit its computer** (`needs_room` on `checkpoint`), and its partner hears who has room and what stands against a move. *Trigger:* a task held back whose report asked for a bigger computer and nobody moved it.
+  - **Commands directly under an agent** are neither named nor paused: one can't be told from a tool link the agent started in a process group of its own. A control group per command, made where Ducter starts the agent's shell, would answer it. *Trigger:* a home that couldn't answer with such a build running and no `starved` line.
+  - **A service that began outside the task's folder** is left alone; a word of who asked for it (an `Environment=` the agent's shell always passes) would tell. *Trigger:* the same, with such a unit running.
+  - **The memory watch marks a task's units** (`oom_score_adj`) as it does children. *Trigger:* a unit of a task outlives Ducter at an out-of-memory stop.
+  - **A watcher that doesn't starve with Ducter.** It notices by its own lateness, at the end of the first stall; a small process apart, with its pages locked, would notice within seconds. *Trigger:* a `starved` line whose first pause came over a minute after the home stopped answering.
+  - **A program in a container** runs as somebody else and is never found. *Trigger:* one that starves a home.
 - **A memory scope per task.** Run each task's harness in its own `systemd-run --user --scope` (or cgroup) with a share of `MemoryMax`, so one task's builds can't starve another's. Needs a wrapper around OAR's spawn per harness. *Trigger:* two tasks on one server starving each other in `memory-watch.json`, or a kill that took a harness rather than its child.
 - **Tell the task why its command died.** When the watch records a kill, a one-line runner note to the task whose child it was ("the server ran out of memory; run heavy checks one at a time"), instead of the harness guessing from exit 137. *Trigger:* a task that re-runs the same parallel checks after a kill (hel 2026-11-24 did, three times, before D524).
 
@@ -6037,6 +6045,8 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
+- **"Reviewed, then /lgtm" said once (D1282 E)** lets no `/lgtm` go by itself: only the permission to finish what was reviewed does (`pr_finish`), whose card they have to meet first. *Trigger:* the person asks why a `/lgtm` they had let go still asks; then offer that card on those words.
+- **A waiting task's own shell can still take the step it asked about (D1282).** Its question is open and its push card unanswered, but `git push` and `gh pr comment` pass no door: the push gate (D780) is part of the environment an agent starts with, and only a task with outside words gets one. *Who can do harm by it:* not a stranger with a shell, but the person's own task: an agent that misreads its brief, thinks silence is a yes, or follows something it read in an issue or a page, acting with the person's own GitHub sign-in while their card is still unanswered. The design with the author starts there. Closing it means a gate in every task that asks Ducter at each push. *Trigger:* the author's yes, or one push seen on hel while its own card was open.
 
 ## A line that promises and starts nothing, after D1266
 
@@ -6103,3 +6113,12 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - **The program carries its code compiled** (`bun build --compile --bytecode --format=esm`; `--bytecode` alone fails on top-level `await`). Every `ducter` command and
   every start would begin about 0.25 s sooner (first line 257 → 27 ms), for 144 → 196 MB on disk and 71 → 100 MB in every download. Decided against, 2027-01-02.
   *Trigger:* the commands themselves feel slow to somebody.
+
+## A step that leaves (D1282)
+
+- [ ] **A comment nobody can confirm, asked for again and again, makes a card each time**, with the same words on each; Not now on one
+  leaves the others, and the next ask makes one more. *Do:* one open card for the same words, and a Not now that holds them.
+  *Trigger:* two such cards seen at once.
+- [ ] **A review sent from its sheet names the comments to keep by their place** (`sendRead`), so a sheet left open while the same pull
+  request is read again would send others. *Do:* the web and the Mac send which draft they show (D1323's hash), and a changed one is
+  shown again. *Trigger:* the next change to that sheet, or one seen.

@@ -70,6 +70,15 @@ can run its checks one at a time. After an update, Ducter brings its service set
 date by itself, and the check-up says **service settings updated** under **Stays on**. A server with little
 memory and no swap runs out sooner; adding swap, or running heavy tasks on another computer, helps.
 
+### A task's heavy work made a small server slow
+
+On a Linux computer, a task's build can keep the disk so busy that Ducter there can't answer. When the build runs as
+a systemd unit of its own in the task's folder, Ducter pauses it a few seconds at a time until there is room again.
+That starts once Ducter has noticed, usually within a minute. The build goes on more slowly, and nothing it did is
+lost; a test with a time limit may fail because of the pauses. A server a
+task started for you that way in its folder counts as the task's too. Any other program is left alone. `ducter doctor` names
+the build under **Server memory (RAM)**, and the task is told, so it can work in smaller parts.
+
 ### A task says "Couldn't start"
 
 Most of the time you won't see this: when a task can't start, Ducter first tries the fix itself

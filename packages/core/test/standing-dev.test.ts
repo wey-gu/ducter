@@ -6,12 +6,14 @@
 // time; an unverified one opens nothing; nothing ever merges; taken back, open_pr is gone again.
 // Fakes only: a stub runner (no git, no GitHub), no model.
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { STANDING_ACTIONS, type Bodies, type Runner, type TaskCard } from "@ducter/protocol";
-import { startCore } from "../src/core.ts";
+import { startCore, type CoreOptions } from "../src/core.ts";
 import { createDid } from "../src/did.ts";
 import { prFirstLine } from "../src/standing.ts";
 import { taskBrief } from "../../runner/src/brief.ts";
+import { wordsAlone } from "./ask-words.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -24,9 +26,10 @@ const WORDS = "以后我让你做开发的工作，请都按照这个标准（�
 const PR = "https://github.com/nowledge-co/mem/pull/11391";
 const TASK = "m11390";
 
-function boot() {
+function boot(opts: Partial<CoreOptions> = {}, row?: object) {
   const t = tempDir();
-  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5 });
+  if (row) mkdirSync(join(t.dir, "data")), writeFileSync(join(t.dir, "data/standing.json"), JSON.stringify({ items: [row], heard: {}, split: true }));
+  const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, ...opts });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
   core.settings.set({ language: "zh" });
@@ -133,6 +136,20 @@ test("a merge never becomes standing, and the floor stays out", () => {
   expect(core.standing.list()).toEqual([]);
 });
 
+test("another AI's look left a point open: open_pr opens nothing and sends it to the person; put right, it goes (D1282)", async () => {
+  const { core, opened, call } = boot();
+  grant(core);
+  const look = (left: string[]) => core.log.append({ stream: `task:${TASK}`, origin: "task", kind: "report", body: { taskId: TASK, state: "blocked", summary: "好了", evidence: [], questions: [], look: { by: "codex", found: ["x"], left } } } as never);
+  const args = { title: "fix: 搜索结果分页", checks: ["bun test: 42 passed"] };
+  look(["the last page is skipped"]);
+  const r = await call(args);
+  expect(r.ok).toBe(false);
+  expect(r.error).toContain("the last page is skipped");
+  expect(opened).toEqual([]);
+  look([]);
+  expect((await call(args)).ok).toBe(true);
+});
+
 test("taken back: open_pr is gone and a call opens nothing (the task asks again)", async () => {
   const { core, opened, call, listed } = boot();
   const kept = grant(core);
@@ -149,3 +166,149 @@ test("the backfill note is given once per home", () => {
   expect(core.standing.once("d596:pr_open")).toBe(true);
   expect(core.standing.once("d596:pr_open")).toBe(false);
 });
+
+// ---------- D1282: their word about this very PR, and what they do while it is looked at ----------
+
+const GO = { title: "fix", checks: ["bun test: ok"] };
+const asksPr = (core: ReturnType<typeof startCore>, step?: string, text = "推上去并开 PR？") => {
+  core.log.append({ stream: `task:${TASK}`, origin: "task", kind: "report", body: { taskId: TASK, state: "needs_input", summary: "好了", evidence: [], questions: [{ id: "q", text, blocking: true, reversible: false, default: "好", ...(step ? { step } : {}) }] } } as never);
+  return (core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).at(-1)!.body as Bodies["decision"]).decisionId;
+};
+const types = (core: ReturnType<typeof startCore>, text: string) => core.log.append({ stream: `task:${TASK}`, origin: "user", kind: "task_event", body: { taskId: TASK, role: "user", from: "user", text, conversation: true } } as never);
+/** Reads each later line of theirs: one that says 看一眼 holds, any other doesn't. */
+const sinceReader = async (p: string) => wordsAlone(p, true, "看一眼") ?? { text: "{}" };
+
+const readAs = (core: ReturnType<typeof startCore>, id: string, acts: string[], would = "ask") => core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, taskId: TASK, question: "推上去？", would, why: "handed", acts, ms: 1 } } as never);
+const cardOf = (core: ReturnType<typeof startCore>, id: string, question: string, askRead?: string) => core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: id, taskId: TASK, question, goLabel: "好", defaultOption: "hold", reversible: false, ...(askRead ? { askRead } : {}) } } as never);
+
+test("what lets a part of the step go settles nothing they held about the rest of it: open_pr opens nothing", async () => {
+  const held: Record<string, (c: ReturnType<typeof startCore>) => void> = {
+    "typed, then a mere push that went": (c) => (types(c, "分支可以推，开 PR 之前先给我看一眼"), readAs(c, "a1", ["push_own_branch"], "go")),
+    "Not now, then Go on a mere push": (c) => (readAs(c, "a1", ["push_own_branch", "open_pr"]), cardOf(c, "d1", "开 PR？", "a1"), c.decisions.decide("d1", "hold"), readAs(c, "a2", ["push_own_branch"]), cardOf(c, "d2", "推到分支？", "a2"), c.decisions.decide("d2", "go")),
+    "Not now, then Go on a question nobody read": (c) => (cardOf(c, "d1", "推上去并开 PR？"), c.decisions.decide("d1", "hold"), cardOf(c, "d2", "灯罩用蓝色？"), c.decisions.decide("d2", "go")),
+  };
+  for (const [name, does] of Object.entries(held)) {
+    const { core, opened, call } = boot({ askRead: sinceReader });
+    grant(core);
+    await Bun.sleep(5);
+    does(core);
+    await Bun.sleep(5);
+    expect([name, (await call(GO)).ok, opened.length]).toEqual([name, false, 0]);
+  }
+});
+
+test("an answer that can't be read isn't kept: the next look reads anew", async () => {
+  let sane = false;
+  const { core, opened, call } = boot({ askRead: async (p: string) => (sane ? sinceReader(p) : { text: "sorry, one moment" }) });
+  grant(core);
+  await Bun.sleep(5);
+  types(core, "颜色用蓝的");
+  await Bun.sleep(5);
+  expect((await call(GO)).ok).toBe(false);
+  sane = true;
+  expect([(await call(GO)).ok, opened.length]).toEqual([true, 1]);
+});
+
+test("after a restart a message answers only what it could when it came, and is read once: news of the partner's from before they said anything closes nothing", async () => {
+  for (const before of [true, false]) {
+    const t = tempDir();
+    stops.push(t.cleanup);
+    let asked = 0;
+    const up = (read: () => Promise<{ text: string }>) => startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 1, earnedAsk: async () => (asked++, read()) } as never);
+    const a = up(async () => Promise.reject(new Error("down")));
+    a.log.append({ stream: "task:r1", origin: "system", kind: "task_open", body: { taskId: "r1", title: "订位子", project: "", place: { kind: "none" }, harness: "codex", brief: "b" } } as never);
+    a.log.append({ stream: "task:r1", origin: "task", kind: "report", body: { taskId: "r1", state: "needs_input", summary: "好了。", evidence: [], questions: [{ id: "q", text: "六点半可以吗？", default: "六点半", blocking: true, reversible: false }] } } as never);
+    await Bun.sleep(20);
+    const says = () => a.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "今天冷吗？" } } as never);
+    const news = () => a.log.append({ stream: "task:r1", origin: "partner", kind: "task_event", body: { taskId: "r1", role: "user", from: "partner", text: "路上有点堵", conversation: true } } as never);
+    before ? (news(), says()) : (says(), news());
+    await Bun.sleep(30);
+    await a.stop();
+    for (const reads of [before ? 0 : 1, 0]) {
+      asked = 0;
+      const b = up(async () => ({ text: '{"answers":[]}' }));
+      await Bun.sleep(120);
+      expect([before, b.decisions.openIds().length, asked]).toEqual([before, 1, reads]);
+      await b.stop();
+    }
+  }
+});
+
+test("they tapped Not now on this PR's own question: open_pr opens nothing, until they say Go", async () => {
+  const { core, opened, call } = boot();
+  grant(core);
+  core.decisions.decide(asksPr(core, "pr_open"), "hold");
+  await Bun.sleep(20);
+  expect(await call(GO)).toMatchObject({ ok: false, error: expect.stringContaining("Not now") });
+  expect(opened).toHaveLength(0);
+  // Their Go on a question nobody read may have been about anything; read to be for all of it, it settles that.
+  core.decisions.decide(asksPr(core, "pr_open"), "go");
+  await Bun.sleep(20);
+  expect((await call(GO)).ok).toBe(false);
+  readAs(core, "a_all", ["push_own_branch", "open_pr"]), cardOf(core, "d_all", "推上去并开 PR？", "a_all"), core.decisions.decide("d_all", "go");
+  await Bun.sleep(20);
+  expect((await call(GO)).ok).toBe(true);
+});
+
+test("its question is open, whatever step the task named: open_pr opens nothing", async () => {
+  for (const step of ["pr_open", "ci_rerun", undefined]) {
+    const { core, opened, call } = boot();
+    grant(core);
+    asksPr(core, step);
+    await Bun.sleep(10);
+    expect([step, (await call(GO)).ok, opened.length]).toEqual([step, false, 0]);
+  }
+});
+
+test("a question read to be about something else is no reason: open_pr goes on beside it, and after a Not now to it", async () => {
+  for (const end of [undefined, "hold"] as const) {
+    const { core, opened, call } = boot();
+    grant(core);
+    core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a_lamp", taskId: TASK, question: "灯罩蓝还是绿？", would: "ask", why: "theirs", acts: ["own_work"], ms: 1 } } as never);
+    core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_lamp", taskId: TASK, question: "灯罩蓝还是绿？", goLabel: "蓝", defaultOption: "hold", reversible: true, askRead: "a_lamp" } } as never);
+    if (end) core.decisions.decide("d_lamp", end);
+    await Bun.sleep(10);
+    expect([end, (await call(GO)).ok, opened.length]).toEqual([end, true, 1]);
+  }
+});
+
+test("they typed to this task to see it first, before or after the permission: open_pr opens nothing; nobody to read it, the same; other words don't hold it", async () => {
+  for (const [text, reader, goes] of [["开 PR 之前先给我看一眼", sinceReader, false], ["开 PR 之前先给我看一眼", undefined, false], ["标题写短一点", undefined, false], ["标题写短一点", sinceReader, true]] as const)
+    for (const first of [true, false]) {
+      const { core, opened, call } = boot(reader && { askRead: reader });
+      if (!first) grant(core), await Bun.sleep(5);
+      types(core, text);
+      await Bun.sleep(5);
+      if (first) grant(core);
+      expect([text, !!reader, first, (await call(GO)).ok, opened.length]).toEqual([text, !!reader, first, goes, goes ? 1 : 0]);
+    }
+});
+
+const WHILE: [string, (core: ReturnType<typeof startCore>) => unknown][] = [
+  ["they stop the task", (core) => core.log.append({ stream: `task:${TASK}`, origin: "user", kind: "task_event", body: { taskId: TASK, role: "system", text: "stopped", raw: { stands: true } } } as never)],
+  ["they drop it", (core) => core.tasks.setState(TASK, "dropped", "cold")],
+  ["they write to it", (core) => types(core, "等等")],
+  ["they write in the conversation", (core) => core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "等等" } } as never)],
+  ["they take it back", (core) => core.standing.hear("b", { kind: "revoke", action: "pr_open", quote: "PR 还是问我" }, new Date().toISOString())],
+  ["they say to ask first", (core) => core.standing.hear("f", { kind: "grant", action: "ask_first", quote: "都先问我" }, new Date().toISOString())],
+  ["another AI's look leaves a point open", (core) => core.log.append({ stream: `task:${TASK}`, origin: "task", kind: "report", body: { taskId: TASK, state: "blocked", summary: "好了", evidence: [], questions: [], look: { by: "codex", found: ["x"], left: ["it drops a column"] } } } as never)],
+];
+for (const wait of ["an old permission", "a line of theirs"] as const)
+  for (const [name, happens] of [["nothing happens", undefined], ...WHILE] as [string, WHILE_FN | undefined][])
+    test(`open_pr reads ${wait}, and ${name}: ${happens ? "nothing opens" : "it opens"}`, async () => {
+      let on!: () => void;
+      const gate = new Promise<void>((r) => (on = r));
+      const old = wait === "an old permission" && { id: "st_o", action: "pr_open", orgs: ["nowledge-co"], text: "验证好就直接开 PR", createdAt: "2026-12-01T00:00:00Z" };
+      const { core, opened, call } = boot(old ? { earnedAsk: async () => (await gate, { text: '{"allowed":"x","fits":true}' }) } : { askRead: async (p: string) => (await gate, await sinceReader(p)) }, old || undefined);
+      if (old) core.log.append({ stream: "channel", origin: "user", kind: "user_msg", ts: "2026-12-01T00:00:00Z", body: { text: old.text } } as never), await Bun.sleep(5); // the Log stamps its own time: read after it was said, never in the same millisecond
+      else types(core, "标题写短一点"), await Bun.sleep(5), grant(core);
+      if (old) core.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a_go", taskId: TASK, question: "开 PR？", would: "go", why: "handed", acts: ["push_own_branch", "open_pr"], ms: 1 } } as never), await Bun.sleep(5);
+      const p = call(GO);
+      await Bun.sleep(20);
+      expect(opened).toHaveLength(0);
+      happens?.(core);
+      on();
+      await p;
+      expect([name, opened.length]).toEqual([name, happens ? 0 : 1]);
+    });
+type WHILE_FN = (core: ReturnType<typeof startCore>) => unknown;

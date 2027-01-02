@@ -82,11 +82,13 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   decisionId: "row", taskId: "row", question: "row", goLabel: "row", defaultOption: "row", defaultAt: "row", reversible: "row",
   backstory: "row", // how it came to be asked, for the opened card
   again: "row", // asked once more, the same question
+  doubt: "row", // the end of the question, told apart for the guards
   holdLabel: "row", // Hold's words; the row has no Hold
   afterGo: "row", // said after the answer
   direct: "row", // who words it
   goal: "row", // whose work it is part of
   askRead: "row", // what was read of it before it was asked
+  asks: "row", // the step its task named; `always` says what a tap may keep
   offer: "read", form: "read", record: "read", media: "read", routineId: "read", forApp: "read", unsure: "read", loop: "read",
   partnerDraft: "read", moveIn: "read", setting: "read", finish: "read", deploys: "read", rulesRemove: "read", handover: "read",
   keep: "read", // with all it holds: a change to an Auto is its lines (words.lines) or its settings from and to (set.edits), never only its question
@@ -96,6 +98,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   retries: "read", findId: "read", draft: "read", asker: "read", relay: "read", wrote: "read", trust: "read", saying: "read", sender: "read",
   deviceSignIn: "read", signInWhere: "read", call: "read", cal: "read", src: "read", look: "read", always: "read", untrusted: "read", handFrom: "read", askedOf: "read",
   askedOn: "row",
+  askedIn: "row", // where its report stands in the Log
 };
 
 /**

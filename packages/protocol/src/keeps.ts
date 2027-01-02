@@ -726,7 +726,8 @@ export interface KeepsApi {
   all(): KeepBody[];
   get(id: string): KeepBody | undefined;
   /** The Keep a task is a round or an item of. */
-  ofTask(taskId: string): { id: string; name: string } | undefined;
+  /** rounds: this task is its rounds (one task for all of them, or one each); absent: a task it only looks after. */
+  ofTask(taskId: string): { id: string; name: string; rounds?: "one task" | "a task each" } | undefined;
   /** A task a Keep ran one of its rounds in (a routine's run): its page holds it, not On hand's lanes or Past's list. */
   isRound(taskId: string): boolean;
   /** On hand's 看守中: this partner's Keeps on or paused. */

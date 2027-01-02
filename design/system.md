@@ -33,6 +33,8 @@
   0.175). The runner starts it once more after 5 s; a second refusal is the start's failure
   (`cant.tools`, self-repair.md), never a turn sent to a session without its tools. Agents with no
   way to require a server at their start are listed in `todo.md`.
+  What the server says at a start comes from the agent's own computer, not from the home (D1321,
+  `link.md`), so a busy home can't hold an open.
 - **Practices to adopt from Raft:**
   - pure-function recycle decisions;
   - an outbox with sequence numbers for lifecycle frames;
@@ -767,6 +769,44 @@ when the partner suggests one, and then the steps below are what they copy and p
   before the home; when memory is low it logs the biggest processes under the home, sheds its
   caches, and records that and every kill in `<dataDir>/memory-watch.json`, which `ducter doctor`
   reads for its **Server memory (RAM)** row.
+- Ducter first (D1315, Linux, the home and a worker; `core/src/home-first.ts`): a unit a task made
+  never keeps Ducter there from answering. A starved home isn't out of memory: a program at its own limit reads
+  the same files back without end, and Ducter's own pages wait behind it on the one disk. Nothing set in
+  advance helps without root (a user's units get no io controller, a disk may have no scheduler, and
+  `memory.low` counts only as far as every group above grants it), so the unit is paused.
+  - **Starved:** a one-second beat came at least 1 s late while Ducter's own code ran for less than half of the time.
+    Late while computing is its own work. The kernel's pressure figures don't tell it: a process that answered
+    nothing for a minute stood still only 8 to 20 % of the time by them. Only user time counts as computing: in a real
+    starving the kernel's work of fetching pages back was 20 to 54 % of a late beat, and user time 0 %. A beat over two
+    minutes late is a computer that slept, and is skipped.
+  - **The cause** is measured on the spot, for half a second: the task's unit that does at least half of all disk
+    traffic, and 10 MB a second or more. Its processes' `/proc/<pid>/io` are summed, and only then what was written
+    and deleted before it reached the disk is taken off (the kernel books that on whoever deletes); or the file
+    pages the unit read back, which count the processes that have ended. Nobody that clear: nobody is touched. There is
+    no second look: in a real starving it came up to a minute after the first. The measuring holds the loop, so after one
+    the next comes 10 s later at the earliest.
+  - **Whose it is** (`task-programs.ts`) is read from the world, never from a command's name: a unit made on the fly
+    with a process in a scratch folder or worktree Ducter made, without a terminal. A service must have been
+    started by systemd with its first process, or its working directory, in that place; a scope must still be
+    under Ducter or its sessions' process. The units a desktop makes for its apps (`app-…`, `dbus-…`), one that
+    holds an agent or a Ducter process, and what runs directly under an agent are left out. A service that began
+    in another folder (`systemd-run --user` without a working directory starts in the home folder) can't be told
+    and is left alone; one the person made by hand in a task's folder, and a server a task started
+    for the person there with `systemd-run`, count as the task's.
+  - **The turns** are a small shell's, by its own clock (`cgroup.freeze`): paused 4 s, let go 1 s. It begins once it has
+    answered that it can. So a Ducter that starves or hangs stretches neither a pause nor a run. Ducter only says
+    *longer* (1, 2, 4, then 8 s, while it is never 0.4 s late), *shorter* (back to 1 s) and *enough*: it was well at
+    8 s, the unit hardly reads any more, or has ended. A terminal the unit opens later changes nothing. Nothing is
+    ever ended.
+  - **Never left paused:** a shell that has heard nothing for a minute, or whose Ducter is gone, lets go and ends; told
+    to, it does so at once, and so it does when it can't go on (no process left for its `sleep`). It doesn't touch a pause somebody else made (another Ducter's, the person's), and neither does Ducter when the
+    shell is killed. The unit is in
+    `<dataDir>/held-back-<home|worker>.json` before it is paused, and stays there while its pause does: every beat, and
+    the next start, try again to let it go. Where that can't be written (a full disk) nothing is paused, and it is tried again after a minute.
+  - **Its limit:** Ducter notices by being late itself, so the first pause comes at the end of its first stall.
+  - **The task** hears it once on each computer, before its next input (a worker says it on its heartbeats for ten
+    minutes): what was measured, that tests with a time limit may fail, and to work smaller or ask for a computer
+    with more memory. The log, `memory-watch.json` (`starved`) and `ducter doctor` name it.
 - Binds **127.0.0.1 only** unless `--host` / `DUCTER_HOST` says otherwise. A public bind prints
   a warning: no TLS, paired devices only.
 
@@ -896,8 +936,8 @@ window as it was.
   only after 5 such answers, the first and last at least 15 minutes apart with no welcome
   between; a home that has ever answered a standing never is (the page asks once after a welcome
   to learn that). A restart behind a proxy lasts seconds to minutes; a revoke lasts. Retrying is
-  the Mac's (500 ms doubling to 5 s, 15 s after a minute, ±20%), at once on `online` (a socket
-  silent for 5 s is dropped first), on `visibilitychange` and on `ducterresume`, which the iPhone
+  the Mac's (500 ms doubling to 5 s, 15 s after a minute, ±20%; the web tries twice at 500 ms), at once on
+  `online` (an open socket is asked first, D1324), on `visibilitychange` and on `ducterresume`, which the iPhone
   app (`scenePhase` active) and the Android app (`onResume`) send. The header line and, from 30 s,
   the notice above the composer (`Notice`, `controls.tsx`) use the Mac's words; **用连接码连接…**
   opens the pair screen over the app with **返回 / Back**, keeping the token. *Where:*
@@ -1113,7 +1153,9 @@ the worker only holds the place (disk, checkouts, worktrees) and runs the harnes
   and how long it had been up) and when it is back (how long, how many dials). A session start
   logs its steps with their durations (the runtime, the agent's install, the open), sends them
   back with its answer, and the home writes one raw `open` line in the task's Log with its own
-  steps and the worker's (also in the home's journal when it took 30 s or more, or failed).
+  steps and the worker's (also in the home's journal when it took 30 s or more, or failed). The line
+  names each try and the pause between, the way there and back, and how long the home itself stood
+  still (D1321); a start past 10 s writes one raw `starting` line, said in the task until it has started.
 - **A start is given up on the worker first (D1005).** A start there may take the home's own wait
   less 20 s (`startDeadlineMs`); past it the worker answers a slow open (D804's new session carries
   on) and closes the session if it opens later, so no session runs there with no one listening.

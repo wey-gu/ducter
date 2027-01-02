@@ -5,7 +5,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { McpHub, ToolHandler } from "@ducter/protocol/src/internal.ts";
+import { listedFor, type McpHub, type OwnTools, type ToolHandler } from "@ducter/protocol/src/internal.ts";
 import { CLAUDE_SWITCHES } from "@ducter/protocol/src/harness-facts.ts";
 import { DEFAULT_PARTNER } from "@ducter/protocol/src/partners.ts";
 import type { Ledger } from "@ducter/protocol/src/link-store.ts";
@@ -23,7 +23,7 @@ interface Tool {
   inputSchema: object | ((ctx?: Ctx) => object);
   handler: ToolHandler;
   /** Listed only when this says so (checked on each tools/list); calls are checked by the handler. */
-  visible?: (ctx: OpenCtx) => boolean;
+  visible?: (ctx: OpenCtx) => boolean | undefined;
 }
 export interface Ctx {
   role: Role;
@@ -52,6 +52,10 @@ export interface Ctx {
 }
 
 export interface CoreMcpHub extends McpHub {
+  /** D1321: undefined until `allRegistered`, and while a tool's `visible` can't tell yet. */
+  listingFor(role: { taskId: string }): OwnTools | undefined;
+  /** D1321: every tool of this start is registered (main.ts says it once): from now on a session may be told of them as it opens. */
+  allRegistered(): void;
   handle(req: Request): Promise<Response>;
   setPort(port: number): void;
   verify(token: string): Ctx | undefined;
@@ -63,8 +67,8 @@ export interface CoreMcpHub extends McpHub {
    * included: what the schema-limits test checks against every agent's model (harness-facts).
    */
   schemas(): { role: Role; name: string; inputSchema: object }[];
-  /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks). */
-  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
+  /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks); undefined: not known yet, so not listed. */
+  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean | undefined): void;
   /** Calls a tool in-process, exactly as an MCP client would (tests, stubs). */
   call(ctx: Ctx, name: string, args: unknown): Promise<unknown>;
   /**
@@ -259,24 +263,24 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     return actAs(ctx.persona, () => tool.handler(args ?? {}, ctx));
   };
 
+  const me = { name: "ducter", version: opts.version ?? "0.0.1" };
+  let all = false; // every tool of this start is registered (D1321)
+  /** What a session of this caller's is told as it connects. */
+  const listing = (raw: Ctx): OwnTools => {
+    const ctx = withPersona(raw);
+    return {
+      server: me,
+      tools: [...toolsFor(ctx)].filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx)).map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx), _meta: ALWAYS_LOAD })),
+    };
+  };
   const serverFor = (raw: Ctx, sandboxed = false) => {
     const ctx = withPersona(raw);
-    const server = new Server({ name: "ducter", version: opts.version ?? "0.0.1" }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
-      // Codex runs the partner in its read-only sandbox (principle 6, runner/oar.ts), where it
-      // declines any MCP call not marked read-only, having no one to ask. Ducter's tools leave
-      // the partner's environment alone (their effects go through Ducter's own cards), so for a
-      // session that says it is sandboxed (?sandbox=read-only) they say so. Not otherwise:
-      // Claude Code would run read-only tools in parallel. A read-only task too (2026-11-11: a
-      // Codex task asked to diagnose, read-only, had report_to_main, checkpoint and log_search all
-      // declined, "approval policy is never", and could never report).
-      const hint = sandboxed ? { annotations: { readOnlyHint: true } } : {};
-      return {
-        tools: [...toolsFor(ctx)]
-          .filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx))
-          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx as Ctx) as any, _meta: ALWAYS_LOAD, ...hint })),
-      };
-    });
+    const server = new Server(me, { capabilities: { tools: {} } });
+    // Codex runs the partner in its read-only sandbox (principle 6, runner/oar.ts): its list says so (listedFor),
+    // for a session that says it is sandboxed (?sandbox=read-only). Not otherwise: Claude Code would run
+    // read-only tools in parallel. A read-only task too (2026-11-11: a Codex task asked to diagnose, read-only,
+    // had report_to_main, checkpoint and log_search all declined, "approval policy is never", and could never report).
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listedFor(listing(ctx).tools, sandboxed) as never }));
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       try {
         // A session the task moved on from (another agent or computer took it) is refused on
@@ -310,6 +314,12 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         url: `http://127.0.0.1:${port}/mcp`,
         headers: { Authorization: `Bearer ${tokenFor(payload)}` },
       };
+    },
+    allRegistered: () => void (all = true),
+    listingFor(role) {
+      if (!all) return undefined;
+      const ctx = withPersona({ role: "task", taskId: role.taskId });
+      return [...toolsFor(ctx).values()].some((t) => t.visible && t.visible(ctx as OpenCtx) === undefined) ? undefined : listing(ctx);
     },
     partnerSession: () => partnerSession(),
     registerStandIn(name, description, inputSchema, handler) {

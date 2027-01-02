@@ -10,6 +10,7 @@ import { untrustedLine } from "@ducter/protocol";
 import { talkFloor } from "@ducter/protocol/src/talk.ts";
 import { startCore } from "../src/core.ts";
 import { plainAsk } from "../src/decisions.ts";
+import { askAtDoor, reads } from "./fake-reads.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -25,7 +26,7 @@ const until = async (ok: () => boolean) => {
 function boot(dir?: string) {
   const t = dir ? undefined : tempDir();
   const dataDir = dir ?? join(t!.dir, "data");
-  const core = startCore({ dataDir, port: 0, push: false, batchMs: 5 });
+  const core = startCore({ dataDir, port: 0, push: false, batchMs: 5, askRead: reads(() => ["push_own_branch"]) });
   const stop = () => core.stop();
   stops.push(stop);
   if (t) stops.unshift(t.cleanup);
@@ -104,16 +105,13 @@ test("a standing go doesn't waive it: the person's kept go for pushes covers the
   core.standing.tap("branch_push", ["nowledge-co"], new Date().toISOString(), "以后这类直接做");
   // A task from the person's own words: as before, their kept go answers it.
   task(core, "mine");
-  const own = ask(core, "mine", "branch_push");
-  expect(own.untrusted).toBeUndefined();
-  await until(() => !core.decisions.isPending(own.decisionId));
-  expect(core.decisions.resolution(own.decisionId)).toMatchObject({ option: "go", by: "said", action: "branch_push" });
+  const push = { text: "把 ducter/fix 推到 GitHub？", default: "推送", step: "branch_push" as const };
+  expect(await askAtDoor(core, "mine", push)).toBeUndefined();
   // A marked task: it waits for the person.
   task(core, "t1", MARK);
-  const d = ask(core, "t1", "branch_push");
-  await new Promise((r) => setTimeout(r, 80));
+  const d = (await askAtDoor(core, "t1", push))!;
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
-  expect(core.answerFor?.(d.decisionId, "branch_push").ok).toBe(false);
+  expect((await core.answerFor?.(d.decisionId))?.ok).toBe(false);
   expect(core.always!.tap(d.decisionId).ok).toBe(false);
   expect(pushed).toEqual([]);
 });

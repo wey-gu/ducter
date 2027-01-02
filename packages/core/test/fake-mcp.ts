@@ -254,7 +254,9 @@ export function fakeOwnMcp(o: { answer?: () => object; fail?: () => boolean; zh?
         ]
       : []),
   ];
-  return serve(tools.map((t) => ({ ...t, annotations: named(t.name, (t.annotations ?? {}) as Record<string, unknown>) })));
+  // With lists, entries go by add_entry alone: two ways to add, one with no fields of its own, is a different test.
+  const shown = o.lists ? tools.filter((t) => t.name !== "add_task") : tools;
+  return serve(shown.map((t) => ({ ...t, annotations: named(t.name, (t.annotations ?? {}) as Record<string, unknown>) })));
 }
 
 /**

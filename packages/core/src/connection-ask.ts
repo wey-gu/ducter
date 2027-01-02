@@ -183,7 +183,7 @@ export function createConnectionAsk(o: {
   /** D1311: several of the same on one card, by the partner's own rules (write-goes.ts). */
   async function askMany(taskId: string, card: NonNullable<ReturnType<CoreRegistry["get"]>>, c: { id: string; name: string }, action: string, inputs: Record<string, unknown>[], account: string | undefined): Promise<string> {
     const wg = o.writeGoes?.();
-    const single = "Ask for them one by one, with input, question and goLabel.";
+    const single = "If another action here adds to a place it names, use that one. Else one card for one entry: input, and a question and goLabel that name only that entry, since its Go writes only that.";
     if (!wg || !connections.stageList) return `Nothing was written: several at once isn't possible here. ${single}`;
     for (const [i, x] of inputs.entries()) {
       const wrong = await connections.inputProblem?.(c.id, action, x);

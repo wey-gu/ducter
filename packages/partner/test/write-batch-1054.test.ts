@@ -169,7 +169,7 @@ test("what can't be one card is refused with why, and nothing is asked or writte
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(why);
   };
-  await no([page(1), page(2, { page_id: HOLIDAY })], /number 2 goes to another place.*Call once for each/);
+  await no([page(1), page(2, { page_id: HOLIDAY })], /number 2 goes to another place.*one card for one entry/);
   await no([page(1), { ...page(2), markdown: "For @lina to read" }], /number 2 mentions someone/); // reaches a person
   await no([page(1), { title: "No place" }], /number 2 names no place/);
   await no([page(1), { ...page(2), children: [{ a: 1 }, { b: 2 }] }], /number 2/); // more than one thing: no honest count

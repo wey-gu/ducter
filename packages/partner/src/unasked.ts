@@ -27,6 +27,10 @@ function fromWork(e: LogEvent): boolean {
 
 export const unopened = (batch: readonly LogEvent[]): boolean => batch.length > 0 && batch.every((e) => e.seq > 0 && fromWork(e));
 
+/** What Ducter itself found out: these say in their own text what is told and when nothing is, so the note adds nothing (with it, the partner told the person of an Auto that only waits). */
+const OWN_RULE = new Set<LogEvent["kind"]>(["keep_stuck", "next_step"]);
+export const saysWhatToTell = (batch: readonly LogEvent[]): boolean => batch.every((e) => OWN_RULE.has(e.kind));
+
 /** The tasks whose news it is, the first one first. */
 export const tasksOf = (batch: readonly LogEvent[]): string[] => [...new Set(batch.flatMap((e) => (e.body as { taskId?: string }).taskId ?? []))];
 

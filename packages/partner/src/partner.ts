@@ -50,7 +50,7 @@
 //   state.json keeps the session id, last activity, and the highest trigger seq a finished
 //   turn covered. On start, triggers after that seq (a turn cut off by the restart, or events
 //   that arrived while down) are queued again; user messages that already got a reply are not.
-import { SAY_WHYS, stepLine, tasksOf, UNASKED_NOTE, unopened, type SayWhy } from "./unasked.ts";
+import { SAY_WHYS, stepLine, saysWhatToTell, tasksOf, UNASKED_NOTE, unopened, type SayWhy } from "./unasked.ts";
 import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
 import { type Earlier, heardBy, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
@@ -4178,7 +4178,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const writing = now();
     const quoted = batch.some(isTheirWord) && leftOver.length > 0;
-    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind), ...(redo ? [] : [...batch.map(stepsRead), unopened(batch) ? UNASKED_NOTE : undefined])].filter(Boolean).join("\n"));
+    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind), ...(redo ? [] : [...batch.map(stepsRead), unopened(batch) && !saysWhatToTell(batch) ? UNASKED_NOTE : undefined])].filter(Boolean).join("\n"));
     laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
@@ -7659,7 +7659,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1311 (#1054): several of the same on one card, in Ducter's own words, each entry whole.
     const askMany = async (connection: string, action: string, inputs: Record<string, unknown>[], account: string | undefined) => {
       const wg = core.writeGoes;
-      const single = "Call once for each instead, with `input`, `question` and `goLabel`.";
+      const single = "If another action here adds to a place it names, use that one. Else one card for one entry: `input`, and a `question` and `goLabel` that name only that entry, since its Go writes only that.";
       if (!wg?.attemptList || !conns.stageList) return { ok: false, op: "write", error: `Several at once isn't possible here. ${single}` };
       for (const [i, x] of inputs.entries()) {
         const wrong = await conns.inputProblem?.(connection, action, x);
@@ -7698,8 +7698,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         properties: {
           connection: { type: "string" },
           action: { type: "string", description: "Action id from connection_search (or the MCP tool name)" },
-          input: jsonText("The action's input, as its guide says"),
-          inputs: { type: "string", description: "Instead of input, question, goLabel: 2 to 20 whole inputs, a JSON array as text" },
+          input: jsonText("The action's input, as its guide says."),
+          inputs: { type: "string", description: "Instead of input, question, goLabel: 2 to 20 entries, whole inputs, a JSON array as text" },
           account: { type: "string", description: "Optional named account inside the connection (for oo: one of the service's account names from connections_list; omit for the default)" },
           question: { type: "string", description: "Writes only: the one question on the card, in the user's language (what will go out, to whom)" },
           goLabel: { type: "string", description: "Writes only: what Go does, short (e.g. 发给 Lina / Send to Lina)" },

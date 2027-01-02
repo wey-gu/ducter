@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "../../protocol/src/index.ts";
 import { createPartner } from "../src/index.ts";
-import { stepLine, UNASKED_NOTE, unopened } from "../src/unasked.ts";
+import { saysWhatToTell, stepLine, UNASKED_NOTE, unopened } from "../src/unasked.ts";
 import { FakeClock, fakeCore, fakeRunner, type Script } from "./fakes.ts";
 
 type Folded = Parameters<NonNullable<ReturnType<typeof fakeCore>["core"]["fold"]>>[0];
@@ -121,4 +121,12 @@ test("which turns the person opened", () => {
   expect(unopened([])).toBe(false);
   expect(stepLine("x", { steps: [] })).toBeUndefined();
   expect(stepLine("x", { steps: [{ who: "person", what: "approve it" }] })).not.toContain("None of it");
+});
+
+test("what Ducter found out itself carries its own rule about telling, so the note isn't added", () => {
+  const ev = (kind: string) => ({ seq: 1, kind, body: {} }) as unknown as LogEvent;
+  expect(saysWhatToTell([ev("keep_stuck")])).toBe(true);
+  expect(saysWhatToTell([ev("next_step"), ev("keep_stuck")])).toBe(true);
+  expect(saysWhatToTell([ev("keep_stuck"), ev("report")])).toBe(false);
+  expect(unopened([ev("keep_stuck")])).toBe(true); // still read by the shadow
 });
